@@ -13,6 +13,7 @@ export function sparseExperiment(core, Y) {
             'experiment:removed',
             'experiment:empty',
             'experiment:blocks',
+            'experiment:quotes',
           ].includes(key)
       )
     )
@@ -24,6 +25,62 @@ export function sparseExperiment(core, Y) {
     const removed = doc.getArray('experiment:removed');
     const empty = doc.getMap('experiment:empty');
     const blocks = doc.getMap('experiment:blocks');
+    const quotes = doc.getMap('experiment:quotes');
+    // A wrapper owns a contiguous range of block identities. A separate ID
+    // keeps two adjacent quotations distinct even when their text is equal.
+    function layout(root) {
+      const starts = [],
+        paths = [],
+        content = [];
+      root.content.forEach((block, i) => {
+        starts.push(content.length);
+        if (block.type.name === 'blockquote') {
+          if (
+            Object.keys(block.attrs).length ||
+            block.marks.length ||
+            !block.childCount ||
+            block.content.some((n) => n.type.name === 'blockquote')
+          )
+            throw Error('Unsupported quote wrapper');
+          block.content.forEach((child, j) => {
+            paths.push([i, j]);
+            content.push(child);
+          });
+        } else {
+          paths.push([i]);
+          content.push(block);
+        }
+      });
+      starts.push(content.length);
+      return { starts, paths, content, childCount: content.length, child: (i) => content[i] };
+    }
+    function flatPath(frame, path) {
+      if (!frame.starts) return path;
+      const i = frame.starts[path[0]];
+      return frame.paths[i].length === 1 ? [i, ...path.slice(1)] : [i + path[1], ...path.slice(2)];
+    }
+    function wrap(content) {
+      if (!quotes.size) return content;
+      const result = [];
+      let previous;
+      content.forEach((node, i) => {
+        const owner = quotes.get(ids[i]);
+        if (!owner) result.push(node);
+        else if (owner === previous) result.at(-1).content.push(node);
+        else result.push({ type: 'blockquote', content: [node] });
+        previous = owner;
+      });
+      return result;
+    }
+    function setWrappers(frame, from, to) {
+      for (let i = from; i < to; i++) {
+        const owner = frame.paths[frame.starts[i]].length === 2 ? crypto.randomUUID() : null;
+        for (let j = frame.starts[i]; j < frame.starts[i + 1]; j++) {
+          if (owner) quotes.set(ids[j], owner);
+          else if (quotes.has(ids[j])) quotes.delete(ids[j]);
+        }
+      }
+    }
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
     function writeBlock(id, block, prior) {
@@ -155,8 +212,8 @@ export function sparseExperiment(core, Y) {
       for (const segment of segments) parts.set(segment.id, segment);
     }
     function format(step, before) {
-      const first = step.startPath ?? step.path,
-        last = step.endPath ?? step.path;
+      const first = flatPath(before, step.startPath ?? step.path),
+        last = flatPath(before, step.endPath ?? step.path);
       const key = 'm:' + (step.mark?.type ?? step.markType).name;
       const edits = [];
       for (let i = first[0]; i <= last[0]; i++) {
@@ -274,7 +331,9 @@ export function sparseExperiment(core, Y) {
         fragments;
       for (const step of steps) {
         if (!(step instanceof core.ReplaceTextRangeStep)) throw Error('Expected search ranges');
-        const { startPath, endPath, from, to, text } = step;
+        const { from, to, text } = step;
+        const startPath = flatPath(before, step.startPath),
+          endPath = flatPath(before, step.endPath);
         const [i, first] = startPath,
           [j, last] = endPath;
         if (
@@ -333,10 +392,12 @@ export function sparseExperiment(core, Y) {
           : model;
       const range = selection.kind === 'range' ? selection.textSelection : selection;
       if (range?.kind !== 'text') return;
-      function pin(path, index, end) {
+      const frame = quotes.size ? layout(ctx.editor.state.doc) : ctx.editor.state.doc;
+      function pin(raw, index, end) {
+        const path = flatPath(frame, raw);
         // An erased marked leaf can remain as an empty caret in the editor
         // until sync. Y.Text already coalesced its adjacent runs.
-        const block = ctx.editor.state.doc.child(path[0]);
+        const block = frame.child(path[0]);
         const fragments = leaves(ids[path[0]]).flatMap(runs);
         let k = path[1];
         if (fragments.length !== block.childCount) {
@@ -360,6 +421,7 @@ export function sparseExperiment(core, Y) {
     }
     function restore(saved, next) {
       if (!saved) return;
+      const paths = quotes.size ? layout(next).paths : undefined;
       function find(pin) {
         const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
         if (!pos) return;
@@ -374,7 +436,7 @@ export function sparseExperiment(core, Y) {
             const { stream, offset, value } = fragments[k];
             if (texts.get(stream) !== pos.type || pos.index < offset || pos.index > offset + value.length)
               continue;
-            match = { path: [i, k], index: pos.index - offset };
+            match = { path: paths ? [...paths[i], k] : [i, k], block: i, index: pos.index - offset };
             if (pin.assoc < 0 || match.index < value.length) break;
           }
           if (match) return match;
@@ -391,8 +453,9 @@ export function sparseExperiment(core, Y) {
           : new core.RangeSelection(next, start, end);
       }
       const reversed =
-        a.path[0] > b.path[0] ||
-        (a.path[0] === b.path[0] && (a.path[1] > b.path[1] || (a.path[1] === b.path[1] && a.index > b.index)));
+        a.block > b.block ||
+        (a.block === b.block &&
+          (a.path.at(-1) > b.path.at(-1) || (a.path.at(-1) === b.path.at(-1) && a.index > b.index)));
       return reversed
         ? core.Selection.range(b.path, b.index, a.path, a.index)
         : core.Selection.range(a.path, a.index, b.path, b.index);
@@ -418,7 +481,7 @@ export function sparseExperiment(core, Y) {
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
       if (!content.length) content.push({ type: 'paragraph', content: [{ type: 'text', text: '' }] });
-      const next = ctx.editor.state.schema.nodeFromJSON({ type: 'doc', content });
+      const next = ctx.editor.state.schema.nodeFromJSON({ type: 'doc', content: wrap(content) });
       const selection = restore(transaction?.meta.get(bookmark), next);
       const changed = !next.eq(ctx.editor.state.doc) || (selection && !selection.eq(ctx.editor.state.selection));
       if (changed) nativeBackward = undefined;
@@ -429,21 +492,26 @@ export function sparseExperiment(core, Y) {
       connect(context) {
         ctx = context;
         if (!initial.length) {
-          const blocks = ctx.editor.state.doc.content;
+          const root = ctx.editor.state.doc;
+          const frame = root.content.some((n) => n.type.name === 'blockquote') ? layout(root) : root;
+          const blocks = frame.content;
           if (doc.store.clients.size || !blocks.every(supported))
             throw Error('Expected a fresh synthetic document');
           ids = blocks.map((_, i) => i.toString(36));
           doc.transact(() => {
             initial.push(ids);
+            if (frame.starts) setWrappers(frame, 0, root.childCount);
             blocks.forEach((node, i) => seed(ids[i], node));
           });
         } else read();
         // Insertion is one atomic update. Undo hides its new paragraphs while
         // retaining their streams and anchors for remote edits and redo.
-        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks], {
+        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks, quotes], {
           trackedOrigins: new Set([origin]),
           captureTimeout: 0,
-          deleteFilter: (item) => !undoingInsertion || item.parent === shown,
+          deleteFilter: (item) =>
+            !(item.parent === texts && item.parentSub?.startsWith('~')) &&
+            (!undoingInsertion || item.parent === shown),
         });
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
           if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
@@ -457,7 +525,50 @@ export function sparseExperiment(core, Y) {
         nativeBackward = range.backward ? { document, range } : undefined;
       },
       onLocalUpdate({ before, document, transaction }) {
-        const [step] = transaction.steps;
+        const [step, tail] = transaction.steps;
+        // StarterKit appends an editable paragraph after a final quote.
+        // Keep its stream alive when the author undoes the wrapper or move.
+        if (
+          transaction.steps.length === 2 &&
+          transaction.getMeta('fountain$trailingEditableBlock') &&
+          tail instanceof core.ReplaceStep &&
+          tail.from === tail.to &&
+          tail.from === document.childCount - 1 &&
+          tail.content.length === 1 &&
+          tail.content[0].type.name === 'paragraph' &&
+          !tail.content[0].textContent &&
+          supported(tail.content[0])
+        ) {
+          const authored = step.apply(before);
+          if (authored.childCount !== tail.from) throw Error('Unexpected repair location');
+          const extra = '~' + crypto.randomUUID();
+          doc.transact(() => {
+            this.onLocalUpdate({
+              before,
+              document: authored,
+              transaction: { steps: [step], selection: transaction.selection },
+            });
+            initial.push([extra]);
+            seed(extra, tail.content[0]);
+            moves.push([[extra, null]]);
+            ids.push(extra);
+          }, origin);
+          return;
+        }
+        const oldRoot = before,
+          newRoot = document;
+        if (transaction.steps.length === 1 && step.parentPath?.length === 0 && Array.isArray(step.before)) {
+          const old = layout(before),
+            next = layout(document);
+          if (old.childCount !== next.childCount || old.content.some((n, i) => n !== next.child(i)))
+            throw Error('Expected wrapper-only change');
+          doc.transact(() => setWrappers(next, step.from, step.from + step.content.length), origin);
+          return;
+        }
+        if (quotes.size) {
+          before = layout(before);
+          document = layout(document);
+        }
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
           replaceRanges(transaction.steps, before, document);
           return;
@@ -467,10 +578,12 @@ export function sparseExperiment(core, Y) {
           transaction.steps.length &&
           transaction.steps.every(
             (s) =>
-              s.path?.length === 1 && (s instanceof core.SetNodeAttrsStep || s.node === document.child(s.path[0]))
+              s.path &&
+              flatPath(before, s.path).length === 1 &&
+              (s instanceof core.SetNodeAttrsStep || s.node === document.child(flatPath(before, s.path)[0]))
           )
         ) {
-          const indices = new Set(transaction.steps.map((s) => s.path[0]));
+          const indices = new Set(transaction.steps.map((s) => flatPath(before, s.path)[0]));
           if (before.childCount !== document.childCount) throw Error('Unexpected block count');
           for (const i of indices) {
             const a = before.child(i),
@@ -496,10 +609,10 @@ export function sparseExperiment(core, Y) {
         if (
           ids.length &&
           step instanceof core.ReplaceNodeStep &&
-          step.path.length === 2 &&
+          flatPath(before, step.path).length === 2 &&
           Number.isInteger(step.offset)
         ) {
-          const { stream, offset } = point(step.path);
+          const { stream, offset } = point(flatPath(before, step.path));
           const inserted = step.content[step.offset ? 1 : 0];
           if (!inserted?.isText || inserted.text.length !== step.length) throw Error('Unsupported insertion');
           doc.transact(
@@ -514,10 +627,11 @@ export function sparseExperiment(core, Y) {
           return;
         }
         const split = step.getRetainedSplit?.();
-        const join = step.getRetainedJoin?.();
+        const joinPath = step.getRetainedJoin?.();
+        const join = joinPath && flatPath(before, joinPath);
         if (split && ids.length) {
-          const { stream, offset, id = stream } = point(split.textPath);
-          const index = split.textPath[0];
+          const { stream, offset, id = stream } = point(flatPath(before, split.textPath));
+          const index = flatPath(before, split.textPath)[0];
           const left = document.child(index),
             right = document.child(index + 1);
           if (!supported(left) || !supported(right)) throw Error('Unsupported split');
@@ -527,6 +641,8 @@ export function sparseExperiment(core, Y) {
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[index], left, before.child(index));
             writeBlock(boundary, right);
+            const owner = quotes.get(ids[index]);
+            if (owner) quotes.set(boundary, owner);
             if (!left.textContent) rememberEmpty(id, left.child(0));
             if (!right.textContent) rememberEmpty(boundary, right.child(0));
           }, origin);
@@ -546,12 +662,12 @@ export function sparseExperiment(core, Y) {
           return;
         }
         if (ids.length && step instanceof core.ReplaceTextStep) {
-          const { stream, offset, attrs, id } = point(step.path);
+          const { stream, offset, attrs, id } = point(flatPath(before, step.path));
           const text = texts.get(stream);
           doc.transact(() => {
             if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
             if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
-            const block = document.child(step.path[0]);
+            const block = document.child(flatPath(before, step.path)[0]);
             if (!block.textContent) rememberEmpty(id, block.child(0));
           }, origin);
           if (parts.has(stream)) scan(stream);
@@ -559,7 +675,7 @@ export function sparseExperiment(core, Y) {
         }
         if (!ids.length || (step instanceof core.ReplaceStep && step.from === step.to && step.content.length)) {
           const blocks = ids.length ? step.content : document.content;
-          const index = ids.length ? step.from : 0;
+          const index = ids.length ? before.starts?.[step.from] ?? step.from : 0;
           if (!blocks.every(supported)) throw Error('Expected text paragraphs');
           const added = blocks.map(() => '+' + crypto.randomUUID());
           const anchor = ids[index] ?? null;
@@ -577,20 +693,25 @@ export function sparseExperiment(core, Y) {
         }
         if (step instanceof core.ReplaceStep && !step.content.length && step.to > step.from) {
           // Each deletion has its own entry. Undoing one cannot cancel a peer's deletion.
-          const hidden = ids.splice(step.from, step.to - step.from).flatMap(group);
+          const start = before.starts?.[step.from] ?? step.from,
+            end = before.starts?.[step.to] ?? step.to;
+          const hidden = ids.splice(start, end - start).flatMap(group);
           doc.transact(() => removed.push(hidden), origin);
           return;
         }
         const to = transaction.selection.path[0];
-        const from = before.content.indexOf(document.child(to));
+        const from = oldRoot.content.indexOf(newRoot.child(to));
         if (from < 0 || from === to) throw Error('Expected a move');
-        const expected = [...before.content];
+        const expected = [...oldRoot.content];
         expected.splice(to, 0, ...expected.splice(from, 1));
-        if (expected.length !== document.childCount || expected.some((node, i) => node !== document.child(i)))
+        if (expected.length !== newRoot.childCount || expected.some((node, i) => node !== newRoot.child(i)))
           throw Error('Unsupported structure');
-        const [moved] = ids.splice(from, 1);
-        ids.splice(to, 0, moved);
-        doc.transact(() => moves.push(group(moved).map((key) => [key, ids[to + 1] ?? null])), origin);
+        const start = before.starts?.[from] ?? from,
+          dest = document.starts?.[to] ?? to;
+        const moved = ids.splice(start, before.starts ? before.starts[from + 1] - start : 1);
+        const anchor = ids[dest] ?? null;
+        ids.splice(dest, 0, ...moved);
+        doc.transact(() => moves.push(moved.flatMap(group).map((key) => [key, anchor])), origin);
       },
       undo() {
         undoingInsertion = history.undoStack.at(-1)?.meta.has(shown) === true;

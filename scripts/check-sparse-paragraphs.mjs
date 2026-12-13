@@ -17,7 +17,11 @@ const open = (document, seed) => {
     plugins: kit.plugins,
     ...(seed ? { content: { type: 'doc', content: ['A', 'B', 'C'].map(block) } } : {}),
   });
-  assert.equal(core.getCollaborationState(editor).status, 'connected');
+  assert.equal(
+    core.getCollaborationState(editor).status,
+    'connected',
+    core.getCollaborationState(editor).error?.message
+  );
   return editor;
 };
 const send = (a, b) => Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)));
@@ -51,7 +55,12 @@ function pair(reverse, run) {
       send(b, a);
     }
     assert.deepEqual(left.getJSON(), right.getJSON());
-    for (const editor of [left, right]) assert.equal(core.getCollaborationState(editor).status, 'connected');
+    for (const editor of [left, right])
+      assert.equal(
+        core.getCollaborationState(editor).status,
+        'connected',
+        core.getCollaborationState(editor).error?.message
+      );
     if (expected) assert.deepEqual(content(left), expected);
     const copy = new Y.Doc();
     try {
@@ -87,6 +96,57 @@ function mark(editor, range, name, attrs) {
 const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync) => {
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], 0, [1, 0], 1)));
+    assert.ok(core.toggleQuote(left));
+    caret(right, 1, 1);
+    assert.ok(core.insertText(right, '!'));
+    sync(['AB!', 'C']);
+    assert.deepEqual(right.state.selection.path, [0, 1, 0]);
+    assert.equal(right.state.selection.from, 2);
+    assert.ok(core.moveBlock(left, 0, 1));
+    assert.ok(core.insertText(right, '?'));
+    sync(['C', 'AB!?', '']);
+    assert.deepEqual(right.state.selection.path, [1, 1, 0]);
+    right.dispatch(right.createTransaction().insertText([2, 0], 0, 'tail'));
+    sync(['C', 'AB!?', 'tail']);
+    undo(left);
+    sync(['AB!?', 'C', 'tail']);
+    redo(left);
+    sync(['C', 'AB!?', 'tail']);
+    right.dispatch(right.createTransaction().setSelection(core.Selection.cursor([1, 1, 0], 1)));
+    assert.ok(core.splitBlock(right));
+    sync(['C', 'AB!?', 'tail']);
+    assert.equal(left.state.doc.child(1).childCount, 3);
+    assert.ok(core.deleteBackward(right));
+    sync(['C', 'AB!?', 'tail']);
+    assert.equal(left.state.doc.child(1).childCount, 2);
+    assert.ok(core.toggleQuote(right));
+    sync(['C', 'A', 'B!?', 'tail']);
+    undo(right);
+    sync(['C', 'AB!?', 'tail']);
+    redo(right);
+    sync(['C', 'A', 'B!?', 'tail']);
+  });
+  pair(reverse, (left, right, sync) => {
+    caret(left, 1, 1);
+    assert.ok(core.toggleQuote(left));
+    sync(['A', 'B', 'C']);
+    assert.equal(right.state.doc.child(1).type.name, 'blockquote');
+    right.dispatch(right.createTransaction().setSelection(core.Selection.range([1, 0, 0], 0, [1, 0, 0], 1)));
+    assert.ok(core.setMark(right, 'strong'));
+    assert.ok(core.toggleQuote(left));
+    sync(['A', 'B', 'C']);
+    assert.deepEqual(marked(left), [['B', 'strong']]);
+    undo(left);
+    sync();
+    assert.equal(core.replaceAllText(right, 'B', 'Book'), 1);
+    sync(['A', 'Book', 'C']);
+    assert.equal(left.state.doc.child(1).child(0).child(0).marks[0].type.name, 'strong');
+    assert.ok(core.setTextAlignment(right, 'center'));
+    sync();
+    assert.equal(left.state.doc.child(1).child(0).attrs.align, 'center');
+  });
   pair(reverse, (left, right, sync) => {
     caret(left, 1, 1);
     caret(right, 1, 1);
@@ -466,5 +526,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

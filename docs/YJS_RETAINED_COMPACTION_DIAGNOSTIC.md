@@ -883,6 +883,27 @@ after fetching V1 bytes and ends at view construction.
 | Retained | 3,770,941 | 93,060 | 190.75 ms | 113.60 ms | 51.05 ms | 354.20 ms |
 | Experiment | 292,507 | 11,101 | 31.30 ms | 51.40 ms | 43.05 ms | 122.95 ms |
 
-This compares FountainJS adapters only. The experiment still lacks nested
+This compares FountainJS adapters only. The experiment still lacks general nested
 content, migration and general transaction support. These numbers cannot be
 substituted for the public editor's matched comparison with Tiptap.
+
+### Block quotes in the private experiment
+
+A plain top-level block quote groups adjacent paragraph or heading identities
+under one shared wrapper ID. Applying or lifting a quote leaves their text
+streams intact. The adapter maps nested editor paths to those identities and
+restores a peer's caret in the new structure. When StarterKit adds a final
+editable paragraph after a quote, undo keeps that paragraph's stream so a
+peer's typing survives.
+
+Against core build `76bd03a3`, the offline replica test checks both exchange
+orders and reopening after each sync. It moves a two-paragraph quote while a
+peer types, exercises split and join inside it, and checks lifting, formatting,
+Replace All, alignment and undo/redo. Chromium, Firefox and WebKit checked
+the rendered blockquote around a marked passage, typing from the other
+editor and undo/redo of the wrapper.
+
+Only one level of unadorned quotes is covered. Nested quotes, wrapper
+attributes, arbitrary list and table structures, and competing structural
+changes such as simultaneous splits and lifts still need qualification.
+The quote map is private to this synthetic format.

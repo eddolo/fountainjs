@@ -244,11 +244,29 @@ for (const engine of [chromium, firefox, webkit]) {
     await assertTitle('p', 'A very deep woo-ters!');
     await history('a', true);
     await assertTitle('h2', 'A very deep woo-ters!');
+    await caret('a', 0, 2);
+    await caret('b', 0, 5);
+    assert.ok(await page.evaluate(() => window.fixture.core.toggleQuote(window.rooms.a.editor)));
+    const quote = async (expected, wrapped) => {
+      await sync(['A very deep woo-ters!', expected, '']);
+      for (const id of ['a', 'b']) {
+        const passages = page.locator('#' + id + ' blockquote p');
+        assert.equal(await passages.count(), wrapped ? 1 : 0);
+        if (wrapped) assert.equal(await passages.textContent(), expected);
+      }
+    };
+    await quote('fooll', true);
+    await page.keyboard.type('!');
+    await quote('fooll!', true);
+    await history('a');
+    await quote('fooll!', false);
+    await history('a', true);
+    await quote('fooll!', true);
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
+      'passed quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();
