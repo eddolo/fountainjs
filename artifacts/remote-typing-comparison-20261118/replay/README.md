@@ -187,6 +187,42 @@ node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs 
 
 Use `firefox` or `webkit` for the corresponding native smoke test.
 
+### Matched mounted opening on `58945482`
+
+Chromium 151.0.7922.34 replayed the archived `6a943a22` V1 rooms and
+24 character updates at the first and last paragraphs. FountainJS
+`58945482255c702a55af67a87a448ac6601cc48c` and Tiptap 2.27.3 used Yjs
+13.6.32. All 40 receivers matched the expected document and state vector.
+The 16 mounted receivers also matched the edited paragraph in the DOM
+after every character.
+
+| First engine | Receiver | Apply snapshot | Create and mount | Total opening | Remote character |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fountain | Fountain | 151.00 ms | 104.50 ms | 256.25 ms | 2.95 ms |
+| Fountain | Tiptap | 25.85 ms | 43.95 ms | 67.90 ms | 1.10 ms |
+| Tiptap | Fountain | 161.70 ms | 115.90 ms | 277.35 ms | 2.60 ms |
+| Tiptap | Tiptap | 22.05 ms | 36.20 ms | 58.25 ms | 1.10 ms |
+
+Each opening column is a separate median over four fresh mounted receivers.
+The remote character timing excludes three warm-ups per receiver. The timer
+covers synchronous work with input bytes in memory. It excludes transport,
+checkpoint verification and paint. Applying the snapshot accounted for the
+largest gap in both orders. Each Fountain room contained 90,010 Yjs items
+and each Tiptap room contained 15,000. Different machine load between
+revisions limits conclusions about changes since the previous run.
+
+[Paired results and fingerprints](opening-58945482.json) and
+[raw browser reports](opening-58945482.zip) reuse the
+[archived inputs](opening-6a943a22.zip). Check both run orders against the
+earlier workload and verify each room independently from this directory.
+
+```sh
+python -m zipfile -e opening-58945482.zip saved-5894
+python -m zipfile -e opening-6a943a22.zip saved-6a94
+node paired-opening.mjs saved-5894/fountain/report.json saved-5894/tiptap/report.json opening-6a943a22.json
+node verify-opening-inputs.mjs opening-58945482.json saved-6a94/captures
+```
+
 ### Matched mounted opening on `6a943a22`
 
 This run used Chromium 151.0.7922.34, FountainJS
