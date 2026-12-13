@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../core';
 import {
   applySelectionSanitization,
@@ -88,6 +88,10 @@ export function FountainIntegrityInspector({
   const state = useFountainState(editor);
   const [choices, setChoices] = useState<CleanupChoices>(INITIAL_CHOICES);
   const [preview, setPreview] = useState<SelectionSanitizationPreview | null>(null);
+  const review = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (preview) review.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [preview]);
   const [message, setMessage] = useState('');
   const report = useMemo(() => editor && state ? inspectSelectionIntegrity(editor) : null, [editor, state]);
   const display = editor ? getIntegrityDisplayState(editor) : undefined;
@@ -163,7 +167,7 @@ export function FountainIntegrityInspector({
           <button type="button" onClick={buildPreview}>Preview cleanup</button>
         </fieldset>
 
-        {preview && <section className="fountain-integrity__preview" aria-label="Cleanup preview">
+        {preview && <section ref={review} className="fountain-integrity__preview" aria-label="Cleanup preview">
           <PreviewText label="Before" report={preview.before} />
           <PreviewText label="After" report={preview.after} />
           <button type="button" disabled={!preview.changed} onClick={applyPreview}>Apply reviewed cleanup</button>

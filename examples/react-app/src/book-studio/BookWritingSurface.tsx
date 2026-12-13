@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { createPortal } from 'react-dom';
+import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { ChapterLink } from './ChapterLink';
 import type { Book } from './project';
 import { ParagraphSpacing } from './ParagraphSpacing';
@@ -35,6 +37,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
+  const [inspecting, setInspecting] = useState(false);
   const [imageError, setImageError] = useState<string>();
   useEffect(() => {
     const dom = composer.current?.view?.dom;
@@ -180,6 +183,8 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
         extraActions: <>
           <ChapterLink editor={editor} book={book} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
+          <FountainToolbarButton actionId="inspect-text" label="Inspect text" aria-haspopup="dialog"
+            title="Inspect Unicode, reveal invisible characters or review cleanup" onAction={() => setInspecting(true)} />
           <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
             title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />
           <FountainToolbarGroup label="Footnotes">
@@ -188,6 +193,20 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
         </>,
       }}
     />
+    {inspecting && createPortal(<dialog className="book-integrity" aria-label="Inspect manuscript text"
+      ref={node => { if (node && !node.open) node.showModal(); }}
+      onClose={() => {
+        setInspecting(false);
+        // Let the browser finish restoring native dialog focus before
+        // returning the selection to the same mounted manuscript.
+        const view = composer.current?.view;
+        requestAnimationFrame(() => {
+          if (view && view === composer.current?.view) focusEditor();
+        });
+      }}>
+      <FountainIntegrityInspector editor={editor} />
+      <form method="dialog"><button className="primary" type="submit">Back to writing</button></form>
+    </dialog>, document.body)}
     {imageError && <div className="book-image-error notice">
       <span role="alert">{imageError}</span>
       <button type="button" onClick={() => { setImageError(undefined); focusEditor(); }}>Dismiss</button>

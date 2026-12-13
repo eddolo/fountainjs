@@ -6,6 +6,10 @@ Choose **Quick guide** in the top bar to jump to book details, the Library, page
 
 In **Write**, the count beside the section label shows words in the current section and the whole book. It updates after a short typing pause. It includes body text from chapters and front matter, including headings in the body. Separate section titles, book details and generated contents are excluded. Formatting part of a word keeps it together. Word boundaries use the section or book language where the browser supports it, so totals can vary between browsers and publishing tools.
 
+To check imported text, select a phrase within one continuous run of text in **Write** and choose **Inspect text**. If the phrase spans a formatting change, select one side at a time. **Show invisibles** marks spaces, line breaks and hidden characters in the current section. **Back to writing** or **Escape** returns to the manuscript. The markers do not become part of your book.
+
+To remove a character, choose the relevant cleanup category and select **Preview cleanup**. Review both versions, expanding **Unicode code points** if they look alike. **Apply reviewed cleanup** changes only the selected text. **Undo** restores it. Joining characters and direction controls may be intentional in multilingual writing, so leave them in place when unsure. [How text inspection works](TEXT_INTEGRITY.md#preview-first-selection-cleanup)
+
 In **Write**, choose **Last edit** to return to the last text edit in this draft. A fresh browser tab opens that chapter without taking keyboard focus. Reloading a tab keeps the chapter you were viewing. The position is saved locally with the manuscript and stays out of project files and exports. Removing or replacing the chapter clears its saved position.
 
 1. Enter the book title, author and language under **Book details**. These supply the title page and EPUB metadata.

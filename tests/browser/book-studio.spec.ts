@@ -7725,3 +7725,50 @@ test('navigates the quick guide on desktop and mobile without changing the draft
   await expect(check).toBeInViewport();
   await expect(writer).toHaveText('Arrival at the lighthouse.');
 });
+
+test('inspects imported hidden characters and undoes reviewed manuscript cleanup', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const raw = 'Part\u200bOne', original = 'Read ' + raw + ' today.';
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Opening.txt', mimeType: 'text/plain', buffer: Buffer.from(original),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toHaveText(original);
+  await selectRun(editor, 'Read ', raw, ' today.');
+  const inspect = page.getByRole('button', { name: 'Inspect text', exact: true });
+  await inspect.click();
+  const dialog = page.getByRole('dialog', { name: 'Inspect manuscript text' });
+  await expect(dialog).toContainText('ZERO WIDTH SPACE');
+  await dialog.getByRole('button', { name: 'Show invisibles' }).click();
+  await dialog.getByLabel('Remove zero-width characters and BOM').check();
+  await dialog.getByRole('button', { name: 'Preview cleanup' }).click();
+  const preview = dialog.getByRole('region', { name: 'Cleanup preview' });
+  await expect(preview.locator(':scope > div > pre')).toHaveText(['Part⟦U+200B ZWSP⟧One', 'PartOne']);
+  const apply = dialog.getByRole('button', { name: 'Apply reviewed cleanup' });
+  await expect(apply).toBeInViewport({ ratio: 0.99 });
+  await dialog.screenshot({ path: info.outputPath('review.png') });
+  if (info.project.name === 'chromium') {
+    await page.setViewportSize({ width: 375, height: 740 });
+    await expect(dialog).toBeInViewport({ ratio: 0.99 });
+    await expect(apply).toBeInViewport({ ratio: 0.99 });
+    await dialog.screenshot({ path: info.outputPath('narrow.png') });
+  }
+  await dialog.getByRole('button', { name: 'Apply reviewed cleanup' }).click();
+  await expect(dialog).toContainText('Reviewed cleanup applied.');
+  await dialog.getByRole('button', { name: 'Back to writing' }).click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText('Read PartOne today.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor).toHaveText(original);
+  await expect(editor.locator('[data-fountain-invisible="zero-width-space"]')).toHaveCount(1);
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const saved = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(saved.sections[0].body.content[0].content).toEqual([{ type: 'text', text: original }]);
+  await inspect.click();
+  await dialog.getByRole('button', { name: 'Hide invisibles' }).click();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(editor).toHaveText('Read PartOne today.');
+});

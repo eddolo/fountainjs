@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks } from './chapter-links';
@@ -13,7 +14,7 @@ import {
   downloadFile,
   downloadProject,
   downloadOriginalEPUB,
-  bookKit,
+  bookExtensions,
   filename,
   hasEmptyStarter,
   inReadingOrder,
@@ -48,6 +49,9 @@ import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './B
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
+// Literal input must run after core and before manuscript shortcuts.
+const [core, ...otherExtensions] = bookExtensions;
+const writingKit = composeExtensions([core, InvisibleCharacterExtension, ...otherExtensions]);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
@@ -814,8 +818,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     let selected = editors.current.get(active.id);
     if (!selected) {
       selected = createEditor({
-        schema: bookKit.schema,
-        plugins: bookKit.plugins,
+        schema: writingKit.schema,
+        plugins: writingKit.plugins,
         content: active.body,
         state: pendingHistory.current.get(active.body),
       });
@@ -869,7 +873,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         staged.set(next.body, original);
       } else {
         const state = editors.current.get(prior.id)?.state ?? pendingHistory.current.get(prior.body)
-          ?? EditorState.create({ schema, plugins: bookKit.plugins, doc: schema.nodeFromJSON(prior.body) });
+          ?? EditorState.create({ schema, plugins: writingKit.plugins, doc: schema.nodeFromJSON(prior.body) });
         const transaction = state.createTransaction().replaceDocument(state.schema.nodeFromJSON(next.body));
         originals.set(prior.id, state);
         staged.set(next.body, state.apply(transaction));
