@@ -323,7 +323,8 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
       }
       validateRetainedDocument(context.editor.state.doc, context.editor.state.schema); this.structured?.validate(context.editor.state.doc);
       if (this.context !== context) return;
-      this.options.document.transact(() => {
+      let seed: (() => Node | undefined) | undefined;
+      this.options.document.transact(transaction => {
         this.store ??= new RetainedDocumentStore(this.options.document, this.room, context.editor.state.schema, this.allocateIdentity, this.origin);
         if (this.store.schema !== context.editor.state.schema) throw new Error('Retained adapter belongs to another editor schema.');
         if (fresh) {
@@ -337,11 +338,12 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
           const roomId = `r-${this.roomSeed}`;
           gate.setAttribute('format', FORMAT); gate.setAttribute('room', roomId);
           this.fragment.insert(0, [gate]); this.roomId = roomId;
+          if (!this.structured) seed = this.store.guardSeed(transaction);
         }
       }, this.origin);
       // Host observers can cancel or restart the join during setup.
       if (this.context !== context) return;
-      const value = this.canonical(undefined, false, fresh ? undefined : context);
+      const value = seed?.() ?? this.canonical(undefined, false, fresh ? undefined : context);
       if (this.context !== context) return;
       const selection = restoreSelection(this.store!, value, this.localSelection);
       if (this.context !== context) return;

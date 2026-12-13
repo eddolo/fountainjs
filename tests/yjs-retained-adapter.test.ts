@@ -1154,6 +1154,44 @@ function standalone(document: Y.Doc, text: string, provider?: YjsProvider) {
   return { adapter, editor };
 }
 
+it('uses one complete initial projection and keeps the first edit and undo indexed', () => {
+  const document = new Y.Doc();
+  const read = vi.spyOn(RetainedDocumentStore.prototype, 'read');
+  const { editor } = standalone(document, 'Hello');
+  try {
+    expect(getCollaborationState(editor)?.status).toBe('connected');
+    expect(read).toHaveBeenCalledTimes(1);
+    editor.dispatch(editor.createTransaction().insertText([0, 0], 5, '!'));
+    expect(editor.getText()).toBe('Hello!');
+    expect(undoCollaboration(editor)).toBe(true);
+    expect(editor.getText()).toBe('Hello');
+    expect(redoCollaboration(editor)).toBe(true);
+    expect(editor.getText()).toBe('Hello!');
+  } finally { read.mockRestore(); editor.destroy(); document.destroy(); }
+});
+
+for (const phase of ['beforeObserverCalls', 'afterTransaction', 'afterAllTransactions'] as const)
+  it('reprojects a fresh room when a host writes during ' + phase, () => {
+    const document = new Y.Doc();
+    const metadata = document.getMap('fountain:document');
+    const root = document.getMap('fountain-nodes:root');
+    const observe = () => {
+      if (metadata.get('seeded') !== true) return;
+      document.off(phase, observe);
+      root.set('attr:' + retainedNameKey('observer'), 'true');
+    };
+    document.on(phase, observe);
+    const { editor } = standalone(document, 'Hello');
+    try {
+      expect(getCollaborationState(editor)?.status).toBe('connected');
+      expect(editor.state.doc.attrs.observer).toBe(true);
+      editor.dispatch(editor.createTransaction().insertText([0, 0], 5, '!'));
+      expect(undoCollaboration(editor)).toBe(true);
+      expect(editor.state.doc.attrs.observer).toBe(true);
+      expect(editor.getText()).toBe('Hello');
+    } finally { editor.destroy(); document.destroy(); }
+  });
+
 it('retires an old provider and shared document when replacing the adapter on the same editor', () => {
   const firstDoc = new Y.Doc(), secondDoc = new Y.Doc(), firstListeners = new Set<(value: string | { status?: string }) => void>();
   standalone(firstDoc, 'First').editor.destroy();

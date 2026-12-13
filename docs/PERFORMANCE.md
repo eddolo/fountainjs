@@ -312,6 +312,25 @@ build. Every sample checked all paragraphs, stock V1 byte equality and a
 first edit. The first pair also checked peer convergence and author undo.
 These are local verified joins, separate from the raw update comparison below.
 
+## Creating a fresh shared document
+
+In a fresh 5,000-paragraph room, the retained adapter can reuse the model and
+editing indexes verified while seeding. Structured overlays, changed factory
+rules, observable writes during setup and unsupported projections still take
+the full read path. The wire representation is unchanged.
+
+In Chromium 151.0.7922.34, median creation through DOM mount fell from
+193.45 to 169.25 ms (12.5%). All ten measured pairs improved after two
+warmups. The timer starts with an empty Y.Doc and prepared paragraph JSON,
+includes editor creation and seeding, and ends before layout or paint.
+This does not measure a peer opening an existing room.
+
+Run `node scripts/compare-yjs-seed.mjs 24c98be1`. The harness substitutes
+the baseline retained adapter and document store into the same source tree,
+alternates fresh browser pages, fixes the writer identity and checks all
+paragraphs, identical encoded room and DOM hashes, and editing the last
+paragraph. [Samples and bundle hashes](yjs-fresh-room-reuse.json).
+
 ## Opening a shared document
 
 ### Trusted V1 and stock loading on the same build

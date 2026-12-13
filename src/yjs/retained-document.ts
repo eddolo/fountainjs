@@ -507,10 +507,43 @@ export class RetainedDocumentStore {
       this.text.seed(texts);
       this.metadata.set('seeded', true);
     }, this.origin);
+    // Validators may write inside the outer transaction before its observers run.
+    const pending = this.document._transaction;
+    const stamp = pending && this.text.writeVersion(pending);
     const projected = this.read();
     if (!sameSeed(projected, source)) throw new Error('Retained seed changed source content.');
     if (this.textProjection && projected.eq(source)) this.textProjection.model = source;
+    if (pending && this.text.writeVersion(pending) !== stamp) this.frameCurrent = false;
     this.model = source; return projected;
+  }
+
+  /** Called as the last operation of a fresh adapter transaction. The seed
+   * already built the editing indexes and verified the projected document.
+   * Reuse it only after cleanup, with no other writes or live rule changes. */
+  guardSeed(transaction: Y.Transaction): (() => Node | undefined) | undefined {
+    const proof = this.textProjection;
+    if (!proof || proof.model !== this.model || !this.frameCurrent || !this.soleCleanup(transaction)) return;
+    const stamp = this.text.writeVersion(transaction);
+    this.frameCurrent = false;
+    this.frameGuard = completed => completed === transaction && this.soleCleanup(completed)
+      && this.text.writeVersion(completed) === stamp;
+    return () => {
+      if (!this.frameCurrent || this.textProjection !== proof || this.model !== proof.model ||
+          !this.sameFactories(proof.factories, proof.model.type)) return;
+      const spec = proof.model.type.spec;
+      if (spec.validate && !spec.validate(proof.model)) throw new Error('Invalid retained root.');
+      this.schema.validate(proof.model);
+      if (this.frameCurrent && this.textProjection === proof && this.model === proof.model) return proof.model;
+    };
+  }
+
+  private sameFactories(factories: ReadonlyMap<NodeType, StaticAttributes>, root: NodeType): boolean {
+    for (const [type, attrs] of factories) {
+      const current = staticFactory(this.schema, type, type === root);
+      if (!current || current.length !== attrs.length
+        || current.some(([key, rule], index) => key !== attrs[index][0] || rule !== attrs[index][1])) return false;
+    }
+    return true;
   }
 
   private projectionNode(type: NodeType, attrs: Attributes, content: readonly Node[], text: string | undefined, marks: readonly Mark[], used: Set<Node>, previous?: Node): Node {
@@ -645,11 +678,7 @@ export class RetainedDocumentStore {
     if (!next || binding.from || binding.modelFrom) return;
     // Recheck the live factory rules. Mutable host defaults, accessors and
     // extension validators continue through the complete normalizer.
-    for (const [type, attrs] of proof.factories) {
-      const current = staticFactory(this.schema, type, type === model.type);
-      if (!current || current.length !== attrs.length
-        || current.some(([key, rule], index) => key !== attrs[index][0] || rule !== attrs[index][1])) return;
-    }
+    if (!this.sameFactories(proof.factories, model.type)) return;
     const leaf = getNodeAtPath(model, path);
     if (leaf.nodeSize !== binding.length || leaf.text !== plainPartition(frame.partitions.get(partition.id)!, binding.leaf)) return;
     const rootType = model.type;
