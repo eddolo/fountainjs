@@ -470,6 +470,24 @@ export class RetainedNodeStore {
   }
 
   private projectRecord(nodeId: string, record: Y.Map<unknown>, fields: ProjectionFields, content: RetainedNodeProjection[]): RetainedNodeProjection {
+    // visit already verified the live children array for non-root records.
+    // The physical key count includes tombstones, so these live keys must
+    // exhaust the map before we can skip enumerating arbitrary metadata.
+    if (nodeId !== ROOT && record._map.size <= 3) {
+      const kind = record.get('type');
+      if (kind === 'paragraph') {
+        if (record._map.size === 2) return { id: nodeId, type: kind, content };
+        const last = fields.last;
+        if (last && record.get(last.key) === last.encoded) {
+          const attrs = Object.create(null) as Attributes;
+          attrs[last.name] = last.value;
+          return { id: nodeId, type: kind, attrs, content };
+        }
+      } else if (kind === 'text') {
+        const value = record.get('textLayout');
+        if (value !== undefined) return { id: nodeId, type: kind, textLayout: this.layout(kind, value), content };
+      }
+    }
     if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
     let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
     let attributeNames: string[] | undefined;

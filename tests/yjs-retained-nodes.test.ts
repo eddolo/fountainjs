@@ -74,6 +74,37 @@ it('validates the only live child after a tombstone and rechecks a corrected ref
   } finally { doc.destroy(); }
 });
 
+it('checks repeated paragraph metadata and text layouts on every projection', () => {
+  const doc = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(doc, 'plain', factory('local'));
+    const layout = { field: 'leaf', empty: false };
+    store.seed([
+      { ...seedNode('one'), attrs: { align: 'left' } },
+      { ...seedNode('two', [{ id: 'leaf', type: 'text', textLayout: layout, content: [] }]), attrs: { align: 'left' } },
+      { ...seedNode('three'), attrs: { align: 'right' } },
+      seedNode('four'),
+    ]);
+    const expected = store.project();
+    const [one, two, three, four] = expected.root.content;
+    expect(two.attrs).toEqual({ align: 'left' });
+    expect(two.attrs).not.toBe(one.attrs);
+    expect(three.attrs).toEqual({ align: 'right' });
+    expect(four.attrs).toBeUndefined();
+    expect(two.content[0].textLayout).toEqual(layout);
+    const records = doc.getMap<Y.Map<unknown>>('plain:nodes');
+    const leaf = records.get('leaf')!;
+    leaf.set('textLayout', { ...layout, empty: 0 });
+    expect(() => store.project()).toThrow('Invalid retained text layout');
+    leaf.set('textLayout', layout);
+    const bare = records.get('four')!;
+    bare.set('unexpected', 'left');
+    expect(() => store.project()).toThrow('Unknown retained node metadata');
+    bare.delete('unexpected');
+    expect(store.project()).toEqual(expected);
+  } finally { doc.destroy(); }
+});
+
 it('seeds nested identities, opaque metadata and text layouts that reopen and remain editable by a peer', () => {
   const document = new Y.Doc(), remote = new Y.Doc(), origin = {};
   const store = new RetainedNodeStore(document, 'seed', factory('local'), origin);

@@ -838,3 +838,22 @@ The receiving editor has focus before the move and through delivery.
 The regression also verifies that an explicit switch back to the moving
 editor places the next typed character at its requested selection.
 The isolated adapter checks also cover a direct swap with concurrent typing.
+
+### Reading repeated paragraph and text metadata
+
+The retained reader can account for every physical key on simple records
+using the already checked children array, the node type and either the
+last validated scalar attribute or a freshly validated text layout.
+Other shapes still use the general reader. This changes no writer,
+alignment default, room format or migration policy.
+
+In Chromium 151, two isolated runs on a decoded 5,000-paragraph room gave
+median tree projection times of 6.25 → 4.65 ms and 4.65 → 3.75 ms
+(30 alternating pairs after six warmups each, identical projected JSON).
+The [fresh-page comparison](../artifacts/remote-typing-comparison-20261118/replay/record-reader.json)
+used the same 3,618,345-byte V1 snapshot for both builds. Median editor
+creation after decoding was 84.95 → 75.10 ms. The unchanged Yjs update
+stage itself varied from 229.0 to 217.2 ms between groups, so the total
+difference cannot be attributed to the reader. Each sample verified every
+paragraph and mounted a view to edit the last one outside the timed region.
+This is not a new matched Tiptap result.
