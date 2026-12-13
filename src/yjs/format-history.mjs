@@ -27,15 +27,32 @@ export function trackFormatHistory(Y, manager) {
   manager.on('stack-item-updated', remember);
 
   return () => {
-    const entry = manager.undoStack.at(-1);
-    const saved = history.get(entry);
-    if (!saved) return;
-    const { stream, fields } = saved;
     const store = manager.doc.store;
+    let budget = 8192;
+    // A single Yjs undo can pop several entries. Look through insertions
+    // that are entirely gone, stopping before any potentially live edit.
+    let index = manager.undoStack.length - 1;
+    for (; index >= 0; index--) {
+      const candidate = manager.undoStack[index];
+      if (history.has(candidate)) break;
+      if (--budget < 0 || candidate.deletions.clients.size) return;
+      for (const [client, ranges] of candidate.insertions.clients) {
+        for (const { clock, len } of ranges) {
+          for (let n = clock; n < clock + len;) {
+            if (--budget < 0) return;
+            const item = Y.getItem(store, Y.createID(client, n));
+            if (!item.deleted || item.redone) return;
+            n = item.id.clock + item.length;
+          }
+        }
+      }
+    }
+    if (index < 0) return;
+    const entry = manager.undoStack[index];
+    const { stream, fields } = history.get(entry);
     if (!fields.some(({ id }) => Y.getItem(store, id).deleted)) return;
     const originals = new Map(fields.map(field => [field.id.client + ':' + field.id.clock, field]));
     const found = new Map();
-    let budget = 8192;
     for (let item = stream._start; item; item = item.right) {
       if (--budget < 0) return;
       if (item.deleted || !(item.content instanceof Y.ContentFormat)) continue;

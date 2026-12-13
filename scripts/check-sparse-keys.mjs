@@ -320,6 +320,19 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await history('b');
         await phrase('', marked);
         if (marked) {
+          if (formatter === 'b') {
+            // A deleted typing entry and the restored bold now share one Undo.
+            await page.evaluate(() => {
+              const { editor } = window.rooms.b;
+              editor.dispatch(editor.createTransaction().insertText([2, 1, 1], 2, '?'));
+            });
+            await phrase('?', true);
+            await page.evaluate(() => {
+              const { editor } = window.rooms.a;
+              editor.dispatch(editor.createTransaction().replaceText([2, 1, 1], 2, 3, ''));
+            });
+            await phrase('', true);
+          }
           await history(formatter);
           await phrase('', false);
         }

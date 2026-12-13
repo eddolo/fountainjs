@@ -431,7 +431,9 @@ semantic boundary or configure the delay when creating the adapter.
 If a collaborator replaces a phrase and later undoes that replacement,
 the retained adapter can recover an earlier formatting action such as
 bolding the first half of the phrase. It checks the original formatting
-markers before undoing the change. Pasting a fresh copy with identical text
+markers before undoing the change. If a peer has already deleted your
+subsequent typing, Undo can reach the restored formatting in the same
+keystroke without reverting an older edit. Pasting a fresh copy with identical text
 does not transfer authorship. When the history entry mixes edits or the
 markers cannot be traced, Yjs may skip deleted changes and undo the next
 available action. See [recovery limits and browser checks](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#undoing-formatting-after-another-author-restores-the-phrase).

@@ -1710,7 +1710,8 @@ same selection. Structural selections keep the existing mapping path.
 Run `node scripts/check-sparse-keys.mjs dist --direction --peer-format`
 and repeat with `--sparse`. Writer B bolds the prefix. Writer A replaces
 the entire phrase, then undoes, redoes and undoes the paste. B undoes
-their punctuation and then the original bold. Both adapters passed in
+their punctuation and types a question mark. After A removes it, B's next
+Undo must remove the original bold. Both adapters passed in
 Chromium 151, Firefox 153 and WebKit 26.5. Previously the bold remained
 and Undo could skip to an earlier insertion. The retained adapter's Node
 tests also check both delivery orders, redo, a preceding insertion and
@@ -1725,7 +1726,11 @@ The history entry then targets only those formatting items. No extra
 shared data is written.
 
 This recovery covers an isolated addition of up to 64 formatting markers
-with no deletions. The search is bounded to 8,192 item and origin visits.
+with no deletions. Yjs can pop multiple history entries in one Undo.
+The lookup can pass newer insertion-only entries when every inserted
+record has been deleted and none has a local redo link. A live record or
+an entry with deletions stops this lookahead. The entire search shares
+a budget of 8,192 history entry, item and origin visits.
 Mixed history entries, missing or ambiguous ancestry and larger searches
 keep native Yjs history behavior, which can still skip deleted operations.
 Text equality and screen position alone never transfer undo ownership.

@@ -844,7 +844,7 @@ it('retains a gap inside a copied quote owner while a peer appends a block', () 
   } finally { pair.destroy(); }
 });
 
-it.each([false, true])('undoes restored formatting before an earlier edit (reverse %s)', reverse => {
+it.each([[false, false], [true, false], [false, true], [true, true]])('undoes restored formatting before an earlier edit (reverse %s, deleted typing %s)', (reverse, deletedTyping) => {
   const pair = peers({ type: 'doc', content: ['ABCD', 'Prior'].map(text => ({
     type: 'paragraph', content: [{ type: 'text', text }],
   })) }, [CoreExtension], {}, reverse ? [101, 202] : [202, 101]);
@@ -873,6 +873,12 @@ it.each([false, true])('undoes restored formatting before an earlier edit (rever
     sync('NEW', false);
     expect(undoCollaboration(left)).toBe(true);
     sync('ABCD', true);
+    if (deletedTyping) {
+      right.dispatch(right.createTransaction().insertText([1, 0], 6, '?'));
+      sync('ABCD', true, 'Prior!?');
+      left.dispatch(left.createTransaction().replaceText([1, 0], 6, 7, ''));
+      sync('ABCD', true);
+    }
     expect(undoCollaboration(right)).toBe(true);
     sync('ABCD', false);
     expect(redoCollaboration(right)).toBe(true);
