@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { Schema, StarterKit } from 'fountainjs-editor';
+import { Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
@@ -4516,6 +4516,77 @@ test('reopens edited Writer files with the correct running numbers and chapter c
     await expect(sheets.last()).toContainText('Check the tide before leaving.');
     await sheets.last().screenshot({ path: info.outputPath(sample + '.png') });
   }
+});
+
+test('maps repeated subheadings across contents sheets to distinct numbered PDF pages', async ({ page, context, browserName }, info) => {
+  await page.goto('book-studio.html');
+  const count = 24;
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'stations', title: 'River survey', author: 'Field team',
+    language: 'en', description: '', printSize: 'a5',
+    pageNumbering: { format: 'roman-front', position: 'center', firstPage: false },
+    sections: [{ id: 'log', title: 'Station log', kind: 'chapter', listHeadings: true,
+      body: { type: 'doc', content: Array.from({ length: count }, (_, i): NodeJSON[] => [
+        ...(i ? [{ type: 'page_break' }] : []),
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Water level' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Station ' + (i + 1) + ' recorded a rise of ' + (i + 3) + ' cm.' }] },
+      ]).flat() },
+    }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const rows = sheets.locator('.book-contents-entry');
+  await expect(rows).toHaveCount(count + 1);
+  const front = await sheets.count() - count;
+  expect(front).toBeGreaterThanOrEqual(3);
+  const labels = ['1', ...Array.from({ length: count }, (_, i) => String(i + 1))];
+  expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-contents-page')))).toEqual(labels);
+  // Click the page-number column at the far end, outside the label.
+  await rows.last().scrollIntoViewIfNeeded();
+  const bounds = await rows.last().boundingBox();
+  await page.mouse.click(bounds!.x + bounds!.width - 5, bounds!.y + bounds!.height / 2);
+  await expect(sheets.last()).toBeInViewport();
+  await expect(sheets.last()).toContainText('Station 24 recorded');
+  if (browserName !== 'chromium') return;
+  const output = await context.newPage();
+  try {
+    await output.setContent(await frame.locator('html').evaluate(root => {
+      const copy = root.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await output.pdf({ preferCSSPageSize: true, path: info.outputPath('stations.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      expect(pdf.numPages).toBe(front + count);
+      const destinations: number[] = [];
+      for (let i = 2; i <= front; i++) {
+        const sheet = await pdf.getPage(i);
+        const links = (await sheet.getAnnotations()).filter(link => link.subtype === 'Link')
+          .sort((a, b) => b.rect[3] - a.rect[3]);
+        for (const link of links) {
+          const dest = typeof link.dest === 'string' ? await pdf.getDestination(link.dest) : link.dest;
+          // A5 with 22 mm margins. The link extends to the page number.
+          expect(link.rect[2]).toBeGreaterThan(sheet.view[2] - 65);
+          destinations.push(await pdf.getPageIndex(dest![0]) + 1);
+        }
+      }
+      expect(destinations).toEqual(labels.map(label => front + Number(label)));
+      for (let i = 1; i <= count; i++) {
+        const sheet = await pdf.getPage(front + i);
+        const items = (await sheet.getTextContent()).items;
+        const text = items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+        expect(text).toContain('Station ' + i + ' recorded');
+      }
+    } finally { await task.destroy(); }
+  } finally { await output.close(); }
 });
 
 test('restarts print numbering after Roman front matter and keeps contents linked to physical sheets', async ({ page, context, browserName }, info) => {

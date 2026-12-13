@@ -56,7 +56,16 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     :is(#book-page-measure, #book-page-output) .book-contents-entry {
       position: relative; padding-inline-end: 3.5em;
     }
+    /* One link covers the label and page number, including in the PDF.
+       Keep the same wrapping width in the measurement and printed copies. */
+    :is(#book-page-measure, #book-page-output) .book-contents-entry:has(> a:only-child) {
+      padding-inline-end: 0;
+    }
+    :is(#book-page-measure, #book-page-output) .book-contents-entry > a:only-child {
+      display: block; padding-inline-end: 3.5em;
+    }
     #book-page-output .book-contents-entry[data-contents-page]::after {
+      pointer-events: none;
       content: attr(data-contents-page); position: absolute; inset-inline-end: 0; inset-block-end: 0;
       font-variant-numeric: tabular-nums;
     }
