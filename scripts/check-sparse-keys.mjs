@@ -289,12 +289,40 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         }
       };
       await phrase('!', true);
+      await page.locator('#a bdi').click();
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a;
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range([2, 1, 0], 1, [2, 1, 1], 1)));
+        const clip = new DataTransfer();
+        clip.setData('text/html', '<em>אב</em>');
+        clip.setData('text/plain', 'אב');
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clip });
+        if (event.clipboardData?.getData('text/html') !== clip.getData('text/html'))
+          Object.defineProperty(event, 'clipboardData', { value: clip });
+        if (document.activeElement.dispatchEvent(event)) throw Error('Directional paste ignored');
+      });
+      const pastedPhrase = async () => {
+        await sync(['123', 'שלום', 'Next', 'See שאבם! now']);
+        for (const id of ['a', 'b']) {
+          const bdi = page.locator('#' + id + ' bdi[dir="rtl"]');
+          assert.equal(await bdi.textContent(), 'שאבם!');
+          assert.deepEqual(await bdi.locator('strong').allTextContents(), ['ש']);
+          assert.deepEqual(await bdi.locator('em').allTextContents(), ['אב']);
+        }
+      };
+      await pastedPhrase();
+      await history('a');
+      await phrase('!', true);
+      await history('a', true);
+      await pastedPhrase();
+      await history('a');
+      await phrase('!', true);
       await history('b');
       await phrase('!', false);
       await history('a');
       await phrase('', false);
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed shared direction, scope override, inline peer typing, formatting and undo');
+      console.log(engine.name(), browser.version(), 'passed shared direction, scope override, inline peer typing, formatting, rich paste, undo and redo');
       continue;
     }
     if (layoutCheck) {

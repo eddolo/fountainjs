@@ -604,6 +604,46 @@ export function sparseExperiment(core, Y) {
     }
     // Prepare the deletion without touching Yjs. Its replacement must be
     // validated first and both changes must share a single undo item.
+    function pasteInPhrase(deletion, paste, before, document, start, end) {
+      const [i, j, first] = start;
+      if (end.length !== 3 || end[0] !== i || end[1] !== j || paste.getRetainedSplit?.() ||
+          !paste.content.every(node => node.isText) || before.childCount !== document.childCount)
+        throw Error('Unsupported directional paste');
+      const old = before.child(i).child(j), next = document.child(i).child(j);
+      if (!directional(next) || !inline(next) || !old.copy(next.content).eq(next))
+        throw Error('Unsupported directional content');
+      const { text, key } = innerPoint(start);
+      if (text.toString() !== old.textContent) throw Error('Stale directional paste');
+      // Use the actual selection, even when the pasted string repeats nearby
+      // text. Preserve the Yjs identities of both unselected ends.
+      const offset = index => old.content.slice(0, index).reduce((n, leaf) => n + leaf.text.length, 0);
+      const from = offset(first) + deletion.from, to = offset(end[2]) + deletion.to;
+      const until = next.textContent.length - (text.length - to);
+      const slice = (phrase, left, right) => {
+        const result = [];
+        let pos = 0;
+        for (const leaf of phrase.content) {
+          const value = leaf.text.slice(Math.max(0, left - pos), Math.max(0, right - pos));
+          if (value) result.push(leaf.withText(value));
+          pos += leaf.text.length;
+        }
+        return result;
+      };
+      if (to < from || until < from ||
+          !old.copy(slice(old, 0, from)).eq(old.copy(slice(next, 0, from))) ||
+          !old.copy(slice(old, to, text.length)).eq(old.copy(slice(next, until, next.textContent.length))))
+        throw Error('Unexpected directional paste boundaries');
+      const inserted = slice(next, from, until);
+      doc.transact(() => {
+        if (to > from) text.delete(from, to - from);
+        let at = from;
+        for (const leaf of inserted) {
+          text.insert(at, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
+          at += leaf.text.length;
+        }
+        if (!text.length) rememberEmpty(key, next.child(0));
+      }, origin);
+    }
     function selectedPaste(deletion, paste, before, cleared) {
       const start = deletion.startPath ?? deletion.path, end = deletion.endPath ?? start;
       const boundary = paste.getRetainedSplit?.();
@@ -1697,6 +1737,13 @@ export function sparseExperiment(core, Y) {
             (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {
           const cleared = step.apply(oldRoot);
           const next = before.starts ? layout(cleared) : cleared;
+          const start = flatPath(before, step.startPath ?? step.path);
+          if (start.length === 3) {
+            const end = flatPath(before, step.endPath ?? step.path);
+            const target = flatPath(next, tail.path);
+            if (target.length !== 3 || target.some((n, i) => n !== start[i])) throw Error('Unexpected directional target');
+            return pasteInPhrase(step, tail, before, document, start, end);
+          }
           erase = selectedPaste(step, tail, before, next);
           before = next;
           step = tail;

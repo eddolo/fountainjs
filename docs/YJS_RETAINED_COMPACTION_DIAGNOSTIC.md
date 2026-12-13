@@ -1617,7 +1617,15 @@ direction changes, partial formatting, clearing and retyping the phrase,
 undo, redo and reopen inside a quote. The SQLite transfer fixture includes
 marked and unmarked runs in the same phrase.
 
-This experiment supports text children. Nested inline objects, splitting
-inside a phrase and pasting over a selection with endpoints inside it remain
-unsupported. The separate `--selection-paste` test covers ordinary paragraph
-selections. The new encoding requires matching experimental clients.
+The same browser journey now uses a transferred HTML clipboard event to
+replace a selection spanning bold and unmarked Hebrew with italic text.
+Both adapters preserved the unselected bold prefix, plain suffix, direction
+and surrounding prose through undo and redo in all three engines. The
+two-order Node check pastes marked text inside a quote while another peer
+types at the end of the phrase. The peer edit survives paste undo and redo.
+
+The private adapter supports rich text replacement within one directional
+phrase. Nested inline objects, splits inside a phrase and selections crossing
+the phrase boundary remain unsupported. The separate `--selection-paste`
+test covers ordinary paragraph selections. Matching experimental clients
+are required.

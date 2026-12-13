@@ -360,6 +360,21 @@ for (const reverse of [false, true]) {
     sync(['See  now', 'Tail']);
     left.dispatch(left.createTransaction().insertText(path, 0, 'שוב'));
     sync(['See שוב now', 'Tail']);
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range(path, 1, path, 2)));
+    const fragment = left.state.schema.nodeFromJSON({
+      type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'אב', marks: [{ type: 'strong' }] },
+      ] }],
+    });
+    assert.ok(left.runCommandBatch(() => core.insertDocument(left, fragment)));
+    right.dispatch(right.createTransaction().insertText(path, 3, '!'));
+    sync(['See שאבב! now', 'Tail']);
+    assert.equal(phrase().content[1].marks[0].type, 'strong');
+    undo(left);
+    sync(['See שוב! now', 'Tail']);
+    redo(left);
+    sync(['See שאבב! now', 'Tail']);
+    assert.equal(phrase().content[1].marks[0].type, 'strong');
   }, [{ type: 'blockquote', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'See ' },
     { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },
