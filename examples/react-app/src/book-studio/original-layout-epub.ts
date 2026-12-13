@@ -162,7 +162,15 @@ function editableFormat(mark: MarkJSON) {
 
 function replaceText(before: string, after: string, offset: number): RangeEdit {
   const { from, to, updatedTo } = textChange(before, after);
-  return { ...range(before, from, to, offset), insert: escapeText(after.slice(from, updatedTo)) };
+  const insert = escapeText(after.slice(from, updatedTo));
+  if (before && whiteText.test(before)) {
+    // Publisher indentation can become a separate unstyled run. Only patch
+    // it at its exact position in a fully matched paragraph. Keep adjacent
+    // spaces in separate text nodes so reimport does not collapse them.
+    const separate = (from > 0 && /^ /u.test(insert)) || (to < before.length && / $/u.test(insert));
+    return { lookup: before, paragraphOffset: offset, from, to, insert: separate ? `<span>${insert}</span>` : insert };
+  }
+  return { ...range(before, from, to, offset), insert };
 }
 
 function inlineFormatChange(before: NodeJSON, after: NodeJSON): InlineFormatChange | undefined {

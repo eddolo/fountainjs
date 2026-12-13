@@ -508,6 +508,21 @@ it('removes emphasis across adjacent equivalent wrappers while keeping an interv
     '<p><em>Check A </em>&#38; B<!-- leave with epigraph --> before <i>leaving.</i></p>'));
 });
 
+it('keeps a subtitle prefix typed before an indented styled run in publisher XHTML', async () => {
+  const passage = '<p>\n  <strong>Subtitle</strong>\n</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.some(run => run.text === 'Subtitle'))!;
+  expect(paragraph.content![0].text).toBe(' ');
+  paragraph.content![0].text = 'A & B  ';
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!)
+    .replace(passage, '<p><span>A &amp; B </span>\n  <strong>Subtitle</strong>\n</p>'));
+  const reopened = (await project(output)).sections[0].body.content!.find(node => node.content?.some(run => run.text === 'Subtitle'))!;
+  expect(reopened.content!.map(run => run.text).join('')).toBe('A & B  Subtitle ');
+  expect(reopened.content!.find(run => run.text === 'Subtitle')).toEqual(paragraph.content![1]);
+});
+
 it('matches formatted whitespace by its position between imported styled spans', async () => {
   const passage = '<p style="text-align:center">\n  <strong>Check the </strong>\n  <b>reading.</b><br/>\n  Save the result.\n</p>';
   const source = makeEPUB({ extraMarkup: passage });
