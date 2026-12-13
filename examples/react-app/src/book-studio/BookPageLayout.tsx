@@ -212,12 +212,16 @@ function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<ty
 // A split paragraph is cloned in full on every sheet. Use only the two
 // visible endpoints, since Range.toString() across clones includes hidden
 // text, running headers and page numbers.
-function visibleClipOffset(block: HTMLElement, node: Node, offset: number, start: boolean) {
+function manuscriptOffset(block: HTMLElement, node: Node, offset: number, start: boolean) {
   const clip = block.parentElement;
-  if (!clip?.classList.contains('fountain-page-preview__clip') || node.nodeType !== Node.TEXT_NODE) return;
+  const probe = block.ownerDocument.createRange();
+  probe.selectNodeContents(block);
+  probe.setEnd(node, offset);
+  const position = probe.toString().length;
+  if (!clip?.classList.contains('fountain-page-preview__clip')) return position;
+  if (node.nodeType !== Node.TEXT_NODE) return;
   const index = start ? offset : offset - 1;
   if (index < 0 || index >= (node as Text).length) return;
-  const probe = block.ownerDocument.createRange();
   probe.setStart(node, index);
   probe.setEnd(node, index + 1);
   const rect = probe.getClientRects()[0];
@@ -225,9 +229,7 @@ function visibleClipOffset(block: HTMLElement, node: Node, offset: number, start
   const bounds = clip.getBoundingClientRect();
   const center = (rect.top + rect.bottom) / 2;
   if (center < bounds.top || center >= bounds.bottom) return;
-  probe.selectNodeContents(block);
-  probe.setEnd(node, offset);
-  return probe.toString().length;
+  return position;
 }
 
 // The print renderer inserts empty chapter anchors before the first text run.
@@ -237,47 +239,51 @@ function manuscriptSelection(book: Book, block: HTMLElement, range: Range): Sele
   const body = book.sections.find(section => section.id === block.dataset.editSection)?.body;
   if (!body) return;
   const path = block.dataset.editBlock!.split('.').map(Number).slice(0, -1);
-  if (!block.contains(range.endContainer) && block.parentElement?.classList.contains('fountain-page-preview__clip')) {
-    const last = range.endContainer.parentElement?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
-    if (!last || last.dataset.editSection !== block.dataset.editSection || last.dataset.editBlock !== block.dataset.editBlock
+  const end = range.endContainer;
+  const last = block.contains(end) ? block : (end.nodeType === Node.ELEMENT_NODE ? end as Element : end.parentElement)
+    ?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
+  if (!last || last.dataset.editSection !== block.dataset.editSection) return;
+  const from = manuscriptOffset(block, range.startContainer, range.startOffset, true);
+  const to = manuscriptOffset(last, end, range.endOffset, false);
+  if (from === undefined || to === undefined) return;
+  if (last === block) return textOffsets(body, path, block, from, to);
+  if (path.length !== 1) return;
+  if (last.dataset.editBlock === block.dataset.editBlock) {
+    if (!block.parentElement?.classList.contains('fountain-page-preview__clip')
+      || !last.parentElement?.classList.contains('fountain-page-preview__clip')
       || last.dataset.fountainPageItem !== block.dataset.fountainPageItem || last.textContent !== block.textContent) return;
-    const from = visibleClipOffset(block, range.startContainer, range.startOffset, true);
-    const to = visibleClipOffset(last, range.endContainer, range.endOffset, false);
-    if (from === undefined || to === undefined || from >= to) return;
     return textOffsets(body, path, block, from, to);
   }
-  if (!block.contains(range.endContainer)) {
-    // Only join consecutive, complete prose blocks on the same sheet. Page
-    // clips can contain hidden copies of lines from neighbouring sheets.
-    if (path.length !== 1) return;
-    const end = range.endContainer;
-    const last = (end.nodeType === Node.ELEMENT_NODE ? end as Element : end.parentElement)
-      ?.closest<HTMLElement>('[data-edit-block]');
-    if (!last || last.parentElement !== block.parentElement) return;
-    let index = path[0];
-    for (let item: Element | null = block; ; item = item.nextElementSibling) {
-      const paragraph = body.content?.[index];
-      if (!item || item.getAttribute('data-edit-section') !== block.dataset.editSection
-        || item.getAttribute('data-edit-block') !== `${index}.0`
-        || paragraph?.type !== 'paragraph' || !paragraph.content?.length
-        || paragraph.content.some(child => child.type !== 'text')
-        || item.textContent !== paragraph.content.map(child => child.text).join('')) return;
-      if (item === last) break;
-      index++;
-    }
-    const head = range.cloneRange(), tail = range.cloneRange();
-    head.setEnd(block, block.childNodes.length);
-    tail.setStart(last, 0);
-    const firstPart = manuscriptSelection(book, block, head);
-    const lastPart = manuscriptSelection(book, last, tail);
-    if (!firstPart || !lastPart) return;
-    return Selection.range(firstPart.path, firstPart.from, lastPart.endPath, lastPart.to);
+  const index = consecutiveParagraphs(body, block, last, path[0]);
+  if (index === undefined) return;
+  const firstPart = textOffsets(body, path, block, from, block.textContent!.length);
+  const lastPart = textOffsets(body, [index], last, 0, to);
+  if (!firstPart || !lastPart) return;
+  return Selection.range(firstPart.path, firstPart.from, lastPart.endPath, lastPart.to);
+}
+
+// Follow body placements only. A page turn can repeat a clipped paragraph,
+// but every other placement must advance by exactly one source paragraph.
+// A missing source index can represent a manual break or omitted object.
+function consecutiveParagraphs(body: NodeJSON, first: HTMLElement, last: HTMLElement, index: number) {
+  let placement: Element | null | undefined = first.closest('.fountain-page-preview__clip') ?? first;
+  let previousClip: Element | undefined;
+  while (placement?.parentElement?.classList.contains('fountain-page-preview__content')) {
+    const clipped = placement.classList.contains('fountain-page-preview__clip');
+    const item = clipped ? placement.firstElementChild : placement;
+    if (!item || item.getAttribute('data-edit-section') !== first.dataset.editSection) return;
+    if (item !== first && !(clipped && previousClip
+      && previousClip.getAttribute('data-fountain-page-item') === item.getAttribute('data-fountain-page-item'))) index++;
+    const paragraph = body.content?.[index];
+    if (item.getAttribute('data-edit-block') !== `${index}.0`
+      || paragraph?.type !== 'paragraph' || !paragraph.content?.length
+      || paragraph.content.some(child => child.type !== 'text')
+      || item.textContent !== paragraph.content.map(child => child.text).join('')) return;
+    if (item === last) return index;
+    previousClip = clipped ? item : undefined;
+    placement = placement.nextElementSibling ?? placement.closest('[data-fountain-page]')?.nextElementSibling
+      ?.querySelector(':scope > .fountain-page-preview__body > .fountain-page-preview__content')?.firstElementChild;
   }
-  const prefix = range.cloneRange();
-  prefix.selectNodeContents(block);
-  prefix.setEnd(range.startContainer, range.startOffset);
-  const from = prefix.toString().length;
-  return textOffsets(body, path, block, from, from + range.toString().length);
 }
 
 function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: number, to: number) {
@@ -395,7 +401,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       ? selection && start && manuscriptSelection(book, block, selection.getRangeAt(0))
       : Selection.cursor(block.dataset.editBlock!.split('.').map(Number), 0);
     if (!target) {
-      setEditNotice('Select text within one paragraph, or consecutive body paragraphs on one page. Avoid breaks and embedded objects.');
+      setEditNotice('Select text within one paragraph, or consecutive body paragraphs in one section. Avoid manual breaks and embedded objects.');
       return;
     }
     setEditNotice('');

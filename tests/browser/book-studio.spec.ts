@@ -3883,6 +3883,53 @@ test('edits visible text across two sheets of the same paragraph without copying
   await expect(writer.locator('p').first()).toHaveText(source);
 });
 
+test('edits consecutive paragraphs across automatic page turns but keeps manual breaks intact', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await page.goto('book-studio.html');
+  const first = 'Opening ' + 'river reading '.repeat(160) + 'dusk.';
+  const last = 'Morning ' + 'harbour forecast '.repeat(135) + 'end.';
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'trip', title: 'Field notes', author: 'Team',
+    language: 'en', description: '', printSize: 'a5',
+    sections: [{ id: 'walk', kind: 'chapter', title: 'Walk', omitTitle: true, body: { type: 'doc', content: [
+      paragraph(first), paragraph('Overnight stop.'), paragraph(last), { type: 'page_break' }, paragraph('After the break.'),
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'trip.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const output = frame.locator('#book-page-output');
+  const edit = page.getByRole('button', { name: 'Edit selection', exact: true });
+  await expect(edit).toBeEnabled();
+  await expect(output.locator('[data-fountain-page] .fountain-page-preview__clip > p[data-edit-block="2.0"]').nth(1)).toBeAttached();
+  await output.evaluate(root => {
+    const start = root.querySelector('[data-fountain-page] [data-edit-block="0.0"] span')!.firstChild!;
+    const end = root.querySelector('[data-fountain-page] [data-edit-block="4.0"] span')!.firstChild!;
+    root.ownerDocument.getSelection()!.setBaseAndExtent(start, 8, end, 5);
+  });
+  await edit.click();
+  await expect(page.getByText(/Avoid manual breaks/)).toBeVisible();
+  await output.evaluate(root => {
+    const start = root.querySelector('[data-fountain-page] [data-edit-block="0.0"] span')!.firstChild!;
+    const end = Array.from(root.querySelectorAll('[data-fountain-page] [data-edit-block="2.0"] span')).at(-1)!.firstChild!;
+    root.ownerDocument.getSelection()!.setBaseAndExtent(end, end.textContent!.length - 4, start, 8);
+  });
+  await edit.click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString().replace(/[\r\n]+/g, '\n')))
+    .toBe(first.slice(8) + '\nOvernight stop.\n' + last.slice(0, -4));
+  await page.keyboard.insertText('to the ');
+  await expect(writer.locator('p')).toHaveText(['Opening to the end.', 'After the break.']);
+  await writer.screenshot({ path: info.outputPath('page-turn-edit.png') });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(writer.locator('p')).toHaveText([first, 'Overnight stop.', last, 'After the break.']);
+});
+
 test('targets the visible bookmark in an EPUB paragraph split across sheets', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'readings.epub', makeEPUB({
