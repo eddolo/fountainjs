@@ -991,6 +991,24 @@ it('lets an author release a publisher keep rule and keep a different passage in
   expect(find(reopened, 'Verse one.').attrs?.layout).toMatchObject({ keepLinesTogether: true });
 });
 
+it('replaces spacing on a Studio paragraph inserted into a publisher EPUB', async () => {
+  const book = await project(makeEPUB({ extraMarkup: '<p>First quote.</p><p>Second quote.</p>' }));
+  const blocks = [...book.sections[0].body.content!];
+  blocks.splice(blocks.findIndex(block => block.content?.[0]?.text === 'Second quote.'), 0, {
+    type: 'paragraph', attrs: { align: 'center', layout: { unit: 'pt', spacingBefore: 12, spacingAfter: 9 } },
+    content: [{ type: 'text', text: '—' }],
+  });
+  book.sections[0].body.content = blocks;
+  const reopened = await project(await exportOriginalLayoutEPUB(book));
+  const separator = reopened.sections[0].body.content!.find(block => block.content?.[0]?.text === '—')!;
+  separator.attrs = { ...separator.attrs, layout: { unit: 'pt', spacingBefore: 6, spacingAfter: 0 } };
+  const updated = await exportOriginalLayoutEPUB(reopened);
+  const html = strFromU8(unzipSync(updated)[firstChapter]!);
+  expect(html).toContain('margin-top:6pt!important;margin-block-start:6pt!important');
+  expect(html).toContain('margin-bottom:0pt!important;margin-block-end:0pt!important');
+  expect(html).not.toContain('padding-top:6pt');
+});
+
 it('replaces shared Studio margins when spacing and reading direction change together', async () => {
   const source = makeEPUB({ extraMarkup: '<p class="fjm0" style="line-height:1.15;margin-left:12pt;margin-right:18pt;margin-inline-start:18pt;margin-inline-end:12pt">Observation</p>' });
   const files = unzipSync(source);

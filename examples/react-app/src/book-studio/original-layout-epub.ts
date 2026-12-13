@@ -884,10 +884,17 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
   if (css.includes('padding-')) {
     let root: HTML.Element = node;
     while (root.parentNode && 'tagName' in root.parentNode) root = root.parentNode;
-    if (root.attrs.some(attr => attr.name === readerMarginMarker && attr.value === 'true')) {
-      css = css.replace(/padding-(top|bottom):([^;]+)/g, (_, edge, value) =>
-        'margin-' + edge + ':' + value + ';margin-block-' + (edge === 'top' ? 'start' : 'end') + ':' + value);
-    }
+    const studioRoot = root.attrs.some(attr => attr.name === readerMarginMarker && attr.value === 'true');
+    // Inserted Studio paragraphs carry their own logical margins even if
+    // the surrounding publisher document has no Studio stylesheet.
+    const inline = attrs?.['data-fountain-paragraph-layout']
+      ? node.attrs.find(attr => attr.name === 'style')?.value ?? '' : '';
+    css = css.replace(/padding-(top|bottom):([^;]+)/g, (rule, edge, value) => {
+      const logical = edge === 'top' ? 'margin-block-start' : 'margin-block-end';
+      if (!studioRoot && !inline.includes(logical + ':')) return rule;
+      const reset = inline.includes('padding-' + edge + ':') ? 'padding-' + edge + ':0!important;' : '';
+      return reset + 'margin-' + edge + ':' + value + ';' + logical + ':' + value;
+    });
   }
   let newAttributes = style ? '' : ` style="${css}"`;
   if (style) patches.push({ path, from: style.endOffset - 1, to: style.endOffset - 1, insert: ';' + css });
