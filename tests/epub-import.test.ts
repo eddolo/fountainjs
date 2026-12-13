@@ -6,6 +6,17 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('reads legacy EPUB credit attributes by namespace without treating a contributor as an author', async () => {
+    const { readCredits } = await import('../examples/react-app/src/book-studio/epub-credits');
+    const bytes = makeEPUB({ layout: '<dc:creator xmlns:p="http://www.idpf.org/2007/opf" p:role="aut" p:file-as="Lee, A.">A. Lee</dc:creator>' +
+      '<dc:contributor xmlns:p="http://www.idpf.org/2007/opf" p:role="ill">Pat</dc:contributor>' });
+    const credits = readCredits(bytes, []);
+    expect(credits.creators).toEqual([{ name: 'A. Lee', details: [
+      { property: 'role', value: 'aut', scheme: 'marc:relators' }, { property: 'file-as', value: 'Lee, A.' },
+    ] }]);
+    expect(credits.contributors).toEqual([{ name: 'Pat', details: [{ property: 'role', value: 'ill', scheme: 'marc:relators' }] }]);
+  });
+
   it('keeps ordered EPUB creator names alongside the primary creator', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const { metadata } = importEPUB(makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator>' +

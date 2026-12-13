@@ -11,7 +11,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
-import { additionalAuthors, bookByline, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -691,6 +691,10 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     const element = opf.createElementNS('http://purl.org/dc/elements/1.1/', 'dc:' + tag);
     element.textContent = value;
     metadata.append(element);
+  }
+  if (book.originalEPUB) {
+    const { restoreCredits } = await import('./epub-credits');
+    restoreCredits(originalEPUBBytes(book.originalEPUB), metadata, warnings);
   }
   const spine = opf.getElementsByTagName('spine')[0];
   const chapters = Array.from(spine.children);

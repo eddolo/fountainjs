@@ -3807,7 +3807,9 @@ test('syncs Word title page and matching running headers on request', async ({ p
 test('keeps separate EPUB authors through original layout and rebuilt publication', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator><dc:creator id="second">Kai</dc:creator>' +
-    '<meta refines="#second" property="role" scheme="marc:relators">aut</meta><dc:creator>李</dc:creator>' });
+    '<meta refines="#second" property="role" scheme="marc:relators">aut</meta><dc:creator>李</dc:creator>' +
+    '<meta refines="#second" property="file-as">Kai, A.</meta><dc:contributor id="tr">Cora &amp; Jo</dc:contributor>' +
+    '<meta refines="#tr" property="role" scheme="marc:relators">trl</meta>' });
   await chooseEPUB(page, 'credits.epub', source);
   const authors = page.getByRole('textbox', { name: 'Additional authors', exact: true });
   await expect(authors).toHaveValue('Kai\n李');
@@ -3833,15 +3835,25 @@ test('keeps separate EPUB authors through original layout and rebuilt publicatio
   };
   const original = await save('Export EPUB with original layout', 'original.epub');
   expect(strFromU8(original['OEBPS/book.opf'])).toBe(strFromU8(unzipSync(source)['OEBPS/book.opf']).replace('>Kai<', '>Kai &amp; Jo<'));
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  await expect(page.getByText(/A creator changed or has an ambiguous name/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel export' }).click();
+  await authors.fill('李\nKai');
   const rebuilt = await save('Export EPUB ↓', 'rebuilt.epub');
   const names = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
     .getElementsByTagNameNS('http://purl.org/dc/elements/1.1/', 'creator'), element => element.textContent),
     strFromU8(rebuilt['EPUB/package.opf']));
-  expect(names).toEqual(['Lin, A.', 'Kai & Jo', '李']);
-  expect(strFromU8(rebuilt['EPUB/chapter-1.xhtml'])).toContain('Lin, A., Kai &amp; Jo, 李');
+  expect(names).toEqual(['Lin, A.', '李', 'Kai']);
+  const opf = strFromU8(rebuilt['EPUB/package.opf']);
+  expect(opf).toContain('<dc:creator id="studio-credit-1">Kai</dc:creator>');
+  expect(opf).toContain('refines="#studio-credit-1" property="role" scheme="marc:relators">aut</meta>');
+  expect(opf).toContain('refines="#studio-credit-1" property="file-as">Kai, A.</meta>');
+  expect(opf).toContain('<dc:contributor id="studio-credit-2">Cora &amp; Jo</dc:contributor>');
+  expect(opf).toContain('refines="#studio-credit-2" property="role" scheme="marc:relators">trl</meta>');
+  expect(strFromU8(rebuilt['EPUB/chapter-1.xhtml'])).toContain('Lin, A., 李, Kai');
   await authors.fill('Other tab');
   await page.getByLabel('Open book project file').setInputFiles(info.outputPath('rebuilt.epub'));
-  await expect(authors).toHaveValue('Kai & Jo\n李');
+  await expect(authors).toHaveValue('李\nKai');
   await expect(page.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('Lin, A.');
 });
 

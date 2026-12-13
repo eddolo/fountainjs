@@ -2307,6 +2307,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const authorEdits = new Map<number, string>();
   if (current.authors.length !== source.state.authors.length)
     throw Error('Use Export EPUB to add or remove authors. Original layout keeps each existing creator and its linked metadata.');
+  // Original-layout patches leave linked roles and sorting names in their
+  // current positions. Moving a known name could assign someone else's role.
+  const priorNames = [source.state.details.creator, ...source.state.authors];
+  const knownNames = new Set(priorNames);
+  if ([current.details.creator, ...current.authors].some((name, i) => name !== priorNames[i] && knownNames.has(name)))
+    throw Error('Use Export EPUB to reorder authors so credit details follow the matching names.');
   current.authors.forEach((name, index) => {
     if (name !== source.state.authors[index]) authorEdits.set(index + 1, escapeText(name));
   });

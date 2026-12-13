@@ -1295,6 +1295,14 @@ it('refuses ambiguous deletions among indistinguishable prose paragraphs', async
   }
 });
 
+it('prevents a reordered creator from inheriting a different credit in the original layout', async () => {
+  const book = await project(makeEPUB({ layout: '<dc:creator id="a">Ada</dc:creator><dc:creator>Kai</dc:creator>' +
+    '<meta refines="#a" property="role" scheme="marc:relators">aut</meta>' }));
+  book.author = 'Kai';
+  book.additionalAuthors = 'Ada';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/reorder authors/);
+});
+
 it('edits only the intended package fields and preserves creator refinements and other entries', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   const original = strFromU8(files[packagePath]!).replaceAll('dc:', 'bib:').replace('xmlns:dc', 'xmlns:bib')
