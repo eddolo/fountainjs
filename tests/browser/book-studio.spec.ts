@@ -6319,6 +6319,46 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('counts a whole chapter and only the selected table column in manuscript statistics', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  book.sections[0].body = { type: 'doc', content: [paragraph('Daily tides'), {
+    type: 'table', content: [
+      { type: 'table_row', content: [
+        { type: 'table_cell', content: [paragraph('East bay')] },
+        { type: 'table_cell', attrs: { rowspan: 2 }, content: [paragraph('Rising tide'), paragraph('Falling tide')] },
+      ] },
+      { type: 'table_row', content: [{ type: 'table_cell', content: [paragraph('West')] }] },
+    ],
+  }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Tides.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const count = page.locator('.sheet .manuscript-count');
+  const dialog = page.getByRole('dialog', { name: 'Manuscript statistics' });
+  const selection = dialog.getByRole('row', { name: /^Selection/ }).getByRole('cell');
+  await editor.getByText('Daily tides').click();
+  await page.keyboard.press('Control+a');
+  await expect(count).toContainText('9 selected');
+  await count.click();
+  await expect(selection).toHaveText(['9', '46', '42']);
+  await page.keyboard.press('Escape');
+  await editor.getByText('West', { exact: true }).click();
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await expect(editor.locator('[data-fountain-selected-cell="true"]')).toHaveCount(2);
+  await expect(count).toContainText('3 selected');
+  await count.click();
+  await expect(selection).toHaveText(['3', '12', '11']);
+  await page.keyboard.press('Escape');
+  await editor.getByText('West', { exact: true }).click();
+  await editor.getByText('Rising tide', { exact: true }).click({ modifiers: ['Shift'] });
+  await expect(editor.locator('[data-fountain-selected-cell="true"]')).toHaveCount(3);
+  await count.click();
+  await expect(selection).toHaveText(['7', '35', '32']);
+});
+
 test('reviews manuscript statistics and jumps from the breakdown to a chapter', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });

@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFountainState } from 'fountainjs-editor/react';
-import type { Editor, Node, NodeJSON, Selection } from 'fountainjs-editor';
+import type { AnySelection, Editor, Node, NodeJSON, Selection } from 'fountainjs-editor';
 import { createPortal } from 'react-dom';
 import { inReadingOrder, type Book, type BookSection } from './project';
 
 // A formatting boundary can fall inside a word. Separate blocks and hard
 // breaks, while reading adjacent text runs as a single passage.
-function countBody(body: NodeJSON | Node, language: string, range?: Selection, details = false) {
+function countBody(body: NodeJSON | Node | Node[], language: string, range?: Selection, details = false) {
   let segmenter: Intl.Segmenter | undefined;
   if (typeof Intl.Segmenter === 'function') {
     try { segmenter = new Intl.Segmenter(language || undefined, { granularity: 'word' }); }
@@ -54,7 +54,8 @@ function countBody(body: NodeJSON | Node, language: string, range?: Selection, d
     }
     flush();
   }
-  visit(body);
+  if (Array.isArray(body)) for (const cell of body) visit(cell);
+  else visit(body);
   return { words: total, characters, compact };
 }
 
@@ -81,6 +82,19 @@ function sum(rows: Statistics[]) {
   }), { words: 0, characters: 0, compact: 0 });
 }
 
+function selectionStats(doc: Node, selection: AnySelection, language: string, details = false) {
+  const at = (path: readonly number[]) => path.reduce((node, index) => node.child(index), doc);
+  if (selection.kind === 'all') return countBody(doc, language, undefined, details);
+  if (selection.kind === 'node') return countBody(at(selection.nodePath), language, undefined, details);
+  if (selection.kind === 'cell') {
+    // A rectangular selection may skip cells between the first and last
+    // text leaves. The table map already lists each spanning cell once.
+    return countBody(selection.cellPaths.map(at), language, undefined, details);
+  }
+  const range = selection.kind === 'range' ? selection.textSelection : selection.kind === 'text' ? selection : null;
+  if (range && !range.isCollapsed) return countBody(doc, language, range, details);
+}
+
 export function ManuscriptCount({ book, active, editor, openSection }: {
   book: Book; active: BookSection; editor?: Editor; openSection: (id: string) => void;
 }) {
@@ -89,10 +103,9 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
   const [report, setReport] = useState<{ rows: { item: BookSection; stats: Statistics }[]; selection?: Statistics }>();
   useEffect(() => { if (report) dialog.current?.showModal(); }, [report]);
   const state = useFountainState(editor ?? null);
-  const selection = state?.selection;
-  const range = selection?.kind === 'range' ? selection.textSelection : selection?.kind === 'text' ? selection : null;
-  const selected = state && range && !range.isCollapsed
-    ? countBody(state.doc, active.language || book.language, range).words : undefined;
+  const language = active.language || book.language;
+  const selected = useMemo(() => state ? selectionStats(state.doc, state.selection, language)?.words : undefined,
+    [state, language]);
   const [result, setResult] = useState<{ section: number; total: number }>();
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -118,7 +131,8 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
         event.currentTarget.focus({ preventScroll: true });
         setReport({
           rows: inReadingOrder(book).map(item => ({ item, stats: sectionStats(item, book) })),
-          selection: state && range && !range.isCollapsed ? countBody(state.doc, active.language || book.language, range, true) : undefined,
+          selection: state?.selection.kind === 'all' ? sectionStats(active, book)
+            : state ? selectionStats(state.doc, state.selection, language, true) : undefined,
         });
       }}>
       {!result && selected === undefined && <>Word count</>}
