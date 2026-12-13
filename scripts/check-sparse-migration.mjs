@@ -105,6 +105,8 @@ const source = {
       content: [{ type: 'text', text: 'Results', marks: [{ type: 'strong' }] }],
     },
     para('end', 'Closing'),
+    { type: 'horizontal_rule' },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Line' }, { type: 'hard_break' }, { type: 'text', text: 'Two' }] },
   ],
 };
 // Synthetic single-writer relay. Validate on an expendable copy before
@@ -129,6 +131,32 @@ function sync(from, to) {
     candidate.destroy();
   }
   Y.applyUpdate(to.document, delta);
+}
+function verifyBreaks() {
+  for (const reverse of [false, true]) {
+    const content = { type: 'doc', content: [para('line', 'waterfall')] };
+    const a = open(sparse, { content }), b = open(sparse, { bytes: save(a) });
+    core.selectText(a.editor, [0, 0], 5);
+    assert.ok(core.insertHardBreak(a.editor));
+    type(b, 0, 'A');
+    b.editor.dispatch(b.editor.createTransaction().insertText([0, 0], 8, 'B'));
+    const peer = connected(b.editor);
+    const [first, second] = reverse ? [b, a] : [a, b];
+    sync(first, second);
+    sync(second, first);
+    const merged = connected(a.editor);
+    assert.deepEqual(merged.content[0].content, [
+      { type: 'text', text: 'wAater' }, { type: 'hard_break' }, { type: 'text', text: 'faBll' },
+    ]);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.ok(core.undoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), peer);
+    assert.ok(core.redoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.deepEqual(connected(open(sparse, { bytes: save(b) }).editor), merged);
+  }
 }
 function verifyIsolation() {
   const content = { type: 'doc', content: [para('same', 'Draft')] };
@@ -456,6 +484,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   await verifyJournal(undefined, undefined, process.argv[4]);
 } else try {
   verifyIsolation();
+  verifyBreaks();
   verifyRecovery();
   const original = open(retained, { content: source });
   const before = type(original, 0, '!');
@@ -526,14 +555,14 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
     () =>
       transfer(sparse, {
         ...before,
-        content: [...before.content, { type: 'horizontal_rule' }, para('tail', 'Tail')],
+        content: [...before.content, { type: 'code_block', content: [{ type: 'text', text: 'x' }] }, para('tail', 'Tail')],
       }),
     /Expected a fresh synthetic document/
   );
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, unsupported divider rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, divider and hard break transfer, unsupported code block rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

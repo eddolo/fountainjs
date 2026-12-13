@@ -1343,3 +1343,17 @@ rebase offline writes across formats, manage archival retention or
 establish distributed deployment safety.
 Each revision costs a full snapshot. Keep application rooms on the public
 retained adapter.
+
+### Hard line breaks and dividers
+
+Run `node scripts/check-sparse-keys.mjs dist --breaks` for the retained
+adapter and append `--sparse` for the compact trial. Chromium, Firefox and
+WebKit check repeated Shift+Enter, rendered line breaks, typing, Backspace,
+divider insertion, deletion by the peer, undo, redo and typing after a
+terminal break. The compact adapter inserts the break into the existing
+Y.Text so edits to surrounding characters keep their original identities.
+
+The SQLite trial above now includes both block dividers and hard breaks.
+The replica test in `check-sparse-migration.mjs` also edits both sides of
+a concurrent break in both delivery orders, undoes and redoes the break
+and reopens the merged snapshot. Code blocks remain outside this trial.

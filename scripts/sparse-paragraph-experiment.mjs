@@ -275,7 +275,13 @@ export function sparseExperiment(core, Y) {
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
     const image = (node) => node.type.name === 'image_super';
+    const divider = (node) => node.type.name === 'horizontal_rule';
+    const nonText = (node) => image(node) || divider(node);
     function writeBlock(id, block, prior) {
+      if (divider(block)) {
+        blocks.set(id + '/divider', JSON.stringify(block.attrs));
+        return;
+      }
       if (image(block)) {
         // Separate attributes let e.g. an alt edit survive a peer's resize.
         const key = id + '/image';
@@ -310,6 +316,8 @@ export function sparseExperiment(core, Y) {
           attrs: Object.fromEntries(Array.from(fields, ([key, value]) => [key, JSON.parse(value)])),
           ...((blocks.has(id + '/image/rich') || content.some((leaf) => leaf.text)) && { content }),
         };
+      const rule = blocks.get(id + '/divider');
+      if (rule) return { type: 'horizontal_rule', attrs: JSON.parse(rule) };
       const level = blocks.get(id + '/level'),
         dir = blocks.get(id + '/dir');
       const align = blocks.get(id + '/align');
@@ -333,7 +341,7 @@ export function sparseExperiment(core, Y) {
     let undoingInsertion = false, fillTarget;
     const supported = (node) =>
       !node.marks.length &&
-      (image(node) ||
+      ((divider(node) && !node.childCount) || image(node) ||
         ((node.type.name === 'paragraph' || node.type.name === 'heading') &&
           node.childCount > 0 &&
           Object.keys(node.attrs).every(
@@ -369,7 +377,7 @@ export function sparseExperiment(core, Y) {
         .sort((a, b) => a[0] - b[0])
         .map((entry) => entry[1]);
     }
-    const inline = (leaf) => leaf?.type.name === 'inline_image' && !leaf.childCount;
+    const inline = (leaf) => (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break') && !leaf.childCount;
     // Embed identity keeps field edits independent of the surrounding text.
     // An empty final text leaf is a caret, not a character in the stream.
     function insertFigure(text, at, node, tail) {
@@ -383,6 +391,7 @@ export function sparseExperiment(core, Y) {
     function projectRun({ value, attrs, figure }) {
       if (!figure) return { type: 'text', text: value, marks: decode(attrs) };
       const node = JSON.parse(figure.source);
+      if (node.type === 'hard_break') return node;
       if (node.type !== 'inline_image') throw Error('Invalid inline image');
       for (const name of Object.keys(node.attrs)) {
         const field = blocks.get('/inline/' + figure.inline + '/' + name);
@@ -447,7 +456,7 @@ export function sparseExperiment(core, Y) {
       if (stop < index || (across && (
           (!siblings && !items && !cells) ||
           cleared.childCount !== before.childCount - (cells ? 0 : stop - index) ||
-          image(before.child(index)) || image(before.child(stop)) ||
+          nonText(before.child(index)) || nonText(before.child(stop)) ||
           !before.content.slice(index, stop + 1).every(supported))))
         throw Error('Unsupported cross-block paste');
       if (cells && chains.some((_, i) => {
@@ -1183,6 +1192,32 @@ export function sparseExperiment(core, Y) {
           (step instanceof core.ReplaceNodeStep || step instanceof core.SetNodeAttrsStep)
         ) {
           const path = flatPath(before, step.path);
+          // Shift+Enter replaces one text leaf with its original sides
+          // and a hard break. Keep both sides in the original Y.Text.
+          if (path.length === 2 && step instanceof core.ReplaceNodeStep && step.offset == null) {
+            const at = step.content.findIndex(leaf => leaf.type.name === 'hard_break');
+            if (at >= 0) {
+              const old = before.child(path[0]).child(path[1]);
+              const prefix = at ? step.content[0] : undefined, suffix = step.content[at + 1];
+              if (!old.isText || at > 1 || step.content.length !== at + 2 || !suffix?.isText ||
+                  (prefix && (!prefix.isText || !old.withText(prefix.text).eq(prefix))) ||
+                  (prefix?.text ?? '') + suffix.text !== old.text)
+                throw Error('Invalid hard break replacement');
+              const { stream, offset, value } = point(path);
+              if (value !== old.text) throw Error('Stale hard break target');
+              const start = offset + (prefix?.text.length ?? 0);
+              doc.transact(() => {
+                const target = streamOf(stream);
+                insertFigure(target, start, step.content[at], suffix.text ? undefined : suffix);
+                if (suffix.text && !old.withText(suffix.text).eq(suffix)) {
+                  const marks = Object.fromEntries(Object.keys(attributes(old)).map(key => [key, null]));
+                  target.format(start + 1, suffix.text.length, { ...marks, ...attributes(suffix) });
+                }
+              }, origin);
+              scan(stream);
+              return;
+            }
+          }
           if (path.length === 2 && inline(before.child(path[0]).child(path[1])))
             return changeInline(step, path, before, document);
         }
@@ -1267,7 +1302,7 @@ export function sparseExperiment(core, Y) {
             const a = before.child(i),
               b = document.child(i);
             if (
-              image(a) !== image(b) ||
+              image(a) !== image(b) || divider(a) !== divider(b) ||
               !supported(b) ||
               a.childCount !== b.childCount ||
               a.content.some((leaf, k) => leaf !== b.child(k))
@@ -1335,7 +1370,7 @@ export function sparseExperiment(core, Y) {
           !before.child(step.path[0]).textContent &&
           before.child(step.path[0]).content.every((leaf) => leaf.isText) &&
           step.content.every(supported) &&
-          !image(step.content[0]) &&
+          !nonText(step.content[0]) &&
           step.content[0].child(0).isText
         ) {
           const index = erase?.destination ?? step.path[0], id = ids[index];
@@ -1381,7 +1416,7 @@ export function sparseExperiment(core, Y) {
             right = document.child(end);
           const inserted = document.content.slice(index + 1, end);
           if (end <= index || !inserted.every(supported)) throw Error('Unsupported pasted blocks');
-          if (image(before.child(index)) || image(left) || image(right) || !supported(left) || !supported(right))
+          if (nonText(before.child(index)) || nonText(left) || nonText(right) || !supported(left) || !supported(right))
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           const owner = document.chains ? chainOf(ids[destination]) ?? [] : undefined;
@@ -1419,9 +1454,9 @@ export function sparseExperiment(core, Y) {
             right = ids[join[0] + 1];
           const joined = document.child(join[0]);
           if (
-            image(before.child(join[0])) ||
-            image(before.child(join[0] + 1)) ||
-            image(joined) ||
+            nonText(before.child(join[0])) ||
+            nonText(before.child(join[0] + 1)) ||
+            nonText(joined) ||
             !supported(joined)
           )
             throw Error('Unsupported joined block');
@@ -1460,6 +1495,13 @@ export function sparseExperiment(core, Y) {
             // Even an append must follow prior moves to the end during replay.
             moves.push(added.map((id) => [id, anchor]));
           }, origin);
+          return;
+        }
+        if (step instanceof core.ReplaceNodeStep && step.path.length === 1 && !step.content.length &&
+            divider(oldRoot.child(step.path[0]))) {
+          const index = before.starts?.[step.path[0]] ?? step.path[0];
+          const [id] = ids.splice(index, 1);
+          doc.transact(() => removed.push(group(id)), origin);
           return;
         }
         if (step instanceof core.ReplaceStep && !step.content.length && step.to > step.from) {

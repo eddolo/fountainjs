@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const reviewImport = discussion ? "import * as comments from './comments.js';export {comments};" : '';
 const rejoin = process.argv.includes('--rejoin');
@@ -31,7 +32,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -183,6 +184,59 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (breaks) {
+      async function lines(count, text) {
+        await sync([text]);
+        for (const id of ['a', 'b']) {
+          const p = page.locator('#' + id + ' p');
+          assert.equal(await p.locator('br').count(), count);
+          assert.equal(await p.evaluate(el => el.innerText), text.replace('water', 'water' + '\n'.repeat(count)));
+        }
+      }
+      await caret('a', 0, 5);
+      await page.keyboard.press('Shift+Enter');
+      await lines(1, 'waterfall');
+      await page.keyboard.press('Shift+Enter');
+      await lines(2, 'waterfall');
+      await page.keyboard.type('X');
+      await lines(2, 'waterXfall');
+      await history('a');
+      await lines(2, 'waterfall');
+      await page.keyboard.press('Backspace');
+      await lines(1, 'waterfall');
+      await history('a');
+      await lines(2, 'waterfall');
+      await history('a', true);
+      await lines(1, 'waterfall');
+      await caret('a', 0, 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.insertBlock(window.rooms.a.editor, 'horizontal_rule')));
+      await page.evaluate(() => window.sync());
+      for (const id of ['a', 'b']) assert.equal(await page.locator('#' + id + ' hr').count(), 1);
+      await history('a');
+      await lines(1, 'waterfall');
+      assert.equal(await page.locator('hr').count(), 0);
+      await history('a', true);
+      await page.evaluate(() => window.sync());
+      assert.equal(await page.locator('hr').count(), 2);
+      await page.locator('#b hr').click({ timeout: 2500 });
+      await page.keyboard.press('Delete');
+      await page.evaluate(() => window.sync());
+      assert.equal(await page.locator('hr').count(), 0);
+      await history('b');
+      await page.evaluate(() => window.sync());
+      assert.equal(await page.locator('hr').count(), 2);
+      await caret('a', 0, 0);
+      await page.keyboard.press('Control+End');
+      await page.keyboard.press('Shift+Enter');
+      await page.evaluate(() => window.sync());
+      await page.keyboard.type('Tail');
+      await page.evaluate(() => window.sync());
+      for (const id of ['a', 'b'])
+        assert.ok((await page.locator('#' + id + ' p').last().innerText()).endsWith('\nTail'));
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed hard breaks and divider sync, undo and redo');
+      continue;
     }
     if (discussion) {
       await caret('a', 0, 5);
