@@ -7,7 +7,7 @@ import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks } from './chapter-links';
-import { bookContents, ContentsLabelError, missingContentsLinks } from './book-contents';
+import { bookContents, ContentsLabelError, missingContentsLinks, openingBookmarks } from './book-contents';
 import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
@@ -1125,6 +1125,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       let number = peers.indexOf(active) + 2;
       while (titles.has('Chapter ' + number)) number++;
       const { first, next, movePlace } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
+      // A bookmarked subheading can become a chapter opening. Track its
+      // initial title so matching contents labels follow later renames.
+      if (latest.contents && next.titleFromHeading && next.title.length <= 512 && openingBookmarks(next).length) {
+        next.importedTitle = next.title;
+      }
       sections.splice(index, 1, first, next);
       // The cached editor contains both halves. Its history must never put
       // the moved text back into the first chapter after the split.

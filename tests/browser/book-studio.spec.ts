@@ -3656,6 +3656,50 @@ test('moves a publisher chapter and reopens the original layout with working con
   await page.screenshot({ path: info.outputPath('reopened.png') });
 });
 
+test('follows a renamed split heading in imported contents through EPUB export and reopen', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'survey.epub', makeEPUB({
+    layout: '<dc:creator>Field team</dc:creator>',
+    extraMarkup: '<h2 id="survey">Survey details</h2><p>High water.</p>',
+    contents: '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml">Observations</a>' +
+      '<ol><li><a href="Text/observations.xhtml#survey">Survey details</a></li>' +
+      '<li><a href="Text/observations.xhtml#survey">Gauge notes</a></li></ol></li>' +
+      '<li><a href="Text/method.xhtml">Field procedure</a></li></ol></nav>',
+  }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Survey details', { exact: true }).click();
+  await page.getByRole('button', { name: 'Start chapter with this paragraph' }).click();
+  await expect(editor.locator('h2')).toHaveText('Survey details');
+  await editor.locator('h2').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' revisited');
+  await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Survey details revisited');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const check = async () => {
+    await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+    const frame = page.frameLocator('iframe[title="Manuscript reading preview"]');
+    const contents = frame.getByRole('navigation', { name: 'Contents' });
+    await expect(contents.getByRole('link')).toHaveText(['Observations', 'Survey details revisited', 'Gauge notes', 'Field procedure']);
+    await contents.screenshot({ path: info.outputPath('renamed-contents.png') });
+    await contents.getByRole('link', { name: 'Survey details revisited' }).click();
+    await expect(frame.getByRole('heading', { name: 'Survey details revisited' })).toBeInViewport();
+  };
+  await check();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const path = info.outputPath('revised-survey.epub');
+  await (await pending).saveAs(path);
+  const bytes = await readFile(path);
+  const files = unzipSync(bytes);
+  const link = strFromU8(files['EPUB/nav.xhtml']!).match(/href="(chapter-\d+\.xhtml)#([^"]+)">Survey details revisited/u);
+  expect(link).toBeTruthy();
+  expect(strFromU8(files['EPUB/' + link![1]]!)).toContain('id="' + link![2] + '"');
+  await chooseEPUB(page, 'revised-survey.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await check();
+});
+
 test('keeps imported contents links in spine order when a nested chapter moves before its parent', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', extraMarkup: '<h2 id="survey">Survey details</h2>',
