@@ -48,6 +48,7 @@ import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
+import { AttachImages } from './AttachImages';
 import { manuscriptInputs, type ManuscriptInput } from './markdown-images';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
@@ -690,6 +691,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const pendingHistory = useRef(new WeakMap<NodeJSON, EditorState>());
   const [replacements, setReplacements] = useState<{
     changes: Replacement[];
+    images: boolean;
     originals: Map<string, EditorState>;
   }>();
   const canUndoBatch = replacements?.changes.every(item => book.sections.includes(item.after));
@@ -874,7 +876,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
   const kindleBody = titlePage && artwork && kindleTitleBody(titlePage.body, artwork);
-  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string) => {
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, images = false) => {
     const latest = current.current;
     const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
     const sections = latest.sections.map(s => bySection.get(s) ?? s);
@@ -909,7 +911,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else editors.current.get(prior.id)?.destroy();
       editors.current.delete(prior.id);
     }
-    setReplacements(restore || coverImage ? undefined : { changes, originals });
+    setReplacements(restore || coverImage ? undefined : { changes, originals, images });
     change({ ...latest, sections, coverImage: coverImage ?? latest.coverImage });
     return true;
   };
@@ -1480,7 +1482,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </div>}
           </div>
           {mode === 'write' && searchRequest && <BookSearch request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
-            undo={replacements && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
+            undo={replacements && !replacements.images && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
             open={hit => {
             if (searchOrigin.current !== 'button') searchOrigin.current = hit.title ? 'title' : 'body';
             go(hit.section, true);
@@ -1709,6 +1711,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button ref={checkButton} aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
               Check links and images
             </button>
+            {replacements?.images && canUndoBatch && <button onClick={() => {
+              if (replaceSections(replacements.changes, replacements.originals)) {
+                checkButton.current?.focus();
+                setManuscriptCheck(checkLinksAndImages(current.current));
+              }
+            }}>Undo attached images</button>}
             <div id={manuscriptCheckId} className="export-review">
               <div role="status">
                 {manuscriptCheck && <>
@@ -1722,6 +1730,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   {!manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
+              {!!manuscriptCheck?.localImages && <AttachImages key={manuscriptCheck.localImages} book={book} count={manuscriptCheck.localImages}
+                apply={changes => {
+                  if (!replaceSections(changes, undefined, undefined, true)) return false;
+                  checkButton.current?.focus();
+                  setManuscriptCheck(checkLinksAndImages(current.current));
+                  return true;
+                }} />}
               {!!manuscriptCheck?.missingContents && repairContents}
               {!!manuscriptCheck?.sections.size && <ul>
                 {ordered.map((section, index) => {

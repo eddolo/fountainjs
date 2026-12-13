@@ -3,7 +3,7 @@ import { publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { chapterDestinations, missingChapterLinks } from '../examples/react-app/src/book-studio/chapter-links';
-import { manuscriptInputs } from '../examples/react-app/src/book-studio/markdown-images';
+import { manuscriptInputs, planLocalImages } from '../examples/react-app/src/book-studio/markdown-images';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
 import { schema, readBook, usesBodyHeading } from '../examples/react-app/src/book-studio/project';
@@ -129,4 +129,19 @@ it('never reads unmatched or duplicate image files and limits the cost of repeat
   expect(result.importReports?.[0].notes).toEqual([
     expect.stringContaining('Multiple images'), expect.stringContaining('16 MiB'), expect.stringContaining('Unused illustration'),
   ]);
+});
+
+it('keeps the original draft intact while reviewing a partial image repair', async () => {
+  const book = await open('# First\n\n![Map](map.png)\n\n# Second\n\n![Chart](chart.png)');
+  const second = book.sections[1].body.content![1];
+  second.attrs = { ...second.attrs, srcset: 'large.png 2x' };
+  const before = JSON.stringify(book);
+  const png = Uint8Array.from(unzipSync(makeEPUB())[imagePath]);
+  const choices = ['map.png', 'chart.png'].map(name => new File([png], name));
+  const plan = await planLocalImages(book, choices, new AbortController().signal);
+  expect(JSON.stringify(book)).toBe(before);
+  expect(plan.changes).toHaveLength(1);
+  expect(plan.changes[0].before).toBe(book.sections[0]);
+  expect(plan.changes[0].after.body.content![1].attrs?.src).toMatch(/^data:image\/png/);
+  expect(plan.notes).toEqual([expect.stringContaining('responsive image settings')]);
 });

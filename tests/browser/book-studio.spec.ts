@@ -4439,6 +4439,52 @@ test('publish and reopen a long book with every chapter and contents link in ord
   await expect(body).not.toContainText('Private edit');
 });
 
+test('attaches missing illustrations after writing and undoes the batch across chapters', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const png = Buffer.from(unzipSync(makeEPUB())[imagePath]);
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Water.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# River\n\nDraft.\n\n![Water levels](figures/chart.png)\n\n# Lake\n\nSee ![Lake levels](figures/chart.png) here.\n\n![Depth](depth.png)'),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const chart = editor.getByRole('img', { name: 'Water levels' });
+  await editor.getByText('Draft.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Revised.');
+  const check = page.getByRole('button', { name: 'Check links and images', exact: true });
+  await check.click();
+  await expect(page.getByText(/3 images use local paths/)).toBeVisible();
+  const choose = async () => {
+    const pending = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Choose local images' }).click();
+    await (await pending).setFiles({ name: 'chart.png', mimeType: 'image/png', buffer: png });
+    await expect(page.locator('.attachment-match')).toContainText('figures/chart.png (2 uses)');
+  };
+  await choose();
+  await page.locator('.export-review').filter({ hasText: 'Choose local images' }).screenshot({ path: info.outputPath('local-images.png') });
+  await page.getByRole('button', { name: 'Cancel image review' }).click();
+  await expect(chart).toHaveAttribute('src', 'figures/chart.png');
+  await choose();
+  const apply = page.getByRole('button', { name: 'Attach matching images' });
+  await apply.click();
+  await expect(apply).toHaveCount(0);
+  await expect(check).toBeFocused();
+  await expect(page.getByText(/1 image uses a local path/)).toBeVisible();
+  await expect(chart).toHaveAttribute('src', /^data:image\/png/);
+  await expect(editor.getByText('Draft. Revised.')).toBeVisible();
+  await outline.getByRole('button', { name: 'Lake', exact: true }).click();
+  const lake = editor.getByRole('img', { name: 'Lake levels' });
+  await expect(lake).toHaveAttribute('src', /^data:image\/png/);
+  await page.getByRole('button', { name: 'Undo attached images' }).click();
+  await expect(lake).toHaveAttribute('src', 'figures/chart.png');
+  await outline.getByRole('button', { name: 'River', exact: true }).click();
+  await expect(chart).toHaveAttribute('src', 'figures/chart.png');
+  await expect(editor.getByText('Draft. Revised.')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor.getByText('Draft.', { exact: true })).toBeVisible();
+});
+
 test('drops Markdown with local artwork, reopens the saved draft and exports the actual image', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const png = unzipSync(makeEPUB())[imagePath];

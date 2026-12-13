@@ -1,6 +1,6 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import { rasterDataURL, rasterType } from '../../../../src/core/raster-type';
-import { maxCoverBytes } from './project';
+import { maxCoverBytes, type Book } from './project';
 
 export type ManuscriptInput = { file: File; illustrations?: File[] };
 const markdown = /\.(?:md|markdown)$/i;
@@ -25,7 +25,13 @@ function localPath(source: string) {
   } catch { return; }
 }
 
-export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: Set<string>, signal: AbortSignal) {
+export function localImagePath(node: NodeJSON) {
+  if ((node.type === 'image_super' || node.type === 'inline_image') && typeof node.attrs?.src === 'string')
+    return localPath(node.attrs.src);
+}
+
+async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<string>, signal: AbortSignal, mode: 'import' | 'repair') {
+  const resolved = new Map<NodeJSON, string>();
   const supplied = new Map<string, File[]>();
   for (const file of files) {
     const matches = supplied.get(file.name) ?? [];
@@ -36,30 +42,36 @@ export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: 
   // two distinct source paths even when their last components match.
   const references = new Map<string, { paths: Set<string>; nodes: NodeJSON[] }>();
   const visit = (node: NodeJSON) => {
-    if ((node.type === 'image_super' || node.type === 'inline_image') && typeof node.attrs?.src === 'string') {
-      const path = localPath(node.attrs.src);
-      if (path) {
-        const name = path.slice(path.lastIndexOf('/') + 1);
-        const group = references.get(name) ?? { paths: new Set<string>(), nodes: [] as NodeJSON[] };
-        group.paths.add(path);
-        group.nodes.push(node);
-        references.set(name, group);
-      }
+    const path = localImagePath(node);
+    if (path) {
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      const group = references.get(name) ?? { paths: new Set<string>(), nodes: [] as NodeJSON[] };
+      group.paths.add(path);
+      group.nodes.push(node);
+      references.set(name, group);
     }
     node.content?.forEach(visit);
   };
-  visit(body);
+  bodies.forEach(visit);
   // Project JSON stores the bytes once per occurrence, including repeats.
   let remaining = 16 * 1024 * 1024;
   for (const [name, { paths, nodes }] of references) {
     signal.throwIfAborted();
     const matches = supplied.get(name);
     if (!matches) {
-      notes.add('Missing local illustration “' + name + '”. Open the Markdown and its images together or replace the image in Write.');
+      notes.add(mode === 'import'
+        ? 'Missing local illustration “' + name + '”. Choose Check links and images to attach the file.'
+        : 'No file selected for “' + name + '”. Its current path will stay unchanged.');
       continue;
     }
     if (matches.length !== 1 || paths.size !== 1) {
       notes.add('Multiple images or paths use “' + name + '”. Choose distinct filenames or replace each image in Write.');
+      continue;
+    }
+    // Replacing only src can leave the browser showing different artwork.
+    // Keep the whole group intact until the author reviews each responsive image.
+    if (nodes.some(node => node.attrs?.srcset || node.attrs?.sizes)) {
+      notes.add('“' + name + '” has responsive image settings. Review and replace it individually in Write.');
       continue;
     }
     const file = matches[0];
@@ -86,9 +98,42 @@ export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: 
       signal.throwIfAborted();
     }
     remaining -= file.size * nodes.length;
-    for (const node of nodes) node.attrs = { ...node.attrs, src };
+    for (const node of nodes) resolved.set(node, src);
   }
   for (const name of supplied.keys()) {
     if (!references.has(name)) notes.add('Unused illustration “' + name + '”. No matching local Markdown image was found.');
   }
+  return resolved;
+}
+
+export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: Set<string>, signal: AbortSignal) {
+  const resolved = await resolveImages([body], files, notes, signal, 'import');
+  for (const [node, src] of resolved) node.attrs = { ...node.attrs, src };
+}
+
+export async function planLocalImages(book: Book, files: File[], signal: AbortSignal) {
+  const notes = new Set<string>();
+  const resolved = await resolveImages(book.sections.map(section => section.body), files, notes, signal, 'repair');
+  const pictures = new Map<string, { src: string; count: number }>();
+  const changes = book.sections.flatMap(before => {
+    let count = 0;
+    const attach = (node: NodeJSON): NodeJSON => {
+      const src = resolved.get(node);
+      if (src) {
+        count++;
+        const path = localImagePath(node)!;
+        const picture = pictures.get(path) ?? { src, count: 0 };
+        picture.count++;
+        pictures.set(path, picture);
+        return { ...node, attrs: { ...node.attrs, src } };
+      }
+      const children = node.content;
+      if (!children) return node;
+      const content = children.map(attach);
+      return content.some((child, i) => child !== children[i]) ? { ...node, content } : node;
+    };
+    const body = attach(before.body);
+    return count ? [{ before, after: { ...before, body }, count }] : [];
+  });
+  return { changes, pictures, notes: [...notes] };
 }

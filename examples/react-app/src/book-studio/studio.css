@@ -652,6 +652,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .export-review h3:focus { outline: 2px solid var(--pine); outline-offset: 3px; }
 .export-review h3 + p { margin-top: .25rem; }
 .export-review { overflow-wrap: anywhere; }
+.attachment-match { display: flex; gap: .6rem; align-items: center; margin-block: .75rem; }
+.attachment-match img { width: 4rem; height: 4rem; object-fit: contain; background: white; }
 .export-review ul { padding-inline-start: 1.2rem; }
 .export-review li { margin-block: .75rem; }
 .export-review button { display: block; max-width: 100%; margin-block: .5rem; white-space: normal; }
