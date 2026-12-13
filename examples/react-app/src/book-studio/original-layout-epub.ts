@@ -512,7 +512,17 @@ function modelParagraph(node: NodeJSON | undefined, includeDirections = false) {
 
 const modelParagraphKey = (node?: NodeJSON) => modelParagraph(node)?.key;
 
-const blockGroupKey = (group: BlockGroup) => Array.isArray(group) ? undefined : modelParagraphKey(group);
+// Keep paragraph boundaries in a quote. Two epigraphs can have identical
+// closing credits or the same words divided across different lines.
+function quotationKey(keys: (string | undefined)[]) {
+  if (keys.length && keys.every(Boolean)) return 'blockquote\0' + JSON.stringify(keys);
+}
+
+function blockGroupKey(group: BlockGroup) {
+  if (Array.isArray(group)) return;
+  if (group?.type === 'blockquote') return quotationKey((group.content ?? []).map(node => modelParagraph(node, true)?.key));
+  return modelParagraphKey(group);
+}
 
 // A numbered contents entry may precede a synopsis repeated in the chapter.
 // Use plain list text as context only, never as a replacement target.
@@ -857,6 +867,14 @@ function sourceNeighborKey(node: HTML.Element, direction: -1 | 1, position?: num
     // XHTML can nest a rule inside a paragraph, which the HTML parser closes
     // implicitly. The readable neighbor is safe as context for a different tag.
     if ('tagName' in sibling) {
+      if (sibling.tagName === 'blockquote') {
+        const keys = [];
+        for (const child of sibling.childNodes) {
+          if ('tagName' in child) keys.push(sourceParagraphKey(child));
+          else if ('value' in child && !whiteText.test(child.value)) return;
+        }
+        return quotationKey(keys);
+      }
       if (sibling.tagName === 'ol' || sibling.tagName === 'ul') {
         const items = sibling.childNodes.filter(child => 'tagName' in child && child.tagName === 'li');
         return paragraphKey(sibling.tagName, items.map(item => sourceVisibleText(item).trim()).join(' '));

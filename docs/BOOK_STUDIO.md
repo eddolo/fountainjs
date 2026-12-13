@@ -27,7 +27,7 @@ If a section title or a generated **Contents label** contains a character EPUB c
 
 If EPUB export warns about a replacement symbol, choose **Find character** to select the first unsupported character in that section. Type a replacement or delete the selection, then export again. A label such as **U+0000** identifies a character that can be invisible on screen. Accepting the download leaves the draft unchanged.
 
-If an edit cannot be placed safely in the original XHTML, **View section** opens the affected chapter in Write. When several chapters share the same file and Studio cannot identify the chapter, it leaves the message at book level. Repeated passages can make a correction ambiguous. Your draft keeps the edit. Choose **Export EPUB** to rebuild the book with your changes, including added or removed chapters.
+If an edit cannot be placed safely in the original XHTML, **View section** opens the affected chapter in Write. When several chapters share the same file and Studio cannot identify the chapter, it leaves the message at book level. For a repeated divider between block quotes, Studio compares the neighboring quotations, including their paragraph breaks. If the surrounding passages repeat too, the correction can still be ambiguous. Your draft keeps the edit. Choose **Export EPUB** to rebuild the book with your changes, including added or removed chapters.
 
 **Export EPUB with original layout** stops if the manuscript contains a character that XHTML cannot store. Book Studio names the section and character. If you stay on the export button, it opens the section and selects the character for you. Correct it and export again. You can still preview the imported edition unchanged.
 

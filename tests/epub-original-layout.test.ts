@@ -982,6 +982,29 @@ it('realigns long sections in separate reading files without changing publisher 
   }
 });
 
+it('uses adjacent quotations to edit only the chosen separator in the original XHTML', async () => {
+  const dash = '<p class="separator">—</p>';
+  const quote = (name: string) => '<blockquote><p><em>' + name + '</em></p><p>Same ending.</p></blockquote>';
+  const source = makeEPUB({ extraMarkup: quote('A') + dash + quote('B') + dash + quote('C') });
+  const book = await project(source);
+  const separators = book.sections[0].body.content!.filter(node => node.content?.[0]?.text === '—');
+  expect(separators).toHaveLength(2);
+  separators[1].attrs = { ...separators[1].attrs, align: 'center' };
+  separators[1].content![0].text = '* * *';
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(output[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(dash + quote('C'), '<p class="separator" style="text-align:center!important">* * *</p>' + quote('C')));
+});
+
+it('declines a divider edit when the quotations on both sides are identical', async () => {
+  const quote = '<blockquote><p>Same quote.</p></blockquote>';
+  const book = await project(makeEPUB({ extraMarkup: [quote, quote, quote].join('<p>—</p>') }));
+  const separators = book.sections[0].body.content!.filter(node => node.content?.[0]?.text === '—');
+  expect(separators).toHaveLength(2);
+  separators[0].attrs = { ...separators[0].attrs, align: 'center' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('could not be matched uniquely');
+});
+
 it('distinguishes repeated separators throughout a long chapter', async () => {
   const rows = Array.from({ length: 80 }, (_, i) => '<p>Quote ' + i + '.</p><p>—</p>').join('');
   const source = makeEPUB({ extraMarkup: rows + '<p>Closing quote.</p>' });

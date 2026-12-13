@@ -339,6 +339,44 @@ test('locates an ambiguous EPUB edit from another chapter without losing the cor
   await expect(editor).toBeFocused();
   await expect(editor.getByText('Check the reading. Revised.', { exact: true })).toBeVisible();
   await expect(editor.getByText('Check the reading.', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const author = page.getByRole('textbox', { name: 'Author', exact: true });
+  await expect(author).toBeFocused();
+  await author.fill('Field team');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const bytes = await readFile(await (await pending).path());
+  await chooseEPUB(page, 'rebuilt.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button',
+    { name: 'Creek discharge field report' })).toHaveCount(2);
+  await sections.getByRole('button', { name: 'Observations', exact: true }).click();
+  await expect(editor.locator('p').filter({ hasText: 'Check the reading.' })).toHaveText([
+    'Check the reading. Revised.', 'Check the reading.',
+  ]);
+});
+
+test('restyles a single divider between epigraphs and preserves the publisher XHTML', async ({ page }, info) => {
+  const divider = '<p class="divider">—</p>';
+  const quotes = ['River', 'Stream', 'Sea'].map(word => '<blockquote><p><em>' + word + '</em></p><p>Field notes</p></blockquote>');
+  const source = makeEPUB({ extraMarkup: quotes.join(divider) });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'epigraphs.epub', source);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('—', { exact: true }).last().click();
+  await page.getByRole('button', { name: 'Align center', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const archive = unzipSync(await readFile(await (await pending).path()));
+  expect(strFromU8(archive[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(divider + quotes[2], '<p class="divider" style="text-align:center!important">—</p>' + quotes[2]));
+  await openEPUBChapter(page, archive);
+  const dividers = page.locator('p.divider');
+  await expect(dividers).toHaveCount(2);
+  await expect(dividers.first()).not.toHaveCSS('text-align', 'center');
+  await expect(dividers.last()).toHaveCSS('text-align', 'center');
+  await page.locator('body').screenshot({ path: info.outputPath('epigraphs-exported.png') });
 });
 
 test('promotes an imported paragraph to a centered heading and reopens its original layout', async ({ page }, info) => {
