@@ -2933,8 +2933,11 @@ test('keeps imported contents links in spine order when a nested chapter moves b
 
 test('imports publisher spacing and indents as editable values matching the source XHTML', async ({ page, context }, info) => {
   const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse" style="margin-left:1pt;margin-inline-start:24px">Evening on the river.</p>' }));
+  files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
+    '<item id="verse" href="verse.css" media-type="text/css"/></manifest>'));
+  files['OEBPS/verse.css'] = strToU8('.verse{margin:3pt 6pt 9pt;margin-inline-end:12pt!important}');
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
-    '<style>.verse{margin:3pt 6pt 9pt;margin-inline-end:12pt!important;margin-block-start:8px}</style></head>'));
+    '<link rel="stylesheet" href="../verse.css"/><style>.verse{margin-block-start:8px}</style></head>'));
   const reader = await context.newPage();
   const margins = (paragraph: Locator) => paragraph.evaluate(el => {
     const css = getComputedStyle(el);
@@ -2957,6 +2960,19 @@ test('imports publisher spacing and indents as editable values matching the sour
   await expect(dialog.getByLabel('Start indent (pt)')).toHaveValue('18');
   await expect(dialog.getByLabel('End indent (pt)')).toHaveValue('12');
   await dialog.screenshot({ path: info.outputPath('publisher-margins.png') });
+  await dialog.getByLabel('Space before (pt)').fill('15');
+  await dialog.getByLabel('Space after (pt)').fill('0');
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const output = unzipSync(await readFile(await (await download).path()));
+  const proof = await context.newPage();
+  await openEPUBChapter(proof, output);
+  const verse = proof.locator('.verse');
+  expect(await margins(verse)).toEqual(['20px', '16px', '0px', '24px']);
+  await expect(verse).toHaveCSS('padding-top', '0px');
+  await expect(verse).toHaveCSS('padding-bottom', '0px');
+  await proof.close();
 });
 
 test('resumes a saved text edit in a fresh tab without exporting the position', async ({ page, context }, info) => {

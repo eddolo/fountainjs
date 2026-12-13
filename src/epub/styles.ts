@@ -204,7 +204,32 @@ export function layoutFromStyle(css: string) {
   return JSON.stringify(paragraphLayout(value, { lineHeight: value('line-height'), indent: value('text-indent') }, false));
 }
 
-export function applyEPUBStyles(body: Element, sources: readonly string[]) {
+export function epubStyleSources(head: Element | undefined, readStylesheet: (href: string) => string | undefined) {
+  const styleSources: string[] = [];
+  if (head) {
+    let length = 0;
+    for (const node of head.childNodes) {
+      if (!('tagName' in node)) continue;
+      const media = attribute(node, 'media')?.trim().toLowerCase();
+      const type = attribute(node, 'type')?.trim().toLowerCase();
+      if (media && media !== 'all' && media !== 'screen' || type && type !== 'text/css') continue;
+      const source = node.tagName === 'style'
+        ? node.childNodes.flatMap(child => 'value' in child ? [child.value] : []).join('')
+        : node.tagName === 'link' && attribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
+          ? readStylesheet(attribute(node, 'href') ?? '') : undefined;
+      if (!source || length + source.length > epubStylesheetLimit) continue;
+      styleSources.push(source);
+      length += source.length;
+    }
+  }
+  return styleSources;
+}
+
+// Let the original-layout exporter inspect the same cascade without
+// rewriting the source elements it needs for precise XHTML edits.
+export function visitEPUBStyles(body: Element, sources: readonly string[], inspect: (
+  element: Element, winners: ReadonlyMap<string, Winner>, scope: InheritedLayout, rtl: boolean,
+) => void) {
   const buckets = new Map<string, Rule[]>();
   let order = 0;
   for (const source of sources) readRules(withoutComments(source), (selectors, text) => {
@@ -222,7 +247,6 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       buckets.set(key, bucket);
     }
   });
-  const breaks = new WeakMap<Element, PageBreak>();
   const ancestors: MatchElement[] = [];
   const root = body.parentNode && 'tagName' in body.parentNode ? body.parentNode : body;
   const visit = (element: Element, parent: InheritedLayout, rtl: boolean, depth: number): void => {
@@ -244,13 +268,27 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
     const inline = attribute(element, 'style') ?? '';
     if (inline) apply(winners, declarations(withoutComments(inline)), 100_000, order, rtl);
     const value = (name: string) => winners.get(name)?.value;
-    const boundary = pageBreak(winners);
-    if (boundary) breaks.set(element, boundary);
     const scope = {
       align: inherited(value('text-align'), parent.align, 'start'),
       lineHeight: inherited(value('line-height'), parent.lineHeight, 'normal'),
       indent: inherited(value('text-indent'), parent.indent, '0'),
     };
+    inspect(element, winners, scope, rtl);
+    if (subject) ancestors.push(subject);
+    if (element === root && root !== body) visit(body, scope, rtl, 0);
+    else for (const child of element.childNodes) if ('tagName' in child) visit(child, scope, rtl, depth + 1);
+    if (subject) ancestors.pop();
+  };
+  visit(root, {}, false, 0);
+}
+
+export function applyEPUBStyles(body: Element, sources: readonly string[]) {
+  const breaks = new WeakMap<Element, PageBreak>();
+  visitEPUBStyles(body, sources, (element, winners, scope, rtl) => {
+    const boundary = pageBreak(winners);
+    if (boundary) breaks.set(element, boundary);
+    const value = (name: string) => winners.get(name)?.value;
+    const inline = attribute(element, 'style') ?? '';
     if (paragraph.test(element.tagName) && !attribute(element, 'data-fountain-paragraph-layout')) {
       const layout = paragraphLayout(value, scope, rtl);
       if (Object.values(layout).slice(1).some(item => item !== undefined) && isParagraphLayout(layout)) {
@@ -261,11 +299,6 @@ export function applyEPUBStyles(body: Element, sources: readonly string[]) {
       breakProperty.test(name) ? [] : [(/^(top|bottom|left|right)$/.test(name) ? 'margin-' : '') + name + ':' + current]);
     if (scope.align && scope.align !== value('text-align') && paragraph.test(element.tagName)) projected.push('text-align:' + scope.align);
     if (projected.length) setAttribute(element, 'style', [inline, ...projected].filter(Boolean).join(';'));
-    if (subject) ancestors.push(subject);
-    if (element === root && root !== body) visit(body, scope, rtl, 0);
-    else for (const child of element.childNodes) if ('tagName' in child) visit(child, scope, rtl, depth + 1);
-    if (subject) ancestors.pop();
-  };
-  visit(root, {}, false, 0);
+  });
   return (element: Element) => breaks.get(element);
 }

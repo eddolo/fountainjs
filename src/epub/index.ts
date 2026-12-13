@@ -12,7 +12,7 @@ import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation, flowContainers } from './navigation';
 import { chapterNode } from './chapter';
 import { bindEPUBContents, readNCXContents, readSourceContents } from './contents';
-import { applyEPUBStyles, epubStylesheetLimit } from './styles';
+import { applyEPUBStyles, epubStylesheetLimit, epubStyleSources } from './styles';
 import { collectEPUBFootnotes, restoreEPUBFootnotes } from './footnotes';
 
 export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './export';
@@ -196,26 +196,11 @@ function prepareChapter(
     projected.parentNode = parent;
     return projected;
   };
-  const styleSources: string[] = [];
   const head = childElement(body.parentNode, 'head');
   if (head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
-    let length = 0;
-    for (const node of head.childNodes) {
-      if (!('tagName' in node)) continue;
-      const media = mathAttribute(node, 'media')?.trim().toLowerCase();
-      const type = mathAttribute(node, 'type')?.trim().toLowerCase();
-      if (media && media !== 'all' && media !== 'screen' || type && type !== 'text/css') continue;
-      const source = node.tagName === 'style'
-        ? node.childNodes.flatMap(child => 'value' in child ? [child.value] : []).join('')
-        : node.tagName === 'link' && mathAttribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
-          ? readStylesheet(mathAttribute(node, 'href') ?? '') : undefined;
-      if (!source || length + source.length > epubStylesheetLimit) continue;
-      styleSources.push(source);
-      length += source.length;
-    }
     issue('epub-chapter-head-omitted', 'Supported text styles and page breaks were projected. Other chapter styles, scripts and linked resources remain in the source EPUB.');
   }
-  const styledBreak = applyEPUBStyles(body, styleSources);
+  const styledBreak = applyEPUBStyles(body, epubStyleSources(head, readStylesheet));
   const filter = (parent: DefaultTreeAdapterTypes.Element, depth: number, preserveWhitespace: boolean): void => {
     if (depth > 128) throw new RangeError('EPUB chapter exceeds the allowed nesting depth.');
     parent.childNodes = parent.childNodes.flatMap<DefaultTreeAdapterTypes.ChildNode>(node => {

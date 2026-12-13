@@ -991,6 +991,27 @@ it('lets an author release a publisher keep rule and keep a different passage in
   expect(find(reopened, 'Verse one.').attrs?.layout).toMatchObject({ keepLinesTogether: true });
 });
 
+it('edits mixed margin and padding from linked CSS without changing other verses', async () => {
+  const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse">Morning tide.</p><p class="verse">Evening tide.</p>' }));
+  files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
+    '<item id="verse" href="verse.css" media-type="text/css"/></manifest>'));
+  files['OEBPS/verse.css'] = strToU8('p.verse{margin-block-start:9pt!important;padding-bottom:12pt}');
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+    '<link rel="stylesheet" href="../verse.css"/></head>'));
+  const book = await project(zipSync(files, { level: 0 }));
+  const verse = book.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Morning tide.')!;
+  expect(verse.attrs?.layout).toMatchObject({ spacingBefore: 9, spacingAfter: 12 });
+  verse.attrs = { ...verse.attrs, layout: { unit: 'pt', spacingBefore: 0, spacingAfter: 6 } };
+  const updated = await exportOriginalLayoutEPUB(book);
+  const output = unzipSync(updated);
+  expect(output['OEBPS/verse.css']).toEqual(files['OEBPS/verse.css']);
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(files[firstChapter]!).replace(
+    '<p class="verse">Morning', '<p class="verse" style="margin-top:0pt!important;margin-block-start:0pt!important;padding-bottom:6pt!important">Morning'));
+  const reopened = await project(updated);
+  expect(reopened.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Morning tide.')?.attrs?.layout)
+    .toMatchObject({ spacingBefore: 0, spacingAfter: 6 });
+});
+
 it('replaces spacing on a Studio paragraph inserted into a publisher EPUB', async () => {
   const book = await project(makeEPUB({ extraMarkup: '<p>First quote.</p><p>Second quote.</p>' }));
   const blocks = [...book.sections[0].body.content!];

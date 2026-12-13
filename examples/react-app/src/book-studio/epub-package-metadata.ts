@@ -8,7 +8,7 @@ const dc = 'http://purl.org/dc/elements/1.1/';
 export type EPUBBookDetail = 'title' | 'creator' | 'description' | 'language';
 interface ElementSpan { tag: SaxesTagNS; start: number; inner: number; end: number; close: number }
 
-function metadataSpans(source: string, inspectCover = false) {
+function metadataSpans(source: string, inspectCover = false, stylesheets?: string[]) {
   const parser = new SaxesParser({ xmlns: true });
   const stack: Pick<ElementSpan, 'tag' | 'start' | 'inner'>[] = [];
   const fields = new Map<string, ElementSpan>();
@@ -51,6 +51,9 @@ function metadataSpans(source: string, inspectCover = false) {
     const end = parser.position;
     const close = tag.isSelfClosing ? end - 2 : source.lastIndexOf('</', end - 1);
     const span = { ...current, end, close };
+    if (stylesheets && stack.length === 2 && stack[1].tag.uri === opf && stack[1].tag.local === 'manifest'
+      && tag.uri === opf && tag.local === 'item' && tag.attributes['media-type']?.value === 'text/css'
+      && tag.attributes.href) stylesheets.push(tag.attributes.href.value);
     if (inspectCover && tag.uri === opf) {
       if (stack.length === 1 && tag.local === 'manifest') manifest = span;
       if (stack.length === 2 && stack[1].tag.uri === opf) {
@@ -69,6 +72,12 @@ function metadataSpans(source: string, inspectCover = false) {
   });
   parser.write(source).close();
   return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes, items, spine };
+}
+
+export function packageStylesheets(source: string, packagePath: string) {
+  const hrefs: string[] = [];
+  metadataSpans(source, false, hrefs);
+  return new Set(hrefs.map(href => epubPreviewAddress(packagePath, href)?.path));
 }
 
 export function isEPUB3Package(source: string): boolean {

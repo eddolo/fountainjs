@@ -1,3 +1,4 @@
+import { epubStyleSources, epubStylesheetLimit, visitEPUBStyles } from '../../../../src/epub/styles';
 import { indentDeclarations, readerMarginMarker, refreshIndents } from './epub-margins';
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
@@ -860,7 +861,7 @@ function paragraphCSS(node: HTML.Element, edit: ParagraphStyleEdit, sectionDirec
   return [indentDeclarations(indentStart + 'pt', indentEnd + 'pt', direction), ...other].join(';');
 }
 
-function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit, sectionDirection?: string): Patch[] | undefined {
+function paragraphStylePatches(path: string, source: string, node: HTML.Element, edit: ParagraphStyleEdit, margins: ReadonlySet<string> | undefined, sectionDirection?: string): Patch[] | undefined {
   const tag = node.sourceCodeLocation?.startTag;
   if (!tag || source[tag.endOffset - 2] === '/') return;
   const attrs = node.sourceCodeLocation?.attrs;
@@ -891,7 +892,7 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
       ? node.attrs.find(attr => attr.name === 'style')?.value ?? '' : '';
     css = css.replace(/padding-(top|bottom):([^;]+)/g, (rule, edge, value) => {
       const logical = edge === 'top' ? 'margin-block-start' : 'margin-block-end';
-      if (!studioRoot && !inline.includes(logical + ':')) return rule;
+      if (!studioRoot && !margins?.has(edge) && !inline.includes(logical + ':')) return rule;
       const reset = inline.includes('padding-' + edge + ':') ? 'padding-' + edge + ':0!important;' : '';
       return reset + 'margin-' + edge + ':' + value + ';' + logical + ':' + value;
     });
@@ -1858,7 +1859,7 @@ function chapterEdits() {
 function findPatches(
   path: string, source: string, { edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
   targetAllowed: boolean, plan: IllustrationPlan, resources: Map<string, string>, archive: Record<string, Uint8Array>,
-  sectionDirection?: string,
+  stylesheets: ReadonlySet<string | undefined> | undefined, sectionDirection?: string,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
@@ -1975,9 +1976,28 @@ function findPatches(
   if (removed.some(matches => matches.length !== 1 || !matches[0])) {
     throw Error('A deleted paragraph could not be removed safely from the original XHTML. It may repeat or contain a bookmark, internal link, comment, or specialized markup.');
   }
+  // Match each edited edge to the property that supplied its imported
+  // spacing. A single paragraph can use a top margin and bottom padding.
+  const margins = new Map<HTML.Element, Set<string>>();
+  const spacingTargets = new Set(styles.filter(edit => edit.style.includes('padding-')).map(edit => styled.resolve(edit)));
+  if (spacingTargets.size && stylesheets && body && 'tagName' in body && root && 'childNodes' in root) {
+    const head = root.childNodes.find((node): node is HTML.Element => 'tagName' in node && node.tagName === 'head');
+    const sources = epubStyleSources(head, href => {
+      const key = epubPreviewAddress(path, href)?.path;
+      const file = key && stylesheets.has(key) && archive[key];
+      if (!file || file.length > epubStylesheetLimit) return;
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(file); }
+      catch { return undefined; } // Ignore unreadable stylesheets as on import.
+    });
+    visitEPUBStyles(body, sources, (element, rules) => {
+      if (!spacingTargets.has(element)) return;
+      const edges = ['top', 'bottom'].filter(edge => rules.has(edge) && !rules.has('padding-' + edge));
+      if (edges.length) margins.set(element, new Set(edges));
+    });
+  }
   const formatted = styles.flatMap(edit => {
     const node = styled.resolve(edit);
-    const patches = node && paragraphStylePatches(path, source, node, edit, sectionDirection);
+    const patches = node && paragraphStylePatches(path, source, node, edit, margins.get(node), sectionDirection);
     if (!patches) {
       const type = edit.tag ? 'or heading' : edit.explicitLeft === undefined ? 'spacing' : 'alignment';
       throw Error(`A paragraph ${type} edit could not be matched uniquely to the original XHTML.`);
@@ -2254,6 +2274,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     return formats.some(format => format.link || format.add.some(addition => typeof addition !== 'string'));
   }) || additions.some(addition => addition.markup.includes('<a '));
   let targetAllowed = true;
+  const stylesheets = styles.some(edit => edit.style.includes('padding-'))
+    ? (await import('./epub-package-metadata')).packageStylesheets(decoder.decode(archive[packagePath]), packagePath)
+    : undefined;
   let modern = false;
   // If the old artwork was also the implicit library cover, make that
   // choice explicit before pointing the title page at a different file.
@@ -2280,7 +2303,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const sourceLinks: ExternalLink[] = [];
   for (const [path, local] of byPath) {
     const xhtml = decoder.decode(archive[path]);
-    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, desired.get(path)?.direction);
+    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, desired.get(path)?.direction);
     sourceLinks.push(...result.sourceLinks);
     const pieces: string[] = [];
     let limit = Infinity;
