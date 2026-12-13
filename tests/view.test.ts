@@ -31,6 +31,50 @@ import {
 import { reconcileDocument, renderDocument } from '../src/view/dom-renderer';
 
 describe('EditorView', () => {
+  it('updates only affected inline highlights and matches a fresh render after edits and widget transitions', () => {
+    let ranges: Decoration[] = [];
+    const plugin = new Plugin({ props: { decorations: state => DecorationSet.create(state.doc, ranges) } });
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [plugin], content: { type: 'doc',
+      content: ['alpha', 'bravo', 'third', 'delta', 'final'].map(text => ({
+        type: 'paragraph', content: [{ type: 'text', text }],
+      })),
+    } });
+    const view = new EditorView(document.createElement('div'), editor);
+    const control = document.createElement('div');
+    const check = () => {
+      renderDocument(control, editor.state.doc, { decorations: DecorationSet.create(editor.state.doc, ranges) });
+      expect(view.dom.innerHTML).toBe(control.innerHTML);
+    };
+    function paint(...next: Decoration[]) {
+      ranges = next;
+      editor.dispatch(editor.createTransaction().setMeta('force', true));
+      check();
+    }
+    const highlight = (from: number, to: number) => Decoration.inline(from, to, { class: 'peer' });
+    try {
+      const first = view.dom.children[0], last = view.dom.children[4];
+      paint(highlight(8, 11), highlight(22, 25));
+      const stable = view.dom.children[3];
+      paint(highlight(15, 18), highlight(22, 25));
+      expect(view.dom.children[0]).toBe(first);
+      expect(view.dom.children[3]).toBe(stable);
+      expect(view.dom.children[4]).toBe(last);
+      paint(highlight(2, 17), highlight(10, 12), highlight(16, 24));
+      editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'longer prefix'));
+      check();
+      expect(view.dom.children[4]).toBe(last);
+      paint();
+      paint(Decoration.widget(0, () => document.createElement('hr')));
+      paint(highlight(1, 5));
+      const text = view.dom.children[4].querySelector('[data-fountain-text-path]')!.firstChild!;
+      text.nodeValue = 'native mutation';
+      paint(highlight(2, 4));
+      view.dom.children[4].append('unexpected');
+      paint(highlight(2, 6));
+      paint();
+    } finally { view.destroy(); editor.destroy(); }
+  });
+
   it('renders identical marks, links, paths and empty caret runs with absent and empty decorations', () => {
     const link = { type: 'link', attrs: { href: '/chapter' } };
     const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [

@@ -12,8 +12,10 @@ const mathCheck = process.argv.includes('--math');
 const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
+const peers = process.argv.includes('--peers');
 const burst = process.argv.includes('--burst');
 const awarenessFixture = process.argv.find(arg => arg.startsWith('--awareness='))?.slice('--awareness='.length);
+if (peers && (!awarenessFixture || burst)) throw Error('--peers requires --awareness=<fixture> without --burst');
 if (burst && !awarenessFixture) throw Error('--burst requires --awareness=<fixture>');
 let awarenessEntry;
 if (awarenessFixture) {
@@ -61,7 +63,7 @@ const bundle = await build({
   ],
   build: { write: false, lib: { entry, name: 'fixture', formats: ['iife'] } },
 });
-for (const engine of [chromium, firefox, webkit]) {
+for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage();
@@ -84,7 +86,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -132,7 +134,7 @@ for (const engine of [chromium, firefox, webkit]) {
               ? {
                   content: {
                     type: 'doc',
-                    content: multi
+                    content: peers ? Array.from({ length: 5000 }, (_, i) => paragraph('Paragraph ' + i)) : multi
                       ? [
                           { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
                           {
@@ -162,11 +164,22 @@ for (const engine of [chromium, firefox, webkit]) {
           });
           const state = core.getCollaborationState(editor);
           if (state?.status !== 'connected') throw Error(state?.error?.message ?? 'Editor failed to connect');
-          const view = new core.EditorView(window.document.getElementById(id), editor);
+          const host = window.document.getElementById(id);
+          const view = host && new core.EditorView(host, editor);
           return { document, editor, view, awareness };
         }
 
         const a = open(new Y.Doc(), 'a', true);
+        if (peers) {
+          const bytes = Y.encodeStateAsUpdate(a.document);
+          const writers = Array.from({ length: 12 }, (_, i) => {
+            const doc = new Y.Doc();
+            Y.applyUpdate(doc, bytes);
+            return open(doc, 'author-' + i, false);
+          });
+          window.rooms = { a, writers };
+          return;
+        }
         const copy = new Y.Doc();
         Y.applyUpdate(copy, Y.encodeStateAsUpdate(a.document));
         const b = open(copy, 'b', false);
@@ -182,7 +195,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -207,6 +220,53 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (peers) {
+      const result = await page.evaluate(() => {
+        const { a, writers } = window.rooms, { core, protocol } = window.fixture;
+        const rows = writers.map((_, i) => 4999 - i * 400);
+        const delivery = [], typing = [];
+        const positions = new Map();
+        function check() {
+          const state = core.getCollaborationState(a.editor);
+          if (state.status !== 'connected' || state.presences.length !== writers.length)
+            throw Error('Incomplete active author set');
+          for (const { user, selection } of state.presences) {
+            const { row, offset } = positions.get(user.id);
+            const position = core.textPointToPosition(a.editor.state.doc, [row, 0], offset);
+            if (selection?.anchor !== position || selection.head !== position + 3)
+              throw Error('Stale selection for ' + user.id);
+          }
+        }
+        for (let round = 0; round < 14; round++) {
+          const packets = writers.map(({ editor, awareness }, i) => {
+            const offset = (round + i) % 6;
+            core.selectText(editor, [rows[i], 0], offset, offset + 3);
+            positions.set('author-' + i, { row: rows[i], offset });
+            return protocol.encodeAwarenessUpdate(awareness, [awareness.clientID]);
+          });
+          const start = performance.now();
+          for (const packet of packets) protocol.applyAwarenessUpdate(a.awareness, packet, 'peer');
+          delivery.push(performance.now() - start);
+          check();
+          const at = performance.now();
+          a.editor.dispatch(a.editor.createTransaction().insertText([0, 0], 0, 'X'));
+          typing.push(performance.now() - at);
+          check();
+          const highlights = document.querySelectorAll('#a .fountain-collaboration-selection');
+          if (highlights.length !== writers.length || Array.from(highlights).some(el => el.textContent.length !== 3))
+            throw Error('Missing painted ranges');
+        }
+        return { authors: writers.length, delivery, typing };
+      });
+      assert.deepEqual(errors, []);
+      const median = samples => {
+        const measured = samples.slice(4).sort((a, b) => a - b);
+        return +((measured[4] + measured[5]) / 2).toFixed(2);
+      };
+      console.log(JSON.stringify({ chromium: browser.version(), ...result,
+        deliveryMs: median(result.delivery), typingMs: median(result.typing) }));
+      continue;
     }
     if (awarenessEntry) {
       const send = () => page.evaluate(() => {

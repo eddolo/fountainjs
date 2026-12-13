@@ -786,6 +786,7 @@ export function sparseExperiment(core, Y) {
       }
     }
     function order() {
+      cursorIndex = undefined;
       const result = initial.toArray();
       if (new Set(result).size !== result.length || result.length !== texts.size) throw Error('Invalid seed');
       parts.clear();
@@ -985,13 +986,32 @@ export function sparseExperiment(core, Y) {
         directed: selection.kind === 'range',
       };
     }
-    function restore(saved, next) {
+    // An awareness packet can repaint many authors. Index the current
+    // projection once, retaining every visible part of a split stream.
+    let cursorIndex;
+    function indexCursors(document) {
+      if (cursorIndex?.document === document) return cursorIndex;
+      const streams = new Map();
+      ids.forEach((id, index) => {
+        for (const key of group(id)) {
+          const text = streamOf(parts.get(key)?.stream ?? key);
+          const entries = streams.get(text);
+          if (!entries) streams.set(text, [index]);
+          else if (entries.at(-1) !== index) entries.push(index);
+        }
+      });
+      return cursorIndex = { document, streams, paths: containers.size ? layout(document).paths : undefined };
+    }
+    function restore(saved, next, cursors) {
       if (!saved) return;
-      const paths = containers.size ? layout(next).paths : undefined;
+      const paths = cursors ? cursors.paths : containers.size ? layout(next).paths : undefined;
       function find(pin) {
         const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
         if (!pos) return;
-        for (let i = 0; i < ids.length; i++) {
+        const candidates = cursors?.streams.get(pos.type);
+        if (cursors && !candidates) return;
+        for (let n = 0; n < (candidates?.length ?? ids.length); n++) {
+          const i = candidates ? candidates[n] : n;
           const id = ids[i];
           if (!groups.has(id) && streamOf(parts.get(id)?.stream ?? id) !== pos.type) continue;
           const keys = leaves(id);
@@ -1019,6 +1039,7 @@ export function sparseExperiment(core, Y) {
       if (saved.directed) {
         const start = core.textPointToPosition(next, a.path, a.index);
         const end = core.textPointToPosition(next, b.path, b.index);
+        if (cursors) return saved.backward ? { anchor: end, head: start } : { anchor: start, head: end };
         return saved.backward
           ? new core.RangeSelection(next, end, start)
           : new core.RangeSelection(next, start, end);
@@ -1165,8 +1186,8 @@ export function sparseExperiment(core, Y) {
               start: Y.createRelativePositionFromJSON(remote.start),
               end: Y.createRelativePositionFromJSON(remote.end),
               directed: true, backward: remote.backward === true,
-            }, ctx.editor.state.doc);
-            if (range) peer.selection = { anchor: range.anchor, head: range.head };
+            }, presenceDocument, indexCursors(presenceDocument));
+            if (range) peer.selection = range;
           }
         } catch {
           // Malformed or detached peer coordinates must not interrupt editing.
@@ -1184,7 +1205,7 @@ export function sparseExperiment(core, Y) {
       cancelCursor();
       lastSent = -Infinity;
       awareness.off('change', refreshPresence);
-      published = painted = presenceDocument = undefined;
+      published = painted = presenceDocument = cursorIndex = undefined;
       awareness.setLocalStateField(awarenessField, null);
     }
     function disconnect() {
@@ -1298,6 +1319,7 @@ export function sparseExperiment(core, Y) {
       onLocalUpdate(update) {
         if (!writable()) return;
         try {
+          cursorIndex = undefined;
           this[write](update);
         } catch (error) {
           stop(error);

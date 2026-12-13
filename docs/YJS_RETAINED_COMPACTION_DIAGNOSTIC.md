@@ -1449,3 +1449,31 @@ alone. At the end of the paragraph the compact adapter publishes the new
 last character once per burst. The retained adapter keeps its end anchor.
 These tests use local protocol messages. Production network delivery and
 performance with many simultaneous peers remain unverified.
+
+### Twelve active selections in a 5,000-paragraph editor
+
+Append `--peers` to the awareness commands above. The Chromium test mounts
+one receiving editor and creates twelve independent headless editors from
+the same snapshot. Each sends a three-character selection at a different
+paragraph. After processing the twelve encoded awareness updates the
+receiver inserts one character at the top. Each round checks all twelve
+ranges before and after the edit and the rendered highlight count and
+lengths. The first four rounds warm up the editor. Values are medians
+of the following ten rounds, in milliseconds on Chromium 151.0.7922.34.
+
+| Adapter | Twelve packets before | Twelve packets after | Local edit before | Local edit after |
+| --- | ---: | ---: | ---: | ---: |
+| Retained | 726.80 | 89.40 | 121.45 | 29.20 |
+| Compact trial | 947.90 | 53.20 | 149.45 | 20.75 |
+
+The baseline used the adapter and view at `3e201be5` with the new probe.
+The shared view had rebuilt every block when inline ranges changed. It now
+checks both old and new positions and can keep unaffected DOM nodes.
+Widgets inside the content, NodeViews, contextual rendering, dirty DOM and
+virtualization retain their separate rendering paths. The compact trial also
+indexes stream locations for remote text ranges per document revision.
+
+These are local synchronous processing times. They exclude the network,
+the next browser paint and sender-side work. This measures an already
+open document, separately from the cold-opening results above. Each
+adapter ran on the same machine and results can vary with system load.

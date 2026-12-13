@@ -37,7 +37,7 @@ import {
   type MountedDocumentNode,
   type MountedNodeView,
 } from './dom-renderer';
-import { hasContextualDOM, isolatedReplacement } from './dom-reuse';
+import { hasContextualDOM, inlineReplacements, isolatedReplacement } from './dom-reuse';
 import { refreshSharedDirectionDOM } from './shared-direction';
 import { refreshParagraphSpacingDOM } from './paragraph-spacing';
 import { InputManager } from './input';
@@ -95,7 +95,7 @@ const EDITABLE_PAGE_STYLE_PREFIX = '--fountain-editable-page-';
 const dirtyDOMPaths = new WeakSet<HTMLElement>();
 
 function affectsDOMPaths(record: MutationRecord): boolean {
-  return record.type === 'childList' || record.attributeName === 'data-fountain-path'
+  return record.type === 'childList' || record.type === 'characterData' || record.attributeName === 'data-fountain-path'
     || record.attributeName === 'data-fountain-text-path';
 }
 
@@ -498,6 +498,11 @@ export class EditorView {
     const isolated = !virtualPlan && canReconcile && this.mutationObserver
       && !dirtyDOMPaths.has(this.dom)
       ? isolatedReplacement(document.content, this.documentNodes) ?? -1 : -1;
+    const inlineChanges = !virtualPlan && !wasVirtualized && allowReuse && !canReconcile
+      && this.mutationObserver && !dirtyDOMPaths.has(this.dom) && !previous.length
+      && this.documentNodes.length && !document.content.some(hasContextualDOM)
+      ? inlineReplacements(document, this.documentNodes, this.renderedDecorations.decorations,
+        contentDecorations.decorations, this.renderedDocument === document) : undefined;
     const mappedNodeViewsByTopLevel = new Map<number, MountedNodeView[]>();
     reusableNodeViews.forEach((entry, key) => {
       const path = key.split('.').map(Number);
@@ -535,6 +540,14 @@ export class EditorView {
       const dom = renderNode(node, [isolated], context);
       this.dom.replaceChild(dom, this.documentNodes[isolated].dom);
       this.documentNodes[isolated] = { node, dom, index: isolated };
+    } else if (inlineChanges && inlineChanges.every(([i]) =>
+      this.documentNodes[i].dom.parentNode === this.dom && !hasNodeView(document.child(i)))) {
+      for (const [index, position] of inlineChanges) {
+        const node = document.child(index);
+        const dom = renderNode(node, [index], context, position);
+        this.dom.replaceChild(dom, this.documentNodes[index].dom);
+        this.documentNodes[index] = { node, dom, index };
+      }
     } else if (canReconcile) {
       this.documentNodes = reconcileDocument(this.dom, document, this.documentNodes, context, retainReusedNodeViews);
     } else {
