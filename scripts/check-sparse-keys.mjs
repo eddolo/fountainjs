@@ -7,7 +7,8 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
-const pasteCheck = process.argv.includes('--paste');
+const multi = process.argv.includes('--block-paste');
+const pasteCheck = multi || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
@@ -52,7 +53,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, pasteCheck }) => {
+      ({ duplicate, pasteCheck, multi }) => {
         const { core, Y, adapter } = window.fixture;
         function open(document, id, seed) {
           const kit = core.composeExtensions([
@@ -70,7 +71,16 @@ for (const engine of [chromium, firefox, webkit]) {
               ? {
                   content: {
                     type: 'doc',
-                    content: pasteCheck
+                    content: multi
+                      ? [
+                          { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
+                          {
+                            type: 'paragraph',
+                            content: [{ type: 'text', text: 'Second', marks: [{ type: 'strong' }] }],
+                          },
+                          { type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] },
+                        ]
+                      : pasteCheck
                       ? [
                           {
                             type: 'paragraph',
@@ -111,7 +121,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, pasteCheck }
+      { duplicate: retainedMove, pasteCheck, multi }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -139,6 +149,7 @@ for (const engine of [chromium, firefox, webkit]) {
     }
     if (pasteCheck) {
       await caret('a', 0, 0);
+      if (multi) await page.keyboard.press('Shift+ArrowDown');
       await page.keyboard.press('Shift+End');
       // Windows Playwright WebKit drops event-authored clipboard payloads
       // even for a plain textarea. Exercise the actual handlers separately.
@@ -155,7 +166,7 @@ for (const engine of [chromium, firefox, webkit]) {
           if (!window.clip.getData('text/html')) throw Error('Missing copied HTML');
         });
       else await page.keyboard.press('Control+c');
-      await caret('b', 1, 2);
+      await caret('b', multi ? 2 : 1, 2);
       if (bridge)
         await page.evaluate(() => {
           document.activeElement.dispatchEvent(
@@ -163,6 +174,39 @@ for (const engine of [chromium, firefox, webkit]) {
           );
         });
       else await page.keyboard.press('Control+v');
+      if (multi) {
+        await page.waitForFunction(() => window.rooms.b.editor.state.doc.childCount === 6, undefined, {
+          timeout: 3000,
+        });
+        await caret('a', 2, 3);
+        await page.keyboard.type('!');
+        const check = async (pasted, typed) => {
+          const suffix = typed ? 'C!D' : 'CD';
+          await sync(['First', 'Second', ...(pasted ? ['AB', 'First', 'Second', suffix] : ['AB' + suffix])]);
+          for (const id of ['a', 'b'])
+            assert.deepEqual(
+              await page.locator('#' + id + ' strong').allTextContents(),
+              pasted ? ['Second', 'Second'] : ['Second']
+            );
+        };
+        await check(true, true);
+        await history('b');
+        await check(false, true);
+        await history('b', true);
+        await check(true, true);
+        await history('a');
+        await check(true, false);
+        await history('a', true);
+        await check(true, true);
+        assert.deepEqual(errors, []);
+        console.log(
+          engine.name(),
+          browser.version(),
+          bridge ? 'transferred events' : 'native clipboard',
+          'passed two-block paste, peer typing and independent undo/redo'
+        );
+        continue;
+      }
       await page.waitForFunction(
         () => window.rooms.b.editor.state.doc.child(1).textContent === 'ABrich textCD',
         undefined,

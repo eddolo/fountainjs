@@ -482,6 +482,29 @@ export function setContent(editor: Editor, content: Node): boolean {
   return editor.dispatch(transaction);
 }
 
+// A block paste splits the existing paragraph around the inserted blocks.
+// Map only the two boundary tokens and the new content so bookmarks and
+// shared text on both sides keep their original character identities.
+class BlockPasteStep extends ReplaceNodeStep {
+  constructor(path: readonly number[], content: readonly Node[], private readonly textIndex: number, private readonly offset: number) {
+    super(path, content);
+  }
+
+  getRetainedSplit() {
+    return {
+      textPath: [...this.path, this.textIndex],
+      rightTextPath: [...this.path.slice(0, -1), this.path.at(-1)! + this.content.length - 1, 0],
+      offset: this.offset,
+    };
+  }
+
+  override getMap(doc: Node): StepMap {
+    const position = textPointToPosition(doc, this.getRetainedSplit().textPath, this.offset);
+    const inserted = this.content.slice(1, -1).reduce((size, block) => size + block.nodeSize, 2);
+    return new StepMap([position, 0, inserted]);
+  }
+}
+
 /** Inserts a parsed document fragment while preserving inline marks and block structure. */
 export function insertDocument(editor: Editor, document: Node): boolean {
   if (!editor.editable || document.type !== editor.state.schema.topNodeType || !document.childCount) return false;
@@ -558,7 +581,7 @@ export function insertDocument(editor: Editor, document: Node): boolean {
     const value = target.text ?? '';
     const left = block.copy([...block.content.slice(0, textIndex), target.withText(value.slice(0, from))]);
     const right = block.type.create(block.attrs, [target.withText(value.slice(from)), ...block.content.slice(textIndex + 1)]);
-    const transaction = state.createTransaction().replaceNode(blockPath, [left, ...blocks, right]);
+    const transaction = state.createTransaction().step(new BlockPasteStep(blockPath, [left, ...blocks, right], textIndex, from));
     const lastInserted = blocks.at(-1);
     if (lastInserted) {
       const leaf = getTextLeaves(lastInserted).at(-1);

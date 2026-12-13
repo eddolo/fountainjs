@@ -73,6 +73,45 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
 
+for (const offset of [0, 2, 4]) {
+  it.each([false, true])(`keeps edits around block paste at offset ${offset} (reverse %s)`, reverse => {
+    const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
+      [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
+    const { left, right } = pair;
+    const sync = (...expected: string[]) => {
+      pair.sync(reverse);
+      expect(left.state.doc.content.map(n => n.textContent)).toEqual(expected);
+    };
+    try {
+      left.dispatch(left.createTransaction().setSelection(Selection.cursor([0, 0], offset)));
+      const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] },
+      ] });
+      expect(insertDocument(left, slice)).toBe(true);
+      right.dispatch(right.createTransaction().insertText([0, 0], 3, '!').insertText([0, 0], 1, '?'));
+      const amended = 'A?BC!D', cut = offset === 2 ? 3 : offset ? amended.length : 0;
+      const merged = [amended.slice(0, cut), 'Title', 'Body', amended.slice(cut)];
+      sync(...merged);
+      expect(left.state.doc.child(1).type.name).toBe('heading');
+      expect(left.state.doc.child(2).child(0).marks[0]?.type.name).toBe('strong');
+      expect(undoCollaboration(left)).toBe(true);
+      sync(amended);
+      expect(redoCollaboration(left)).toBe(true);
+      sync(...merged);
+      expect(undoCollaboration(right)).toBe(true);
+      sync('ABCD'.slice(0, offset), 'Title', 'Body', 'ABCD'.slice(offset));
+      expect(redoCollaboration(right)).toBe(true);
+      sync(...merged);
+      const copy = new Y.Doc();
+      Y.applyUpdate(copy, Y.encodeStateAsUpdate(pair.leftDoc));
+      const reopened = pair.create(copy, 'reader');
+      try { expect(reopened.getJSON()).toEqual(left.getJSON()); }
+      finally { reopened.destroy(); copy.destroy(); }
+    } finally { pair.destroy(); }
+  });
+}
+
 it.each([false, true])('preserves peer edits inside the original run around rich paste (reverse %s)', reverse => {
   const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
     [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);

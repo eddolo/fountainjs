@@ -102,6 +102,41 @@ const cell = (editor, r, c, offset = 0) =>
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
 for (const reverse of [false, true]) {
+  for (const offset of [0, 2, 4])
+    pair(
+      reverse,
+      (left, right, sync) => {
+        caret(left, 0, offset);
+        const slice = left.state.schema.nodeFromJSON({
+          type: 'doc',
+          content: [
+            { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] },
+            { type: 'blockquote', content: [block('Quote')] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] },
+          ],
+        });
+        assert.ok(core.insertDocument(left, slice));
+        right.dispatch(right.createTransaction().insertText([0, 0], 3, '!'));
+        const cut = offset === 4 ? 5 : offset;
+        const expected = ['ABC!D'.slice(0, cut), 'Title', 'Quote', 'Body', 'ABC!D'.slice(cut), 'Tail'];
+        sync(expected);
+        assert.equal(right.state.doc.child(2).type.name, 'blockquote');
+        assert.equal(right.state.doc.child(3).child(0).marks[0].type.name, 'strong');
+        right.dispatch(right.createTransaction().insertText([3, 0], 4, '?'));
+        expected[3] = 'Body?';
+        sync(expected);
+        undo(left);
+        sync(['ABC!D', 'Tail']);
+        redo(left);
+        sync(expected);
+        undo(right);
+        expected[3] = 'Body';
+        sync(expected);
+        undo(right);
+        sync(['ABCD'.slice(0, offset), 'Title', 'Quote', 'Body', 'ABCD'.slice(offset), 'Tail']);
+      },
+      [block('ABCD'), block('Tail')]
+    );
   const icon = { src: '/figure.png', alt: 'Plot', width: '2em', height: '1em' };
   pair(
     reverse,
@@ -906,5 +941,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed inline images, table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed block paste, inline images, table structure, list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

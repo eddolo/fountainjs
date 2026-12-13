@@ -1112,3 +1112,21 @@ unverified. The replica check also pastes a marked fragment with an inline
 image and repeated text, then reopens the result in both delivery orders.
 This check covers a single paragraph of rich inline content. A paste that
 splits the destination into multiple blocks takes a different path.
+
+### Multi-block paste into an existing paragraph
+
+On `867bf77d`, a Chromium user copying two paragraphs into the middle of
+`ABCD` could lose a peer's concurrent insertion between C and D. The command
+now records a split at the caret, with the right half following the pasted
+blocks. The original text remains mapped on both sides. Retained room
+tests exercise offsets 0, 2 and 4 in both delivery orders, including
+independent undo, redo and a fresh reader from the saved update.
+
+Use `node scripts/check-sparse-keys.mjs dist --block-paste` after building.
+Append `--sparse` for the private adapter. Both checks verify two paragraphs,
+a bold run and peer typing through undo and redo. Chromium and Firefox
+use the native clipboard. Windows WebKit uses transferred events as above.
+The private replica test also pastes a heading, quote and bold paragraph,
+then checks that an edit inside the paste survives undo and redo of the
+paste. Replacing an entirely empty destination and pasting across a selected
+range are separate operations outside this check.

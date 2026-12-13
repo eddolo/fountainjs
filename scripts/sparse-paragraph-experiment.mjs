@@ -902,7 +902,15 @@ export function sparseExperiment(core, Y) {
             captureTimeout: 0,
             deleteFilter: (item) =>
               !(item.parent === texts && item.parentSub?.startsWith('~')) &&
-              (!undoingInsertion || item.parent === shown || item.parent === containers),
+              // A paste also splits an existing text stream. Undo the cut
+              // and its ordering record while keeping pasted streams for redo.
+              (!undoingInsertion ||
+                item.parent === shown ||
+                item.parent === containers ||
+                (item.parent instanceof Y.Text &&
+                  item.content instanceof Y.ContentEmbed &&
+                  typeof item.content.embed?.boundary === 'string') ||
+                (item.parent === moves && item.content.getContent().some((entry) => entry[2] === 'split'))),
           }
         );
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
@@ -1129,8 +1137,17 @@ export function sparseExperiment(core, Y) {
         if (split && ids.length) {
           const { stream, offset, id = stream } = point(flatPath(before, split.textPath));
           const index = flatPath(before, split.textPath)[0];
+          if (
+            step instanceof core.ReplaceNodeStep &&
+            !document.starts &&
+            step.content.some((node) => containerTypes.has(node.type.name))
+          )
+            document = layout(document);
+          const end = flatPath(document, split.rightTextPath)[0];
           const left = document.child(index),
-            right = document.child(index + 1);
+            right = document.child(end);
+          const inserted = document.content.slice(index + 1, end);
+          if (end <= index || !inserted.every(supported)) throw Error('Unsupported pasted blocks');
           if (image(before.child(index)) || image(left) || image(right) || !supported(left) || !supported(right))
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
@@ -1139,11 +1156,22 @@ export function sparseExperiment(core, Y) {
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[index], left, before.child(index));
             writeBlock(boundary, right);
+            const added = inserted.map(() => '+' + crypto.randomUUID());
+            if (added.length) {
+              initial.push(added);
+              added.forEach((key, i) => {
+                seed(key, inserted[i]);
+                shown.set(key, true);
+              });
+              moves.push(added.map((key) => [key, boundary]));
+              if (document.chains) ids = ids.slice(0, index + 1).concat(added, ids.slice(index + 1));
+            }
             if (document.chains) {
               const known = new Map();
               const owner = chainOf(ids[index]) ?? [];
               document.chains[index].forEach((d, k) => known.set(d, owner[k]));
-              writeChain(document, index + 1, boundary, known);
+              added.forEach((key, i) => writeChain(document, index + 1 + i, key, known));
+              writeChain(document, end, boundary, known);
             }
             if (!left.textContent) rememberEmpty(id, left.child(0));
             if (!right.textContent) rememberEmpty(boundary, right.child(0));
