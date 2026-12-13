@@ -49,7 +49,7 @@ export function PageNumbersDialog({ book, apply, close }: {
           Show number on the first sheet
         </label>
         <p className="paper-settings-note">{numbering.format === 'roman-front'
-          ? 'Print and PDF count opening sheets from i, including the first sheet even when hidden. The first chapter starts at 1. Word uses continuous numbers.'
+          ? 'Opening sheets count from i, including the first sheet even when hidden. The first chapter starts at 1 in print, PDF and Word.'
           : 'Numbering counts every sheet, including the first.'}</p>
       </>}
       <div className="paragraph-spacing-actions">

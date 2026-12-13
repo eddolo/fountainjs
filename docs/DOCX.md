@@ -887,6 +887,8 @@ for the scientific source, separator control and browser export.
 
 ## Headers footers and page fields
 
+For a book with a Roman preface, pass `romanFrontMatterBlocks` to `exportDOCX`. For example, a value of 3 places the first three top-level body blocks in a lower Roman section and restarts decimal numbering at 1 on the fourth block. Supply a PAGE field in a running template to display the numbers. The section boundary starts a new page, so omit a redundant manual page break. The first-sheet template applies only to the opening section. Importing multi-section files still omits section geometry and running templates and reports those omissions. Retain the source project.
+
 Unreleased 2026-09-12: with the Pages schema above, single-section DOCX files
 import their active header/footer relationships into `page_header` and
 `page_footer` nodes. Templates are editable blocks after the body, before notes;

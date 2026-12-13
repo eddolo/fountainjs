@@ -147,6 +147,8 @@ export interface DOCXExportOptions extends Pick<DOCXLimits, 'maxMediaBytes' | 'm
   /** Overrides by top-level document child index, including nested text runs. */
   readonly blockProofingLanguages?: readonly (string | undefined)[];
   readonly page?: 'a4' | 'letter';
+  /** Start a new decimal section at this zero-based body block after lower Roman front matter. */
+  readonly romanFrontMatterBlocks?: number;
   /** Omit the live editor's untouched automatic typing paragraph from Word output. */
   readonly omitTrailingCaret?: boolean;
   /** Export currently mapped, attached review threads as native Word comments. */
@@ -3280,16 +3282,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     maxMediaFiles: exportLimit(options.maxMediaFiles, DEFAULT_LIMITS.maxMediaFiles, 'maxMediaFiles'),
     mediaBytes: 0, nextDrawingId: 1, nextControlId: 1, mathSources: [], mathCharacters: 0,
   };
-  let body = blocks.map((block, index) => blockXML(block, context, [index])).join('');
-  if (context.writtenBookmarks.size < context.bookmarks.size) {
-    body = body.replace(/<w:hyperlink w:anchor="([A-Za-z_0-9]+)" w:history="1">(<w:r>[\s\S]*?<\/w:r>)<\/w:hyperlink>/gu,
-      (element, name: string, run: string) => {
-        if (context.writtenBookmarks.has(name)) return element;
-        issues.push({ code: 'word-bookmark-link-omitted', severity: 'warning',
-          message: 'A Word bookmark destination was unavailable. Its link label remains.' });
-        return run;
-      });
-  }
+  const bodyParts = blocks.map((block, index) => blockXML(block, context, [index]));
   context.revisions?.verify();
   const commentParts = context.comments?.finish();
   const noteXML = [...footnotes.values()].map(note => {
@@ -3322,7 +3315,37 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   }
   if (templates.size) issues.push({ code: 'page-template-projection', severity: 'info', message: 'Headers/footers are stored as separate native parts and reimported after body blocks. Original styles, section geometry and exact template block positions are not certified.' });
   if (templateParts.some(part => part.xml.includes('<w:fldSimple'))) issues.push({ code: 'page-field-recalculation-required', severity: 'warning', message: 'Dynamic PAGE/NUMPAGES fields need recalculation by the receiving layout engine. Cached values are placeholders, not verified page numbers.' });
-  const section = `<w:sectPr>${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageLayout, pageSettings, options, issues)}${firstPages ? '<w:titlePg/>' : ''}</w:sectPr>`;
+  const common = `${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageLayout, pageSettings, options, issues)}`;
+  const split = options.romanFrontMatterBlocks;
+  const first = firstPages ? '<w:titlePg/>' : '';
+  let section = '<w:sectPr>' + common + first + '</w:sectPr>';
+  if (split !== undefined) {
+    if (!Number.isInteger(split) || split < 1 || !bodyParts[split] || !bodyParts[split - 1]) throw new RangeError('Invalid Word section boundary.');
+    const front = '<w:sectPr>' + common + '<w:pgNumType w:fmt="lowerRoman" w:start="1"/>' + first + '</w:sectPr>';
+    const last = bodyParts[split - 1]!;
+    // Paragraphs with style metadata carry a w14:paraId. Preserve it and all
+    // existing properties. A table needs a separate trailing paragraph.
+    const start = last.endsWith('</w:p>') ? Math.max(last.lastIndexOf('<w:p>'), last.lastIndexOf('<w:p ')) : -1;
+    if (start < 0) bodyParts[split - 1] = last + '<w:p><w:pPr>' + front + '</w:pPr></w:p>';
+    else {
+      const inner = last.indexOf('>', start) + 1;
+      const props = last.startsWith('<w:pPr>', inner);
+      const at = props ? last.indexOf('</w:pPr>', inner) : inner;
+      bodyParts[split - 1] = last.slice(0, at) + (props ? front : '<w:pPr>' + front + '</w:pPr>') + last.slice(at);
+    }
+    section = '<w:sectPr>' + common + '<w:pgNumType w:fmt="decimal" w:start="1"/></w:sectPr>';
+    issues.push({ code: 'word-section-restart', severity: 'warning', message: 'Word starts decimal numbering after Roman front matter. Reimport skips section numbering, margins, headers and footers. Keep the project file.' });
+  }
+  let body = bodyParts.join('');
+  if (context.writtenBookmarks.size < context.bookmarks.size) {
+    body = body.replace(/<w:hyperlink w:anchor="([A-Za-z_0-9]+)" w:history="1">(<w:r>[\s\S]*?<\/w:r>)<\/w:hyperlink>/gu,
+      (element, name: string, run: string) => {
+        if (context.writtenBookmarks.has(name)) return element;
+        issues.push({ code: 'word-bookmark-link-omitted', severity: 'warning',
+          message: 'A Word bookmark destination was unavailable. Its link label remains.' });
+        return run;
+      });
+  }
   const paragraphNamespaces = context.paragraphBridge.roles.length ? ` xmlns:w14="${WORD_PARAGRAPH_ID_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"` : '';
   const storyNamespaces = `xmlns:w="${WORD_NS}" xmlns:r="${OFFICE_REL_NS}" xmlns:wp="${WORD_DRAWING_NS}" xmlns:a="${DRAWING_NS}" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"${paragraphNamespaces}`;
   const documentXML = `${XML_DECLARATION}<w:document ${storyNamespaces}><w:body>${body}${section}</w:body></w:document>`;

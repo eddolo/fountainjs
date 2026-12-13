@@ -162,12 +162,17 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
   const content: NodeJSON[] = [];
   const sectionIds: (string | undefined)[] = [];
   const languages: (string | undefined)[] = [];
+  const restart = book.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(book)
+    ? book.sections.find(part => part.kind === 'chapter')?.id : undefined;
+  let romanFrontMatterBlocks: number | undefined;
   for (const section of sections) {
     const openingArt = section === cover || section === title;
     const [first, ...rest] = openingArt ? section.content.map(node =>
       fitWordOpeningImage(node, bodyWidth, section === cover ? bodyHeight - 44 : bodyHeight * .56)) : section.content;
     if (!first) continue;
-    const breakBefore = needsPageBreak(content.at(-1), first);
+    const boundary = restart !== undefined && section.id === restart;
+    if (boundary) romanFrontMatterBlocks = content.length;
+    const breakBefore = !boundary && needsPageBreak(content.at(-1), first);
     const headingFont = first.type === 'heading' && (!originalTitle || section !== title);
     if ((first.type === 'paragraph' || first.type === 'heading') && (breakBefore || headingFont)) {
       content.push({ ...first, attrs: { ...first.attrs, layout: {
@@ -197,7 +202,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
   const storyLanguages = new Map(outline.flatMap(section =>
     section.content.filter(isFootnoteDefinition).map(note => [note, section.language] as const)));
   for (const story of stories) languages.push(storyLanguages.get(story));
-  return { document, sectionIds, languages };
+  return { document, sectionIds, languages, romanFrontMatterBlocks };
 }
 
 export function validatePublication(book: Book) {
@@ -575,14 +580,12 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   };
   const targets: ReviewLocations = new Map();
   if (kind === 'docx') {
-    if (book.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(book)) {
-      warnings.push('Word export uses continuous page numbers. Use Print / Save PDF to keep Roman front matter and restart at the first chapter.');
-    }
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const { document, sectionIds, languages } = wordDocument(book, sections, authored);
+    const { document, sectionIds, languages, romanFrontMatterBlocks } = wordDocument(book, sections, authored);
     const result = exportDOCX(document, {
       proofingLanguage: book.language,
       blockProofingLanguages: languages,
+      romanFrontMatterBlocks,
       title: book.title,
       creator: book.author,
       description: book.description,

@@ -34,6 +34,26 @@ function input({ section = '<w:headerReference w:type="default" r:id="head"/><w:
 const read = (bytes: Uint8Array) => importDOCX(bytes, schema);
 
 describe('native DOCX page templates', () => {
+  it('restarts decimal page fields after a Roman section without duplicating the first-page rule', () => {
+    const doc = schema.nodeFromJSON({ type: 'doc', content: [
+      { type: 'paragraph', attrs: { align: 'center', alignExplicit: true }, content: [{ type: 'text', text: 'Preface' }] },
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Opening' }] },
+      { type: 'page_footer', attrs: { variant: 'first' }, content: [{ type: 'paragraph' }] },
+      { type: 'page_footer', content: [{ type: 'paragraph', content: [{ type: 'page_field' }] }] },
+    ] });
+    const result = exportDOCX(doc, { romanFrontMatterBlocks: 1 });
+    const xml = strFromU8(unzipSync(result.bytes)['word/document.xml']);
+    expect(xml).toMatch(/<w:jc w:val="center"\/>.*<w:sectPr>.*lowerRoman.*<w:titlePg\/><\/w:sectPr><\/w:pPr>.*Preface.*Opening.*decimal/);
+    expect(xml.match(/<w:titlePg\/>/g)).toHaveLength(1);
+    expect(result.report.issues.some(issue => issue.code === 'word-section-restart')).toBe(true);
+    const reopened = read(result.bytes);
+    expect(reopened.document.content.map(node => node.textContent)).toEqual(['Preface', 'Opening']);
+    expect(reopened.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
+    for (const count of [0, 1.5, 2, 10]) {
+      expect(() => exportDOCX(doc, { romanFrontMatterBlocks: count })).toThrow('Invalid Word section boundary');
+    }
+  });
+
   it('imports independent header/footer parts and page fields without a DOM', () => {
     expect(typeof document).toBe('undefined');
     const result = read(input());

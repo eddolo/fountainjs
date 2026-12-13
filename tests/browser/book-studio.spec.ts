@@ -3839,7 +3839,17 @@ test('restarts print numbering after Roman front matter and keeps contents linke
     } finally { await print.close(); }
   }
   await button('Export Word document').click();
-  await expect(page.getByRole('group', { name: 'Review these export changes' })).toContainText('continuous page numbers');
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await expect(review).toContainText('Reimport skips section numbering');
+  const saved = page.waitForEvent('download');
+  await button('Download with these changes').click();
+  const path = info.outputPath('walks.docx');
+  await (await saved).saveAs(path);
+  const xml = strFromU8(unzipSync(await readFile(path))['word/document.xml']);
+  expect(xml.match(/<w:pgNumType[^>]+>/g)).toEqual([
+    '<w:pgNumType w:fmt="lowerRoman" w:start="1"/>', '<w:pgNumType w:fmt="decimal" w:start="1"/>',
+  ]);
+  expect(xml).toMatch(/lowerRoman[\s\S]*?With thanks to the harbour master\.[\s\S]*?East quay/);
 });
 
 test('updates printed contents page numbers when the paper size changes', async ({ page, context, browserName }, info) => {
