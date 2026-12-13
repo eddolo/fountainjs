@@ -404,6 +404,25 @@ button:disabled,
   border-radius: 5px;
   font: inherit;
 }
+.match-browser[open] {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  width: min(40rem, calc(100% - 2rem));
+  gap: 12px;
+}
+.match-browser .row { flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; font-size: 13px; }
+.match-browser .row button { min-height: 40px; }
+.match-browser .row h2 { margin: 0; }
+.match-browser ol { padding: 0; margin: 0; list-style: none; overflow: auto; overscroll-behavior: contain; }
+.studio-app .match-browser li button {
+  display: grid; width: 100%; gap: 4px; text-align: start; padding: 12px;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent;
+}
+.studio-app .match-browser li button:is(:hover, :focus-visible, [aria-current]) { background: #edf4eb; }
+.match-browser li button:focus-visible { outline-offset: -3px; }
+.match-browser small { color: var(--pine); font-weight: 600; }
+.match-browser li span { font: 16px/1.45 Georgia, serif; white-space: pre-wrap; }
+.match-browser mark { background: #ffe39b; color: #33250f; }
 .book-search dialog input[type="text"] { flex: none; width: 100%; }
 .replacement-list { max-height: 35vh; overflow: auto; padding: 0; list-style: none; }
 .replacement-list li { border-top: 1px solid var(--line); padding: 10px 5px; }

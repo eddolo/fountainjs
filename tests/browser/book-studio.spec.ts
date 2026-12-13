@@ -1721,6 +1721,54 @@ test('reviews mixed-direction matches in reading order with surrounding prose', 
   await expect(writer).toContainText('First badge שלום Badge עולם last BADGE.');
 });
 
+test('browses book matches by chapter and selects the exact passage for correction', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const logs = Array.from({ length: 11 }, (_, i) => '<p>Station ' + (i + 1) + ' saw a heron.</p>').join('');
+  await chooseEPUB(page, 'wetlands.epub', makeEPUB({
+    extraMarkup: logs, extraMethodMarkup: '<p>A <strong>Her</strong>on crossed the channel.</p><p>The heron landed.</p>',
+  }));
+  await expect(page.getByRole('article', { name: 'Observations' })).toBeVisible();
+  await page.getByRole('button', { name: 'Find in book', exact: true }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const input = search.getByRole('textbox');
+  const browse = search.getByRole('button', { name: 'Browse matches' });
+  await input.fill('heron');
+  await expect(search.getByRole('status')).toHaveText('13 matches');
+  await browse.click();
+  const dialog = page.getByRole('dialog', { name: 'Browse matches' });
+  const list = dialog.getByRole('list', { name: 'Matching passages' });
+  const section = dialog.getByRole('combobox');
+  await expect(list.getByRole('button')).toHaveCount(10);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(list.getByRole('button')).toHaveCount(1);
+  await expect(list).toContainText('Station 11');
+  await expect(list.getByRole('button')).toBeFocused();
+  await section.selectOption({ label: '2. Method (2)' });
+  await expect(list.locator('mark')).toHaveText(['Heron', 'heron']);
+  await dialog.screenshot({ path: info.outputPath('chapter-matches.png') });
+  await list.getByRole('button', { name: /crossed the channel/ }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(search.getByRole('status')).toHaveText('12 of 13');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Heron');
+  await page.keyboard.insertText('crane');
+  await page.keyboard.press('F3');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('heron');
+  await expect(search.getByRole('status')).toHaveText('12 of 12');
+  await page.setViewportSize({ width: 375, height: 690 });
+  await browse.click();
+  await expect(list.locator('[aria-current]')).toContainText('landed');
+  await dialog.getByRole('button', { name: 'Previous' }).click();
+  await expect(list).toContainText('Station 11');
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('narrow-matches.png') });
+  await page.keyboard.press('Escape');
+  await expect(browse).toBeFocused();
+  await input.fill('observations');
+  await browse.click();
+  await list.getByRole('button', { name: /Section title/ }).click();
+  await expect(page.getByLabel('Section title', { exact: true })).toBeFocused();
+});
+
 test('finds manuscript text across chapters, titles and formatting without creating undo steps', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'find.epub', makeEPUB({ extraMethodMarkup: '<p>Show rising discharge again.</p>' }));
@@ -8641,6 +8689,13 @@ test('reviews hidden characters across EPUB chapters without removing intentiona
   await expect(choices).toContainText('U+200B · ZERO WIDTH SPACE (2)');
   await expect(choices).toContainText('U+200D · ZERO WIDTH JOINER (1)');
   await choices.selectOption('\u200b');
+  await expect(search.getByRole('status')).toHaveText('2 matches');
+  await search.getByRole('button', { name: 'Browse matches' }).click();
+  const passages = page.getByRole('dialog', { name: 'Browse matches' });
+  await expect(passages.locator('mark')).toHaveText('⟦ZWSP⟧');
+  await passages.getByRole('button', { name: 'Next' }).click();
+  await expect(passages.getByRole('list')).toContainText('Keep⟦ZWSP⟧Here.');
+  await passages.getByRole('button', { name: 'Close' }).click();
   await expect(search.getByRole('status')).toHaveText('2 matches');
   await search.getByRole('button', { name: 'Next book match' }).click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('\u200b');

@@ -136,6 +136,72 @@ function planChanges(book: Book, query: string, replacement: string, options: Se
   return changes;
 }
 
+type SearchSection = { section: BookSection; start: number; titles: number; count: number };
+const pageSize = 10;
+
+function MatchBrowser({ entries, query, options, initial, select, dismiss }: {
+  entries: SearchSection[]; query: string; options: SearchOptions; initial: number;
+  select: (index: number) => void; dismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const [index, setIndex] = useState(Math.max(0, initial));
+  const pageChanged = useRef(false);
+  const turnPage = (next: number) => {
+    pageChanged.current = true;
+    setIndex(next);
+  };
+  const current = Math.max(0, entries.findLastIndex(entry => entry.start <= index));
+  const { section, start, titles, count } = entries[current];
+  const first = Math.floor(Math.min(count - 1, index - start) / pageSize) * pageSize;
+  const end = Math.min(first + pageSize, count);
+  // Keep ranges only for the chapter being inspected. Reuse them while paging.
+  const matches = useMemo(() => [
+    ...(titles ? titleMatches(section.title, query, options) : []),
+    ...findText(schema.nodeFromJSON(section.body), query, options),
+  ], [section, query, options, titles]);
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+    if (pageChanged.current) list.current?.querySelector('button')?.focus({ preventScroll: true });
+    pageChanged.current = false;
+  }, [first, section]);
+  return <dialog ref={dialog} className="paper-settings-dialog match-browser" aria-label="Browse matches"
+    onKeyDown={event => event.stopPropagation()} onClose={dismiss}>
+    <div className="row">
+      <h2>Browse matches</h2>
+      <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+    </div>
+    <label>Manuscript section
+      <select value={start} onChange={event => setIndex(Number(event.target.value))}>
+        {entries.map(({ section, start, count }, i) => <option key={section.id} value={start}>
+          {i + 1}. {revealHidden(section.title)} ({count})
+        </option>)}
+      </select>
+    </label>
+    <div className="row">
+      <button type="button" disabled={!start && !first}
+        onClick={() => turnPage(start + first - 1)}>Previous</button>
+      <span aria-live="polite">{first + 1 === end ? end : (first + 1) + '–' + end} of {count} in section</span>
+      <button type="button" disabled={end === count && current === entries.length - 1}
+        onClick={() => turnPage(start + end)}>Next</button>
+    </div>
+    <ol ref={list} start={start + first + 1} aria-label="Matching passages">
+      {matches.slice(first, end).map((hit, i) => {
+        const title = first + i < titles;
+        const target = start + first + i;
+        return <li key={target}>
+          <button type="button" aria-current={target === initial ? 'true' : undefined}
+            onClick={() => { dialog.current?.close(); select(target); }}>
+            <small>{target + 1} · {title ? 'Section title' : 'Manuscript text'}</small>
+            <span dir="auto">{context(section, hit, title)}</span>
+          </button>
+        </li>;
+      })}
+    </ol>
+  </dialog>;
+}
+
 export function BookSearch({ book, open, close, apply, undo, pending, request }: {
   request: { text?: string };
   pending: boolean;
@@ -159,6 +225,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
   const action = !plan ? 'Review changes' : !replacement ? 'Delete matches'
     : plan.every(item => item.included && !item.skipped.size) ? 'Replace all' : 'Replace selected';
   const input = useRef<HTMLInputElement>(null);
+  const [browsing, setBrowsing] = useState(false);
   const [phrase, setPhrase] = useState('');
   const picker = useRef<HTMLSelectElement>(null);
   const [character, chooseCharacter] = useState<string>();
@@ -187,7 +254,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         body = findText(schema.nodeFromJSON(section.body), query, options).length;
         counts.set(section.body, body);
       }
-      if (titles + body) entries.push({ section: section.id, start: total, titles });
+      if (titles + body) entries.push({ section, start: total, titles, count: titles + body });
       total += titles + body;
     }
     return { entries, total };
@@ -203,22 +270,25 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     queueMicrotask(() => input.current?.select());
   }, [request]);
   const { total, entries } = results;
+  const select = (next: number) => {
+    const entry = entries.findLast(item => item.start <= next)!;
+    const offset = next - entry.start;
+    const title = offset < entry.titles;
+    setPosition({ index: next, total });
+    open({ section: entry.section.id, query, options, index: title ? offset : offset - entry.titles, title });
+  };
   const move = (delta: number) => {
     if (!total) return;
     // When an edit removes the selected occurrence the next one takes its place.
     const start = position?.index ?? (delta > 0 ? -1 : 0);
     const step = position && position.total > total && delta > 0 ? 0 : delta;
     const next = (start + step + total) % total;
-    const entry = entries.findLast(item => item.start <= next)!;
-    const offset = next - entry.start;
-    const title = offset < entry.titles;
-    setPosition({ index: next, total });
-    open({ section: entry.section, query, options, index: title ? offset : offset - entry.titles, title });
+    select(next);
   };
   useEffect(() => {
     const writing = dialog.current?.closest<HTMLElement>('.writing');
     const navigate = (event: KeyboardEvent) => {
-      if (dialog.current?.open || event.key !== 'F3' || event.isComposing || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
+      if (browsing || dialog.current?.open || event.key !== 'F3' || event.isComposing || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
       move(event.shiftKey ? -1 : 1);
     };
@@ -254,6 +324,11 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         }} />
         {key === 'caseSensitive' ? 'Match case' : 'Whole words'}
       </label>)}
+      <button disabled={!total} aria-haspopup="dialog" onClick={event => {
+        // WebKit does not focus a clicked button before the modal records its opener.
+        event.currentTarget.focus({ preventScroll: true });
+        setBrowsing(true);
+      }}>Browse matches…</button>
       <button disabled={!total} onClick={() => {
         setPlan(undefined);
         setError('');
@@ -262,6 +337,8 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
       {undo && <button onClick={() => { undo(); setPosition(undefined); setMessage('Replacements undone.'); }}>Undo replacements</button>}
       <span aria-live="polite">{message}</span>
     </div>
+    {browsing && total > 0 && <MatchBrowser entries={entries} query={query} options={options}
+      initial={position?.total === total ? position.index : -1} select={select} dismiss={() => setBrowsing(false)} />}
     <dialog ref={dialog} className="paper-settings-dialog" aria-labelledby={label}
       onKeyDown={event => event.stopPropagation()} onClose={() => { setPlan(undefined); reviewedSections.current = undefined; }}>
       <form onSubmit={event => {
