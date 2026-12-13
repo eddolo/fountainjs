@@ -247,7 +247,7 @@ it('retains Word title styling and custom headers when applying revised book det
   const header = (nodes: NodeJSON[]) => nodes.find(n => n.type === 'page_header' && n.attrs?.variant === 'even')!;
   const even = header(book.sections.flatMap(s => s.body.content ?? []));
   even.content![0].content![0].text = 'Private copy';
-  const update = wordTitleUpdate(book)!;
+  const update = wordTitleUpdate(book)!.plan();
   expect(update.headers).toBe(1);
   const original = book.sections[0].body.content![0];
   book.sections = book.sections.map(part => update.changes.find(change => change.before === part)?.after ?? part);
@@ -261,6 +261,27 @@ it('retains Word title styling and custom headers when applying revised book det
   book.author = 'Next author';
   book.sections[0].body.content![1].content![0].marks = [{ type: 'link', attrs: { href: 'https://example.org' } }];
   expect(wordTitleUpdate(book)).toBeUndefined();
+});
+
+it('publishes the edited title page in Word metadata after adopting it', async () => {
+  const bytes = new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'));
+  const book = await importManuscript(new File([bytes], 'guide.docx'), new AbortController().signal);
+  const page = book.sections[0];
+  page.title = page.body.content![0].content![0].text = 'North coast';
+  page.body.content![1].content![0].text = 'Shore team';
+  const update = wordTitleUpdate(book, 'from-page')!;
+  const { changes, headers } = update.plan();
+  expect(headers).toBe(2);
+  const revised = { ...book, title: update.title, author: update.author,
+    sections: book.sections.map(part => changes.find(change => change.before === part)?.after ?? part) };
+  expect(revised.sections[0]).toBe(page);
+  const { blob } = await publication(revised, 'docx');
+  const archive = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const metadata = strFromU8(archive['docProps/core.xml']);
+  expect(metadata).toContain('North coast');
+  expect(metadata).toContain('Shore team');
+  expect(metadata).not.toContain('Survey team');
+  expect(metadata).not.toContain('A field guide to the coast');
 });
 
 it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {

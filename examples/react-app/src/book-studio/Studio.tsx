@@ -714,9 +714,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const [replacements, setReplacements] = useState<{
     changes: Replacement[];
     kind: 'images' | 'title' | 'search';
+    details?: { before: Pick<Book, 'title' | 'author'>; after: Pick<Book, 'title' | 'author'> };
     originals: Map<string, EditorState>;
   }>();
-  const canUndoBatch = replacements?.changes.every(item => book.sections.includes(item.after));
+  const revised = replacements?.details?.after;
+  const canUndoBatch = replacements?.changes.every(item => book.sections.includes(item.after)) &&
+    (!revised || (book.title === revised.title && book.author === revised.author));
   useEffect(() => {
     if (replacements && !canUndoBatch) setReplacements(undefined);
   }, [replacements, canUndoBatch]);
@@ -898,8 +901,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
   const titleUpdate = useMemo(() => wordTitleUpdate(book), [book]);
+  const detailsUpdate = useMemo(() => wordTitleUpdate(book, 'from-page'), [book]);
+  const wordPage = detailsUpdate ?? titleUpdate;
   const kindleBody = titlePage && artwork && kindleTitleBody(titlePage.body, artwork);
-  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' = 'search') => {
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' = 'search',
+    metadataUpdate?: Pick<Book, 'title' | 'author'>) => {
     const latest = current.current;
     const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
     const sections = latest.sections.map(s => bySection.get(s) ?? s);
@@ -934,8 +940,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else editors.current.get(prior.id)?.destroy();
       editors.current.delete(prior.id);
     }
-    setReplacements(restore || coverImage ? undefined : { changes, originals, kind });
-    change({ ...latest, sections, coverImage: coverImage ?? latest.coverImage });
+    const details = metadataUpdate && { before: { title: latest.title, author: latest.author }, after: metadataUpdate };
+    setReplacements(restore || coverImage ? undefined : { changes, originals, kind, details });
+    change({ ...latest, ...metadataUpdate, sections, coverImage: coverImage ?? latest.coverImage });
     return true;
   };
   useSessionLifetime(() => {
@@ -1606,16 +1613,20 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <input {...invalidField('author')} value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
             {fieldMessage('author')}
-            {titleUpdate && <>
-              <p>The Word title page still reads “{titleUpdate.title}” by {titleUpdate.author}.
-                {titleUpdate.headers > 0 && ' Matching running headers will also update.'}</p>
-              <button type="button" onClick={() => replaceSections(titleUpdate.changes, undefined, undefined, 'title')}>
+            {wordPage && <>
+              <p>Word title page “{wordPage.title}” by {wordPage.author}
+                differs from Book details. Choose which version to keep. Matching running headers follow your choice.</p>
+              {titleUpdate && <button type="button" onClick={() => replaceSections(titleUpdate.plan().changes, undefined, undefined, 'title')}>
                 Update title page
-              </button>
+              </button>}
+              {detailsUpdate && <button type="button" onClick={() => replaceSections(detailsUpdate.plan().changes, undefined, undefined, 'title',
+                { title: detailsUpdate.title, author: detailsUpdate.author })}>
+                Use title page for book details
+              </button>}
             </>}
             {replacements?.kind === 'title' && canUndoBatch && <button type="button"
-              onClick={() => replaceSections(replacements.changes, replacements.originals)}>
-              Undo title page update
+              onClick={() => replaceSections(replacements.changes, replacements.originals, undefined, 'title', replacements.details?.before)}>
+              {replacements.details ? 'Undo book details update' : 'Undo title page update'}
             </button>}
             <label>
               Language

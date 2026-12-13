@@ -3804,6 +3804,39 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('copies an edited Word title page back into book details and running headers', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/writer-field-guide.docx');
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue('A field guide to the coast');
+  await page.locator('.book-outline .section-link').first().click();
+  const body = page.locator('.sheet [contenteditable=true]').first();
+  await body.getByText('Survey team', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' North');
+  await body.getByText('A field guide to the coast', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' II');
+  const usePage = page.getByRole('button', { name: 'Use title page for book details' });
+  await usePage.click({ timeout: 5000 });
+  await expect(title).toHaveValue('A field guide to the coast II');
+  const author = page.getByRole('textbox', { name: 'Author', exact: true });
+  await expect(author).toHaveValue('Survey team North');
+  await page.getByRole('button', { name: 'Undo book details update' }).click();
+  await expect(author).toHaveValue('Survey team');
+  await expect(body).toContainText('Survey team North');
+  await usePage.click();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.locator('.fountain-page-preview__header')).toHaveText(['', 'Survey team North', 'A field guide to the coast II']);
+  const download = page.waitForEvent('download', { timeout: 7000 });
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  const metadata = strFromU8(files['EPUB/package.opf']);
+  expect(metadata).toContain('A field guide to the coast II');
+  expect(metadata).toContain('Survey team North');
+});
+
 test('reopens edited Writer files with the correct running numbers and chapter count', async ({ page }, info) => {
   await page.goto('book-studio.html');
   for (const roman of [false, true]) {
