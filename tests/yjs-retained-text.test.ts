@@ -5,6 +5,22 @@ import { LEAF, ORDER, RetainedTextStore, type RetainedTextSeed, type RetainedTex
 
 const plain = (store: RetainedTextStore, id: string) => store.project(id).runs.map(run => run.text).join('');
 
+it('validates IDs at stream and partition entry points before reusing a checked owner', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
+  try {
+    const longest = 'Z' + '0_.:-'.repeat(39) + 'test';
+    store.create(longest, longest, [{ text: 'A', attributes: { [LEAF]: longest, [ORDER]: '[]' } }]);
+    expect(store.partitions(longest)[0].id).toBe(longest);
+    expect(store.project(longest).id).toBe(longest);
+    for (const id of ['', '.a', 'a/', 'a\n', 'é', longest + 'a', '__proto__', 'constructor', 'prototype']) {
+      document.getMap('seed:texts').set(id, new Y.Text());
+      document.getMap('seed:owners').set(id, id);
+      expect(() => store.partitions(id)).toThrow('Unknown retained text stream');
+      expect(() => store.project(id)).toThrow('Unknown retained text partition');
+    }
+  } finally { store.destroy(); document.destroy(); }
+});
+
 it('reads a compact single run with the same offsets and formatting as a stream with edit history', () => {
   const document = new Y.Doc({ gc: false }), store = new RetainedTextStore(document, 'seed');
   const attributes = { [LEAF]: 'first', [ORDER]: '[]' };

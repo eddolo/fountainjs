@@ -92,9 +92,10 @@ interface DecodedFormatCache {
   previous?: { client: number; style: number; raw: Record<string, unknown>; value: Readonly<Record<string, string>> };
 }
 
-function partitionId(marker: unknown): string {
+function partitionId(marker: unknown, checkedOwner?: string): string {
   if (!marker || typeof marker !== 'object' || Array.isArray(marker) || Object.keys(marker).length !== 1) throw new Error('Unknown retained text embed.');
   const id = (marker as Record<string, unknown>)[MARKER];
+  if (checkedOwner !== undefined && id === checkedOwner) return checkedOwner;
   if (!validId(id)) throw new Error('Unknown retained text embed.');
   return id;
 }
@@ -226,16 +227,17 @@ export class RetainedTextStore {
     if (retainedMapExceeds(this.styles, MAX_PARTITIONS)) throw new RangeError('Too many retained style definitions.');
   }
 
-  private readStream(id: string): Y.Text {
+  private readValidatedStream(id: string): Y.Text {
     const text = this.texts.get(id);
-    if (!validId(id) || !(text instanceof Y.Text)) throw new Error('Unknown retained text stream.');
+    if (!(text instanceof Y.Text)) throw new Error('Unknown retained text stream.');
     if (text.length > MAX_TEXT + MAX_PARTITIONS) throw new RangeError('Retained text stream is too large.');
     return text;
   }
 
   partitions(streamId: string): readonly RetainedTextPartition[] {
     this.assertLive();
-    return this.scan(streamId, this.readStream(streamId));
+    if (!validId(streamId)) throw new Error('Unknown retained text stream.');
+    return this.scan(streamId, this.readValidatedStream(streamId));
   }
 
   private singleRun(streamId: string, text: Y.Text, checkedOwner?: string): RetainedTextPartition | undefined {
@@ -247,7 +249,7 @@ export class RetainedTextStore {
       || reset.content.value !== null || reset.right || text.length !== run.content.str.length + 1) return;
     // This complete shape has one unformatted boundary and one string with
     // only a style reference. Validate the same owner, style and size as a delta read.
-    const id = partitionId(boundary.content.embed);
+    const id = partitionId(boundary.content.embed, checkedOwner);
     if (id !== checkedOwner && this.owners.get(id) !== streamId) throw new Error('Invalid retained text partition owner.');
     const reference: unknown = style.content.value;
     styleReference(reference);
@@ -406,7 +408,7 @@ export class RetainedTextStore {
     const refreshed: RetainedTextPartition[] = [];
     for (const id of streams) {
       let remaining = visible.get(id)!;
-      for (const entry of this.scan(id, this.readStream(id))) {
+      for (const entry of this.scan(id, this.readValidatedStream(id))) {
         const old = previous.get(entry.id);
         if (!old) continue;
         if (old.streamId !== id) return;
@@ -479,7 +481,7 @@ export class RetainedTextStore {
       }
       let stream = streams.get(streamId);
       if (!stream) {
-        const text = this.readStream(streamId), single = this.singleRun(streamId, text, id);
+        const text = this.readValidatedStream(streamId), single = this.singleRun(streamId, text, id);
         // A verified single run has no other partitions to look up. Only
         // editing needs its physical stream and boundary array after this read.
         if (projectOnly && single?.id === id) {
@@ -525,7 +527,7 @@ export class RetainedTextStore {
     }
     for (const [id, reservation] of byStream) {
       let characters = 0;
-      for (const operation of this.readStream(id).toDelta()) {
+      for (const operation of this.readValidatedStream(id).toDelta()) {
         if (typeof operation.insert === 'string') characters += operation.insert.length;
         if (!reservation.keys.size || typeof operation.insert !== 'string') continue;
         const raw = operation.attributes ?? {}, keys = new Set(Object.keys(raw).filter(key => key !== PROVENANCE));

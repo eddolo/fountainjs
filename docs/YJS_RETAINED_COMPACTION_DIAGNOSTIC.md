@@ -1649,3 +1649,26 @@ The experiment still requires matching clients. Nested inline objects,
 selections crossing an isolation boundary, replacing a whole split isolate,
 and splitting or running search replacements at the join caret remain unsupported. The separate
 `--selection-paste` test covers ordinary paragraph selections.
+
+### Retained identity checks on room opening
+
+The public adapter checks the ID length before scanning the alphabet.
+When reading a single run, an exact match with the validated owner reuses
+that check. Different markers still require validation and an ownership
+lookup. The initial placement token is a known constant. The wire format,
+reserved names and 200-character limit are unchanged.
+
+Two comparisons against `a47512ed` used the same saved 5,000-paragraph
+V1 update in Chromium 151.0.7922.34. Each alternated builds in fresh pages
+for 12 pairs, discarding the first two pairs. Every page checked all
+paragraphs, matched the mounted HTML hash and edited the last paragraph.
+
+| Median milliseconds | Baseline 1 | Updated 1 | Baseline 2 | Updated 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Apply Yjs update | 127.15 | 127.25 | 127.30 | 127.60 |
+| Create editor and model | 54.60 | 52.10 | 54.60 | 50.40 |
+| Total through mount | 199.20 | 195.85 | 199.05 | 194.00 |
+
+[Timings and hashes](yjs-opening-identity.json). The measured gain is
+limited to model creation. Yjs update application remains the largest
+cost. These runs did not include Tiptap or the private adapter.

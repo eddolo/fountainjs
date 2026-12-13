@@ -37,14 +37,16 @@ function client(document = new Y.Doc(), protocol: DocumentProtocol = 'legacy', n
   const kit = composeExtensions([CoreExtension, MathExtension, extension]), editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content });
   cleanup.push(() => { editor.destroy(); document.destroy(); }); return { document, editor, schema: editor.state.schema };
 }
-async function fixture(compressLiveCheckpoints = false) {
+async function fixture(compressLiveCheckpoints = false, extraText = '') {
   const directory = mkdtempSync(join(tmpdir(), 'fountain-cross-format-'));
   cleanup.push(() => { if (dirname(resolve(directory)) !== resolve(tmpdir()) || !basename(directory).startsWith('fountain-cross-format-')) throw new Error('Unsafe cleanup target.'); rmSync(directory, { recursive: true, force: true }); });
   const path = join(directory, 'rooms.sqlite');
   const a = new SQLiteRetainedRoomRepository(path, Date.now, { compressLiveCheckpoints });
   const b = new SQLiteRetainedRoomRepository(path);
   cleanup.push(() => b.close()); cleanup.push(() => a.close());
-  const source = client(), checkpoint = await captureLegacyCheckpoint(source.document, source.schema, version), room = new CoordinatedDocumentRoom(a, key, source.schema, version), other = new CoordinatedDocumentRoom(b, key, source.schema, version), handoff = new CrossFormatRoomHandoff(a, key, source.schema, version), second = new CrossFormatRoomHandoff(b, key, source.schema, version), initial = await room.initialize(checkpoint);
+  const source = client();
+  if (extraText) type(source, extraText);
+  const checkpoint = await captureLegacyCheckpoint(source.document, source.schema, version), room = new CoordinatedDocumentRoom(a, key, source.schema, version), other = new CoordinatedDocumentRoom(b, key, source.schema, version), handoff = new CrossFormatRoomHandoff(a, key, source.schema, version), second = new CrossFormatRoomHandoff(b, key, source.schema, version), initial = await room.initialize(checkpoint);
   return { ...source, path, a, b, checkpoint, room, other, handoff, second, initial };
 }
 async function restore(checkpoint: DocumentCheckpoint, pair: Awaited<ReturnType<typeof fixture>>) {
@@ -234,12 +236,15 @@ it('reopens an exact retained draft after rollback to legacy', async () => {
 });
 
 it('uses one persisted live row for old and new protocols and archives the exact original atomically', async () => {
-  const pair = await fixture(true), expected = pair.editor.getJSON(), moved = await migrate(pair), current = await pair.other.snapshot();
+  // Small retained rooms can fall below the 4 KiB compression threshold
+  // depending on the length of the initial writer's base-36 ID.
+  const pair = await fixture(true, 'Existing chapter text. '.repeat(200)), expected = pair.editor.getJSON(), moved = await migrate(pair), current = await pair.other.snapshot();
   expect(typeof globalThis.document).toBe('undefined'); expect(pair.initial.protocol).toBe('legacy'); expect(current.protocol).toBe('retained'); expect(current).toEqual(moved.result.snapshot); expect(current.epoch).not.toBe(pair.initial.epoch); expect(current.revision).toBe(1);
   expect(await model(current.checkpoint, pair)).toEqual(expected); const archive = await pair.b.readCrossArchive(key, moved.operation); expect(archive!.source.checkpoint).toEqual(pair.checkpoint); expect(archive!.destination.checkpoint).toEqual(current.checkpoint); expect(archive!.branchRevision).toBe(0);
   const retained = new CoordinatedRetainedRoom(pair.b, key, pair.schema, version); expect((await retained.snapshot()).checkpoint).toEqual(current.checkpoint);
   const usage = pair.b.readStorageUsage(key)!;
   expect(usage.liveCheckpointBytes).toBe(current.checkpoint.manifest.bytes);
+  expect(usage.liveCheckpointBytes).toBeGreaterThanOrEqual(4_096);
   expect(usage.liveBytes).toBeLessThan(usage.liveCheckpointBytes);
   const db = new DatabaseSync(pair.path); cleanup.push(() => db.close()); expect(db.prepare('SELECT count(*) AS total FROM fountain_retained_rooms_v1').get()!.total).toBe(1);
   moved.result.archive.source.checkpoint.update.fill(0); expect((await pair.b.readCrossArchive(key, moved.operation))!.source.checkpoint).toEqual(pair.checkpoint);

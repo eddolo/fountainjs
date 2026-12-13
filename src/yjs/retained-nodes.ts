@@ -5,6 +5,7 @@ import { retainedMapExceeds } from './retained-map-capacity';
 
 const VERSION = 'fountain-retained-nodes/2';
 const ROOT = 'root';
+const SEED_TOKEN = 's';
 const MAX_NODES = 100_000;
 const MAX_REFERENCES = 1_000_000;
 
@@ -239,7 +240,7 @@ export class RetainedNodeStore {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained child reference.');
     const candidate = value as Record<string, unknown>;
     const { id: child, token } = candidate;
-    if (Object.keys(candidate).length !== 2 || !id(child) || (token !== child && !id(token))) throw new Error('Invalid retained child reference.');
+    if (Object.keys(candidate).length !== 2 || !id(child) || (token !== SEED_TOKEN && token !== child && !id(token))) throw new Error('Invalid retained child reference.');
     return { id: child, token };
   }
 
@@ -356,7 +357,7 @@ export class RetainedNodeStore {
     const prepared = prepare(content, 0);
     // Placement validity is scoped to (node ID, token). Every seed node
     // starts with exactly one reference, including across nested parents.
-    const initial = shareToken ? 's' : undefined;
+    const initial = shareToken ? SEED_TOKEN : undefined;
     // Input getters can run during preflight; refuse intervening pool writes.
     empty();
     this.document.transact(() => {
