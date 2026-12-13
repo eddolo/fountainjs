@@ -84,6 +84,22 @@ fresh full receipt through the same authority fence. A write still needs an
 acknowledgement at a newer revision. Empty replies leave the edit recoverable
 locally. Initial joins, small savings and unsupported bases use full receipts.
 
+The client copies the accepted base for isolated V1 replay. At 64 KiB and
+above it uses the same decoder as checkpoint verification. Incoming deltas
+still use the standard Yjs decoder. Both paths retain the dependency,
+byte-length and SHA-256 checks.
+
+A local Chromium 151.0.7922.34 comparison against `bb4514a7` reduced median
+receipt reconstruction from 204.1 to 146.3 ms. The fixture used the
+[opening benchmark seed](../scripts/fixtures/yjs-opening-seed.mjs), 5,000
+plain paragraphs and a Y.Doc with GC disabled. Replacing the first letter
+of paragraph 4,999 (zero-based) with X produced a 252-byte Y.diffUpdate
+against the 3,618,345-byte base (SHA-256 prefix `e1841bfb`). Each run
+created a fresh staging document and checked the reconstructed bytes
+against the full writer update (prefix `bde55da6`). Ten pairs alternated
+order in one page after two warmups. Timing includes staging, encoding
+and hashing. It excludes network, initial room opening and live editor merge.
+
 The local shared whiteboard and its linked checklist use these receipts.
 In a browser test, a write acknowledgement and a peer poll each returned
 1,822 bytes of uncompressed JSON for the same revision as a 7,247-byte full

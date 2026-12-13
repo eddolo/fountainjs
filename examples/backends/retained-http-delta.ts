@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { applyOwnedV1 } from '../../src/yjs/checkpoint-decoder';
 import type { DocumentRoomSnapshot } from '../../src/yjs/document-room';
 import type { RetainedAdmissionLease } from '../../src/yjs/retained-admission';
 import type { RetainedCheckpoint } from '../../src/yjs/retained-checkpoint';
@@ -89,7 +90,9 @@ export async function restoreRetainedHttpReceipt(receipt: RetainedHttpReceipt, b
   try {
     // Match checkpoint construction at the authority. The manifest's GC
     // preference applies when the verified checkpoint is opened for editing.
-    Y.applyUpdate(staged, base.update);
+    // Only the accepted checkpoint is eligible for isolated replay. Keep
+    // unverified transport bytes on the normal provider path.
+    applyOwnedV1(staged, Uint8Array.from(base.update));
     Y.applyUpdate(staged, delta);
     const update = Y.encodeStateAsUpdate(staged);
     if (staged.store.pendingStructs || staged.store.pendingDs || update.length !== manifest.bytes) {
