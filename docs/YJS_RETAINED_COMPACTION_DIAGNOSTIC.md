@@ -1670,9 +1670,22 @@ direction through undo, redo and reopen. For single-partition replacements
 the retained writer inserts before removing the old characters so the
 replacement remains anchored ahead of the peer's punctuation.
 
-The experiment still requires matching clients. Nested inline objects,
-selections crossing an isolation boundary, replacing a whole split isolate,
-and splitting at the join caret remain unsupported. The separate
+Enter at the plain caret between rejoined isolates now preserves both
+editable sides. The compact trial uses a distinct gap break in the inner
+stream so the following phrase retains its direction key. Earlier trial
+readers reject the new marker. Use matching experimental builds only.
+
+Both adapters passed the two-author Node checks above with an empty gap
+and with a split before, inside and after XY. The other author typed in
+the following RTL phrase. Both delivery orders retained the edit through
+undo, redo, snapshot reopen, rejoining and typing. Run
+`node scripts/check-sparse-keys.mjs dist --direction` with and without
+`--sparse` for the browser journey. Chromium 151, Firefox 153 and WebKit
+26.5 passed repeated Enter and Backspace, outside typing and undo on both
+adapters. The test inspects the text of each RTL span on both peers.
+
+Nested inline objects, selections crossing an isolation boundary and
+replacing a whole split isolate remain unsupported in the experiment. The separate
 `--selection-paste` test covers ordinary paragraph selections.
 
 ### Retained identity checks on room opening

@@ -348,6 +348,26 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await directions(['rtl', 'rtl']);
         await page.keyboard.press('Backspace');
         await sync(['123', 'שלום', 'Next', 'See שלום now']);
+        await page.keyboard.press('Enter');
+        await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+        await page.keyboard.press('Backspace');
+        await sync(['123', 'שלום', 'Next', 'See שלום now']);
+        await page.keyboard.type('B');
+        await sync(['123', 'שלום', 'Next', 'See שלBום now']);
+        await history('a');
+        await history('a');
+        await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+        await page.evaluate(() => {
+          const { editor } = window.rooms.a;
+          editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.cursor([3, 0], 0)));
+        });
+        await page.keyboard.type('P');
+        await sync(['123', 'שלום', 'Next', 'See של', 'Pום now']);
+        for (const id of ['a', 'b'])
+          assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        await history('a');
+        await history('a');
+        await sync(['123', 'שלום', 'Next', 'See שלום now']);
         await page.keyboard.type('XY');
         await sync(['123', 'שלום', 'Next', 'See שלXYום now']);
         for (const id of ['a', 'b'])

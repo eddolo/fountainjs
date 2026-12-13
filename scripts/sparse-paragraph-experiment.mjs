@@ -544,15 +544,23 @@ export function sparseExperiment(core, Y) {
           } else part.runs.push(run);
           offset += insert.length;
         } else {
-          if (typeof insert?.boundary !== 'string') throw Error('Invalid directional text');
-          part = { offset: ++offset, boundary: insert.boundary, dir: insert.dir, runs: [] };
+          // A distinct marker makes older trial readers reject the update
+          // instead of displaying the outer gap as a new directional phrase.
+          const boundary = insert?.gapBreak ?? insert?.boundary;
+          if (typeof boundary !== 'string') throw Error('Invalid directional text');
+          // A break in the plain text between phrases cuts the gap only.
+          // Keep the right phrase's original key for direction and marks.
+          if (insert.gapBreak && insert.between && insert.between === part.boundary && !part.runs.length) {
+            part.gapOnly = true;
+            part = { offset: ++offset, id: boundary, boundary: part.boundary, dir: part.dir, runs: [], afterGap: true };
+          } else part = { offset: ++offset, id: boundary, boundary, dir: insert.dir, runs: [] };
           result.push(part);
         }
       }
       return result;
     }
     function innerRuns(text, key, boundary) {
-      const part = innerParts(text).find(item => item.boundary === boundary);
+      const part = innerParts(text).find(item => !item.gapOnly && item.boundary === boundary);
       if (!part) throw Error('Missing directional fragment');
       return part.runs.length ? part.runs : [{ offset: part.offset, value: '', attrs: empty.get(boundary ?? key) ?? {} }];
     }
@@ -860,14 +868,25 @@ export function sparseExperiment(core, Y) {
     function fragmentsOf(id) {
       const all = leaves(id).flatMap(runs);
       if (!all.some(run => run.figure?.fragment)) return all;
-      return all.flatMap((run, i) => {
+      const projected = all.flatMap((run, i) => {
         const { figure } = run;
         if (!figure?.fragment) return run;
         const text = blocks.get(directionKey(figure.inline));
-        const part = innerParts(text).find(item => item.boundary === figure.fragment);
+        const part = innerParts(text).find(item => item.id === run.id);
         const joined = all[i - 1]?.figure?.inline === figure.inline;
-        const gap = part.gap ?? (joined ? [{ offset: part.offset, value: '', attrs: { between: figure.fragment } }] : []);
-        return [...gap.map(item => ({ ...item, text, id: run.id })), run];
+        const gap = part.gap ?? (joined || part.gapOnly || part.afterGap
+          ? [{ offset: part.offset, value: '', attrs: { between: figure.fragment } }] : []);
+        const plain = gap.map(item => ({ ...item, text, id: run.id }));
+        return part.gapOnly ? plain : [...plain, run];
+      });
+      // A rejoined gap keeps a single empty caret only if both sides
+      // were empty. Nonempty leaves keep their original editing positions.
+      return projected.filter(({ text, value, attrs }, i) => {
+        if (!text || value) return true;
+        const same = run => run?.text === text && run.attrs.between === attrs.between;
+        if (same(projected[i - 1])) return false;
+        for (let j = i + 1; same(projected[j]); j++) if (projected[j].value) return false;
+        return true;
       });
     }
     function point(path) {
@@ -894,10 +913,10 @@ export function sparseExperiment(core, Y) {
         } else if (typeof insert?.inline === 'string') {
           const offset = part.offset + part.value.length;
           const inner = blocks.get(directionKey(insert.inline));
-          for (const { boundary, dir } of inner ? innerParts(inner) : [{}]) {
+          for (const { boundary, id, dir } of inner ? innerParts(inner) : [{}]) {
             if (boundary) {
               // Every projected fragment shares one outer embed position.
-              part = { stream, id: boundary, offset, value: '', runs: [] };
+              part = { stream, id, offset, value: '', runs: [] };
               segments.push(part);
             }
             const figure = boundary ? { ...insert, fragment: boundary, dir } : insert;
@@ -1535,7 +1554,7 @@ export function sparseExperiment(core, Y) {
                   item.parent === containers ||
                   (item.parent instanceof Y.Text &&
                     item.content instanceof Y.ContentEmbed &&
-                    typeof item.content.embed?.boundary === 'string') ||
+                    typeof (item.content.embed?.boundary ?? item.content.embed?.gapBreak) === 'string') ||
                   (item.parent === moves && item.content.getContent().some((entry) => entry[2] === 'split' || entry[2] === 'join'))),
             }
           );
@@ -1966,8 +1985,10 @@ export function sparseExperiment(core, Y) {
           const [index, leaf] = splitPath;
           const destination = erase?.destination ?? index;
           const target = point([destination, leaf]);
-          if (target.text) throw Error('Unsupported split between phrases');
-          const { stream, offset, id = stream } = target;
+          const { stream = parts.get(target.id)?.stream, offset, id = stream } = target;
+          const gap = target.text;
+          if (gap && (erase || !target.attrs.between || target.value !== before.child(index).child(leaf).text))
+            throw Error('Stale split between phrases');
           if (
             step instanceof core.ReplaceNodeStep &&
             !document.starts &&
@@ -1979,7 +2000,9 @@ export function sparseExperiment(core, Y) {
             right = document.child(end);
           const inserted = document.content.slice(index + 1, end);
           if (end <= index || !inserted.every(supported)) throw Error('Unsupported pasted blocks');
-          if (nonText(before.child(index)) || nonText(left) || nonText(right) || !supported(left) || !supported(right))
+          const checkedRight = gap && right.childCount > 1 && right.child(0).text === ''
+            ? right.copy(right.content.slice(1)) : right;
+          if (nonText(before.child(index)) || nonText(left) || nonText(right) || !supported(left) || !supported(checkedRight))
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           const owner = document.chains ? chainOf(ids[destination]) ?? [] : undefined;
@@ -1991,6 +2014,8 @@ export function sparseExperiment(core, Y) {
               inner.text.insertEmbed(inner.offset + split.offset, { boundary, dir: right.child(0).attrs.dir });
               if (!left.child(leaf).textContent) rememberEmpty(inner.key, left.child(leaf).child(0));
               if (!right.child(0).textContent) rememberEmpty(boundary, right.child(0).child(0));
+            } else if (gap) {
+              gap.insertEmbed(offset + split.offset, { gapBreak: boundary, between: target.attrs.between });
             } else streamOf(stream).insertEmbed(offset + split.offset, { boundary });
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[destination], left, before.child(index));
@@ -2024,15 +2049,16 @@ export function sparseExperiment(core, Y) {
           const joined = document.child(join[0]);
           const leftBlock = before.child(join[0]);
           const seam = leftBlock.childCount;
-          const last = point([join[0], seam - 1])?.figure;
-          const first = point([join[0] + 1, 0]).figure;
-          const outsideCaret = first?.fragment && first.inline === last?.inline &&
-            joined.content[seam]?.text === '';
+          const last = point([join[0], seam - 1]);
+          const first = point([join[0] + 1, 0]);
+          const outsideCaret = first.figure?.fragment && first.figure.inline === last?.figure?.inline &&
+            joined.content[seam]?.text === '' ? seam :
+            first.text && first.text === last?.text && joined.content[seam - 1]?.text === '' ? seam - 1 : -1;
           if (
             nonText(before.child(join[0])) ||
             nonText(before.child(join[0] + 1)) ||
             nonText(joined) ||
-            !supported(outsideCaret ? joined.copy(joined.content.filter((_, i) => i !== seam)) : joined)
+            !supported(outsideCaret >= 0 ? joined.copy(joined.content.filter((_, i) => i !== outsideCaret)) : joined)
           )
             throw Error('Unsupported joined block');
           doc.transact(() => {

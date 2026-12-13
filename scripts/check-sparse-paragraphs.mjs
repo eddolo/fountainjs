@@ -349,6 +349,35 @@ for (const reverse of [false, true]) {
     ] },
     { type: 'text', text: ' ID' },
   ] }]);
+  for (const [text, at] of [['', 0], ['XY', 0], ['XY', 1], ['XY', 2]]) {
+    pair(reverse, (left, right, sync) => {
+      const place = (path, offset) =>
+        left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(path, offset)));
+      place([0, 1, 0], 2);
+      assert.ok(core.splitBlock(left));
+      place([1, 0, 0], 0);
+      assert.ok(core.joinBackward(left));
+      if (text) assert.ok(core.insertText(left, text));
+      place([0, 2], at);
+      sync();
+      assert.ok(core.splitBlock(left));
+      right.dispatch(right.createTransaction().insertText([0, 3, 0], 2, '!'));
+      sync(['See של' + text.slice(0, at), text.slice(at) + 'ום! now', 'Tail']);
+      assert.ok(core.insertText(left, 'A'));
+      sync(['See של' + text.slice(0, at), 'A' + text.slice(at) + 'ום! now', 'Tail']);
+      undo(left);
+      sync();
+      undo(left);
+      sync(['See של' + text + 'ום! now', 'Tail']);
+      redo(left);
+      sync(['See של' + text.slice(0, at), text.slice(at) + 'ום! now', 'Tail']);
+      place([1, 0], 0);
+      assert.ok(core.joinBackward(left));
+      sync(['See של' + text + 'ום! now', 'Tail']);
+      assert.ok(core.insertText(left, 'B'));
+      sync(['See של' + text.slice(0, at) + 'B' + text.slice(at) + 'ום! now', 'Tail']);
+    }, directionalSeed);
+  }
   if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
