@@ -8,7 +8,7 @@ import { publication } from '../examples/react-app/src/book-studio/publication';
 import { printedNumber, publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
-import { makeEPUB } from './fixtures/epub-fixture';
+import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 
 it.each<[BookPaper | undefined, number, number]>([
   [undefined, 595.3, 841.9],
@@ -152,6 +152,56 @@ it('validates custom project paper in the preview and Word units', () => {
   expect(() => readBook({ ...book, printSize: 'custom' })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, width: 40.001 } })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
+});
+
+it.each(['number', 'page-of-total'] as const)('reopens continuous %s Word numbering and keeps custom contents', async format => {
+  let book = newBook();
+  book.title = 'The river';
+  book.author = 'J. Moss';
+  book.pageNumbering = { format, position: 'outside', firstPage: false };
+  book.sections = [
+    { ...section('front', 'Dedication'), omitFromContents: true },
+    { ...section('front', 'Introduction'), contentsLabel: 'Before the journey' },
+    section('chapter', 'Headwaters'),
+  ];
+  for (let pass = 0; pass < 2; pass++) {
+    const { blob } = await publication(book, 'docx');
+    book = await importManuscript(new File([blob], 'download.docx'), new AbortController().signal);
+    expect(book.sections.map(part => part.title)).toEqual(['The river', 'Dedication', 'Introduction', 'Headwaters']);
+    expect(book.title).toBe('The river');
+    expect(book.author).toBe('J. Moss');
+    expect(book.sections.map(part => part.kind)).toEqual(['front', 'front', 'front', 'chapter']);
+    expect(book.sections[0].titlePage).toBe(true);
+    expect(book.sections[1].omitFromContents).toBe(true);
+    expect(book.sections[2].contentsLabel).toBe('Before the journey');
+    expect(book.pageNumbering).toEqual({ format, position: 'outside', firstPage: false });
+    readBook(JSON.parse(JSON.stringify(book)));
+  }
+});
+
+it('keeps author additions to Word contents instead of rebuilding over them', async () => {
+  const book = { ...newBook(), title: 'Guide', author: 'Survey team' };
+  const { blob } = await publication(book, 'docx');
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const xml = strFromU8(files['word/document.xml']);
+  files['word/document.xml'] = strToU8(xml.replace('</w:hyperlink>', '</w:hyperlink><w:r><w:t>See also the appendix.</w:t></w:r>'));
+  const reopened = await importManuscript(new File([Uint8Array.from(zipSync(files))], 'edited.docx'), new AbortController().signal);
+  const contents = reopened.sections.find(part => part.title === 'Contents')!;
+  expect(schema.nodeFromJSON(contents.body).textContent).toContain('See also the appendix.');
+  expect(reopened.importReports?.[0].notes.join(' ')).toContain('duplicate title or contents');
+});
+
+it('recovers a separate Word cover without adding a chapter or re-encoding the artwork', async () => {
+  const book = newBook();
+  book.title = 'Light on the water';
+  book.author = 'J. Moss';
+  book.coverImage = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]).toString('base64');
+  const { blob } = await publication(book, 'docx');
+  const reopened = await importManuscript(new File([blob], 'download.docx'), new AbortController().signal);
+  expect(reopened.coverImage).toBe(book.coverImage);
+  expect(reopened.sections.map(part => part.title)).toEqual([book.title, 'Chapter 1']);
+  expect(reopened.sections[0].titlePage).toBe(true);
+  expect(reopened.pageNumbering).toBeUndefined();
 });
 
 it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {

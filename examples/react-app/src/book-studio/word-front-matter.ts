@@ -1,41 +1,63 @@
 import type { NodeJSON } from 'fountainjs-editor';
-import type { Book, BookSection } from './project';
+import { isBookCover, type Book, type BookSection } from './project';
 
 // Only rebuild a generated list when every line is a link to the matching
 // opening heading, in order. Never discard extra text, images or annotations.
-function generatedContents(part: BookSection, chapters: BookSection[]) {
+function generatedContents(part: BookSection, chapters: BookSection[], firstChapter?: number) {
   const [heading, ...lines] = part.body.content ?? [];
   if (heading?.type !== 'heading' || heading.content?.length !== 1 || heading.content[0].text !== 'Contents'
-      || heading.content[0].marks?.some(mark => !['font_family', 'font_size', 'strong'].includes(mark.type))
-      || lines.length !== chapters.length) return false;
-  return lines.every((line, index) => {
-    const chapter = chapters[index];
+      || heading.content[0].marks?.some(mark => !['font_family', 'font_size', 'strong'].includes(mark.type))) return;
+  const updates: Partial<BookSection>[] = [];
+  let index = 0;
+  let body = false;
+  for (const chapter of chapters) {
     const anchor = chapter.body.content?.[0].content?.[0];
-    const text = line.content?.[0];
-    return anchor?.type === 'html_anchor' && !!anchor.attrs?.id && line.type === 'paragraph'
-      && line.content?.length === 1 && text?.type === 'text' && text.text === chapter.title
-      && text.marks?.some(mark => mark.type === 'link' && mark.attrs?.href === '#' + anchor.attrs!.id)
-      && text.marks.every(mark => ['link', 'underline', 'font_family', 'font_size'].includes(mark.type));
-  });
+    const id = anchor?.type === 'html_anchor' && anchor.attrs?.id;
+    if (typeof id !== 'string') return;
+    const role = /^Fountain(Front|Unlisted|Chapter|Bookmark)_\d+$/.exec(id)?.[1];
+    if (!role) return;
+    const front = role === 'Bookmark' ? chapter.kind === 'front' : role !== 'Chapter';
+    if ((body && front) || (firstChapter !== undefined && front !== (chapter.kind === 'front'))) return;
+    if (!front) body = true;
+    if (role === 'Unlisted') {
+      updates.push({ kind: 'front', omitFromContents: true });
+      continue;
+    }
+    const line = lines[index++];
+    const text = line?.content?.[0];
+    if (line?.type !== 'paragraph' || line.content?.length !== 1 || text?.type !== 'text'
+        || !text.text?.trim() || text.text.length > 512 || /[\r\n]/.test(text.text)
+        || !text.marks?.some(mark => mark.type === 'link' && mark.attrs?.href === '#' + id && !mark.attrs.title)
+        || !text.marks.every(mark => ['link', 'underline', 'font_family', 'font_size'].includes(mark.type))) return;
+    updates.push({ kind: front ? 'front' : 'chapter', ...(text.text !== chapter.title && { contentsLabel: text.text }) });
+  }
+  if (body && index === lines.length) return updates;
 }
 
-function restoreNumbers(book: Book) {
+function restoreNumbers(book: Book, roman: boolean) {
   const footers = book.sections.flatMap(section => section.body.content?.filter(node => node.type === 'page_footer') ?? []);
   const variant = (name: string) => footers.find(node => node.attrs?.variant === name);
-  const alignment = (footer?: NodeJSON) => {
+  const pattern = (footer?: NodeJSON) => {
     const line = footer?.content?.[0];
     if (footer?.content?.length !== 1 || line?.type !== 'paragraph') return;
-    if (!line.content?.length) return 'blank';
-    const field = line.content[0];
-    if (line.content.length === 1 && field.type === 'page_field' && field.attrs?.kind === 'page-number'
-        && !field.marks?.some(mark => !['font_family', 'font_size'].includes(mark.type))) return line.attrs?.align;
+    if (!line.content?.length) return { align: 'blank' };
+    if (line.content.some(run => run.marks?.some(mark => !['font_family', 'font_size'].includes(mark.type)))) return;
+    const [a, b, c, d] = line.content;
+    const field = (run?: NodeJSON) => run?.type === 'page_field' && run.attrs?.kind === 'page-number';
+    const align = line.attrs?.align;
+    if (line.content.length === 1 && field(a)) return { align, format: 'number' as const };
+    if (!roman && line.content.length === 4 && a.text === 'Page ' && field(b) && c.text === ' of '
+        && d.type === 'page_field' && d.attrs?.kind === 'page-count') return { align, format: 'page-of-total' as const };
   };
-  const odd = alignment(variant('default'));
-  const even = variant('even') ? alignment(variant('even')) : odd;
-  const first = variant('first') ? alignment(variant('first')) : odd;
-  if ((odd !== 'left' && odd !== 'right' && odd !== 'center') || (first !== 'blank' && first !== odd)
-      || (even !== odd && !(odd === 'right' && even === 'left'))) return false;
-  book.pageNumbering = { format: 'roman-front', firstPage: first !== 'blank', position: even === odd ? odd : 'outside' };
+  const odd = pattern(variant('default'));
+  const even = variant('even') ? pattern(variant('even')) : odd;
+  const first = variant('first') ? pattern(variant('first')) : odd;
+  if (!odd?.format || !first || even?.format !== odd.format
+      || (odd.align !== 'left' && odd.align !== 'right' && odd.align !== 'center')
+      || (first.align !== 'blank' && (first.align !== odd.align || first.format !== odd.format))
+      || (even.align !== odd.align && !(odd.align === 'right' && even.align === 'left'))) return false;
+  book.pageNumbering = { format: roman ? 'roman-front' : odd.format, firstPage: first.align !== 'blank',
+    position: even.align === odd.align ? odd.align : 'outside' };
   for (const part of book.sections) {
     if (part.body.content?.some(node => node.type === 'page_footer')) {
       part.body = { ...part.body, content: part.body.content.filter(node => node.type !== 'page_footer') };
@@ -44,10 +66,24 @@ function restoreNumbers(book: Book) {
   return true;
 }
 
-export function restoreWordFrontMatter(book: Book, firstChapter: number, notes: string[]) {
-  for (const part of book.sections.slice(0, firstChapter)) part.kind = 'front';
-  const [title, contents, ...chapters] = book.sections;
-  if (firstChapter >= 2 && generatedContents(contents, chapters)) {
+export function restoreWordFrontMatter(book: Book, firstChapter: number | undefined, notes: string[]) {
+  if (firstChapter !== undefined && firstChapter < 1) return;
+  const roman = firstChapter !== undefined;
+  if (roman) for (const part of book.sections.slice(0, firstChapter)) part.kind = 'front';
+  const opening = book.sections[0].body.content;
+  const image = opening?.length === 1 && opening[0].type === 'image_super' ? opening[0] : undefined;
+  const cover = image && !image.content?.length && !image.attrs?.caption && !image.attrs?.title &&
+    image.attrs?.alt === book.sections[1]?.title + ' cover' && isBookCover(image.attrs.src) ? image.attrs.src : undefined;
+  const offset = cover ? 1 : 0;
+  const [title, contents, ...chapters] = book.sections.slice(offset);
+  const updates = chapters.length && title.titleFromHeading && generatedContents(contents, chapters, firstChapter);
+  if (updates) {
+    if (cover) {
+      book.coverImage = cover;
+      book.sections.shift();
+    }
+    chapters.forEach((chapter, index) => Object.assign(chapter, updates[index]));
+    title.kind = 'front';
     title.titlePage = true;
     book.title = title.title;
     const byline = title.body.content?.[1];
@@ -55,8 +91,14 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number, notes: 
         && byline.content[0].type === 'text') book.author = byline.content[0].text ?? '';
     book.sections.splice(1, 1);
     notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
-  } else {
-    notes.push('The original opening pages remain in front matter. Check for duplicate title or contents pages before publishing.');
+  } else if (roman || (contents?.title === 'Contents' && chapters.some(part => {
+    const opening = part.body.content?.[0].content?.[0];
+    return opening?.type === 'html_anchor' && /^Fountain(Front|Chapter|Unlisted|Bookmark)_/.test(String(opening.attrs?.id));
+  }))) {
+    notes.push('The original opening pages remain in the manuscript. Check for duplicate title or contents pages before publishing.');
   }
-  if (!restoreNumbers(book)) notes.push('Word uses a custom running template. Check the numbering restart before printing.');
+  if (!updates && !roman) return;
+  if (!restoreNumbers(book, roman) && roman) {
+    notes.push('Word uses a custom running template. Check the numbering restart before printing.');
+  }
 }

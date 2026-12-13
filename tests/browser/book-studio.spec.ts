@@ -7439,6 +7439,18 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
   await headerButton.click();
   await headerDialog.getByRole('button', { name: 'Remove headers' }).click();
   await expect(headers).toHaveText(['', '', '']);
+
+  await page.getByLabel('Open book project file').setInputFiles(word);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'A field guide to the coast', exact: true })).toHaveCount(3);
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Survey team');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expectNumbers();
+  await expect(headers).toHaveText(expectedHeaders);
+  await expect(frame.locator('[data-fountain-page] .book-contents-entry')).toHaveCount(1);
+  await settings.click();
+  await expect(dialog.getByLabel('Number format')).toHaveValue('page-of-total');
+  await expect(dialog.getByRole('combobox', { name: 'Position', exact: true })).toHaveValue('outside');
 });
 
 test('prints imported Word running headers, footers and page fields', async ({ page, context, browserName }, info) => {

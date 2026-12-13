@@ -279,7 +279,7 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
       for (const part of book.sections) if (part.language === book.language) delete part.language;
     }
     notes = wordImportNotes(result, result.byHeading.length > 0);
-    if (result.firstChapter && result.firstChapter > 0) {
+    if (result.byHeading.length >= 3 || (result.firstChapter && result.firstChapter > 0)) {
       const { restoreWordFrontMatter } = await import('./word-front-matter');
       restoreWordFrontMatter(book, result.firstChapter, notes);
     }

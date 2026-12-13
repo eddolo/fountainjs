@@ -50,14 +50,24 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
   // An unresolved manuscript reference must never acquire a destination
   // just because the printed contents need a synthetic chapter bookmark.
   const used = reservedDestinations(book);
+  const front = new Set(book.sections.filter(part => part.kind === 'front').map(part => part.id));
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
     let id = chapter.bookmark;
     const opening = chapter.content[0]?.content?.[0];
     const existing = opening?.type === 'html_anchor' && opening.attrs?.id;
-    // Reuse the Word destination already at this heading on subsequent exports.
-    if (!id && typeof existing === 'string' && /^FountainBookmark_\d+$/.test(existing)) return existing;
-    if (!id) {
+    if (!positions && !authored) {
+      // Native Word bookmark names carry the outline role even without a
+      // numbering restart. Keep separately referenced destinations intact.
+      const prefix = chapter.omitFromContents ? 'FountainUnlisted_' :
+        chapter.id && front.has(chapter.id) ? 'FountainFront_' : 'FountainChapter_';
+      if (id) chapter.content = withBookmark(chapter.content, id);
+      if (typeof existing === 'string' && existing.startsWith(prefix) && /^\d+$/.test(existing.slice(prefix.length))) {
+        return existing;
+      }
+      do { id = prefix + sectionNumber++; } while (used.has(id));
+    } else if (!id) {
+      if (typeof existing === 'string' && /^FountainBookmark_\d+$/.test(existing)) return existing;
       do { id = 'book-section-' + sectionNumber++; } while (used.has(id));
     }
     used.add(id);
