@@ -92,6 +92,37 @@ for each 5,000-paragraph fixture described below.
 The high pair-to-pair variation limits confidence in the size of the gain.
 The measurement excludes applying the update and mounting the editor.
 
+## Reproducing the first edit in a large room
+
+Build the library, then run both commands from the repository root.
+
+```sh
+node scripts/compare-yjs-opening.mjs dist --trusted-v1 --mount
+node scripts/compare-yjs-formats.mjs dist --trusted-v1
+```
+
+The synthetic writer uses fixed IDs only while seeding. On library build
+`9e84755e`, both runs reproduced the same 3,618,345-byte V1 snapshot as the
+[earlier Tiptap comparison](yjs-opening-ad4dfe1d.json). Compare the full SHA-256
+before comparing timings. The [paired samples](yjs-first-edit-9e84755e.json)
+cover FountainJS only. The first two pairs are warmups.
+
+| Chromium 151.0.7922.34, median ms | Stock V1 | Trusted V1 |
+| --- | ---: | ---: |
+| Opening harness through DOM mount | 332.70 | 236.65 |
+| Opening harness first edit after forced layout | 30.30 | 38.35 |
+| Formats harness through DOM mount | 378.55 | 255.30 |
+| Formats harness first edit without prior forced layout | 103.45 | 114.30 |
+
+The opening harness reports `throughMountMs` for each sample's elapsed
+time from replay start through view construction. The formats harness calls
+this `total`. Both time a separate synchronous insertion of “!” at the end
+of the last paragraph after checking the initial document. This measures
+command execution, including any synchronous view work. It excludes browser
+input delivery and subsequent paint. Only the opening harness explicitly
+forces layout before the edit. Compare adapters within one run. The difference
+between runs cannot be attributed to layout alone.
+
 ## Cold room opening through browser layout — 2026-12-13
 
 After building the library, run `node scripts/compare-yjs-opening.mjs --mount`.

@@ -1,3 +1,4 @@
+import { seedOpeningRoom } from './fixtures/yjs-opening-seed.mjs';
 import { readFileSync } from 'node:fs';
 // Run after building the library. No server, provider or external room required.
 import { createHash } from 'node:crypto';
@@ -24,13 +25,15 @@ const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
 const extension = await load('yjs.js');
 const source = new Y.Doc();
-const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
-  extension.createYjsCollaborationExtension({ document: source, user: { id: 'source', name: 'Source', color: '#355577' } })]);
-const author = core.createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
-  type: 'doc', content: Array.from({ length: size }, (_, i) => ({
-    type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
-  })),
-} });
+const author = seedOpeningRoom(source, () => {
+  const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
+    extension.createYjsCollaborationExtension({ document: source, user: { id: 'writer', name: 'writer', color: '#345678' } })]);
+  return core.createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
+    type: 'doc', content: Array.from({ length: size }, (_, i) => ({
+      type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
+    })),
+  } });
+});
 if (core.getCollaborationState(author).status !== 'connected') throw Error('Room seed failed');
 const formats = { v1: Y.encodeStateAsUpdate, v2: Y.encodeStateAsUpdateV2 };
 const snapshots = { v1: formats.v1(source), v2: formats.v2(source) };
@@ -155,6 +158,7 @@ try {
         const height = host.offsetHeight;
         const laidOut = performance.now();
         timings.view = mounted - ready;
+        timings.throughMount = mounted - start;
         timings.layout = laidOut - mounted;
         timings.throughLayout = laidOut - start;
         const paragraphs = host.querySelectorAll('p');
@@ -170,7 +174,9 @@ try {
         if (output.length !== input.length || !input.every((byte, i) => output[i] === byte)) throw Error('Room bytes changed');
       }
       const last = size - 1, tail = 'Paragraph ' + last;
+      const editStart = performance.now();
       editor.dispatch(editor.createTransaction().insertText([last, 0], tail.length, '!'));
+      timings.firstEdit = performance.now() - editStart;
       if (editor.state.doc.child(last).textContent !== tail + '!') throw Error('First edit failed');
       if (mount && document.querySelectorAll('main p')[last]?.textContent !== tail + '!') throw Error('First edit missing in view');
       if (checkPeer) {
@@ -208,5 +214,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache || trusted ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }

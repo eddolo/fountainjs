@@ -9,7 +9,7 @@ import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mj
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { mock } from 'node:test';
+import { seedOpeningRoom } from './fixtures/yjs-opening-seed.mjs';
 import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
@@ -112,20 +112,7 @@ const snapshots = {},
   results = {};
 for (const [name, adapter] of Object.entries(formats)) {
   const source = new Y.Doc();
-  source.clientID = 123456789;
-  // Keep the synthetic snapshot byte-identical across builds. Restore real
-  // IDs before testing independent peers, even if the seed writer throws.
-  let sequence = 0;
-  const ids = mock.method(globalThis.crypto, 'randomUUID', () => {
-    const hex = hash('room-benchmark-' + sequence++);
-    return [hex.slice(0, 8), hex.slice(8, 12), '4' + hex.slice(13, 16), 'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
-  });
-  let writer;
-  try {
-    writer = open(adapter, source, 'writer', paragraphs(size));
-  } finally {
-    ids.mock.restore();
-  }
+  const writer = seedOpeningRoom(source, () => open(adapter, source, 'writer', paragraphs(size)));
   const data = (snapshots[name] = snapshot(Y.encodeStateAsUpdate(source)));
   results[name] = {
     bytes: data.length,
@@ -269,12 +256,14 @@ try {
               }
             };
             check('');
+            const editStart = performance.now();
             if (!editor.commands.insertContentAt(editor.state.doc.content.size - 1, '!'))
               throw Error('Tiptap edit failed');
+            const firstEdit = performance.now() - editStart;
             check('!');
             editor.destroy();
             doc.destroy();
-            return { apply: applied - start, modelAndMount: end - applied, total: end - start };
+            return { apply: applied - start, modelAndMount: end - applied, total: end - start, firstEdit };
           }
           const editor = open(adapter, doc, 'reader');
           const ready = performance.now();
@@ -312,9 +301,11 @@ try {
             if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
               throw Error('Trusted open changed snapshot contents');
           }
+          const editStart = performance.now();
           editor.dispatch(
             editor.createTransaction().insertText([size - 1, 0], ('Paragraph ' + (size - 1)).length, '!')
           );
+          const firstEdit = performance.now() - editStart;
           check('!');
           if (core.getCollaborationState(editor).status !== 'connected') throw Error('Writer disconnected');
           if (checkSync) {
@@ -390,7 +381,7 @@ try {
           view.destroy();
           editor.destroy();
           doc.destroy();
-          return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start };
+          return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit };
         },
         { name, size, formatted, chapters, v2, checkSync: (sparse || trusted) && pair === 0 }
       );
