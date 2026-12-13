@@ -1,4 +1,4 @@
-import { chapterDestinations, missingChapterLinks, withBookmark } from './chapter-links';
+import { chapterDestinations, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -45,16 +45,16 @@ function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick<BookSe
 }
 
 function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>, positions?: Map<NodeJSON, number>) {
-  const used = new Set<string>();
-  const visit = (node: NodeJSON) => {
-    if (node.type === 'html_anchor') used.add(String(node.attrs?.id || node.attrs?.name || ''));
-    node.content?.forEach(visit);
-  };
-  for (const chapter of chapters) chapter.content.forEach(visit);
+  // An unresolved manuscript reference must never acquire a destination
+  // just because the printed contents need a synthetic chapter bookmark.
+  const used = reservedChapterLinks(book);
+  for (const key of [...used]) used.add(fragmentId(key));
   let sectionNumber = 1;
   const destinations = chapters.map(chapter => {
-    let id = chapter.bookmark ?? 'book-section-' + sectionNumber++;
-    while (used.has(id)) id = 'book-section-' + sectionNumber++;
+    let id = chapter.bookmark;
+    if (!id) {
+      do { id = 'book-section-' + sectionNumber++; } while (used.has(id));
+    }
     used.add(id);
     chapter.content = withBookmark(chapter.content, id, positions);
     return id;
@@ -411,6 +411,23 @@ export function checkLinksAndImages(book: Book) {
     if (targets.length) sections.set(section.id, targets);
   }
   return { sections, links, images, missingContents: missingContentsLinks(book).length };
+}
+
+function fragmentId(value: string) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
+export function printLinkTargets(book: Book, unresolved: Set<string>) {
+  if (!unresolved.size) return [];
+  const omitted = missingChapterLinks(book);
+  for (const [section, sources] of omitted) {
+    for (const href of sources) if (!unresolved.has(fragmentId(href.slice(1)))) sources.delete(href);
+    if (!sources.size) omitted.delete(section);
+  }
+  const locations = reviewSections(book, omitted, 'link');
+  return inReadingOrder(book).flatMap(section => (locations.get(section.id) ?? []).map(target => ({
+    section: section.id, title: section.title || 'Untitled', target,
+  })));
 }
 
 // Use the editable paths, since generated headings and title pages offset export paths.

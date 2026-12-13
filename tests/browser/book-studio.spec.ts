@@ -7535,6 +7535,66 @@ test('repairs imported contents with a newly written chapter without resetting u
   expect(chapter).toContain('Fresh snow.');
 });
 
+test('protects broken manuscript links from generated print bookmarks and repairs the PDF destination', async ({ page, context, browserName }, info) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'coast.fbook', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(book).replaceAll('#absent', '#book-section-1')),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await button('Page layout').click();
+  const print = button('Print / Save PDF');
+  await expect(print).toBeEnabled();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const south = sheets.last().locator('a').filter({ hasText: 'South' });
+  await expect(south).toHaveAttribute('data-fountain-unresolved-reference', 'book-section-1');
+  await print.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Review before printing' });
+  await expect(review.getByRole('button', { name: /^Find link/ })).toHaveCount(1);
+  await review.getByRole('button', { name: 'Find link in South' }).click();
+  await button('Link to chapter').click();
+  const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
+  await dialog.getByRole('button', { name: 'Apply link' }).click();
+  await button('Page layout').click();
+  await expect(print).toBeEnabled();
+  await expect(south).toHaveAttribute('href', /^#/);
+  const root = frame.locator('html');
+  await root.evaluate(element => { element.ownerDocument.defaultView!.print = () => { element.dataset.printed = 'yes'; }; });
+  await print.click();
+  await expect(root).toHaveAttribute('data-printed', 'yes');
+  if (browserName !== 'chromium') return;
+  const output = await context.newPage();
+  try {
+    await output.setContent(await root.evaluate(element => {
+      const copy = element.cloneNode(true) as HTMLElement;
+      copy.querySelector('base')?.remove();
+      return '<!doctype html>' + copy.outerHTML;
+    }));
+    const bytes = await output.pdf({ preferCSSPageSize: true, path: info.outputPath('coast.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      const last = await pdf.getPage(pdf.numPages);
+      const links = (await last.getAnnotations()).filter(item => item.subtype === 'Link');
+      expect(links.some(link => link.url === 'https://example.org/map')).toBe(true);
+      const internal = links.filter(link => link.dest);
+      expect(internal.length).toBeGreaterThan(0);
+      for (const link of internal) {
+        const dest = typeof link.dest === 'string' ? await pdf.getDestination(link.dest) : link.dest;
+        const target = await pdf.getPage(await pdf.getPageIndex(dest![0]) + 1);
+        const text = (await target.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+        expect(text).toContain('Central station');
+      }
+    } finally { await task.destroy(); }
+  } finally { await output.close(); }
+});
+
 test('repairs an omitted contents link from print review before saving a PDF', async ({ page }) => {
   const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">Site notes</a></li></ol></nav>';
   await page.goto('book-studio.html');

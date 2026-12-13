@@ -5,7 +5,7 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { missingContentsLinks } from './book-contents';
-import { bookPrintFlow } from './publication';
+import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { PageNumbersDialog } from './PageNumbersDialog';
@@ -262,9 +262,9 @@ function missingPrintImage(image: HTMLImageElement, flow: ReturnType<typeof book
   return { alt, source: { section: section.id, title: section.title || 'Untitled', path } };
 }
 
-export function BookPageLayout({ book, repairContents, editImage, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
   repairContents: () => void;
-  editImage: (section: string, path: number[], label: string) => void;
+  editTarget: (section: string, target: ReviewTarget) => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
@@ -481,7 +481,7 @@ export function BookPageLayout({ book, repairContents, editImage, editText, acti
 
   const review = useRef<HTMLDialogElement>(null);
   const reviewTitle = useId();
-  const [pending, setPending] = useState<{ layout: NonNullable<typeof current>; links: string[] }>();
+  const [pending, setPending] = useState<{ layout: NonNullable<typeof current>; links: string[]; references: ReturnType<typeof printLinkTargets> }>();
   useLayoutEffect(() => {
     if (!pending) return;
     if (current !== pending.layout) {
@@ -499,9 +499,12 @@ export function BookPageLayout({ book, repairContents, editImage, editText, acti
   const requestPrint = () => {
     if (!current?.canPrint) return;
     const links = missingContentsLinks(current.book);
-    if (!links.length && !current.missingImages.length) return frame.current?.contentWindow?.print();
+    const unresolved = new Set(Array.from(current.owner.querySelectorAll(
+      '[data-fountain-page] a[data-fountain-unresolved-reference]'), item => item.getAttribute('data-fountain-unresolved-reference')!));
+    const references = printLinkTargets(current.book, unresolved);
+    if (!links.length && !references.length && !current.missingImages.length) return frame.current?.contentWindow?.print();
     printButton.current?.focus({ preventScroll: true });
-    setPending({ layout: current, links });
+    setPending({ layout: current, links, references });
   };
   const closeSettings = () => {
     setSettings(undefined);
@@ -545,8 +548,18 @@ export function BookPageLayout({ book, repairContents, editImage, editText, acti
             <bdi>{alt}</bdi>
             {source && <button onClick={() => {
               review.current?.close();
-              editImage(source.section, source.path, alt);
+              editTarget(source.section, { kind: 'image', path: source.path, label: alt });
             }}>Find image {i + 1} in <bdi>{source.title}</bdi></button>}
+          </li>)}</ul>
+        </>}
+        {!!pending.references.length && <>
+          <p>These manuscript links have no destination in the PDF. Their text or images will still appear.</p>
+          <ul>{pending.references.map(({ section, title, target }, index) => <li key={index}>
+            <bdi>{target.label.slice(0, 100)}</bdi>
+            <button onClick={() => {
+              review.current?.close();
+              editTarget(section, target);
+            }}>Find link in <bdi>{title}</bdi></button>
           </li>)}</ul>
         </>}
         {!!pending.links.length && <>

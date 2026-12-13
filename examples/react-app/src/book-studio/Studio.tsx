@@ -940,9 +940,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     select(id);
     if (openWriter) setMode('write');
   };
-  const goToImage = (section: string, path: number[], label: string) => {
+  const goToReviewTarget = (section: string, target: ReviewTarget) => {
     go(section, true);
-    setJump({ section, target: { kind: 'image', path, label } });
+    setJump({ section, target });
   };
   const goToText = (section: string, selection: Selection) => {
     go(section, true);
@@ -1521,14 +1521,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live editText={goToText} editImage={goToImage} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+                  <BookPageLayout live editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                     changePrintScope={changePrintScope} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout editText={goToText} editImage={goToImage} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+              <BookPageLayout editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                 changePrintScope={changePrintScope} />
             </Suspense>
           ) : mode === 'epub' ? (
