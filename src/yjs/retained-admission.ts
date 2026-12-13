@@ -46,6 +46,18 @@ export function readRetainedAdmission(input:RetainedCheckpoint|DocumentRoomSnaps
   return {checkpoint:snapshot.checkpoint as RetainedCheckpoint,reference:Object.freeze({key:snapshot.key,epoch:snapshot.epoch,revision:snapshot.revision,protocol:'retained'})};
 }
 
+// A copied writer can issue different operations at the same client clock.
+// Compare both merge orders before admitting a nonempty local draft. A valid
+// deletion may retain its old payload on only one side, so normalize GC and
+// split boundaries in disposable copies if the raw encodings differ.
+function normalized(update:Uint8Array):Uint8Array {
+  const copy=new Y.Doc();
+  try {
+    applyOwnedV1(copy,update);
+    return Y.encodeStateAsUpdate(copy);
+  } finally { copy.destroy(); }
+}
+
 /** Validate the complete merge in isolation. The caller can inspect the result
  * and reject a draft conflict before any shared client state is changed. */
 export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:RetainedCheckpoint,schema:Schema,schemaVersion:string,room:string,structured?:Omit<YjsStructuredAttributesOptions,'map'>):Promise<{readonly document:Node;readonly identity:string;install(origin:unknown):void}> {
@@ -80,7 +92,6 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       // Keep local declarations even when they contributed no wire records.
       if (hasLocalRoots) wire.declare(staged,mergedRoots);
     }else{
-      staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
       if (!localOnly) applyOwnedV1(staged,incoming);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
@@ -102,6 +113,15 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       // has only been read since verification and needs no second encoding.
       if (!reuse || hasLocalRoots || structured) wire.assertUnchanged(staged,stagedUpdate,mergedRoots);
     }
+    if(!reuse){
+      const reverse=restored.document;
+      reverse.gc=false;
+      wire.declare(reverse,mergedRoots);
+      applyOwnedV1(reverse,before);
+      const reversed=Y.encodeStateAsUpdate(reverse);
+      if(!wire.sameBytes(stagedUpdate,reversed)&&!wire.sameBytes(normalized(stagedUpdate),normalized(reversed)))
+        throw new Error('Conflicting writer history. Preserve both drafts and recover the edits before reconnecting.');
+    }
     let installed=false;
     return Object.freeze({document:value,identity:manifest.roomId,install(origin:unknown){
       if(installed)throw new Error('Admission candidate already installed.');
@@ -109,5 +129,5 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       if(document.guid!==guid||document.gc!==gc)throw new Error('Admission client options changed during validation.');
       installed=true;wire.declare(document,mergedRoots);applyOwnedV1(document,incoming,origin);
     }});
-  }finally{staged?.destroy();}
+  }finally{if(staged!==restored.document)staged?.destroy();restored.document.destroy();}
 }

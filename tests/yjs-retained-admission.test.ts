@@ -316,6 +316,46 @@ it('checks the room gate even when only the offline client has additional record
   expect(Y.encodeStateAsUpdate(client)).toEqual(before);
 });
 
+it('rejects colliding writer clocks before connecting or changing either document', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  const offline = make(client);
+  // A restored copy accidentally resumed the original writer's identity.
+  server.document.clientID = client.clientID;
+  offline.dispatch(offline.createTransaction().insertText([0, 0], 0, 'Draft '));
+  server.editor.dispatch(server.editor.createTransaction().insertText([0, 0], 0, 'Final '));
+  const checkpoint = await captureRetainedCheckpoint(server.document, server.editor.state.schema, version);
+  const before = Y.encodeStateAsUpdate(client);
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server.document));
+  expect(before).not.toEqual(checkpoint.update);
+  await expect(prepareRetainedAdmission(client, checkpoint, server.editor.state.schema, version, 'fountain'))
+    .rejects.toThrow(/conflicting writer/i);
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  expect(offline.getText()).toBe('Draft Authoritative paper');
+  expect(server.editor.getText()).toBe('Final Authoritative paper');
+});
+
+it('keeps a conflicting offline draft disconnected even when the saved writer clock is ahead', async () => {
+  const server = await source(), client = doc();
+  Y.applyUpdate(client, server.checkpoint.update);
+  server.document.clientID = client.clientID;
+  client.getMap('review').set('label', 'Local note');
+  const remote = server.document.getMap('review');
+  remote.set('label', 'Shared note');
+  remote.set('extra', 'Later edit');
+  const checkpoint = await captureRetainedCheckpoint(server.document, server.editor.state.schema, version);
+  const before = Y.encodeStateAsUpdate(client);
+  const provider = { connect: vi.fn(), disconnect: vi.fn() };
+  const editor = make(client, 'Unsaved draft', { provider, ...admission(() => checkpoint) });
+  await settled(editor, 'error');
+  expect(getCollaborationState(editor)?.error?.message).toMatch(/conflicting writer/i);
+  expect(provider.connect).not.toHaveBeenCalled();
+  expect(editor.getText()).toBe('Unsaved draft');
+  expect(client.getMap('review').toJSON()).toEqual({ label: 'Local note' });
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  expect(remote.toJSON()).toEqual({ label: 'Shared note', extra: 'Later edit' });
+});
+
 it('includes an offline deletion even when the client and checkpoint state vectors match', async () => {
   const server = await source(), client = doc();
   Y.applyUpdate(client, server.checkpoint.update);

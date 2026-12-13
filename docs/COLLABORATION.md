@@ -169,6 +169,19 @@ checkpoint and stages the merge before applying it to the live Yjs document.
 Local updates remain in the merge. The provider still owns revision ordering,
 retry, and write acknowledgements.
 
+When a nonempty local document differs from the saved checkpoint, retained
+admission also checks that both merge orders agree. A copied Yjs writer can
+reuse the same client ID and clock for different edits. Matching state
+vectors alone cannot detect that conflict. The comparison includes auxiliary
+shared maps. If the encodings differ, disposable copies normalize deleted
+payloads and split boundaries before the final comparison.
+
+On **Conflicting writer history**, initial admission leaves the provider
+disconnected. Keep both the local Y.Doc and the saved checkpoint. Open them
+separately, review the differences and apply chosen changes with a fresh
+writer. The check does not archive drafts or intercept raw live updates.
+Fresh empty clients and byte-identical reconnects skip the reverse replay.
+
 For a provider that reports status, `connecting`, `reconnecting` and
 `disconnected` stay in effect until the provider reports a change. Local edits,
 undo and incoming Yjs updates can apply while the transport is offline or
