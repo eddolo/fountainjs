@@ -5767,6 +5767,13 @@ test('counts manuscript words across formatting, chapters, undo and reopening', 
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('Another night.');
   await expect(count).toHaveText('3 words here · 3 in book');
+  await page.keyboard.press('Control+Shift+Home');
+  await expect(count).toHaveText('3 selected · 3 words here · 3 in book');
+  await page.locator('.sheet').screenshot({ path: info.outputPath('selection-count.png') });
+  await page.keyboard.press('ArrowLeft');
+  await expect(count).toHaveText('3 words here · 3 in book');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(count).toHaveText('1 selected · 3 words here · 3 in book');
   await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
   await expect(count).toHaveText('0 words here · 3 in book');
   await editor.click();
