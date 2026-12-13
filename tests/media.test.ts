@@ -10,6 +10,7 @@ import {
   MediaExtension,
   NodeSelection,
   Plugin,
+  Selection,
   StarterKit,
   composeExtensions,
   createEditor,
@@ -429,6 +430,36 @@ describe('first-party production media extension', () => {
     expect(editor.state.doc.content.some((node) => node.attrs.src === 'https://cdn.example.com/new.mp3')).toBe(false);
     stale.cancel();
     expect(subscriberCount(editor)).toBe(0);
+  });
+
+  it('keeps mixed paste order at its mapped position when typing resumes elsewhere', async () => {
+    const editor = createEditor({ schema: StarterKit.schema, content: { type: 'doc',
+      content: ['First', 'Last'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })) } });
+    const mount = document.createElement('div');
+    document.body.append(mount);
+    let resume!: (src: string) => void;
+    const view = new EditorView(mount, editor, {
+      imageUpload: file => file.name === 'first.png'
+        ? new Promise<string>(resolve => { resume = resolve; }) : Promise.resolve('/last.png'),
+      assetUpload: async file => '/' + file.name,
+    });
+    try {
+      const observers = subscriberCount(editor);
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '', files: [
+        new File(['one'], 'first.png', { type: 'image/png' }),
+        new File(['audio'], 'read.mp3', { type: 'audio/mpeg' }),
+        new File(['two'], 'last.png', { type: 'image/png' }),
+      ] } });
+      view.dom.dispatchEvent(paste);
+      expect(paste.defaultPrevented).toBe(true);
+      editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'New ').setSelection(Selection.cursor([1, 0], 4)));
+      resume('/first.png');
+      await vi.waitFor(() => expect(editor.state.doc.childCount).toBe(5));
+      expect(editor.state.doc.content.map(node => node.attrs.src ?? node.textContent))
+        .toEqual(['New First', '/first.png', '/read.mp3', '/last.png', 'Last']);
+      expect(subscriberCount(editor)).toBe(observers);
+    } finally { view.destroy(); editor.destroy(); mount.remove(); }
   });
 
   it('routes pasted non-image files through a framework-neutral view adapter and event', async () => {

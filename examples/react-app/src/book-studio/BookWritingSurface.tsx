@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor } from 'fountainjs-editor';
+import { nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { ChapterLink } from './ChapterLink';
@@ -35,6 +35,24 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
+  const [imageError, setImageError] = useState<string>();
+  useEffect(() => {
+    const dom = composer.current?.view?.dom;
+    if (!dom) return;
+    const onUpload = (event: Event) => {
+      const { snapshot, task } = (event as CustomEvent<{ snapshot: ImageUploadSnapshot; task: ImageUploadTask }>).detail;
+      if (snapshot.status !== 'failed') return;
+      const help = snapshot.error instanceof RangeError
+        ? 'Choose an image of 8 MiB or less.'
+        : 'Check the image file and try again.';
+      setImageError('Could not insert “' + snapshot.fileName + '”. ' + help + ' Any later files in this batch were skipped.');
+      // Studio embeds local files. A fresh drop starts a new task, so release
+      // the retry subscription for the failed paste or drop.
+      task.cancel();
+    };
+    dom.addEventListener('fountain-image-upload', onUpload);
+    return () => dom.removeEventListener('fountain-image-upload', onUpload);
+  }, [composer, editor]);
   const footnotes = useMemo(() => inspectFootnotes(doc), [doc]);
   const labels = chapterNotes.labels;
   useEffect(() => {
@@ -170,6 +188,10 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, activ
         </>,
       }}
     />
+    {imageError && <div className="book-image-error notice">
+      <span role="alert">{imageError}</span>
+      <button type="button" onClick={() => { setImageError(undefined); focusEditor(); }}>Dismiss</button>
+    </div>}
     {active && <div ref={controls} className="book-footnote-actions" role="group" aria-label="Current footnote">
       {reference && <FountainToolbarButton label="Edit footnote" onAction={() => {
         editNote(reference.id, footnotes.references.filter(item => item.id === reference.id).indexOf(reference));

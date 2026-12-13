@@ -6,7 +6,6 @@ import {
   Selection,
   SelectionBookmark,
   setImageAttributes,
-  topLevelPosition,
   type Editor,
   type ImageAttributes,
   type Node,
@@ -22,6 +21,8 @@ import {
   type MediaNodeName,
   type VideoAttributes,
 } from '../extensions/media';
+
+import { batchPosition, filePosition, type FileBatch } from './file-batch';
 
 export interface ImageUploadContext {
   editor: Editor;
@@ -108,7 +109,7 @@ export function imageFileToDataURL(file: File, maxBytes = 8 * 1024 * 1024, signa
   });
 }
 
-function captureTarget(editor: Editor, options: InsertImageFileOptions): UploadTarget {
+function captureTarget(editor: Editor, options: InsertImageFileOptions & FileBatch): UploadTarget {
   if (options.replacePath) {
     const active = getActiveImage(editor, options.replacePath);
     if (!active) throw new Error('The replacement target is not an image.');
@@ -121,11 +122,7 @@ function captureTarget(editor: Editor, options: InsertImageFileOptions): UploadT
     }
     return { kind: 'inline', bookmark: SelectionBookmark.fromSelection(editor.state.doc, editor.state.selection) };
   }
-  const index = Math.max(0, Math.min(
-    editor.state.doc.childCount,
-    (editor.state.selection.endPath[0] ?? editor.state.doc.childCount - 1) + 1,
-  ));
-  return { kind: 'block', position: topLevelPosition(editor.state.doc, index) };
+  return { kind: 'block', position: options[batchPosition] ?? filePosition(editor) };
 }
 
 function mapTarget(target: UploadTarget, transaction: Transaction): UploadTarget {
@@ -365,7 +362,7 @@ function assetNodeName(kind: AssetUploadKind): Exclude<MediaNodeName, 'embed'> {
   return kind === 'file' ? 'file_attachment' : kind;
 }
 
-function captureAssetTarget(editor: Editor, options: InsertAssetFileOptions, kind: AssetUploadKind): AssetUploadTarget {
+function captureAssetTarget(editor: Editor, options: InsertAssetFileOptions & FileBatch, kind: AssetUploadKind): AssetUploadTarget {
   if (options.replacePath) {
     const active = getActiveMedia(editor, options.replacePath);
     if (!active || active.kind === 'embed') throw new Error('The replacement target is not an uploaded asset.');
@@ -373,11 +370,7 @@ function captureAssetTarget(editor: Editor, options: InsertAssetFileOptions, kin
     const range = nodeRangeAtPath(editor.state.doc, active.path);
     return { kind: 'replace', ...range, src: String(active.node.attrs.src), nodeType: active.kind };
   }
-  const index = Math.max(0, Math.min(
-    editor.state.doc.childCount,
-    (editor.state.selection.endPath[0] ?? editor.state.doc.childCount - 1) + 1,
-  ));
-  return { kind: 'block', position: topLevelPosition(editor.state.doc, index) };
+  return { kind: 'block', position: options[batchPosition] ?? filePosition(editor) };
 }
 
 function mapAssetTarget(target: AssetUploadTarget, transaction: Transaction): AssetUploadTarget {

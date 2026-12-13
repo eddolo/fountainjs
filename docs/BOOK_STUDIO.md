@@ -77,6 +77,12 @@ The EPUB includes a linked contents page after the title page. It also identifie
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.
 
+## Add illustrations
+
+In **Write**, drop image files onto a paragraph to place them after it. Studio embeds the images in the manuscript in the order received from the browser. You can also paste image files or choose **Upload image**. Each embedded file can be up to 8 MiB. If a file fails during a drop or paste, earlier images stay in place. Retry the failed file and any files that followed it.
+
+Select an illustration and choose **Edit selected image** to revise its alternative text, caption or alignment. **Replace selected image** changes that illustration. To add a separate image, click in the manuscript text first. Check the descriptions before exporting, since a filename alone may tell readers very little.
+
 ## Link to another chapter
 
 In **Write**, select words, choose **Link to chapter**, pick a destination and choose **Apply link**. With an empty caret, Studio inserts the destination title. The picker lists other chapters and front matter in reading order. Click inside an existing link and open **Link to chapter** to change its destination or choose **Remove link** to keep just the text. For a bookmark inside a merged chapter, the dialog names the section containing the bookmark. If the destination is missing, Studio tells you so. Choose **Cancel** to leave the link untouched.

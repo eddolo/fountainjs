@@ -2274,6 +2274,102 @@ function coastalNotesWithBrokenLinks(): Book {
   };
 }
 
+async function openIllustrationChapter(page: Page) {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[0]];
+  book.sections[0].body = { type: 'doc', content: ['Plate key', 'Notes'].map(text =>
+    ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'plates.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text' });
+  await editor.getByText('Plate key', { exact: true }).click();
+  return editor;
+}
+
+test('keeps an illustration batch in drop order through reload and EPUB export', async ({ page }, info) => {
+  const editor = await openIllustrationChapter(page);
+  const images = editor.locator('img');
+  const sources = await editor.getByText('Plate key', { exact: true }).evaluate(element => {
+    const transfer = new DataTransfer();
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 56;
+    const ctx = canvas.getContext('2d')!;
+    const urls = ['East', 'West', 'South'].map((name, index) => {
+      ctx.fillStyle = ['#296050', '#6b4430', '#293966'][index];
+      ctx.fillRect(0, 0, 320, 56);
+      ctx.fillStyle = '#fff';
+      ctx.font = '20px serif';
+      ctx.fillText(name, 20, 35);
+      const url = canvas.toDataURL('image/png');
+      transfer.items.add(new File([Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0))], name + '.png', { type: 'image/png' }));
+      return url;
+    });
+    const box = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer,
+      clientX: box.left + 5, clientY: box.top + box.height / 2 }));
+    return urls;
+  });
+  await expect(images).toHaveCount(3);
+  const order = () => images.evaluateAll(items => items.map(item => item.getAttribute('alt')));
+  expect(await order()).toEqual(['East', 'West', 'South']);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(images).toHaveCount(3);
+  expect(await order()).toEqual(['East', 'West', 'South']);
+  await editor.screenshot({ path: info.outputPath('plates.png') });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  const html = strFromU8(files['EPUB/chapter-2.xhtml']!);
+  const paths = [...html.matchAll(/<img [^>]*src="([^"]+)"/g)].map(match => match[1]);
+  expect(paths.map(path => Buffer.from(files['EPUB/' + path]).toString('base64'))).toEqual(sources.map(url => url.split(',')[1]));
+});
+
+test('explains a rejected illustration and preserves the rest of the manuscript', async ({ page }) => {
+  const editor = await openIllustrationChapter(page);
+  await editor.evaluate(element => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'Large plate.png', { type: 'image/png' }));
+    transfer.items.add(new File(['skipped'], 'Next.png', { type: 'image/png' }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+  const message = page.getByRole('alert').filter({ hasText: 'Large plate.png' });
+  await expect(message).toContainText('8 MiB');
+  await expect(message).toContainText('later files in this batch were skipped');
+  await expect(editor.locator('img')).toHaveCount(0);
+  await expect(editor).toContainText('Plate key');
+  await expect(editor).toContainText('Notes');
+  await page.locator('.book-image-error').getByRole('button', { name: 'Dismiss' }).click();
+  await expect(message).toHaveCount(0);
+  await expect(editor).toBeFocused();
+});
+
+test('a direct upload starts without the previous illustration settings', async ({ page }) => {
+  const editor = await openIllustrationChapter(page);
+  const upload = async (name: string) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload image', exact: true }).click();
+    await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: Buffer.from(unzipSync(makeEPUB())[imagePath]!) });
+  };
+  await upload('First.png');
+  await expect(editor.locator('img')).toHaveCount(1);
+  const form = page.locator('form.is-image');
+  await form.getByRole('button', { name: 'Close' }).click();
+  await editor.locator('img').click();
+  await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+  await form.getByLabel('Alternative text').fill('Original artwork');
+  await form.getByLabel('Image caption').fill('First caption');
+  await form.getByRole('button', { name: 'Close' }).click();
+  await editor.getByText('Notes', { exact: true }).click();
+  await upload('Second.png');
+  await expect(editor.locator('img')).toHaveCount(2);
+  await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second');
+  await expect(editor).not.toContainText('First caption');
+});
+
 test('reviews individual blank image descriptions across chapters and publishes the repaired EPUB', async ({ page }, info) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const book = coastalNotesWithBrokenLinks();

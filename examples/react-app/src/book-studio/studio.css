@@ -527,6 +527,17 @@ button:disabled,
   flex-wrap: wrap;
 }
 .sheet .fountain-toolbar__group { max-width: 100%; flex-wrap: wrap; }
+.book-image-error.notice {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
 .book-footnote-actions {
   position: sticky;
   inset-block-end: 0;

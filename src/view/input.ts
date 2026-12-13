@@ -1,3 +1,4 @@
+import { batchPosition, filePosition } from './file-batch';
 import { caretRangeAtPoint } from './caret-range';
 import {
   deleteBackward,
@@ -1112,14 +1113,22 @@ export class InputManager {
   }
 
   private async insertFiles(files: readonly File[], source: 'paste' | 'drop'): Promise<void> {
+    let unsubscribe: (() => void) | undefined;
     try {
       if (this.options.handleFiles) {
         await this.options.handleFiles(files, { editor: this.editor, source });
         return;
       }
+      // The selection stays with the author. Map one right-biased position
+      // through prior insertions and intervening edits for the entire batch.
+      const batch = files.length > 1 ? { [batchPosition]: filePosition(this.editor) } : undefined;
+      if (batch) unsubscribe = this.editor.subscribe((_state, transaction) => {
+        batch[batchPosition] = transaction.mapping.map(batch[batchPosition], 1);
+      });
       for (const file of files) {
         if (file.type.startsWith('image/')) {
           await insertImageFile(this.editor, file, {
+            ...batch,
             upload: this.options.imageUpload,
             maxInlineBytes: this.options.maxInlineImageBytes,
             onStatusChange: (snapshot, task) => {
@@ -1132,6 +1141,7 @@ export class InputManager {
           });
         } else if (this.options.assetUpload) {
           await insertAssetFile(this.editor, file, {
+            ...batch,
             upload: this.options.assetUpload,
             onStatusChange: (snapshot, task) => {
               this.dom.dispatchEvent(new CustomEvent('fountain-asset-upload', {
@@ -1147,6 +1157,6 @@ export class InputManager {
       this.options.onError?.(error);
       const event = new CustomEvent('fountain-error', { bubbles: true, cancelable: true, detail: error });
       this.dom.dispatchEvent(event);
-    }
+    } finally { unsubscribe?.(); }
   }
 }

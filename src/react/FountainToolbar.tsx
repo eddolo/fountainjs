@@ -441,14 +441,14 @@ export function FountainToolbar({
       };
       // A direct toolbar replacement has no form edits. An open form may
       // contain deliberate changes, including a cleared alt or title.
-      const changes = activeImage ? panel !== 'image' ? {} : Object.fromEntries(
+      const changes = panel !== 'image' ? {} : activeImage ? Object.fromEntries(
         Object.entries(fields).filter(([key, value]) => value !== activeImage.node.attrs[key]),
       ) : { ...fields, alt: alt || undefined };
       const task = startImageUpload(editor, file, {
         ...changes,
         upload: imageUpload,
         replacePath: activeImage?.path,
-        placement: activeImage ? undefined : imagePlacement,
+        placement: panel === 'image' && !activeImage ? imagePlacement : undefined,
       });
       imageTaskRef.current = task;
       setImageTask(task);

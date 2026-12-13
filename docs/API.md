@@ -2121,6 +2121,12 @@ download name, MIME type and size. A rejected transaction fails the upload.
 
 Editor paste/drop routes non-image files through `assetUpload` and emits a
 bubbling, composed `fountain-asset-upload` event with `{ snapshot, task }`.
+The default paste and drop handlers process files sequentially, mapping the
+original insertion position through each successful insertion and concurrent
+edits. Moving the selection leaves the batch in place. A failure stops the
+batch and keeps already inserted files. A custom `handleFiles` callback
+controls its own ordering and failure handling.
+
 React exposes the same adapter on `FountainEditor`, `FountainToolbar`, and
 `FountainComposer`; the supplied toolbar supports URL insertion/editing and
 host-uploaded audio, video, and files. Storage credentials, local `File`
