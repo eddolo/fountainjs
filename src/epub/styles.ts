@@ -5,6 +5,7 @@ import { splitStyleDeclarations } from '../html/style-declarations';
 
 type Element = DefaultTreeAdapterTypes.Element;
 export const epubStylesheetLimit = 128 * 1024;
+export const readerStyles = 'body{margin:1em;line-height:1.55}img{max-width:100%;height:auto}figure{margin:1em 0}figcaption{font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:.3em .5em;border:1px solid #808080}blockquote{border-inline-start:2px solid #808080;padding-inline-start:1em}[data-fountain-math="block"]{text-align:center;margin:1em 0}';
 const textAlign = /^(left|right|center|justify|start|end)$/i;
 const length = /^(?:0|-?\d{1,4}(?:\.\d{1,4})?(?:pt|px))$/i;
 const color = /^#[\da-f]{3}(?:[\da-f]{3})?$/i;
@@ -220,7 +221,11 @@ export function epubStyleSources(head: Element | undefined, readStylesheet: (hre
         : node.tagName === 'link' && attribute(node, 'rel')?.trim().toLowerCase() === 'stylesheet'
           ? readStylesheet(attribute(node, 'href') ?? '') : undefined;
       if (!source || length + source.length > epubStylesheetLimit) continue;
-      styleSources.push(source);
+      // The bundled stylesheet supplies reading defaults, not authored
+      // paragraph attributes. Keep any additional publisher rules intact.
+      const generated = node.tagName === 'link' && attribute(node, 'href') === 'book.css'
+        && source.startsWith(readerStyles);
+      styleSources.push(generated ? source.slice(readerStyles.length) : source);
       length += source.length;
     }
   }

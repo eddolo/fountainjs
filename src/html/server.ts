@@ -573,8 +573,11 @@ function configuredNode(
     if (inline && 'flowFallback' in rule && rule.flowFallback && configuredMarks(element, schema, context).length) continue;
     const contentRoot = ruleContentElement(element, rule, contribution, context);
     if (!contentRoot) continue;
+    // A styled bookmark inherits its marks on the anchor itself. An empty
+    // text child would add a caret line to an otherwise invisible target.
+    const bookmark = type.name === 'html_anchor' && !contentRoot.childNodes.length;
     const expression = type.spec.content;
-    const candidates: Array<(branch: ImportContext) => FountainNode[]> = type.spec.atom || !expression
+    const candidates: Array<(branch: ImportContext) => FountainNode[]> = bookmark || type.spec.atom || !expression
       ? [() => []]
       : type.spec.code && expression === 'text*'
       ? [branch => inlineChildren(contentRoot, schema, inheritedMarks, { ...branch, literalText: true })]

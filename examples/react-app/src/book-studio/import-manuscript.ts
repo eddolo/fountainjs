@@ -157,7 +157,10 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     item.body = { type: 'doc', content: body.map(block => block.toJSON()) };
     if (isSectionLanguage(node.attrs.language)) item.language = node.attrs.language;
     if (isSectionDirection(node.attrs.direction)) item.direction = node.attrs.direction;
-    if (heading?.type.name === 'heading' && (titlePage || heading.textContent.trim() === label)) item.titleFromHeading = true;
+    // EPUB titles collapse whitespace. Keep the styled heading as the only
+    // visible title when inline runs introduce extra spaces between words.
+    if (heading?.type.name === 'heading' && (titlePage ||
+        heading.textContent.replace(/\s+/gu, ' ').trim() === label.replace(/\s+/gu, ' ').trim())) item.titleFromHeading = true;
     return item;
   };
   book.sections = chapters.flatMap((node, index) => index >= start || index === 0 && front?.retained

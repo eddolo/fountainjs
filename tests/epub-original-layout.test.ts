@@ -19,6 +19,18 @@ async function project(bytes: Uint8Array) {
   return book;
 }
 
+it('recognizes a chapter title split across styled runs with adjoining spaces', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
+    .replace('<title>Observations</title>', '<title>Field Notes</title>')
+    .replace('<h1>Creek discharge observations</h1>', '<h1><strong>Field </strong> Notes</h1>'));
+  const book = await project(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  expect(book.sections[0].title).toBe('Field Notes');
+  expect(book.sections[0].titleFromHeading).toBe(true);
+  expect(book.sections[0].body.content![0].content!.map(run => run.text).join('')).toBe('Field  Notes');
+  expect(book.sections[1].titleFromHeading).toBeUndefined();
+});
+
 it('moves the spine and styled contents links without moving chapter text between publisher files', async () => {
   const input = makeEPUB({ extraMarkup: '<p class="note">' + line + '</p>',
     contents: '<nav epub:type="toc"><ol><li class="lead"><a href="Text/observations.xhtml">Observations</a></li>' +

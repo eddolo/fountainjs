@@ -21,3 +21,15 @@ it.each([
   expect(HTMLImporter.parse(exported, schema).toJSON()).toEqual(browser.toJSON());
   expect(ServerHTMLImporter.parse(exported, schema).toJSON()).toEqual(browser.toJSON());
 });
+
+it('keeps styled bookmark targets childless so they do not add a caret line', () => {
+  const source = '<p><strong><a id="title"></a></strong>Title</p>';
+  for (const importer of [HTMLImporter, ServerHTMLImporter]) {
+    const doc = importer.parse(source, schema);
+    const bookmark = doc.child(0).child(0);
+    expect(bookmark.type.name).toBe('html_anchor');
+    expect(bookmark.childCount).toBe(0);
+    expect(bookmark.marks.map(mark => mark.type.name)).toEqual(['strong']);
+    expect(HTMLExporter.export(doc, { document: false })).toBe(source);
+  }
+});

@@ -6,6 +6,21 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('keeps reader defaults out of list paragraph layout while respecting added publisher styles', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const source = importEPUB(makeEPUB({ extraMarkup: '<ul><li><p>Sample row</p></li></ul>' }), schema);
+    const { bytes } = exportEPUB(source.document, source.metadata);
+    const row = (data: Uint8Array) => importEPUB(data, schema).document.child(0).content
+      .find(node => node.type.name === 'bullet_list' && node.textContent === 'Sample row')!.child(0).child(0);
+    expect(row(bytes).attrs.layout).toBeUndefined();
+    const { mimetype, ...files } = unzipSync(bytes);
+    const css = strFromU8(files['EPUB/book.css']!);
+    expect(css).toContain('line-height:1.55');
+    files['EPUB/book.css'] = strToU8(css + '\nli p{line-height:1.75}');
+    expect(row(zipSync({ mimetype: [mimetype!, { level: 0 }], ...files })).attrs.layout)
+      .toMatchObject({ lineHeight: 1.75 });
+  });
+
   it('opens external EPUB notes as editable chapter footnotes and preserves unsupported linked symbols', () => {
     const { schema } = createLabContext({ epubNavigation: true, preserveHTMLStructure: true });
     const source = makeEPUB({ extraMarkup: nativeNotes + '<p><a epub:type="noteref" role="doc-noteref" href="method.xhtml#additional">9</a></p>', extraMethodMarkup:

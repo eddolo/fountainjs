@@ -1,4 +1,4 @@
-import { layoutFromStyle } from './styles';
+import { layoutFromStyle, readerStyles as STYLES } from './styles';
 import { attribute as getAttribute } from './attribute';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as HTML } from 'parse5';
@@ -75,8 +75,6 @@ function packageText(label: string, value: string, limit: number): string {
 function xhtml(title: string, language: string, body: string, navigation = false, direction = ''): string {
   return `${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`;
 }
-
-const STYLES = 'body{margin:1em;line-height:1.55}img{max-width:100%;height:auto}figure{margin:1em 0}figcaption{font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse}td,th{padding:.3em .5em;border:1px solid #808080}blockquote{border-inline-start:2px solid #808080;padding-inline-start:1em}[data-fountain-math="block"]{text-align:center;margin:1em 0}';
 
 type ReadingPart = {
   readonly nodes: readonly HTML.ChildNode[];

@@ -59,8 +59,11 @@ function configuredNode(
     const contentRoot = ruleContentElement(element, rule);
     if (attrs === false || !contentRoot) continue;
     if (inline && 'flowFallback' in rule && rule.flowFallback && configuredMarks(element, schema).length) continue;
+    // A styled bookmark inherits its marks on the anchor itself. An empty
+    // text child would add a caret line to an otherwise invisible target.
+    const bookmark = type.name === 'html_anchor' && !contentRoot.childNodes.length;
     const expression = type.spec.content;
-    const empty = type.spec.atom || !expression;
+    const empty = bookmark || type.spec.atom || !expression;
     const literal = type.spec.code && expression === 'text*';
     // Empty inline projection must not win over real children in block*.
     const blockFirst = /^block[+*?]$/.test(expression ?? '');
