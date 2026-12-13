@@ -359,19 +359,19 @@ the repository, set `FOUNTAIN_DECODER_BASELINE` to its path and run
 
 ### Trusted V1 and stock loading on the same build
 
-For a 5,000-paragraph room on library build `bcc9a691`, the public
+For a 5,000-paragraph room on library build `ad4dfe1d`, the public
 `openTrustedYjsSnapshotV1` path reduced median time through DOM mount by
-18.7% against stock loading. It took 2.81 times as long as Tiptap 2.27.3.
+23.7% against stock loading. It took 2.65 times as long as Tiptap 2.27.3.
 
 | Adapter | V1 bytes | Apply (ms) | Create and mount (ms) | Total (ms) |
 | --- | ---: | ---: | ---: | ---: |
-| FountainJS retained, stock V1 | 3,618,345 | 115.30 | 62.35 | 177.40 |
-| FountainJS retained, trusted V1 | 3,618,345 | 81.70 | 63.40 | 144.30 |
-| Tiptap 2.27.3 | 260,589 | 18.65 | 32.90 | 51.40 |
+| FountainJS retained, stock V1 | 3,618,345 | 115.80 | 63.70 | 178.40 |
+| FountainJS retained, trusted V1 | 3,618,345 | 72.15 | 64.60 | 136.10 |
+| Tiptap 2.27.3 | 260,589 | 18.50 | 33.15 | 51.40 |
 
 Both FountainJS paths opened the same 90,010 Yjs structures. The helper
 includes copying the input and beat stock loading in all ten measured
-pairs. Applying the snapshot accounts for about 63 ms of the 93 ms
+pairs. Applying the snapshot accounts for about 54 ms of the 85 ms
 remaining gap. Each column is a separate median after two warmups in
 Chromium 151.0.7922.34 with Yjs 13.6.32. Each adapter opened in a fresh page,
 checked every paragraph in the model and DOM and edited the last one.
@@ -379,11 +379,11 @@ The timer excludes fetching, admission, forced layout, paint and typing.
 
 Both retained paths also checked concurrent moves, independent undo and
 redo and reopening in the first pair. The trusted path re-encoded the
-snapshot byte for byte after timing. Both room hashes match the earlier
-comparison below. Use the [trusted loader](COLLABORATION.md#opening-a-large-room-from-a-cached-snapshot)
+snapshot byte for byte after timing. All three snapshot hashes and the harness hash match the
+[previous comparison on `bcc9a691`](yjs-opening-bcc9a691.json). Use the [trusted loader](COLLABORATION.md#opening-a-large-room-from-a-cached-snapshot)
 only for complete, trusted snapshots.
 
-[Raw timings and hashes](yjs-opening-bcc9a691.json) ·
+[Raw timings and hashes](yjs-opening-ad4dfe1d.json) ·
 [Reproduction](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots)
 
 For a [second 5,000-block fixture](yjs-opening-b3b9050e-chapters.json) with

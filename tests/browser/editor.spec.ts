@@ -5750,6 +5750,13 @@ test('shows verified room setup before the legacy collaboration recipe', async (
   await expect(setup).toBeVisible();
   await expect(setup).toContainText('createProvider(bound.document, bound.lease)');
   await setup.screenshot({ path: info.outputPath('verified-room-recipe.png') });
+  const cached = page.locator('details').filter({ hasText: 'Open a trusted cached snapshot faster' });
+  await expect(cached.locator('pre')).toBeHidden();
+  await cached.locator('summary').click();
+  await expect(cached.locator('pre')).toContainText('openTrustedYjsSnapshotV1(bytes)');
+  await expect(cached).toContainText('Never pass uploads, live deltas or V2 data');
+  await cached.screenshot({ path: info.outputPath('cached-room.png') });
+  await cached.locator('summary').click();
   await page.getByRole('link', { name: 'room rollout checklist' }).click();
   await expect(page).toHaveURL(/#retained-room-rollout$/);
   const rollout = page.getByRole('region', { name: 'Roll out retained collaboration' });

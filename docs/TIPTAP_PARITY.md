@@ -167,9 +167,9 @@ checks.
 separate post-tag measurements against Tiptap. Each shows an improvement over
 the preceding Fountain revision and a remaining large-document latency gap.
 
-**Large-room opening remains slower.** On development build `bcc9a691`,
-5,000 plain paragraphs opened through DOM mount in 144.30 ms with the
-optional trusted V1 loader, 177.40 ms with stock V1 and 51.40 ms with
+**Large-room opening remains slower.** On development build `ad4dfe1d`,
+5,000 plain paragraphs opened through DOM mount in 136.10 ms with the
+optional trusted V1 loader, 178.40 ms with stock V1 and 51.40 ms with
 Tiptap 2.27.3. These local Chromium medians measure startup separately
 from typing or hosted room admission. [Matched timings, scope and reproduction](PERFORMANCE.md#opening-a-shared-document).
 
@@ -349,7 +349,7 @@ on the same inputs before the change. Seed application still dominates
 opening time, and these measurements do not establish a typing-speed gap.
 [Opening samples and build identities](../artifacts/remote-typing-comparison-20261118/replay/README.md#opening-a-fully-connected-retained-tree).
 
-The matched Chromium replay on `f3a45fe6` measured 254–266 ms to open the
+The earlier Chromium replay on `f3a45fe6` measured 254–266 ms to open the
 same 5,000-paragraph room in FountainJS and about 52 ms in Tiptap 2.27.3.
 Both runs used the same captured inputs in opposite editor orders. Applying
 FountainJS's native Yjs seed accounted for about half of its opening time.

@@ -98,7 +98,7 @@ size and completeness at the source before calling it. Keep untrusted uploads,
 V2 bytes and live deltas out of this path. For admission-controlled rooms,
 use `openYjsRoom` with the verified checkpoint and authority instead.
 
-[Measured V1 opening times and scope](PERFORMANCE.md#opening-a-trusted-v1-snapshot)
+[Matched opening times and scope](PERFORMANCE.md#opening-a-shared-document)
 
 If your application controls both ends of a trusted snapshot channel, you
 can cache a Yjs V2 update on the server and keep live updates on V1.

@@ -57,6 +57,17 @@ const editor = createEditor({
   content: bound.baseDocument.toJSON(),
 })`;
 
+const trustedSnapshotExample = `import {
+  createYjsCollaborationExtension,
+  openTrustedYjsSnapshotV1,
+} from 'fountainjs-editor/yjs'
+
+// A complete Y.encodeStateAsUpdate snapshot verified by your host.
+const document = openTrustedYjsSnapshotV1(bytes)
+const collaboration = createYjsCollaborationExtension({ document, user })
+// Compose with your room schema. Keep this document for the session.
+// After closing the editor and provider, call document.destroy().`;
+
 const collaborationExample = `// Use the XML compatibility entry in 0.5.0-beta.1.
 import { CoreExtension, composeExtensions } from 'fountainjs-editor'
 import { createYjsCollaborationExtension } from 'fountainjs-editor/yjs/legacy'
@@ -915,6 +926,12 @@ insertChart(editor, {
             <Code>{retainedRoomExample}</Code>
             <p>For a fresh session, use <code>bound.document</code> directly to avoid applying the same update twice. If your application already holds a retained Y.Doc with offline edits for this room, keep it and use the adapter’s <code>admission</code> option to merge the saved checkpoint before connecting.</p>
             <p>To switch rooms in a mounted editor, open the destination first, save any pending source-room draft, then pass a factory returning <code>next.createAdapter(...)</code> to <code>replaceCollaborationAdapter</code>. Follow the <a href="#retained-room-rollout">room rollout checklist</a> before attaching a provider.</p>
+            <details>
+              <summary>Open a trusted cached snapshot faster (development build)</summary>
+              <p>Use this shortcut only when your host has verified access, room identity, revision, size and completeness. For rooms that require admission, keep using <code>openYjsRoom</code> above. Never pass uploads, live deltas or V2 data to this helper.</p>
+              <Code>{trustedSnapshotExample}</Code>
+              <p>In a local Chromium test with 5,000 plain paragraphs, opening through DOM mount took a median of 136.1 ms with this loader, 178.4 ms with stock Yjs loading and 51.4 ms with Tiptap 2.27.3. These figures exclude network time, admission, layout and typing. <a href="https://github.com/eddolo/fountainjs/blob/master/docs/PERFORMANCE.md#opening-a-shared-document">See the workload and results</a> for development build <code>ad4dfe1d</code>.</p>
+            </details>
             <h4>Open an existing XML room in 0.5</h4>
             <p>Existing XML rooms keep their stored format until the host migrates them. In 0.5.0-beta.1, select <code>fountainjs-editor/yjs/legacy</code> explicitly to access them. That compatibility adapter retains known offline conflicts with concurrent formatting and block changes.</p>
             <details><summary>Show the explicit XML compatibility example</summary><Code>{collaborationExample}</Code></details>
