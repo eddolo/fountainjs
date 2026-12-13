@@ -53,6 +53,7 @@
 .fountain-toolbar__style-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 .fountain-toolbar__error { margin: 0; color: #b42318; font: 700 11px/1.4 system-ui, sans-serif; }
 .fountain-toolbar__link-preview { padding: 7px 4px; color: var(--fountain-accent); font: 700 12px/1.2 system-ui, sans-serif; white-space: nowrap; }
+.fountain-toolbar__popover.is-media,
 .fountain-toolbar__popover.is-image { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); align-items: end; }
 .fountain-toolbar__popover.is-image > strong { grid-column: 1 / -1; }
 .fountain-toolbar__popover.is-image label { display: grid; gap: 4px; color: var(--fountain-muted); font: 700 11px/1.2 system-ui, sans-serif; }
@@ -60,7 +61,6 @@
 .fountain-toolbar__popover.is-image details { grid-column: 1 / -1; color: var(--fountain-muted); font: 700 11px/1.4 system-ui, sans-serif; }
 .fountain-toolbar__popover.is-image details[open] { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .fountain-toolbar__popover.is-image summary { grid-column: 1 / -1; cursor: pointer; }
-.fountain-toolbar__popover.is-media { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); align-items: end; }
 .fountain-toolbar__popover.is-media > strong, .fountain-toolbar__popover.is-media > details, .fountain-toolbar__popover.is-media > .fountain-toolbar__hint { grid-column: 1 / -1; }
 .fountain-toolbar__popover.is-media > label { display: grid; gap: 4px; color: var(--fountain-muted); font: 700 11px/1.2 system-ui, sans-serif; }
 .fountain-toolbar__popover.is-media input, .fountain-toolbar__popover.is-media select, .fountain-toolbar__popover.is-media textarea { box-sizing: border-box; width: 100%; min-width: 0; }

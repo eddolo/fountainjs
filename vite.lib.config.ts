@@ -79,7 +79,7 @@ export default defineConfig({
           if (options.format !== 'es') return;
           // An unreferenced entry cannot be called through a static cycle
           // within the bundle while its literal aliases are uninitialized.
-          const isolated = chunk.fileName === 'epub.js' && !Object.values(meta.chunks).some(other => other.imports.includes(chunk.fileName));
+          const isolated = chunk.isEntry && !Object.values(meta.chunks).some(other => other.imports.includes(chunk.fileName));
           const compacted = chunk.fileName === 'emoji-data.js' ? undefined : compactEsmLiterals(code, isolated);
           const output = await minify({ [compacted ? 'chunk' : chunk.fileName]: compacted?.code ?? code }, {
             module: true,
