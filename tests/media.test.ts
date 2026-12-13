@@ -9,6 +9,7 @@ import {
   MarkdownExporter,
   MediaExtension,
   NodeSelection,
+  Plugin,
   StarterKit,
   composeExtensions,
   createEditor,
@@ -315,6 +316,53 @@ describe('first-party production media extension', () => {
     });
     expect(editor.state.doc.child(0).textContent).toBe('Written during upload');
     expect(states.at(-1)).toBe('succeeded:1');
+  });
+
+  it('keeps live video metadata during replacement and drops stale playback resources', async () => {
+    const editor = createEditor({ schema: StarterKit.schema });
+    insertVideo(editor, { src: '/old.mp4', poster: '/old.png', title: 'Interview', width: '420px', muted: true,
+      tracks: [{ kind: 'captions', src: '/old.vtt', srclang: 'en', label: 'English' }] });
+    const task = startAssetUpload(editor, new File(['new'], 'new.mp4', { type: 'video/mp4' }), {
+      replacePath: [1], upload: async () => '/new.mp4',
+    });
+    try {
+      expect(setMediaAttributes(editor, { caption: 'Revised during upload' }, [1])).toBe(true);
+      await expect(task.completion).resolves.toBe(true);
+      expect(editor.state.doc.child(1).attrs).toMatchObject({ src: '/new.mp4', poster: '', tracks: [],
+        title: 'Interview', caption: 'Revised during upload', width: '420px', muted: true });
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it('refreshes file details and retains an edited description during replacement', async () => {
+    const editor = createEditor({ schema: StarterKit.schema });
+    insertFileAttachment(editor, { src: '/old.pdf', name: 'old.pdf', description: 'First draft' });
+    const task = startAssetUpload(editor, new File(['new'], 'new.txt', { type: 'text/plain' }), {
+      replacePath: [1], upload: async () => '/new.txt',
+    });
+    try {
+      expect(setMediaAttributes(editor, { description: 'Updated' }, [1])).toBe(true);
+      await expect(task.completion).resolves.toBe(true);
+      expect(editor.state.doc.child(1).attrs).toMatchObject({ src: '/new.txt', name: 'new.txt', mimeType: 'text/plain',
+        downloadName: 'new.txt', size: 3, description: 'Updated' });
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it.each(['changed', 'filtered', 'read-only', 'missing source'])('fails a %s audio replacement without reporting success', async reason => {
+    const editor = createEditor({ schema: StarterKit.schema,
+      plugins: reason === 'filtered' ? [new Plugin({ filterTransaction: tr => !tr.docChanged })] : [],
+      content: { type: 'doc', content: [{ type: 'audio', attrs: { src: '/initial.mp3', title: 'Recording' } }] },
+    });
+    const task = startAssetUpload(editor, new File(['voice'], 'voice.mp3', { type: 'audio/mpeg' }), {
+      replacePath: [0], upload: async () => reason === 'missing source' ? { title: 'No URL' } : '/voice.mp3',
+    });
+    try {
+      if (reason === 'changed') expect(setMediaAttributes(editor, { src: '/newer.mp3' }, [0])).toBe(true);
+      if (reason === 'read-only') editor.setEditable(false);
+      const expected = editor.getJSON();
+      await expect(task.completion).rejects.toThrow(reason === 'changed' ? /changed/ : /asset/);
+      expect(task.snapshot.status).toBe('failed');
+      expect(editor.getJSON()).toEqual(expected);
+    } finally { task.cancel(); editor.destroy(); }
   });
 
   it('cancels, retries, and fails closed when an asset replacement becomes stale', async () => {

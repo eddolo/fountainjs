@@ -8207,7 +8207,7 @@ test('runs campaign images, native media and safe embeds through Angular with ho
   await expect(page.locator('.demo-output pre')).not.toContainText('voice.mp3');
 });
 
-test('uses the public React media workflow for native playback, provider-gated embeds, and asset uploads', async ({ page }) => {
+test('uses the public React media workflow for native playback, provider-gated embeds, and asset uploads', async ({ page }, info) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Insert audio, video, file, or embed' }).click();
   await page.getByLabel('Media URL').fill('https://cdn.example.com/podcast.mp3');
@@ -8230,6 +8230,23 @@ test('uses the public React media workflow for native playback, provider-gated e
   await expect(editor.locator('.fountain-media--audio')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(editor.locator('.fountain-media--audio')).toHaveAttribute('aria-label', '[Audio: Edited podcast]');
+
+  await editor.locator('.fountain-media--audio figcaption').click();
+  await page.getByRole('button', { name: 'Edit selected media' }).click();
+  const replacement = 'https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3';
+  await page.locator('input[type="file"][accept^="audio/"]').setInputFiles({
+    name: 'revised.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('replacement audio'),
+  });
+  await expect(page.getByLabel('Media URL')).toHaveValue(replacement);
+  await expect(page.getByLabel('Media title')).toHaveValue('revised');
+  await expect(page.getByLabel('Media caption')).toHaveValue('Uploaded through the local demo adapter.');
+  await page.getByLabel('Media caption').fill('New recording');
+  const panel = page.locator('form.is-media');
+  expect(await panel.evaluate(form => form.scrollWidth <= form.clientWidth)).toBe(true);
+  await panel.screenshot({ path: info.outputPath('replacement.png') });
+  await page.getByRole('button', { name: 'Save media' }).click();
+  await expect(editor.locator('.fountain-media--audio audio')).toHaveAttribute('src', replacement);
+  await expect(editor.locator('.fountain-media--audio figcaption')).toHaveText('New recording');
 
   await editor.locator(':scope > [data-fountain-node="paragraph"]').last().click();
   await page.getByRole('button', { name: 'Insert audio, video, file, or embed' }).click();

@@ -287,6 +287,31 @@ export function FountainToolbar({
     setImageSrcset(String(attrs?.srcset ?? ''));
     setImageSizes(String(attrs?.sizes ?? ''));
   }, [panel, imageNode, inlineImage]);
+  const activeMedia = editor ? getActiveMedia(editor) : null;
+  const mediaNode = activeMedia?.node;
+  const mediaType = activeMedia?.kind;
+  useEffect(() => {
+    if (panel !== 'media') return;
+    const attrs = mediaNode?.attrs;
+    const kind = mediaType === 'file_attachment' ? 'file' : mediaType ?? 'audio';
+    setMediaKind(kind);
+    setMediaURL(String(attrs?.src ?? ''));
+    setMediaTitle(String(attrs?.title ?? ''));
+    setMediaCaption(String(attrs?.caption ?? attrs?.description ?? ''));
+    setMediaPoster(String(attrs?.poster ?? ''));
+    setMediaWidth(String(attrs?.width ?? '100%'));
+    setMediaHeight(String(attrs?.height ?? (kind === 'embed' ? '360px' : 'auto')));
+    setMediaAlign((attrs?.align as MediaAlignment | undefined) ?? 'center');
+    setMediaControls(attrs?.controls !== false);
+    setMediaAutoplay(attrs?.autoplay === true);
+    setMediaLoop(attrs?.loop === true);
+    setMediaMuted(attrs?.muted === true);
+    setMediaPreload((attrs?.preload as MediaPreload | undefined) ?? 'metadata');
+    setMediaPlaysInline(attrs?.playsInline !== false);
+    setMediaMimeType(String(attrs?.mimeType ?? ''));
+    setMediaFileName(String(attrs?.name ?? ''));
+    setMediaDownloadName(String(attrs?.downloadName ?? ''));
+  }, [panel, mediaNode, mediaType]);
   if (!editor) return null;
   const mark = (name: string) => () => toggleMark(editor, name);
   const activeLink = getActiveLink(editor);
@@ -303,7 +328,6 @@ export function FountainToolbar({
   };
   const tableSelected = Boolean(activeTable)
     || (editor.state.selection instanceof NodeSelection && editor.state.selection.nodeType === 'table');
-  const activeMedia = getActiveMedia(editor);
   const clipboardHistory = getClipboardHistoryState(editor);
   const activeTextStyle = getActiveTextStyle(editor);
 
@@ -434,31 +458,9 @@ export function FountainToolbar({
     if (fileInput.current) fileInput.current.value = '';
   };
 
-  const toggleMediaPanel = (preferred: AssetUploadKind | 'embed' = 'audio') => {
-    if (panel === 'media') {
-      closePanel();
-      return;
-    }
-    const attrs = activeMedia?.node.attrs;
-    const kind = activeMedia?.kind === 'file_attachment' ? 'file' : activeMedia?.kind ?? preferred;
-    setMediaKind(kind);
-    setMediaURL(String(attrs?.src ?? ''));
-    setMediaTitle(String(attrs?.title ?? ''));
-    setMediaCaption(String(attrs?.caption ?? attrs?.description ?? ''));
-    setMediaPoster(String(attrs?.poster ?? ''));
-    setMediaWidth(String(attrs?.width ?? '100%'));
-    setMediaHeight(String(attrs?.height ?? (kind === 'embed' ? '360px' : 'auto')));
-    setMediaAlign((attrs?.align as MediaAlignment | undefined) ?? 'center');
-    setMediaControls(attrs?.controls !== false);
-    setMediaAutoplay(attrs?.autoplay === true);
-    setMediaLoop(attrs?.loop === true);
-    setMediaMuted(attrs?.muted === true);
-    setMediaPreload((attrs?.preload as MediaPreload | undefined) ?? 'metadata');
-    setMediaPlaysInline(attrs?.playsInline !== false);
-    setMediaMimeType(String(attrs?.mimeType ?? ''));
-    setMediaFileName(String(attrs?.name ?? ''));
-    setMediaDownloadName(String(attrs?.downloadName ?? ''));
-    setPanel('media');
+  const toggleMediaPanel = () => {
+    if (panel === 'media') closePanel();
+    else setPanel('media');
   };
 
   const submitMedia = (event: FormEvent) => {
@@ -529,36 +531,39 @@ export function FountainToolbar({
     if (!file || !assetUpload) return;
     try {
       assetTaskRef.current?.cancel();
+      const draft = activeMedia?.kind === 'file_attachment' ? {
+        name: mediaFileName || file.name,
+        mimeType: mediaMimeType || file.type,
+        description: mediaCaption,
+        downloadName: mediaDownloadName || file.name,
+      } : activeMedia?.kind === 'video' ? {
+        title: mediaTitle,
+        caption: mediaCaption,
+        poster: mediaPoster,
+        width: mediaWidth,
+        height: mediaHeight,
+        align: mediaAlign,
+        controls: mediaControls,
+        autoplay: mediaAutoplay,
+        loop: mediaLoop,
+        muted: mediaMuted,
+        preload: mediaPreload,
+        playsInline: mediaPlaysInline,
+      } : activeMedia?.kind === 'audio' ? {
+        title: mediaTitle,
+        caption: mediaCaption,
+        controls: mediaControls,
+        autoplay: mediaAutoplay,
+        loop: mediaLoop,
+        muted: mediaMuted,
+        preload: mediaPreload,
+      } : undefined;
       const task = startAssetUpload(editor, file, {
         upload: assetUpload,
         replacePath: activeMedia && activeMedia.kind !== 'embed' ? activeMedia.path : undefined,
-        attributes: activeMedia?.kind === 'file_attachment' ? {
-          name: mediaFileName || file.name,
-          mimeType: mediaMimeType || file.type,
-          description: mediaCaption,
-          downloadName: mediaDownloadName || file.name,
-        } : activeMedia?.kind === 'video' ? {
-          title: mediaTitle || undefined,
-          caption: mediaCaption,
-          poster: mediaPoster,
-          width: mediaWidth,
-          height: mediaHeight,
-          align: mediaAlign,
-          controls: mediaControls,
-          autoplay: mediaAutoplay,
-          loop: mediaLoop,
-          muted: mediaMuted,
-          preload: mediaPreload,
-          playsInline: mediaPlaysInline,
-        } : activeMedia?.kind === 'audio' ? {
-          title: mediaTitle || undefined,
-          caption: mediaCaption,
-          controls: mediaControls,
-          autoplay: mediaAutoplay,
-          loop: mediaLoop,
-          muted: mediaMuted,
-          preload: mediaPreload,
-        } : undefined,
+        attributes: activeMedia && panel === 'media' && draft
+          ? Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== activeMedia.node.attrs[key]))
+          : undefined,
       });
       assetTaskRef.current = task;
       setAssetTask(task);

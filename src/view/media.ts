@@ -347,7 +347,7 @@ export interface InsertAssetFileOptions {
 
 type AssetUploadTarget =
   | { kind: 'block'; position: number }
-  | { kind: 'replace'; from: number; to: number; nodeType: Exclude<MediaNodeName, 'embed'> };
+  | { kind: 'replace'; from: number; to: number; src: string; nodeType: Exclude<MediaNodeName, 'embed'> };
 
 let nextAssetUploadId = 1;
 
@@ -371,7 +371,7 @@ function captureAssetTarget(editor: Editor, options: InsertAssetFileOptions, kin
     if (!active || active.kind === 'embed') throw new Error('The replacement target is not an uploaded asset.');
     if (active.kind !== assetNodeName(kind)) throw new Error(`A ${kind} upload cannot replace ${active.kind}.`);
     const range = nodeRangeAtPath(editor.state.doc, active.path);
-    return { kind: 'replace', ...range, nodeType: active.kind };
+    return { kind: 'replace', ...range, src: String(active.node.attrs.src), nodeType: active.kind };
   }
   const index = Math.max(0, Math.min(
     editor.state.doc.childCount,
@@ -408,22 +408,29 @@ function assetAttributes(
   kind: AssetUploadKind,
   options: InsertAssetFileOptions,
   result: AssetUploadResult,
-  base: Partial<MediaAttributes>,
+  replacing: boolean,
 ): MediaAttributes {
   const uploaded = typeof result === 'string' ? { src: result } : result;
   const supplied = options.attributes ?? {};
+  const src = uploaded.src ?? supplied.src;
+  if (typeof src !== 'string' || !src.trim()) throw new Error('The uploaded asset has no source.');
   if (kind === 'file') return {
-    ...base,
     name: file.name || 'Download file',
     mimeType: file.type,
     size: file.size,
-    description: '',
+    ...(!replacing && { description: '' }),
     downloadName: file.name,
     ...supplied,
     ...uploaded,
   } as FileAttachmentAttributes;
+  // Merge with the live node at commit time. Tracks and posters belong to the old recording.
+  if (replacing) return {
+    tracks: [],
+    ...(kind === 'video' ? { poster: '' } : {}),
+    ...supplied,
+    ...uploaded,
+  } as AudioAttributes | VideoAttributes;
   return {
-    ...base,
     title: file.name.replace(/\.[^.]+$/, ''),
     caption: '',
     controls: true,
@@ -447,9 +454,13 @@ function insertAssetAtTarget(
   kind: AssetUploadKind,
   attrs: MediaAttributes,
 ): boolean {
+  if (!editor.editable) return false;
   if (target.kind === 'replace') {
     const path = findAssetAtRange(editor.state.doc, target);
     if (!path) throw new Error('The asset being replaced no longer exists.');
+    if (getActiveMedia(editor, path)?.node.attrs.src !== target.src) {
+      throw new Error('The asset source changed during upload.');
+    }
     return setMediaAttributes(editor, attrs, path, false);
   }
   const media = createMediaNode(editor, assetNodeName(kind), attrs);
@@ -457,8 +468,7 @@ function insertAssetAtTarget(
   const index = topLevelIndexAtPosition(editor.state.doc, target.position);
   const transaction = editor.state.createTransaction().replace(index, index, [media]);
   editor.state.schema.validate(transaction.doc);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** A cancellable asset upload whose insertion or replacement maps through concurrent edits. */
@@ -471,7 +481,6 @@ export class AssetUploadTask {
   private controller?: AbortController;
   private currentRun: Promise<boolean>;
   private state: AssetUploadSnapshot;
-  private readonly baseAttributes: Partial<MediaAttributes>;
 
   constructor(private readonly editor: Editor, private readonly file: File, private readonly options: InsertAssetFileOptions) {
     if (typeof options.upload !== 'function') throw new TypeError('Asset uploads require a host upload handler.');
@@ -479,8 +488,6 @@ export class AssetUploadTask {
     if (!['audio', 'video', 'file'].includes(this.kind)) {
       throw new TypeError('Asset upload kind must be audio, video, or file.');
     }
-    const active = options.replacePath ? getActiveMedia(editor, options.replacePath) : null;
-    this.baseAttributes = active ? { ...active.node.attrs } as Partial<MediaAttributes> : {};
     this.target = captureAssetTarget(editor, options, this.kind);
     this.state = Object.freeze({ id: this.id, fileName: file.name, kind: this.kind, status: 'uploading', progress: 0, attempt: 1 });
     this.unsubscribe = editor.subscribe((_state, transaction) => { this.target = mapAssetTarget(this.target, transaction); });
@@ -546,7 +553,7 @@ export class AssetUploadTask {
         this.editor,
         this.target,
         this.kind,
-        assetAttributes(this.file, this.kind, this.options, result, this.baseAttributes),
+        assetAttributes(this.file, this.kind, this.options, result, this.target.kind === 'replace'),
       )) throw new Error('The uploaded asset could not be inserted into this document.');
       this.update({ status: 'succeeded', progress: 1, error: undefined });
       this.cleanup();

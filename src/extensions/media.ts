@@ -740,8 +740,7 @@ export function setMediaAttributes(
     const replacement = active.node.type.create(next);
     const transaction = editor.state.createTransaction().replaceNode(active.path, [replacement]);
     if (selectUpdated) transaction.setSelection(new NodeSelection(transaction.doc, active.path));
-    editor.dispatch(transaction);
-    return true;
+    return editor.dispatch(transaction);
   } catch { return false; }
 }
 

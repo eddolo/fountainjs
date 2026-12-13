@@ -2113,7 +2113,11 @@ explicitly. The required `AssetUploadHandler` receives
 `{ editor, kind, signal, reportProgress }` and returns a URL or typed attributes.
 The target position maps through every local transaction. `replacePath` may
 replace only the same mapped live asset type and fails closed if that node is
-deleted or the MIME-derived kind differs.
+deleted, its source changes, or the MIME-derived kind differs. A replacement
+requires a source URL. It keeps current captions, descriptions and playback
+settings unless explicitly overridden. New recordings clear old tracks and
+posters unless replacements are supplied. Attachments refresh the file name,
+download name, MIME type and size. A rejected transaction fails the upload.
 
 Editor paste/drop routes non-image files through `assetUpload` and emits a
 bubbling, composed `fountain-asset-upload` event with `{ snapshot, task }`.
