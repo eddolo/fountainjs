@@ -671,12 +671,14 @@ export function sparseExperiment(core, Y) {
         throw Error('Unexpected directional paste boundaries');
       const inserted = slice(next, from, until);
       doc.transact(() => {
-        if (to > from) text.delete(base + from, to - from);
+        // Insert before the selected characters so a concurrent suffix
+        // remains after the paste regardless of the writers' Yjs client IDs.
         let at = base + from;
         for (const leaf of inserted) {
           text.insert(at, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
           at += leaf.text.length;
         }
+        if (to > from) text.delete(at, to - from);
         if (!next.textContent.length) rememberEmpty(key, next.child(0));
       }, origin);
     }
@@ -2000,8 +2002,15 @@ export function sparseExperiment(core, Y) {
             right = document.child(end);
           const inserted = document.content.slice(index + 1, end);
           if (end <= index || !inserted.every(supported)) throw Error('Unsupported pasted blocks');
-          const checkedRight = gap && right.childCount > 1 && right.child(0).text === ''
+          let checkedRight = gap && right.childCount > 1 && right.child(0).text === ''
             ? right.copy(right.content.slice(1)) : right;
+          // Splitting at the end of a run leaves a zero-width caret before
+          // the next run. It has no characters in the shared stream.
+          const phrase = inner && right.child(0);
+          if (directional(phrase) && phrase.childCount > 1 && phrase.child(0).text === '' &&
+              !phrase.child(0).marks.length && !Object.keys(phrase.child(0).attrs).length) {
+            checkedRight = right.copy([phrase.copy(phrase.content.slice(1)), ...right.content.slice(1)]);
+          }
           if (nonText(before.child(index)) || nonText(left) || nonText(right) || !supported(left) || !supported(checkedRight))
             throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();

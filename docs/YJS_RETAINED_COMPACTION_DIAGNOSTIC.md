@@ -1684,6 +1684,18 @@ undo, redo, snapshot reopen, rejoining and typing. Run
 26.5 passed repeated Enter and Backspace, outside typing and undo on both
 adapters. The test inspects the text of each RTL span on both peers.
 
+### Pasting over a complete directional phrase
+
+The same two browser commands above also exercise a rich paste over all
+four characters of a single RTL run while another writer appends an
+exclamation mark. With client IDs 202 and 101, both adapters previously
+merged the text as `!ABC`. They now insert at the original selection start
+before deleting the old characters. Both editors show italic `ABC` followed
+by an unformatted `!` inside the RTL phrase. Undo restores the original
+text with the peer's punctuation, and redo restores the paste. Chromium,
+Firefox and WebKit passed on both adapters. The public adapter also checks
+a two-run paste inside a plain paragraph with both delivery orders.
+
 Nested inline objects, selections crossing an isolation boundary and
 replacing a whole split isolate remain unsupported in the experiment. The separate
 `--selection-paste` test covers ordinary paragraph selections.

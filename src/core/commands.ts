@@ -533,7 +533,14 @@ export function insertDocument(editor: Editor, document: Node): boolean {
   if (editor.state.selection.kind !== 'text') {
     return replaceSemanticSelectionWithDocument(editor, editor.state.selection, document);
   }
-  if (!editor.state.selection.isCollapsed && !deleteSelection(editor)) return false;
+  // Direct callers need the same atomic replacement as the clipboard path.
+  if (!editor.state.selection.isCollapsed) {
+    return editor.runCommandBatch(() => deleteSelection(editor) && insertAtTextCaret(editor, document));
+  }
+  return insertAtTextCaret(editor, document);
+}
+
+function insertAtTextCaret(editor: Editor, document: Node): boolean {
   const { state } = editor;
   const { path, from } = state.selection;
   const target = getNodeAtPath(state.doc, path);

@@ -7,6 +7,7 @@ import { freezeAttributes } from '../core/schema/node-spec';
 import { Mapping } from '../core/transaction/mapping';
 import type { Step } from '../core/transaction/step';
 import type { Transaction } from '../core/transaction/transaction';
+import { ReplaceNodeStep } from '../core/transaction/replace-node-step';
 import { ReplaceStep } from '../core/transaction/replace-step';
 import { ReplaceTextRangeStep } from '../core/transaction/replace-text-range-step';
 import { ReplaceTextStep } from '../core/transaction/replace-text-step';
@@ -894,6 +895,23 @@ export class RetainedDocumentStore {
       // are preflighted in full; retain a plan only for a single fallback.
       const change = { before, after, mapping, step, native, plan: transaction.steps.length === 1 ? checked : undefined }; before = after; return change;
     });
+    // Rich paste deletes a selection and then splices marked runs at the
+    // same position. Preserve that original anchor across both validated maps.
+    let richPaste = false;
+    const [erase, paste] = changes;
+    if (changes.length === 2 && erase.step instanceof ReplaceTextStep && !erase.step.text &&
+        paste.step instanceof ReplaceNodeStep && paste.step.content.every(node => node.isText) &&
+        pathKey(erase.step.path) === pathKey(paste.step.path)) {
+      const maps = [...erase.mapping.maps, ...paste.mapping.maps];
+      const [a, b] = maps;
+      if (maps.length === 2 && a.ranges.length === 3 && b.ranges.length === 3 &&
+          a.ranges[0] === b.ranges[0] && a.ranges[1] && !a.ranges[2] && !b.ranges[1] && b.ranges[2]) {
+        const mapping = new Mapping(maps);
+        const plan = planRetainedText(erase.before, paste.after, mapping);
+        richPaste = true;
+        changes.splice(0, 2, { ...erase, after: paste.after, mapping, plan });
+      }
+    }
     let writer: Y.Transaction | undefined, changedAfterProjection = false;
     const observed = (event: Y.Transaction): void => {
       if (event === writer) return;
@@ -908,7 +926,7 @@ export class RetainedDocumentStore {
         this.reserveCapacity(changes, native);
         let result: Node | undefined;
         for (const change of changes) result = (change.native && native ? this.changeText(change.after, change.native, event, native) : undefined)
-          ?? this.change(change.before, change.after, change.mapping, change.step, change.plan, event);
+          ?? this.change(change.before, change.after, change.mapping, change.step, change.plan, event, richPaste);
         return result;
       }, this.origin);
       // Reuse only this call's checked projection. Observer/cleanup writes can
@@ -1115,7 +1133,7 @@ export class RetainedDocumentStore {
     return projected;
   }
 
-  private change(before: Node, after: Node, mapping: Mapping, step: Step, checked?: RetainedTextPlan, shared?: Y.Transaction): Node {
+  private change(before: Node, after: Node, mapping: Mapping, step: Step, checked?: RetainedTextPlan, shared?: Y.Transaction, richPaste = false): Node {
     const plan = checked ?? planRetainedText(before, after, mapping, step instanceof ReplaceStep), oldNodes = this.nodePaths, oldBindings = this.textPaths;
     const join = (step as JoinStep).getRetainedJoin?.();
     const right = join && oldNodes.get(pathKey([...join.slice(0, -1), join.at(-1)! + 1]));
@@ -1292,12 +1310,12 @@ export class RetainedDocumentStore {
     // also the insertion anchor. Structural changes still resolve both sides.
     let replacement: { id: string; from: number; to: number } | undefined;
     if ((step instanceof ReplaceTextRangeStep || step instanceof ReplaceTextStep)
-      && plan.inserted.length === 1 && plan.removed.length === 1 && deletions.size === 1
-      && pathKey(plan.removed[0].path) === pathKey(plan.inserted[0].path)
-      && plan.removed[0].from === plan.inserted[0].from) {
+      && plan.inserted.length && plan.removed.length === 1 && deletions.size === 1
+      && (richPaste || (plan.inserted.length === 1 && pathKey(plan.removed[0].path) === pathKey(plan.inserted[0].path)
+        && plan.removed[0].from === plan.inserted[0].from))) {
       const group = groupFor.get(leaves.get(pathKey(plan.inserted[0].path))!)!;
       const id = group.ids[0], ranges = deletions.get(id);
-      if (group.ids.length === 1 && ranges?.length === 1) {
+      if (group.ids.length === 1 && ranges?.length === 1 && plan.inserted.every(part => groupFor.get(leaves.get(pathKey(part.path))!) === group)) {
         replacement = { id, ...ranges[0] };
         deletions.clear();
       }
@@ -1310,8 +1328,10 @@ export class RetainedDocumentStore {
       const anchor = right?.start ?? left?.end, resolved = anchor ? this.text.resolve(anchor) : undefined;
       const id = replacement?.id ?? resolved?.id ?? group.ids[0], offset = replacement?.from ?? resolved?.offset ?? 0;
       const value = leaf.node.text!.slice(inserted.from, inserted.to);
-      if (replacement) this.text.replace(id, offset, replacement.to, value, format(leaf.node, leaf.leaf));
-      else this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
+      if (replacement) {
+        this.text.replace(id, offset, replacement.to, value, format(leaf.node, leaf.leaf));
+        replacement = undefined;
+      } else this.text.insert(id, offset, value, format(leaf.node, leaf.leaf));
       group.pieces.push({ original: id, id, from: 0, to: value.length, at, group, leaf,
         start: this.text.relative(id, offset, 1), end: this.text.relative(id, offset + value.length, -1) });
     }

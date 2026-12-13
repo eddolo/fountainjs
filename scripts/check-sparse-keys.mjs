@@ -120,6 +120,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
         }
         function open(document, id, seed) {
+          if (direction) document.clientID = seed ? 202 : 101;
           const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
           const kit = core.composeExtensions([
             ...(mathCheck ? [core.MathExtension] : []),
@@ -269,6 +270,45 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await history('a');
       await check('123', 'rtl', 'rtl');
       assert.deepEqual(errors, []);
+      const phrase = async (suffix, bold) => {
+        await sync(['123', 'שלום', 'Next', 'See שלום' + suffix + ' now']);
+        for (const id of ['a', 'b']) {
+          const bdi = page.locator('#' + id + ' bdi[dir="rtl"]');
+          assert.equal(await bdi.textContent(), 'שלום' + suffix);
+          assert.deepEqual(await bdi.locator('strong').allTextContents(), bold ? ['של'] : []);
+        }
+      };
+      await page.locator('#a bdi').click();
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a, peer = window.rooms.b.editor;
+        const path = [2, 1, 0];
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range(path, 0, path, 4)));
+        const clip = new DataTransfer();
+        clip.setData('text/html', '<em>ABC</em>');
+        clip.setData('text/plain', 'ABC');
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clip });
+        if (event.clipboardData?.getData('text/html') !== clip.getData('text/html'))
+          Object.defineProperty(event, 'clipboardData', { value: clip });
+        if (document.activeElement.dispatchEvent(event)) throw Error('Whole phrase paste ignored');
+        peer.dispatch(peer.createTransaction().insertText(path, 4, '!'));
+      });
+      const wholePhrase = async () => {
+        await sync(['123', 'שלום', 'Next', 'See ABC! now']);
+        for (const id of ['a', 'b']) {
+          const span = page.locator('#' + id + ' bdi[dir="rtl"]');
+          assert.equal(await span.textContent(), 'ABC!');
+          assert.equal(await span.locator('em').textContent(), 'ABC');
+        }
+      };
+      await wholePhrase();
+      await history('a');
+      await phrase('!', false);
+      await history('a', true);
+      await wholePhrase();
+      await history('a');
+      await phrase('!', false);
+      await history('b');
+      await phrase('', false);
       await page.locator('#a bdi').click();
       await page.evaluate(() => {
         const { editor } = window.rooms.a;
@@ -280,14 +320,6 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range([2, 1, 0], 0, [2, 1, 0], 2)));
         if (!window.fixture.core.toggleMark(editor, 'strong')) throw Error('Inline formatting failed');
       });
-      const phrase = async (suffix, bold) => {
-        await sync(['123', 'שלום', 'Next', 'See שלום' + suffix + ' now']);
-        for (const id of ['a', 'b']) {
-          const bdi = page.locator('#' + id + ' bdi[dir="rtl"]');
-          assert.equal(await bdi.textContent(), 'שלום' + suffix);
-          assert.deepEqual(await bdi.locator('strong').allTextContents(), bold ? ['של'] : []);
-        }
-      };
       await phrase('!', true);
       await page.locator('#a bdi').click();
       await page.evaluate(() => {

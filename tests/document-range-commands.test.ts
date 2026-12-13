@@ -83,6 +83,21 @@ it.each([false, true])('pastes rich content over a whole-image range in one tran
   } finally { editor.destroy(); }
 });
 
+it('retains selected text when a direct document insertion is rejected', () => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin(), new Plugin({
+    filterTransaction: transaction => !transaction.doc.textContent.includes('BLOCKED'),
+  })], content: { type: 'doc', content: [p('Keep this text')] } });
+  try {
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 5, [0, 0], 9)));
+    const before = editor.state;
+    const pasted = before.schema.nodeFromJSON({ type: 'doc', content: [p('BLOCKED')] });
+    expect(insertDocument(editor, pasted)).toBe(false);
+    expect(editor.state.doc).toBe(before.doc);
+    expect(editor.state.selection).toEqual(before.selection);
+    expect(undo(editor)).toBe(false);
+  } finally { editor.destroy(); }
+});
+
 it('rolls back the complete rich paste when the final batch is rejected', () => {
   const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin(), new Plugin({
     filterTransaction: transaction => !transaction.doc.textContent.includes('BLOCKED'),

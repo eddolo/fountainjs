@@ -175,6 +175,32 @@ for (const offset of [0, 2, 4]) {
   });
 }
 
+it.each([false, true])('keeps peer punctuation after a rich replacement (reverse %s)', reverse => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
+    [CoreExtension], {}, reverse ? [101, 202] : [202, 101]);
+  const { left, right } = pair;
+  const sync = (expected: string) => {
+    pair.sync(reverse);
+    expect(left.state.doc.child(0).textContent).toBe(expected);
+  };
+  try {
+    left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 1, [0, 0], 3)));
+    const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'new', marks: [{ type: 'strong' }] }, { type: 'text', text: ' label' },
+    ] }] });
+    expect(insertDocument(left, slice)).toBe(true);
+    right.dispatch(right.createTransaction().insertText([0, 0], 3, '!'));
+    sync('Anew label!D');
+    expect(left.state.doc.child(0).child(1).marks[0]?.type.name).toBe('strong');
+    expect(undoCollaboration(left)).toBe(true);
+    sync('ABC!D');
+    expect(redoCollaboration(left)).toBe(true);
+    sync('Anew label!D');
+    expect(undoCollaboration(right)).toBe(true);
+    sync('Anew labelD');
+  } finally { pair.destroy(); }
+});
+
 it.each([false, true])('preserves peer edits inside the original run around rich paste (reverse %s)', reverse => {
   const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
     [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
