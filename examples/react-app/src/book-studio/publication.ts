@@ -302,8 +302,23 @@ function contentsEntry(list: Element, label: string, href?: string, children: El
   return li;
 }
 
+// A contents label is read in the navigation file, outside its chapter.
+export function setContentsLanguage(link: Element, language?: string, direction?: string) {
+  if (language) {
+    // Match the EPUB exporter's canonical spelling and fallback.
+    try {
+      const code = Intl.getCanonicalLocales(language)[0];
+      if (code) {
+        link.setAttribute('lang', code);
+        link.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:lang', code);
+      }
+    } catch { /* Invalid languages inherit the book language. */ }
+  }
+  if (direction) link.setAttribute('dir', direction);
+}
+
 export function writeGeneratedContents(list: Element,
-  sections: readonly { title: string; contentsLabel?: string; omitFromContents?: boolean }[],
+  sections: readonly Pick<BookSection, 'title' | 'contentsLabel' | 'omitFromContents' | 'language' | 'direction'>[],
   chapterFiles: readonly string[]) {
   if (sections.some(s => s.omitFromContents || s.contentsLabel?.trim())) {
     list.parentElement!.setAttribute('data-fountain-book-contents', 'custom');
@@ -312,6 +327,7 @@ export function writeGeneratedContents(list: Element,
     if (s.omitFromContents) return [];
     const label = s.contentsLabel?.trim();
     const item = contentsEntry(list, label || s.title, chapterFiles[i]);
+    setContentsLanguage(item.firstElementChild!, s.language, s.direction);
     if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
     return [item];
   }));
@@ -370,7 +386,10 @@ export function previewHTML(book: Book) {
     while (used.has(id)) id = 'section-' + extra++;
     return id;
   });
-  const item = (label: string, href: string) => '<li><a href="' + href + '">' + escape(label) + '</a></li>';
+  const item = (section: BookSection, href: string) => '<li><a href="' + href + '"' +
+    (section.language ? ' lang="' + escape(section.language) + '"' : '') +
+    (section.direction ? ' dir="' + section.direction + '"' : '') + '>' +
+    escape(section.contentsLabel?.trim() || section.title) + '</a></li>';
   const entries = (nodes: readonly BookContentsEntry[]): string => nodes.map(entry => {
     const target = entry.sectionIndex === undefined ? entry.target : ids[entry.sectionIndex];
     const label = target ? '<a href="#' + escape(target) + '">' + escape(entry.label) + '</a>' : '<span>' + escape(entry.label) + '</span>';
@@ -380,7 +399,7 @@ export function previewHTML(book: Book) {
     '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
     escape(authored?.title ?? 'Contents') + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
-      : sections.map((s, i) => s.omitFromContents ? '' : item(s.contentsLabel?.trim() || s.title, '#' + ids[i])).join('')) +
+      : sections.map((s, i) => s.omitFromContents ? '' : item(s, '#' + ids[i])).join('')) +
     '</ol></nav>';
   const sectionHTML = sections
     .map(

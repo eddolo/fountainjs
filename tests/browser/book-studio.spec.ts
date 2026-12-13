@@ -1024,6 +1024,51 @@ test('keeps a styled illustrated title page ahead of the contents through EPUB e
   expect(external).toEqual([]);
 });
 
+test('keeps bilingual contents links aligned with their chapters across EPUB revisions', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'tides', title: 'Tides', author: 'Field team',
+    language: 'en', description: '', sections: ['Observations', 'طريقة القياس'].map((title, i) => ({
+      id: 'reading-' + i, title, kind: 'chapter', ...(i ? { language: 'ar', direction: 'rtl' as const } : {}),
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: i ? 'المد' : 'High tide' }] }] },
+    })),
+  };
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'tides.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)) });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await button('Book preview').click();
+  const toc = page.frameLocator('iframe[title="Manuscript reading preview"]').getByRole('navigation');
+  const link = toc.getByRole('link', { name: book.sections[1].title });
+  await expect(link).toHaveAttribute('lang', 'ar');
+  await expect(link).toHaveCSS('direction', 'rtl');
+  await expect(toc.getByRole('link', { name: 'Observations' })).toHaveCSS('direction', 'ltr');
+  await toc.screenshot({ path: info.outputPath('bilingual-contents.png') });
+  await button('Write').click();
+  async function checkExport(action: string, language: string, direction: string) {
+    const [file] = await Promise.all([page.waitForEvent('download'), button(action).click()]);
+    const bytes = await readFile(await file.path());
+    const nav = strFromU8(unzipSync(bytes)['EPUB/nav.xhtml']);
+    expect(await page.evaluate(xml => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xhtml+xml');
+      const link = doc.querySelector('nav#toc a[href="chapter-3.xhtml"]')!;
+      return [link.getAttribute('lang'), link.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang'), link.getAttribute('dir')];
+    }, nav)).toEqual([language, language, direction]);
+    await picker.setInputFiles({ name: language + '.epub', mimeType: 'application/epub+zip', buffer: bytes });
+    await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Tides', exact: true }))
+      .toHaveCount(language === 'ar' ? 2 : 3);
+    await expect(page.locator('.book-outline .section-link')).toHaveCount(3);
+    await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: book.sections[1].title, exact: true }).click();
+    await expect(page.locator('.sheet')).toHaveAttribute('lang', language);
+  }
+  await checkExport('Export EPUB ↓', 'ar', 'rtl');
+  await button('Language and direction').click();
+  await page.getByLabel('Section language code').fill('ar-EG');
+  await page.getByLabel('Reading direction').selectOption('auto');
+  await button('Apply to section').click();
+  await checkExport('Export EPUB with original layout', 'ar-EG', 'auto');
+});
+
 test('authors section language and direction without changing the rest of the book', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');

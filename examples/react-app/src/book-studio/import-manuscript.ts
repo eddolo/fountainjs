@@ -7,16 +7,16 @@ import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter, wordImportNotes } from './WordChapterImport';
-import { addReadingLandmarks } from './publication';
+import { addReadingLandmarks, setContentsLanguage } from './publication';
 
 export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 
 // Only discard front pages Studio can regenerate exactly. An extra paragraph,
 // nested contents entry or styled title makes the original an editable chapter.
-async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[], labels: string[], title?: string, author?: string) {
+async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[], chapters: readonly Node[], title?: string, author?: string) {
   const titlePage = 'EPUB/chapter-1.xhtml';
   const contentsPage = 'EPUB/nav.xhtml';
-  if (!title || !author || paths.length < 3 || paths[0] !== titlePage || paths[1] !== contentsPage || labels[0] !== 'Title page') return;
+  if (!title || !author || paths.length < 3 || paths[0] !== titlePage || paths[1] !== contentsPage || chapters[0].attrs.title !== 'Title page') return;
   const { unzipSync, strFromU8 } = await import('fflate');
   const pages = unzipSync(bytes, { filter: entry =>
     (entry.name === titlePage || entry.name === contentsPage) && entry.originalSize <= 1024 * 1024 });
@@ -42,10 +42,8 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const custom = toc?.getAttribute('data-fountain-book-contents') === 'custom';
   const overrides = new Map<number, { contentsLabel?: string; omitFromContents?: true }>();
   const links = new Map<string, Element>();
-  if (custom) {
-    expected.body.firstElementChild!.setAttribute('data-fountain-book-contents', 'custom');
-    for (const link of toc.querySelectorAll('a[href]')) links.set(link.getAttribute('href')!, link);
-  }
+  if (custom) expected.body.firstElementChild!.setAttribute('data-fountain-book-contents', 'custom');
+  for (const link of toc?.querySelectorAll('a[href]') ?? []) links.set(link.getAttribute('href')!, link);
   paths.forEach((path, i) => {
     if (i === 1) return;
     const item = expected.createElementNS(list.namespaceURI, 'li');
@@ -57,9 +55,15 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
       return;
     }
     link.setAttribute('href', href);
-    link.textContent = labels[i];
+    const { title, language, direction } = chapters[i].attrs;
+    link.textContent = String(title);
+    // Accept old untagged Studio links. Tagged links must match the chapter
+    // exactly before treating a publisher's contents page as regenerable.
+    setContentsLanguage(link,
+      actualLink?.hasAttribute('lang') && isSectionLanguage(language) ? language : undefined,
+      isSectionDirection(direction) && actualLink?.hasAttribute('dir') ? direction : undefined);
     const label = actualLink?.textContent?.trim();
-    if (i >= 2 && actualLink?.getAttribute('data-fountain-label') === 'custom' && label && label.length <= 512 && !/[\r\n]/u.test(label)) {
+    if (custom && i >= 2 && actualLink?.getAttribute('data-fountain-label') === 'custom' && label && label.length <= 512 && !/[\r\n]/u.test(label)) {
       link.setAttribute('data-fountain-label', 'custom');
       link.textContent = label;
       overrides.set(i, { contentsLabel: label });
@@ -146,7 +150,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   const defaultFrontMatter = chapters.slice(0, 2).every(({ attrs }) => !attrs.direction
     && (!attrs.language || String(attrs.language).toLowerCase() === defaultLanguage));
   const front = defaultFrontMatter
-    ? await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, bookByline(book))
+    ? await generatedFrontMatter(bytes, result.chapters, chapters, title, bookByline(book))
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);

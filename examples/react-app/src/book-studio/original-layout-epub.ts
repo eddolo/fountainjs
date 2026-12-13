@@ -2400,6 +2400,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       }
       desired.set(path, { language: nextLanguage, direction: nextDirection });
       if (language !== nextLanguage || direction !== nextDirection) {
+        if (generatedContents && !previousContents && !section.titlePage) updateGeneratedList = true;
         if (!path || (nextLanguage !== undefined && !isSectionLanguage(nextLanguage))
           || (nextDirection !== undefined && !isSectionDirection(nextDirection))) return false;
         sectionChanges.set(path, {
@@ -2514,11 +2515,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const { writeGeneratedContents } = await import('./publication');
     const rows = sections.map((section, i) => ({
       title: section.titlePage ? 'Title page' : section.title,
+      language: section.language, direction: section.direction,
       contentsLabel: section.contentsLabel, omitFromContents: section.omitFromContents,
       href: sectionFiles[i].slice('EPUB/'.length),
     }));
     if (!sections[0].titlePage) rows.unshift({
-      title: 'Title page', href: 'chapter-1.xhtml', contentsLabel: undefined, omitFromContents: undefined,
+      title: 'Title page', href: 'chapter-1.xhtml', language: undefined, direction: undefined, contentsLabel: undefined, omitFromContents: undefined,
     });
     writeGeneratedContents(nav.querySelector('nav#toc > ol')!, rows, rows.map(row => row.href));
     archive[file] = strToU8(new XMLSerializer().serializeToString(nav));
