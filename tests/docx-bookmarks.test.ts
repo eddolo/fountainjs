@@ -6,6 +6,21 @@ import { exportDOCX, importDOCX } from '../src/docx';
 const schema = new Schema(composeExtensions([...StarterKit.extensions, HTMLAnchorExtension]).schema);
 
 describe('Word body bookmarks', () => {
+  it('does not send readers to the first of several identical bookmarks', () => {
+    const link = (href: string) => schema.text('Read ' + href, [schema.mark('link', { href })]);
+    const target = (id: string) => schema.node('paragraph', {}, [schema.node('html_anchor', { id }), schema.text(id)]);
+    const doc = schema.node('doc', {}, [
+      schema.node('paragraph', {}, [link('#shared'), link('#unique')]),
+      target('shared'), target('unique'), target('shared'), target('shared'),
+    ]);
+    const result = exportDOCX(doc);
+    const xml = strFromU8(unzipSync(result.bytes)['word/document.xml']);
+    expect(xml).toContain('Read #shared');
+    expect(xml).not.toContain('w:anchor="shared"');
+    expect(xml).toContain('w:anchor="unique"');
+    expect(result.report.issues.map(issue => issue.code)).toContain('word-bookmark-link-omitted');
+  });
+
   it('writes a local hyperlink and a paired bookmark, retaining unresolved labels and separate external links', () => {
     const linked = (title: string, href: string) => schema.text(title, [schema.mark('link', { href })]);
     const paragraph = schema.node('paragraph', {}, [

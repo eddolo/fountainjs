@@ -72,8 +72,10 @@ function packageText(label: string, value: string, limit: number): string {
   return text;
 }
 
-function xhtml(title: string, language: string, body: string, navigation = false, direction = ''): string {
-  return `${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`;
+function xhtml(title: string, language: string, body: string, navigation = false, direction = '') {
+  const bytes = strToU8(`${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`);
+  if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
+  return bytes;
 }
 
 type ReadingPart = {
@@ -151,7 +153,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     if (valid !== value) report('epub-xml-character-replaced', 'Invalid XML characters became U+FFFD.');
     return xmlEscape(valid).replace(/\r/g, '&#13;');
   };
-  const ids = new Map<string, string>();
+  // A duplicate remains reserved so a generated heading or footnote cannot
+  // accidentally revive an ambiguous reference later in the export.
+  const ids = new Map<string, string | null>();
   const elementIDs = new WeakMap<HTML.Element, string>();
   const headings: { node: HTML.Element; part: ReadingChapter }[] = [];
   const noteTargets = new Map<string, HTML.Element>();
@@ -188,7 +192,10 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
         if (safeID.test(id) && !ids.has(id)) {
           elementIDs.set(node, id);
           ids.set(id, part.file);
-        } else report('epub-id-omitted', 'Duplicate or unsupported anchor IDs were omitted.');
+        } else {
+          if (ids.has(id)) ids.set(id, null);
+          report('epub-id-omitted', 'Duplicate or unsupported anchor IDs omitted.');
+        }
       }
       if (heading.test(node.tagName)) headings.push({ node, part });
       const note = epubNoteTarget(node);
@@ -210,30 +217,34 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     inspect(part.nodes, part, 0, large);
   }
   chapterIndex = undefined;
-  let nextHeading = 1;
+  const destinationID = (node: HTML.Element) => {
+    const id = elementIDs.get(node);
+    return id && ids.get(id) ? id : undefined;
+  };
+  function assignIDs(prefix: string) {
+    let next = 1;
+    return (node: HTML.Element, part: ReadingChapter) => {
+      let id = destinationID(node);
+      if (id) return id;
+      do { id = prefix + next++; } while (ids.has(id));
+      ids.set(id, part.file);
+      elementIDs.set(node, id);
+      return id;
+    };
+  }
+  const headingID = assignIDs('heading-');
   for (const { node, part } of headings) {
     const label = normalizedLabel(plainText(node));
     if (!label) continue;
-    let id = elementIDs.get(node);
-    if (!id) {
-      do { id = `heading-${nextHeading++}`; } while (ids.has(id));
-      ids.set(id, part.file);
-      elementIDs.set(node, id);
-    }
-    part.toc.push({ id, label });
+    part.toc.push({ id: headingID(node, part), label });
   }
   const noteLinks = new WeakSet<HTML.Element>();
   const noteReturns = new WeakMap<HTML.Element, { id: string; file: string }[]>();
-  let nextReference = 1;
+  const referenceID = assignIDs('footnote-reference-');
   for (const { node, part, target } of noteReferences) {
     const note = noteTargets.get(target);
-    if (!note) continue;
-    let id = elementIDs.get(node);
-    if (!id) {
-      do { id = `footnote-reference-${nextReference++}`; } while (ids.has(id));
-      ids.set(id, part.file);
-      elementIDs.set(node, id);
-    }
+    if (!note || !ids.get(target)) continue;
+    const id = referenceID(node, part);
     noteLinks.add(node);
     const returns = noteReturns.get(note) ?? [];
     returns.push({ id, file: part.file });
@@ -285,25 +296,25 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       return `<span>${escape(getAttribute(node, 'title') || 'Media unavailable')}</span>`;
     }
     if (tag === 'input' && (getAttribute(node, 'type') !== 'checkbox' || getAttribute(node, 'disabled') === undefined)) {
-      report('epub-form-control-omitted', 'Interactive form controls were omitted.');
+      report('epub-form-control-omitted', 'Form controls omitted.');
       return '';
     }
     let content = node.childNodes.map(child => render(child, part)).join('');
     if (!elements.has(tag)) {
-      report('epub-element-flattened', 'Unsupported markup was flattened to its content.');
+      report('epub-element-flattened', 'Unsupported markup flattened.');
       return content;
     }
     const output: string[] = [];
-    const id = elementIDs.get(node);
+    const id = destinationID(node);
     if (id) output.push(` id="${escape(id)}"`);
     if (tag === 'hr' && getAttribute(node, 'data-fountain-page-break') === 'true') {
       return `<hr${output.join('')} data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>`;
     }
     for (const { name, value } of node.attrs) {
-      if (name === 'srcset') report('epub-image-variants-omitted', 'Responsive image candidates were omitted.');
+      if (name === 'srcset') report('epub-image-variants-omitted', 'Responsive image variants omitted.');
       if ((!attributes.has(name) && !fountainAttribute.test(name)) || value.length > 65_536) continue;
       if (name === 'style' && /[<>\\@\u0000-\u001f]|\/\*|(?:url|image(?:-set)?|src|expression)\s*\(|-moz-binding|behavior\s*:/i.test(value)) {
-        report('epub-style-omitted', 'An unsupported inline style was omitted.');
+        report('epub-style-omitted', 'Unsupported inline style omitted.');
         continue;
       }
       output.push(` ${name}="${escape(value)}"`);
@@ -376,8 +387,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       catch { report('epub-chapter-language-omitted', 'Invalid chapter language. Using the book language.'); }
     }
     const direction = ['ltr', 'rtl', 'auto'].includes(part.direction ?? '') ? part.direction : '';
-    const bytes = strToU8(xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction));
-    if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
+    const bytes = xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction);
     contentFiles.push({ path: `EPUB/${part.file}`, bytes });
     const entries = part.toc.map(item => `<li><a href="${part.file}#${escape(item.id)}">${escape(item.label)}</a></li>`).join('');
     links.push(reading.length === 1 && entries ? entries
@@ -395,8 +405,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     report('epub-contents-generated', 'No usable contents links. Headings supply the contents list.');
   }
   const navHeading = authoredLinks ? escape(authored!.title) : 'Contents';
-  const nav = strToU8(xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true));
-  if (nav.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
+  const nav = xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true);
   const cover = options.coverImage === undefined ? undefined : packageImage(options.coverImage);
   if (options.coverImage !== undefined && !cover) throw new TypeError('Invalid embedded EPUB cover image.');
   const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"${href === cover ? ' properties="cover-image"' : ''}/>`).join('');

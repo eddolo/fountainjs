@@ -691,7 +691,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const targets: ReviewLocations = new Map();
   const { duplicates, ambiguous } = chapterLinkReview(book);
   if (duplicates.size) {
-    const warning = 'Multiple destinations share a bookmark. Links may open the wrong passage. Use Check links and images before publishing.';
+    const warning = 'Multiple destinations share a bookmark. Ambiguous links are omitted. Use Check links and images before publishing.';
     warnings.push(warning);
     if (ambiguous.size) {
       targets.set(warning, reviewSections(book, ambiguous, 'link'));

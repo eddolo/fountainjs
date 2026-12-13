@@ -10178,8 +10178,16 @@ test('repairs duplicate heading bookmarks in an older project without guessing t
   for (const name of ['Export EPUB ↓', 'Export Word document']) {
     await button(name).click();
     const review = page.getByRole('group', { name: 'Review these export changes' });
-    await expect(review).toContainText('Links may open the wrong passage');
-    await review.getByRole('button', { name: 'Cancel export' }).click();
+    await expect(review).toContainText('Ambiguous links are omitted');
+    const pending = page.waitForEvent('download');
+    await review.getByRole('button', { name: 'Download with these changes' }).click();
+    const parts = unzipSync(await readFile(await (await pending).path()));
+    const epub = name.includes('EPUB');
+    const xml = strFromU8(parts[epub ? 'EPUB/chapter-4.xhtml' : 'word/document.xml']);
+    expect(xml).toContain('See readings');
+    expect(xml).not.toContain(epub ? '#station"' : 'w:anchor="station"');
+    if (!epub) expect(xml).toContain('w:anchor="FountainChapter_');
+    else expect(strFromU8(parts['EPUB/nav.xhtml'])).toContain('chapter-3.xhtml');
   }
   await check.click();
   await expect(button('Find link · See readings')).toBeVisible();

@@ -6,6 +6,23 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('does not send readers to the first of several identical bookmarks', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const link = (href: string) => schema.text('Read ' + href, [schema.mark('link', { href })]);
+    const target = (id: string) => schema.node('paragraph', {}, [schema.node('html_anchor', { id }), schema.text(id)]);
+    const doc = schema.node('doc', {}, [
+      schema.node('epub_chapter', { title: 'First' }, [schema.node('paragraph', {}, [link('#shared'), link('#unique')]), target('shared')]),
+      schema.node('epub_chapter', { title: 'Second' }, [target('unique'), target('shared'), target('shared')]),
+    ]);
+    const omitted: string[] = [];
+    const result = exportEPUB(doc, { onUnresolvedLink: href => omitted.push(href) });
+    const xml = strFromU8(unzipSync(result.bytes)['EPUB/chapter-1.xhtml']);
+    expect(xml).toContain('Read #shared');
+    expect(xml).not.toContain('href="#shared"');
+    expect(xml).toContain('href="chapter-2.xhtml#unique"');
+    expect(omitted).toEqual(['#shared']);
+  });
+
   it('reads legacy EPUB credit attributes by namespace without treating a contributor as an author', async () => {
     const { readCredits } = await import('../examples/react-app/src/book-studio/epub-credits');
     const bytes = makeEPUB({ layout: '<dc:creator xmlns:p="http://www.idpf.org/2007/opf" p:role="aut" p:file-as="Lee, A.">A. Lee</dc:creator>' +

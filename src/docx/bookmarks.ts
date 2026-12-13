@@ -38,13 +38,18 @@ export function collectWordBookmarks(body: XMLElement) {
 export function planWordBookmarks(blocks: readonly Node[]) {
   const bookmarks = new Map<string, string>();
   const assigned = new Set<string>();
+  const ambiguous = new Set<string>();
   let sequence = 1;
   for (const block of blocks) {
     if (['page_header', 'page_footer', 'footnote_definition'].includes(block.type.name)) continue;
     block.descendants(node => {
       if (node.type.name !== 'html_anchor') return;
       const identifier = String(node.attrs.id || node.attrs.name || '');
-      if (!identifier || bookmarks.has(identifier)) return;
+      if (!identifier) return;
+      if (bookmarks.has(identifier)) {
+        ambiguous.add(identifier);
+        return;
+      }
       let name = identifier;
       if (!supportedName(name)) name = 'FountainBookmark_' + sequence++;
       while (assigned.has(name.toLowerCase())) name = 'FountainBookmark_' + sequence++;
@@ -52,6 +57,7 @@ export function planWordBookmarks(blocks: readonly Node[]) {
       assigned.add(name.toLowerCase());
     });
   }
+  for (const id of ambiguous) bookmarks.delete(id);
   return bookmarks;
 }
 
