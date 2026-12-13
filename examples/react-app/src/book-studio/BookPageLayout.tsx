@@ -229,8 +229,42 @@ function manuscriptSelection(book: Book, block: HTMLElement, range: Range) {
   }
 }
 
-export function BookPageLayout({ book, repairContents, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+interface MissingPrintImage {
+  alt: string;
+  source?: { section: string; title: string; path: number[] };
+}
+
+// Print inserts headings and opening bookmarks. Follow the rendered path
+// back to the original image, never a matching URL or alternative text.
+function missingPrintImage(image: HTMLImageElement, flow: ReturnType<typeof bookPrintFlow>['flow'],
+  sections: Map<string, Book['sections'][number]>): MissingPrintImage {
+  const alt = image.alt.trim() || 'Image without alternative text';
+  const key = image.closest<HTMLElement>('[data-fountain-path]')?.dataset.fountainPath;
+  if (!key) return { alt };
+  const [index, ...nested] = key.split('.').map(Number);
+  const item = flow[index];
+  const edit = item?.edit;
+  const section = edit && sections.get(edit.section);
+  if (!edit || !section) return { alt };
+  const path = [edit.boundary];
+  let printed: NodeJSON | undefined = item.node;
+  let original = section.body.content?.[edit.boundary];
+  for (const child of nested) {
+    if (!printed?.content || !original?.content) return { alt };
+    // withBookmark only prepends anchors to paragraphs and headings.
+    const offset = printed.content.length - original.content.length;
+    if (offset < 0 || child < offset) return { alt };
+    path.push(child - offset);
+    printed = printed.content[child];
+    original = original.content[child - offset];
+  }
+  if (!original || original !== printed || !['image_super', 'inline_image'].includes(original.type)) return { alt };
+  return { alt, source: { section: section.id, title: section.title || 'Untitled', path } };
+}
+
+export function BookPageLayout({ book, repairContents, editImage, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
   repairContents: () => void;
+  editImage: (section: string, path: number[], label: string) => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
@@ -248,7 +282,7 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
   const [settledBook, setSettledBook] = useState(book);
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [result, setResult] = useState<{
-    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: string[];
+    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
     paperback?: ReturnType<typeof paperbackMarginCheck>;
   }>();
   const layoutBook = live ? settledBook : book;
@@ -377,13 +411,13 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
         }
         // Page clones retain the source path even when earlier rows or list items
         // are removed. Resolve the text leaf in the draft before synthetic bookmarks.
-        const bodies = new Map(layoutBook.sections.map(section => [section.id, section.body]));
+        const sections = new Map(layoutBook.sections.map(section => [section.id, section]));
         for (const block of rendered.querySelectorAll<HTMLElement>(':is(p,h1,h2,h3,h4,h5,h6)[data-fountain-path]')) {
           const [index, ...nested] = block.dataset.fountainPath!.split('.').map(Number);
           const edit = flow[index]?.edit;
           if (!edit) continue;
           const path = [edit.boundary, ...nested];
-          let node: NodeJSON | undefined = bodies.get(edit.section);
+          let node: NodeJSON | undefined = sections.get(edit.section)?.body;
           for (const child of path) node = node?.content?.[child];
           if (node?.type !== 'paragraph' && node?.type !== 'heading') continue;
           const text = node.content?.findIndex(child => child.type === 'text') ?? -1;
@@ -393,6 +427,7 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
         }
         const unavailable = await waitForImages(rendered, signal);
         if (signal.aborted) return;
+        const missingImages = unavailable.map(image => missingPrintImage(image, flow, sections));
         for (const image of unavailable) {
           const fallback = owner.createElement('span');
           fallback.textContent = image.alt ? `Image unavailable: ${image.alt}` : 'Image unavailable';
@@ -425,7 +460,7 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
         setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
-          canPrint, paperback, missingImages: unavailable.map(image => image.alt.trim() || 'Image without alternative text') });
+          canPrint, paperback, missingImages });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
@@ -452,7 +487,10 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
     if (current !== pending.layout) {
       review.current?.close();
       setPending(undefined);
-    } else review.current?.showModal();
+    } else {
+      review.current?.showModal();
+      review.current?.querySelector<HTMLButtonElement>('[data-print-cancel]')?.focus({ preventScroll: true });
+    }
   }, [current, pending]);
   const retryImages = (restoreFocus: boolean) => {
     restoreRetryFocus.current = restoreFocus;
@@ -501,15 +539,22 @@ export function BookPageLayout({ book, repairContents, editText, activeSection, 
       <h2 id={reviewTitle}>Review before printing</h2>
       {pending && pending.layout === current && <>
         {!!current.missingImages.length && <>
-          <p>These images did not load. The printed pages and PDF will show text in their place.</p>
-          <ul>{current.missingImages.map((alt, i) => <li key={i}><bdi>{alt}</bdi></li>)}</ul>
+          <p>{current.missingImages.length === 1 ? '1 image' : current.missingImages.length + ' images'} failed to load.
+            Printed pages and PDFs will show text instead.</p>
+          <ul>{current.missingImages.map(({ alt, source }, i) => <li key={i}>
+            <bdi>{alt}</bdi>
+            {source && <button onClick={() => {
+              review.current?.close();
+              editImage(source.section, source.path, alt);
+            }}>Find image {i + 1} in <bdi>{source.title}</bdi></button>}
+          </li>)}</ul>
         </>}
         {!!pending.links.length && <>
-          <p>The printed contents will omit these links because their destinations are missing.</p>
+          <p>The printed contents will omit {pending.links.length === 1 ? '1 link' : pending.links.length + ' links'} with missing destinations.</p>
           <ul>{pending.links.map((label, i) => <li key={i}><bdi>{label}</bdi></li>)}</ul>
         </>}
         <div className="paragraph-spacing-actions">
-          <button onClick={() => review.current?.close()}>Cancel</button>
+          <button data-print-cancel onClick={() => review.current?.close()}>Cancel</button>
           {!!current.missingImages.length && <button className="primary" onClick={() => {
             review.current?.close();
             retryButton.current?.focus({ preventScroll: true });

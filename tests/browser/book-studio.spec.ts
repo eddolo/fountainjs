@@ -5873,6 +5873,62 @@ test('keeps printed pages open while writing and refreshes them through undo', a
   await expect(first).toBeVisible();
 });
 
+test('finds the exact missing print image across chapters and inserted bookmarks', async ({ page }, info) => {
+  const src = './print-fixtures/lost.png';
+  const alt = 'Survey chart';
+  const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
+  await page.route('**/print-fixtures/lost.png', route => route.abort());
+  const inline = { type: 'inline_image', attrs: { src, alt, width: 'auto', height: '1em' } };
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'print-replacement', title: 'Annual survey', author: 'Field team',
+    language: 'en', description: '',
+    sections: [
+      { id: 'winter', kind: 'chapter', title: 'Winter', body: { type: 'doc', content: [
+        { type: 'image_super', attrs: { src, alt } },
+      ] } },
+      { id: 'spring', kind: 'chapter', title: 'Spring', omitTitle: true, body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Before ' }, inline, { type: 'text', text: ' after ' }, inline] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'seasons.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const review = page.getByRole('dialog', { name: 'Review before printing' });
+  const find = review.getByRole('button', { name: /^Find image/ });
+  const openReview = async () => {
+    await button('Page layout').click();
+    await button('Print / Save PDF').click();
+    await expect(review).toBeVisible();
+  };
+  await openReview();
+  await expect(find).toHaveText(['Find image 1 in Winter', 'Find image 2 in Spring', 'Find image 3 in Spring']);
+  await expect(review).toContainText('3 images failed to load');
+  await expect(find.last()).toBeInViewport({ ratio: 1 });
+  await review.screenshot({ path: info.outputPath('print-repair.png') });
+  await find.last().press('Enter');
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Spring');
+  await button('Edit selected image').click();
+  const chooser = page.waitForEvent('filechooser');
+  await button('Replace file').click();
+  await (await chooser).setFiles({ name: 'spring.png', mimeType: 'image/png', buffer: image });
+  const copies = page.locator('.sheet img[data-fountain-inline-image]');
+  await expect(copies.last()).toHaveJSProperty('naturalWidth', 320);
+  await expect(copies.first()).toHaveAttribute('src', src);
+  await button('Save image').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await openReview();
+  await expect(find).toHaveText(['Find image 1 in Winter', 'Find image 2 in Spring']);
+  await find.first().click();
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Winter');
+  await button('Edit selected image').click();
+  await expect(page.getByLabel('Alternative text', { exact: true })).toHaveValue(alt);
+});
+
 test('retries an unavailable print illustration and restores it without changing the manuscript', async ({ page }, info) => {
   const link = './print-fixtures/field-illustration.png';
   const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);

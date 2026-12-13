@@ -176,7 +176,8 @@ button:disabled,
 }
 .paper-settings-note { color: var(--muted); font-size: 13px; margin: 0; }
 .print-review .paragraph-spacing-actions { flex-wrap: wrap; }
-.print-review ul { max-height: 20vh; overflow: auto; }
+.print-review li button { display: block; margin-block: 4px 10px; max-width: 100%; white-space: normal; }
+.print-review ul { padding-inline-start: 1.25rem; }
 .paper-settings-dialog [role='alert'] { color: #973920; }
 .paragraph-spacing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .paragraph-spacing-fields label { display: grid; font-size: 14px; }
