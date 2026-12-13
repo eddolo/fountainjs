@@ -3909,6 +3909,12 @@ test('keeps separate EPUB authors through original layout and rebuilt publicatio
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   await expect(page.getByText(/A creator changed or has an ambiguous name/)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel export' }).click();
+  await authors.fill('李\nAda & Jo\nKai');
+  const expanded = await save('Export EPUB with original layout', 'expanded.epub');
+  const expandedPackage = strFromU8(expanded['OEBPS/book.opf']);
+  expect(expandedPackage).toContain('>Ada &amp; Jo</dc:creator>');
+  expect(expandedPackage).toContain('<dc:creator id="second">Kai</dc:creator>');
+  expect(expandedPackage).toContain('refines="#second" property="file-as">Kai, A.</meta>');
   await authors.fill('李\nKai');
   const rebuilt = await save('Export EPUB ↓', 'rebuilt.epub');
   const names = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')

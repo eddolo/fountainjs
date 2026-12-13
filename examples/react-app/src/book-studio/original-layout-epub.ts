@@ -2307,15 +2307,14 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   };
   if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
   const authorEdits = new Map<number, string>();
-  if (current.authors.length !== source.state.authors.length)
-    throw Error('Use Export EPUB to add or remove authors. Original layout keeps each existing creator and its linked metadata.');
-  // Original-layout patches leave linked roles and sorting names in their
-  // current positions. Moving a known name could assign someone else's role.
-  const priorNames = [source.state.details.creator, ...source.state.authors];
+  const priorNames = [source.state.details.creator, ...source.state.authors].filter(Boolean);
+  const nextNames = [current.details.creator, ...current.authors].filter(Boolean);
   const knownNames = new Set(priorNames);
-  if ([current.details.creator, ...current.authors].some((name, i) => name !== priorNames[i] && knownNames.has(name)))
-    throw Error('Use Export EPUB to reorder authors so credit details follow the matching names.');
-  current.authors.forEach((name, index) => {
+  const listChanged = priorNames.length !== nextNames.length ||
+    nextNames.some((name, i) => name !== priorNames[i] && knownNames.has(name));
+  if (current.authors.length && !current.details.creator)
+    throw new PublicationFieldError('author', 'Move the first author into the Author field before exporting.');
+  if (!listChanged) current.authors.forEach((name, index) => {
     if (name !== source.state.authors[index]) authorEdits.set(index + 1, escapeText(name));
   });
   const detailEdits = new Map<EPUBBookDetail, string>();
@@ -2328,7 +2327,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
         ? 'Remove leading or trailing spaces from the ' + field + ' before exporting the original layout.'
         : name === 'title' ? 'Enter a book title before exporting.' : 'Enter a valid publication language, such as en or it.');
     }
-    detailEdits.set(name, escapeText(value));
+    if (name !== 'creator' || !listChanged) detailEdits.set(name, escapeText(value));
   }
   // Keep structural change limits book-wide, but resolve each edit only in its
   // original reading file. Several Studio sections may share one file.
@@ -2418,16 +2417,18 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  if (credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size || writesLinks || sectionChanges.size) {
-    const { replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
+  const packageChanged = listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
+  if (packageChanged || writesLinks || sectionChanges.size) {
+    const { replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
     if (writesLinks) targetAllowed = modern;
     if (authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits);
+    if (listChanged) opf = replaceCreatorList(opf, priorNames.map(escapeText), nextNames.map(escapeText));
     if (credits !== undefined) opf = replaceContributors(opf, credits);
     if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);
     if (resources.size) opf = addPackageIllustrations(opf, archive, packagePath, resources);
-    if (credits !== undefined || authorEdits.size || detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
+    if (packageChanged) archive[packagePath] = strToU8(opf);
     if (!targetAllowed) {
       for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
         if (opening.includes(' target="_self"')) throw Error('This EPUB package does not support changing the link opening mode.');

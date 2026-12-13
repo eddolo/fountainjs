@@ -25,7 +25,9 @@ For a book with a retained EPUB, **Export EPUB** also carries over separate cont
 
 Unchanged names in the same order keep their credits by position. If the list changes, credits follow unique matching names. Renaming an author or changing a list with duplicate names can leave a role or sorting name without a clear match. Review the warning before accepting an export that omits those details.
 
-When opening an EPUB, Studio lists its creator entries in package order. Older projects can recover missing names from their retained source EPUB. **Export EPUB with original layout** can correct names in place while keeping IDs, roles and other metadata tied to their original positions. Keep the order when making corrections. Choose **Export EPUB** to add, remove or reorder names.
+When opening an EPUB, Studio lists its creator entries in package order. Older projects can recover missing names from their retained source EPUB. **Export EPUB with original layout** can add, remove and reorder uniquely named authors. When you move a name, its original entry moves with it, including the ID, role and sort name. Removing an author also removes their standard role and sort entries. To correct spelling, keep the same order and number of authors so Studio can update the name in place.
+
+If you need to correct a credited name and change the list, export the correction first and reopen that EPUB before rearranging the byline. Studio stops when it cannot match names safely, including ambiguous duplicates, a conflicting explicit display order or custom metadata on a removed author. You can also choose **Export EPUB** and review the warnings about unmatched credits.
 
 If a required detail is missing, Book Studio opens **Book details** and focuses the first field to correct. If a section has no title, it opens that section in **Write** and selects its title field or imported heading. Correct the highlighted content, then export again. Original-layout EPUB exports also flag leading or trailing spaces in changed metadata so you can decide what to remove.
 

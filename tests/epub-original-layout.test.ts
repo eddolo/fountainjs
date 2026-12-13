@@ -1347,7 +1347,52 @@ it('prevents a reordered creator from inheriting a different credit in the origi
     '<meta refines="#a" property="role" scheme="marc:relators">aut</meta>' }));
   book.author = 'Kai';
   book.additionalAuthors = 'Ada';
-  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/reorder authors/);
+  const result = await exportOriginalLayoutEPUB(book);
+  const opf = strFromU8(unzipSync(result)[packagePath]);
+  expect(opf).toContain('<dc:creator>Kai</dc:creator><dc:creator id="a">Ada</dc:creator>');
+  expect(opf).toContain('<meta refines="#a" property="role" scheme="marc:relators">aut</meta>');
+  expect((await project(result)).author).toBe('Kai');
+});
+
+it('adds and removes coauthors without changing the reading files or retained metadata', async () => {
+  const source = makeEPUB({ layout: '<dc:creator id="a">Ada</dc:creator><dc:creator id="k">Kai</dc:creator>' +
+    '<meta refines="#k" property="file-as">Lee, Kai</meta><dc:contributor>Jo</dc:contributor>' });
+  const book = await project(source);
+  book.additionalAuthors = 'Lee & Co\nKai';
+  const added = await exportOriginalLayoutEPUB(book);
+  const reopened = await project(added);
+  expect(reopened.additionalAuthors).toBe('Lee & Co\nKai');
+  expect(strFromU8(unzipSync(added)[packagePath])).toContain('refines="#k"');
+  reopened.additionalAuthors = 'Lee & Co';
+  const files = unzipSync(await exportOriginalLayoutEPUB(reopened));
+  const opf = strFromU8(files[packagePath]);
+  expect(opf).not.toContain('refines="#k"');
+  expect(opf).not.toContain('Kai');
+  expect(opf).toContain('<dc:creator id="a">Ada</dc:creator>');
+  expect(opf).toContain('<dc:contributor>Jo</dc:contributor>');
+  for (const [path, bytes] of Object.entries(unzipSync(source))) if (path !== packagePath) expect(files[path]).toEqual(bytes);
+});
+
+it('keeps legacy inline creator attributes with their owners', async () => {
+  const { mimetype, ...files } = unzipSync(makeLegacyEPUB());
+  const credit = '<dc:creator xmlns:o="http://www.idpf.org/2007/opf" o:role="aut">Ada</dc:creator>';
+  files[packagePath] = strToU8(strFromU8(files[packagePath]).replace('</metadata>', credit + '</metadata>'));
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  book.author = 'Kai';
+  book.additionalAuthors = 'Ada';
+  expect(strFromU8(unzipSync(await exportOriginalLayoutEPUB(book))[packagePath])).toContain('>Kai</dc:creator>' + credit);
+});
+
+it('refuses ambiguous list edits when removal could orphan a linked credit', async () => {
+  const book = await project(makeEPUB({ layout: '<dc:creator id="a">Ada</dc:creator><dc:creator>Kai</dc:creator>' +
+    '<meta refines="#a" property="alternate-script" xml:lang="ja">エイダ</meta>' }));
+  book.author = 'Kai';
+  book.additionalAuthors = '';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/custom or ambiguous/);
+  book.additionalAuthors = 'Kai';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/unique name/);
+  book.additionalAuthors = 'Jo';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/separately/);
 });
 
 it('edits only the intended package fields and preserves creator refinements and other entries', async () => {

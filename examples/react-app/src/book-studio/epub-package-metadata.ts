@@ -138,16 +138,16 @@ export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUB
   return parts.join('');
 }
 
-// Rebuild only the credit records we can account for. Keep the rest of the
-// package (including creator refinements and extension metadata) verbatim.
-export function replaceContributors(source: string, credits: Credit[]) {
-  const { metadata, version, contributors, refinements, ids, duplicateIds } = metadataSpans(source);
+// A deleted credit can own role and sorting entries. Refuse to detach
+// anything we do not recognize, including refinements on the refinements.
+function removableCredits(source: string, spans: ReturnType<typeof metadataSpans>, entries: ElementSpan[]) {
+  const { metadata, version, refinements, duplicateIds } = spans;
   const modern = /^3(?:\.|$)/u.test(version);
-  const unsupported = () => Error('Use Export EPUB for contributors with custom or ambiguous metadata. Original layout cannot safely replace those credits.');
+  const unsupported = () => Error('Use Export EPUB for credits with custom or ambiguous metadata. Original layout cannot safely replace those credits.');
   if (!metadata || metadata.tag.isSelfClosing || (!modern && !/^2(?:\.|$)/u.test(version))) throw unsupported();
   const targets = new Set<string>();
-  const remove = [...contributors];
-  for (const { tag } of contributors) {
+  const remove = [...entries];
+  for (const { tag } of entries) {
     const id = tag.attributes.id?.value;
     if (id) {
       if (duplicateIds.has(id)) throw unsupported();
@@ -169,10 +169,61 @@ export function replaceContributors(source: string, credits: Credit[]) {
         Object.keys(attrs).some(key => !['refines', 'property', 'scheme'].includes(key))) throw unsupported();
     remove.push(span);
   }
+  for (const span of remove) {
+    if (source.slice(span.inner, span.close).includes('<')) throw unsupported();
+  }
+  return remove;
+}
+
+// Move complete elements, so inline EPUB 2 attributes and EPUB 3 IDs follow
+// their owners. Names passed here have already been XML-escaped.
+export function replaceCreatorList(source: string, before: string[], after: string[]) {
+  const spans = metadataSpans(source);
+  const { metadata, creators, duplicateIds, refinements } = spans;
+  if (!metadata || metadata.tag.isSelfClosing || before.length !== creators.length ||
+      new Set(before).size !== before.length || new Set(after).size !== after.length)
+    throw Error('Use Export EPUB for an ambiguous author list. Original layout needs a unique name for each author.');
+  const byName = new Map(before.map((name, i) => [name, creators[i]]));
+  const positions = new Map(after.map((name, i) => [name, i]));
+  const moved = new Set<string>();
+  const deleted = creators.filter(({ tag }, i) => {
+    const id = tag.attributes.id?.value;
+    if (id && duplicateIds.has(id)) throw Error('Use Export EPUB for duplicate creator IDs.');
+    const next = positions.get(before[i]);
+    if (id && next !== undefined && next !== i) moved.add('#' + id);
+    return next === undefined;
+  });
+  if (deleted.some(({ tag }) => Object.keys(tag.attributes).length) && after.some(name => !byName.has(name)))
+    throw Error('Correct author names separately from adding or removing credited authors. Use Export EPUB to review unmatched credits.');
+  if (refinements.some(({ tag }) => moved.has(tag.attributes.refines.value) && tag.attributes.property?.value === 'display-seq'))
+    throw Error('Use Export EPUB to change an explicit author display order.');
+  const extras = removableCredits(source, spans, deleted).slice(deleted.length);
+  const replacements = after.map(name => {
+    const span = byName.get(name);
+    return span ? source.slice(span.start, span.end) : `<dc:creator xmlns:dc="${dc}">${name}</dc:creator>`;
+  });
+  const patches = creators.map((span, i) => ({ span, text: replacements[i] ?? '' }));
+  for (const span of extras) patches.push({ span, text: '' });
+  let cursor = 0, output = '';
+  for (const { span, text } of patches.sort((a, b) => a.span.start - b.span.start)) {
+    if (span.start < cursor) throw Error('Use Export EPUB for overlapping creator metadata.');
+    output += source.slice(cursor, span.start) + text;
+    cursor = span.end;
+  }
+  return output + source.slice(cursor, metadata.close) + replacements.slice(creators.length).join('') + source.slice(metadata.close);
+}
+
+export function replaceContributors(source: string, credits: Credit[]) {
+  const spans = metadataSpans(source);
+  const { metadata, version, contributors, ids } = spans;
+  const modern = /^3(?:\.|$)/u.test(version);
+  const unsupported = () => Error('Use Export EPUB for contributors with custom or ambiguous metadata. Original layout cannot safely replace those credits.');
+  if (!metadata) throw unsupported();
+  const remove = removableCredits(source, spans, contributors);
   let cursor = 0;
   let output = '';
   for (const span of remove.sort((a, b) => a.start - b.start)) {
-    if (span.start < cursor || source.slice(span.inner, span.close).includes('<')) throw unsupported();
+    if (span.start < cursor) throw unsupported();
     output += source.slice(cursor, span.start);
     cursor = span.end;
   }
