@@ -161,7 +161,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const fields = (['title', 'author', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
-    ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering'] as const)
+    ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering', 'runningHeaders'] as const)
       .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],
   ] as const;
   return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}

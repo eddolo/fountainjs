@@ -14,6 +14,25 @@ export function hasRunningPageNumbers(book: Book): boolean {
   return book.sections.some(section => section.body.content?.some(node => isRunningTemplate(node) && hasPageNumber(node)));
 }
 
+export function withRunningHeaders(templates: NodeJSON[], book: Book): NodeJSON[] {
+  const settings = book.runningHeaders;
+  if (!settings || templates.some(node => node.type === 'page_header')) return templates;
+  const header = (variant: 'default' | 'even' | 'first'): NodeJSON => {
+    const source = variant === 'even' ? settings.even : settings.odd;
+    const text = variant === 'first' || source === 'none' ? '' : book[source].trim();
+    return {
+      type: 'page_header', attrs: { variant }, content: [{
+        type: 'paragraph', attrs: { align: 'center', alignExplicit: true },
+        ...(text && { content: [{ type: 'text', text }] }),
+      }],
+    };
+  };
+  const result = [...templates, header('default')];
+  if (settings.even !== settings.odd) result.push(header('even'));
+  if (!settings.firstPage && settings.odd !== 'none') result.push(header('first'));
+  return result;
+}
+
 export function publicationTemplates(templates: NodeJSON[], numbering?: BookPageNumbering): NodeJSON[] {
   if (!numbering || templates.some(hasPageNumber)) return templates;
   const originals = templates.filter(node => node.type === 'page_footer');

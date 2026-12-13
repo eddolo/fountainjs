@@ -8,6 +8,7 @@ import { missingContentsLinks } from './book-contents';
 import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
+import { RunningHeadersDialog } from './RunningHeadersDialog';
 import { PageNumbersDialog } from './PageNumbersDialog';
 import { incompleteArtwork } from './book-images';
 import { paperbackMarginCheck } from './paperback';
@@ -272,11 +273,12 @@ function missingPrintImage(image: HTMLImageElement, flow: ReturnType<typeof book
   return { alt, source: { section: section.id, title: section.title || 'Untitled', path } };
 }
 
-export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeHeaders, changeNumbering, changePrintScope, live = false }: {
   repairContents: () => void;
   editTarget: (section: string, target: ReviewTarget) => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
+  changeHeaders: (headers?: Book['runningHeaders']) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
 }) {
@@ -285,7 +287,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const retryButton = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const restoreRetryFocus = useRef(false);
-  const [settings, setSettings] = useState<{ kind: 'paper' | 'numbers'; trigger: HTMLElement }>();
+  const [settings, setSettings] = useState<{ kind: 'paper' | 'numbers' | 'headers'; trigger: HTMLElement }>();
   const [owner, setOwner] = useState<Document>();
   const [zoom, setZoom] = useState('page');
   const [attempt, setAttempt] = useState(0);
@@ -534,6 +536,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       {size === 'custom' && <button aria-haspopup="dialog" onClick={event =>
         setSettings({ kind: 'paper', trigger: event.currentTarget })}>Custom paper settings</button>}
       <button aria-haspopup="dialog" onClick={event => setSettings({ kind: 'numbers', trigger: event.currentTarget })}>Page numbers</button>
+      <button aria-haspopup="dialog" onClick={event => setSettings({ kind: 'headers', trigger: event.currentTarget })}>Running headers</button>
       <label>Print contents <select value={book.printScope ?? 'with-cover'} onChange={event =>
         changePrintScope(event.currentTarget.value === 'interior' ? 'interior' : undefined)}>
         <option value="with-cover">Book with cover</option>
@@ -595,6 +598,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       </>}
     </dialog>
     {settings?.kind === 'paper' && <CustomPaperDialog book={book} apply={custom => changePaper('custom', custom)} close={closeSettings} />}
+    {settings?.kind === 'headers' && <RunningHeadersDialog book={book} apply={changeHeaders} close={closeSettings} />}
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
     <div className="preview-note print-navigation">
       <p role="status" ref={status} tabIndex={-1}>{current

@@ -133,6 +133,12 @@ type PaperGeometryField = typeof paperGeometryFields[number];
 type WordPaperSettings = DocumentPageSettings & Required<Pick<DocumentPageSettings, PaperGeometryField>>;
 export type CustomBookPaper = { unit: 'mm' | 'in'; mirrorMargins?: boolean } & Record<PaperGeometryField, number>;
 export const pageNumberPositions = ['left', 'center', 'right', 'outside'] as const;
+export const headerSources = ['none', 'author', 'title'] as const;
+export interface RunningHeaders {
+  readonly even: typeof headerSources[number];
+  readonly odd: typeof headerSources[number];
+  readonly firstPage: boolean;
+}
 export interface BookPageNumbering {
   readonly position: typeof pageNumberPositions[number];
   readonly format: 'number' | 'page-of-total';
@@ -184,6 +190,7 @@ export interface Book {
   printSize?: BookPrintSize;
   customPaper?: CustomBookPaper;
   pageNumbering?: BookPageNumbering;
+  runningHeaders?: RunningHeaders;
   printScope?: 'interior';
   wordPaper?: WordPaperSettings;
   coverImage?: string;
@@ -342,6 +349,9 @@ export function readBook(input: unknown): Book {
     throw Error('Invalid custom paper setup.');
   }
   if (book.printScope !== undefined && book.printScope !== 'interior') throw Error('Invalid print contents.');
+  if (book.runningHeaders !== undefined && (!book.runningHeaders
+    || !headerSources.includes(book.runningHeaders.even) || !headerSources.includes(book.runningHeaders.odd)
+    || typeof book.runningHeaders.firstPage !== 'boolean')) throw Error('Invalid running header settings.');
   if (book.pageNumbering !== undefined && (!book.pageNumbering
     || !pageNumberPositions.includes(book.pageNumbering.position)
     || !['number', 'page-of-total'].includes(book.pageNumbering.format)

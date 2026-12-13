@@ -5,7 +5,7 @@ import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { bookPrintSetup, newBook, readBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { publication } from '../examples/react-app/src/book-studio/publication';
-import { publicationTemplates } from '../examples/react-app/src/book-studio/page-numbering';
+import { publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 import { makeEPUB } from './fixtures/epub-fixture';
@@ -152,6 +152,18 @@ it('validates custom project paper in the preview and Word units', () => {
   expect(() => readBook({ ...book, printSize: 'custom' })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, width: 40.001 } })).toThrow('Invalid custom paper setup');
   expect(() => readBook({ ...saved, customPaper: { ...customPaper, height: 559 } })).toThrow('Invalid custom paper setup');
+});
+
+it('resolves running headers from current book details and respects existing headers', () => {
+  const settings = { even: 'none', odd: 'title', firstPage: true } as const;
+  const book = readBook({ ...newBook(), title: 'Coastal notes', runningHeaders: settings });
+  const original = withRunningHeaders([], book);
+  expect(original.map(node => [node.attrs?.variant, node.content?.[0].content?.[0].text]))
+    .toEqual([['default', 'Coastal notes'], ['even', undefined]]);
+  const edited = { ...book, title: 'Revised notes' };
+  expect(withRunningHeaders([], edited)[0].content?.[0].content?.[0].text).toBe('Revised notes');
+  expect(withRunningHeaders(original, edited)).toBe(original);
+  expect(() => readBook({ ...book, runningHeaders: { ...settings, odd: 'missing' } })).toThrow('Invalid running header');
 });
 
 it('adds book page numbers without changing the original running text or duplicating imported numbers', () => {

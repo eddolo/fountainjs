@@ -996,6 +996,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       return { ...rest, ...(label && { contentsLabel: label }), ...(omit && { omitFromContents: true as const }) };
     }) });
   };
+  const changeHeaders = (runningHeaders?: Book['runningHeaders']) => change({ ...current.current, runningHeaders });
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
   const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book), active), [book, active]);
@@ -1565,14 +1566,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+                  <BookPageLayout live editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
                     changePrintScope={changePrintScope} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+              <BookPageLayout editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
                 changePrintScope={changePrintScope} />
             </Suspense>
           ) : mode === 'epub' ? (

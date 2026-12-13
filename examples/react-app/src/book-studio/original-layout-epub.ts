@@ -104,7 +104,7 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
 
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
-    pageNumbering: _pageNumbering, printScope: _printScope,
+    pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope,
     importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, description, language, ...settings } = book;
   return {
     settings, coverImage, details: { title, creator: author, description, language },

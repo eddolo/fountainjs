@@ -7264,6 +7264,15 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
     await expect(footers.nth(2).locator('p')).toHaveCSS('text-align', 'right');
   };
   await expectNumbers();
+  const headerButton = page.getByRole('button', { name: 'Running headers', exact: true });
+  await headerButton.click();
+  const headerDialog = page.getByRole('dialog', { name: 'Running headers' });
+  await headerDialog.getByRole('button', { name: 'Apply headers' }).click();
+  await expect(headerButton).toBeFocused();
+  const headers = frame.locator('[data-fountain-page] .fountain-page-preview__header');
+  const expectedHeaders = ['', 'Survey team', 'A field guide to the coast'];
+  await expect(headers).toHaveText(expectedHeaders);
+  await expectNumbers();
   await settings.click();
   const first = dialog.getByRole('checkbox', { name: 'Show number on the first sheet' });
   await first.check();
@@ -7287,6 +7296,7 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();
   await expectNumbers();
 
+  await expect(headers).toHaveText(expectedHeaders);
   const exportFile = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
   const review = page.getByRole('group', { name: 'Review these export changes' });
@@ -7295,6 +7305,10 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
   const word = info.outputPath('numbered-field-guide.docx');
   await (await exportFile).saveAs(word);
   const { document } = importDOCX(await readFile(word), bookStudioSchema);
+  const stories = document.content.filter(node => node.type.name === 'page_header');
+  expect(stories.find(node => node.attrs.variant === 'first')?.textContent).toBe('');
+  expect(stories.find(node => node.attrs.variant === 'even')?.textContent).toBe('Survey team');
+  expect(stories.find(node => node.attrs.variant === 'default')?.textContent).toBe('A field guide to the coast');
   const variants = document.content.filter(node => node.type.name === 'page_footer');
   expect(variants.find(node => node.attrs.variant === 'first')?.textContent).toBe('');
   for (const [variant, alignment] of [['default', 'right'], ['even', 'left']]) {
@@ -7320,6 +7334,7 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
         for (const index of [1, 2, 3]) {
           const sheet = await pdf.getPage(index);
           const words = (await sheet.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+          if (index > 1) expect(words).toContain(expectedHeaders[index - 1]);
           const number = new RegExp(`Page\\s+${index}\\s+of\\s+3`);
           if (index === 1) expect(words).not.toMatch(number);
           else expect(words).toMatch(number);
@@ -7335,6 +7350,16 @@ test('authors page numbers on the outside edge and exports dynamic Word fields',
   await enabled.uncheck();
   await apply.click();
   await expect(footers).toHaveText(['', '', '']);
+  await expect(headers).toHaveText(expectedHeaders);
+  await headerButton.click();
+  await headerDialog.getByLabel('Even pages').selectOption('none');
+  await headerDialog.getByLabel('Odd pages').selectOption('author');
+  await headerDialog.getByLabel('Show header on the first sheet').check();
+  await headerDialog.getByRole('button', { name: 'Apply headers' }).click();
+  await expect(headers).toHaveText(['Survey team', '', 'Survey team']);
+  await headerButton.click();
+  await headerDialog.getByRole('button', { name: 'Remove headers' }).click();
+  await expect(headers).toHaveText(['', '', '']);
 });
 
 test('prints imported Word running headers, footers and page fields', async ({ page, context, browserName }, info) => {

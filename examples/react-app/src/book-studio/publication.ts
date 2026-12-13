@@ -10,7 +10,7 @@ import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
-import { isRunningTemplate, publicationTemplates } from './page-numbering';
+import { isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
 import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
@@ -82,7 +82,8 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
 }
 
 function pagedParts(book: Book, outline = parts(book), authored = bookContents(book), positions?: Map<NodeJSON, number>) {
-  const templates = publicationTemplates(outline.flatMap(part => part.content.filter(isRunningTemplate)), book.pageNumbering);
+  const imported = outline.flatMap(part => part.content.filter(isRunningTemplate));
+  const templates = publicationTemplates(withRunningHeaders(imported, book), book.pageNumbering);
   const footnotes = outline.flatMap(part => part.content.filter(isFootnoteDefinition));
   const [title, ...chapters] = outline.map(part => ({
     ...part, content: part.content.filter(node => !isRunningTemplate(node) && !isFootnoteDefinition(node)),
