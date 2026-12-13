@@ -325,12 +325,16 @@ async function copyPassage(owner: Document, book: Book, notice: (message: string
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
   const target = block && manuscriptSelection(book, block, range);
   const section = book.sections.find(item => item.id === block?.dataset.editSection);
-  if (!section || !target || target.path.length !== 2 || target.endPath.length !== 2) {
+  if (!section || !target) {
     notice('Copy stopped. Select consecutive body text within one section, or copy from Write.');
     return;
   }
-  const [first, startRun] = target.path, [last, endRun] = target.endPath;
-  const content = section.body.content!.slice(first, last + 1).map((paragraph, index) => {
+  // The verified endpoints share a paragraph container, including inside
+  // a quote, list item or cell. Leave its siblings and wrapper out of the copy.
+  let container = section.body;
+  for (const index of target.path.slice(0, -2)) container = container.content![index];
+  const [first, startRun] = target.path.slice(-2), [last, endRun] = target.endPath.slice(-2);
+  const content = container.content!.slice(first, last + 1).map((paragraph, index) => {
     const left = index === 0, right = first + index === last;
     const runs = paragraph.content!.slice(left ? startRun : 0, right ? endRun + 1 : undefined);
     return { ...paragraph, content: runs.map((run, i) => ({

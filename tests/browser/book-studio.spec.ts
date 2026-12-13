@@ -3770,6 +3770,9 @@ test('returns from selected quote, list and table text without editing a neighbo
   const sheet = frame.locator('[data-fountain-page="3"]');
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const edit = page.getByRole('button', { name: 'Edit paragraph' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
   for (const [selector, label] of [['blockquote p', 'Quote'], ['li p', 'List'], ['td p', 'Table']]) {
     await page.getByRole('button', { name: 'Page layout', exact: true }).click();
     await expect(edit).toBeEnabled();
@@ -3779,6 +3782,11 @@ test('returns from selected quote, list and table text without editing a neighbo
       await expect(page.getByText(/This selection has no editable paragraph/)).toBeVisible();
     }
     await sheet.locator(selector).last().dblclick({ position: { x: 25, y: 10 } });
+    const selected = await sheet.evaluate(root => root.ownerDocument.getSelection()!.toString());
+    expect(selected.trim()).toBe('Water');
+    await page.evaluate(() => { delete document.body.dataset.copied; });
+    await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', selected);
     await edit.click();
     await expect(writer).toBeFocused();
     await page.keyboard.insertText(label + ' ');
@@ -3837,7 +3845,9 @@ test('edits visible text across two sheets of the same paragraph without copying
   const source = Array.from({ length: 450 }, (_, i) => 'Reading' + i).join(' ');
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   await writer.click();
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.keyboard.insertText(source);
+  await expect(writer.locator('strong')).toHaveText(source);
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
   const clips = frame.locator('[data-fountain-page] .fountain-page-preview__clip > p[data-edit-block]');
@@ -3846,12 +3856,12 @@ test('edits visible text across two sheets of the same paragraph without copying
   await expect(edit).toBeEnabled();
   // The opening word of the second clone is hidden above its sheet.
   await clips.evaluateAll(([a, b]) => a.ownerDocument.getSelection()!.setBaseAndExtent(
-    a.querySelector('span')!.firstChild!, 0, b.querySelector('span')!.firstChild!, 7));
+    a.querySelector('strong')!.firstChild!, 0, b.querySelector('strong')!.firstChild!, 7));
   await edit.click();
   await expect(page.getByText(/Select text within one paragraph/)).toBeVisible();
   const [from, to] = await clips.evaluateAll(([a, b]) => {
     const visibleWords = (block: Element) => {
-      const text = block.querySelector('span')!.firstChild!;
+      const text = block.querySelector('strong')!.firstChild!;
       const bounds = block.parentElement!.getBoundingClientRect();
       const probe = block.ownerDocument.createRange();
       const words = [...text.textContent!.matchAll(/Reading\d+/g)].filter(match => {
@@ -3870,6 +3880,13 @@ test('edits visible text across two sheets of the same paragraph without copying
   });
   expect(source.slice(from, to).split(' ')).toHaveLength(4);
   if (info.project.name === 'chromium' || info.project.name === 'firefox') {
+    if (info.project.name === 'chromium') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+      await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+      await expect(page.getByText(/Selected text copied/)).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source.slice(from, to));
+    }
     await clips.first().evaluate(node => node.ownerDocument.defaultView!.focus());
     await page.keyboard.press('ControlOrMeta+c');
     const external = await page.evaluateHandle(() => document.body.appendChild(document.createElement('textarea')));
@@ -3878,13 +3895,19 @@ test('edits visible text across two sheets of the same paragraph without copying
     const pasted = await external.evaluate(node => { node.remove(); return node.value; });
     expect(pasted.length).toBe(to - from);
     expect(pasted).toBe(source.slice(from, to));
-    if (info.project.name === 'chromium') {
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      await page.evaluate(() => navigator.clipboard.writeText('before copy'));
-      await page.getByRole('button', { name: 'Copy text', exact: true }).click();
-      await expect(page.getByText(/Selected text copied/)).toBeVisible();
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source.slice(from, to));
-    }
+    const rich = await page.evaluateHandle(() => {
+      const node = document.createElement('div');
+      node.contentEditable = 'true';
+      return document.body.appendChild(node);
+    });
+    await rich.evaluate(node => node.focus());
+    await page.keyboard.press('ControlOrMeta+v');
+    const copied = await rich.evaluate(node => {
+      const result = { text: node.textContent, bold: node.querySelector('strong,b')?.textContent };
+      node.remove();
+      return result;
+    });
+    expect(copied).toEqual({ text: source.slice(from, to), bold: source.slice(from, to) });
   }
   await edit.click();
   await expect(writer).toBeFocused();
@@ -3898,6 +3921,26 @@ test('edits visible text across two sheets of the same paragraph without copying
   await expect(writer.locator('p').first()).toHaveText(source.slice(0, from) + 'Corrected' + source.slice(to));
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(writer.locator('p').first()).toHaveText(source);
+  if (info.project.name === 'chromium' || info.project.name === 'firefox') {
+    await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+    await writer.click();
+    await page.keyboard.insertText('Before  after');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ControlOrMeta+v');
+    const checkPaste = async () => {
+      await expect(writer.locator('p')).toHaveText(['Before ' + source.slice(from, to) + ' after']);
+      await expect(writer.locator('strong')).toHaveText(source.slice(from, to));
+    };
+    await checkPaste();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(writer.locator('p')).toHaveText(['Before  after']);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(page.locator('.save-state')).toHaveText('Saved locally');
+    await page.reload();
+    await checkPaste();
+    await writer.screenshot({ path: info.outputPath('pasted-passage.png') });
+  }
 });
 
 test('edits consecutive paragraphs across automatic page turns but keeps manual breaks intact', async ({ page }, info) => {
