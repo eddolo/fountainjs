@@ -13,10 +13,12 @@ if (supplied && !baseline) throw Error('Use --supplied with --verified and --bas
 const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
+const trusted = process.argv.includes('--trusted-v1');
+if (trusted && (cache || verified)) throw Error('Use --trusted-v1 separately from checkpoint or decoder comparisons.');
 const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare checkpoint replay.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -32,17 +34,18 @@ const author = core.createEditor({ schema: kit.schema, plugins: kit.plugins, con
 if (core.getCollaborationState(author).status !== 'connected') throw Error('Room seed failed');
 const formats = { v1: Y.encodeStateAsUpdate, v2: Y.encodeStateAsUpdateV2 };
 const snapshots = { v1: formats.v1(source), v2: formats.v2(source) };
+if (trusted) snapshots.trusted = snapshots.v1;
 if (cache) snapshots.cached = snapshots.v1;
 const schemaVersion = 'opening-1';
 const checkpoint = verified && await (await load('yjs-room.js')).captureRetainedCheckpoint(source, author.state.schema, schemaVersion);
 if (verified) snapshots.bound = snapshots.supplied = checkpoint.update;
 if (baseline) snapshots.baseline = checkpoint.update;
 const series = baseline ? ['baseline', supplied ? 'supplied' : 'bound']
-  : cache ? ['v1', 'cached'] : verified ? ['supplied', 'bound'] : ['v1', 'v2'];
+  : trusted ? ['v1', 'trusted'] : cache ? ['v1', 'cached'] : verified ? ['supplied', 'bound'] : ['v1', 'v2'];
 const order = n => n % 2 ? [...series].reverse() : series;
 const pairs = 12;
 const encoding = { v1: [], v2: [] };
-if (!verified && !cache) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
+if (!verified && !cache && !trusted) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
   const start = performance.now();
   const bytes = formats[format](source);
   encoding[format].push(performance.now() - start);
@@ -132,10 +135,13 @@ try {
         }
         if (connected !== 1) throw Error('Expected one provider connection');
       } else {
-        doc = new Y.Doc();
-        if (format === 'cached') Y.applyUpdateV2(doc, input, null, window.probe.CheckpointDecoder);
-        else if (window.probe.Original) Y.applyUpdateV2(doc, input, null, window.probe.Original);
-        else (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
+        if (format === 'trusted') doc = extension.openTrustedYjsSnapshotV1(input);
+        else {
+          doc = new Y.Doc();
+          if (format === 'cached') Y.applyUpdateV2(doc, input, null, window.probe.CheckpointDecoder);
+          else if (window.probe.Original) Y.applyUpdateV2(doc, input, null, window.probe.Original);
+          else (format === 'v1' ? Y.applyUpdate : Y.applyUpdateV2)(doc, input);
+        }
         applied = performance.now();
         editor = open(doc, 'reader');
       }
@@ -190,7 +196,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: trusted || cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -199,8 +205,8 @@ try {
   };
   const summary = {};
   for (const format of order(0)) {
-    summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache ? undefined : median(encoding[format]) };
+    summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), baselineBundle: previous && hash(previous), summary, encoding: verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }

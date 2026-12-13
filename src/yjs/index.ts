@@ -1,3 +1,5 @@
+import { Doc } from 'yjs';
+import { applyOwnedV1 } from './checkpoint-decoder';
 import { createCollaborationExtension } from '../extensions/collaboration';
 import type { FountainExtension } from '../extensions/extension';
 import { RetainedYjsCollaborationAdapter, type RetainedYjsCollaborationExtensionOptions } from './retained-adapter';
@@ -33,4 +35,25 @@ export function createYjsCollaborationExtension(options: YjsCollaborationExtensi
     autoConnect: options.autoConnect,
     adapter: () => new YjsCollaborationAdapter(options),
   });
+}
+
+/**
+ * Open a nonempty, trusted Y.encodeStateAsUpdate snapshot in a fresh document.
+ * Copies the bytes so embedded binary values cannot alias the caller's buffer.
+ * Rejects unresolved dependencies. A self-contained delta can still look like
+ * a snapshot. The host must verify origin, revision and completeness first.
+ * For admission-controlled rooms use openYjsRoom instead. Destroy after use.
+ */
+export function openTrustedYjsSnapshotV1(snapshot: Uint8Array): Doc {
+  if (!(snapshot instanceof Uint8Array) || !snapshot.length) throw new TypeError('Expected a nonempty Yjs V1 snapshot.');
+  const document = new Doc();
+  try {
+    applyOwnedV1(document, Uint8Array.from(snapshot));
+    const { clients, pendingStructs, pendingDs } = document.store;
+    if (!clients.size || pendingStructs || pendingDs) throw new Error('Expected a nonempty Yjs snapshot with resolved dependencies.');
+    return document;
+  } catch (error) {
+    document.destroy();
+    throw error;
+  }
 }

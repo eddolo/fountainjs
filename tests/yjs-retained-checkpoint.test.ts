@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { openTrustedYjsSnapshotV1 } from '../src/yjs';
 import { comparisonBytes } from '../src/yjs/checkpoint-encoder';
 import { CheckpointDecoder } from '../src/yjs/checkpoint-decoder';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
@@ -422,6 +423,41 @@ it('preserves stored relative-position JSON containing standard Y.ID records', a
     try { control.read(); expect(control.resolveTextAnchor(restored.document.getMap('anchors').get('cursor'))).toEqual({ path: [0, 0], offset: 2 }); }
     finally { control.destroy(); restored.document.destroy(); }
   } finally { reader.destroy(); pair.destroy(); }
+});
+
+it.each([8, 70_000])('opens %i-byte trusted V1 payloads without aliasing nested binary data', size => {
+  const writer = new Y.Doc();
+  try {
+    writer.getMap('assets').set('cover', { data: new Uint8Array(size).fill(42) });
+    const input = Buffer.from(Y.encodeStateAsUpdate(writer));
+    const reader = openTrustedYjsSnapshotV1(input.subarray());
+    try {
+      expect(Buffer.from(Y.encodeStateAsUpdate(reader)).equals(input)).toBe(true);
+      const cover = reader.getMap<{ data: Uint8Array }>('assets').get('cover')!;
+      input.fill(0);
+      expect(cover.data.every(byte => byte === 42)).toBe(true);
+      writer.getText('title').insert(0, 'A new edition');
+      Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer, Y.encodeStateVector(reader)));
+      expect(reader.getText('title').toString()).toBe('A new edition');
+    } finally { reader.destroy(); }
+  } finally { writer.destroy(); }
+});
+
+it('refuses empty snapshots and unresolved V1 inserts and deletes', () => {
+  const writer = new Y.Doc();
+  try {
+    expect(() => openTrustedYjsSnapshotV1(new Uint8Array())).toThrow();
+    expect(() => openTrustedYjsSnapshotV1(Y.encodeStateAsUpdate(writer))).toThrow();
+    const text = writer.getText('body');
+    text.insert(0, 'A');
+    const first = Y.encodeStateVector(writer);
+    text.insert(1, 'B');
+    expect(() => openTrustedYjsSnapshotV1(Y.encodeStateAsUpdate(writer, first))).toThrow(/dependencies/);
+    const second = Y.encodeStateVector(writer);
+    text.delete(0, 1);
+    expect(() => openTrustedYjsSnapshotV1(Y.encodeStateAsUpdate(writer, second))).toThrow(/dependencies/);
+    expect(() => openTrustedYjsSnapshotV1(Y.encodeStateAsUpdate(writer).slice(0, -1))).toThrow();
+  } finally { writer.destroy(); }
 });
 
 it('replays colliding short strings, Unicode and multibyte lengths exactly as stock V1', () => {

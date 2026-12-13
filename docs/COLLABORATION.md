@@ -79,6 +79,27 @@ them and apply ordinary transport limits.
 
 ### Opening a large room from a cached snapshot
 
+For applications that already cache a complete, nonempty V1 snapshot,
+the development build includes a faster path to a fresh Y.Doc.
+
+```ts
+import { openTrustedYjsSnapshotV1, createYjsCollaborationExtension } from 'fountainjs-editor/yjs'
+
+// bytes came from Y.encodeStateAsUpdate(authoritativeDoc), without a state vector.
+const document = openTrustedYjsSnapshotV1(bytes)
+const collaboration = createYjsCollaborationExtension({ document, user })
+// Destroy the document when the editor and provider have finished using it.
+```
+
+The helper copies the input, so applications can reuse the buffer after
+the call. It rejects empty state and unresolved dependencies. A standalone
+delta may still decode successfully. Verify the room, revision, authorization,
+size and completeness at the source before calling it. Keep untrusted uploads,
+V2 bytes and live deltas out of this path. For admission-controlled rooms,
+use `openYjsRoom` with the verified checkpoint and authority instead.
+
+[Measured V1 opening times and scope](PERFORMANCE.md#opening-a-trusted-v1-snapshot)
+
 If your application controls both ends of a trusted snapshot channel, you
 can cache a Yjs V2 update on the server and keep live updates on V1.
 Label the encoding explicitly. Refresh the snapshot when the room changes

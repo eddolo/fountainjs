@@ -1,6 +1,6 @@
 import { applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
 
-// Only for the isolated input copy owned by checkpoint replay. The decoder
+// Only for isolated input owned by the replay operation. The decoder
 // and its bounded table die with this update. Never share offsets across
 // buffers or use this on a provider's mutable input.
 export class CheckpointDecoder extends UpdateDecoderV1 {

@@ -135,6 +135,24 @@ alone. This diagnostic depends on Yjs decoder internals and covers one plain
 document shape. This run preceded adoption for isolated checkpoint replay. The matched
 comparison below stops earlier, at mount.
 
+### Opening a trusted V1 snapshot
+
+Run `pnpm build` and `node scripts/compare-yjs-opening.mjs --mount --trusted-v1`.
+The [Chromium samples](yjs-trusted-snapshot.json) compare the public helper
+with a fresh Y.Doc and stock Y.applyUpdate on the same 3,683,348 bytes.
+
+| 5,000 paragraphs | Create document and apply | Through editor setup | Through forced layout |
+| --- | ---: | ---: | ---: |
+| Stock V1 | 126.90 ms | 176.55 ms | 222.35 ms |
+| openTrustedYjsSnapshotV1 | 99.00 ms | 147.45 ms | 192.65 ms |
+
+The helper includes a full input copy. It reached layout sooner in all ten
+alternating measured pairs after two warmups. Each fresh page checked byte
+identity on re-encoding, model and DOM text and a final-paragraph edit.
+The first pair checked concurrent edits and author undo. Transport and
+admission are excluded. The existing matched Tiptap comparison uses stock
+V1 and ends at mount, so these numbers cannot be substituted into that table.
+
 ### V1 placement and reference records
 
 The checkpoint decoder reuses its per-update string table for two-field
