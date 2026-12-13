@@ -196,7 +196,17 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     // EPUB titles collapse whitespace. Keep the styled heading as the only
     // visible title when inline runs introduce extra spaces between words.
     if (heading?.type.name === 'heading' && (titlePage ||
-        heading.textContent.replace(/\s+/gu, ' ').trim() === label.replace(/\s+/gu, ' ').trim())) item.titleFromHeading = true;
+        heading.textContent.replace(/\s+/gu, ' ').trim() === label.replace(/\s+/gu, ' ').trim())) {
+      item.titleFromHeading = true;
+      // Studio's title-page filename label is generic and XHTML titles
+      // collapse spaces. Match the outline to the editable heading on open,
+      // just as we do on the first keystroke, without relabeling navigation.
+      const visible = heading.textContent.trim();
+      if (front && visible && visible.length <= 512) {
+        item.title = visible;
+        if (book.contents) item.importedTitle = visible;
+      }
+    }
     return item;
   };
   book.sections = chapters.flatMap((node, index) => index >= start || index === 0 && front?.retained

@@ -938,6 +938,9 @@ test('exports one Kindle cover without editing the illustrated title page', asyn
   await page.goto('book-studio.html');
   const source = illustratedReport();
   await chooseEPUB(page, 'illustrated.epub', source);
+  const outline = page.locator('.section-link bdi');
+  await expect(outline.first()).toHaveText('Creek discharge');
+  const originalTitles = await outline.allTextContents();
   const image = page.getByRole('img', { name: 'Illustrated cover' });
   await expect(image).toBeVisible();
   const pending = page.waitForEvent('download');
@@ -974,6 +977,7 @@ test('exports one Kindle cover without editing the illustrated title page', asyn
   await page.getByLabel('Open book project file').setInputFiles(path);
   await expect(page.getByRole('img', { name: 'Manuscript cover' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export Kindle EPUB with one cover' })).toHaveCount(0);
+  expect(await outline.allTextContents()).toEqual(originalTitles);
 });
 
 test('keeps a styled illustrated title page ahead of the contents through EPUB export and reopen', async ({ page }, info) => {
