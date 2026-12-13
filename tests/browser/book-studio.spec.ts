@@ -4562,6 +4562,73 @@ test('attaches missing illustrations after writing and undoes the batch across c
   await expect(editor.getByText('Draft.', { exact: true })).toBeVisible();
 });
 
+test('repairs a damaged WebP companion without replacing the original draft on a failed decode', async ({ page }) => {
+  const webp = await readFile('tests/fixtures/whiteboard-readiness.webp');
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await expect(picker).toHaveAttribute('accept', /\.gif,\.webp/);
+  await picker.setInputFiles([
+    { name: 'Repair.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n\n![Marsh](map.webp)') },
+    { name: 'map.webp', mimeType: 'image/webp', buffer: webp.subarray(0, 12) },
+  ]);
+  const picture = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).getByRole('img', { name: 'Marsh' });
+  await expect(picture).toBeVisible();
+  await expect(picture).not.toHaveAttribute('src', /.+/);
+  await page.getByRole('button', { name: 'Check links and images' }).click();
+  const repair = page.getByLabel('Local illustration files');
+  await expect(repair).toHaveAttribute('accept', /\.gif,\.webp/);
+  await repair.setInputFiles({ name: 'map.webp', mimeType: 'image/webp', buffer: webp });
+  await expect(page.locator('.attachment-match')).toContainText('map.webp (1 use)');
+  await expect(picture).not.toHaveAttribute('src', /.+/);
+  await page.getByRole('button', { name: 'Attach matching images' }).click();
+  await expect(picture).toHaveAttribute('src', 'data:image/webp;base64,' + webp.toString('base64'));
+  await page.getByRole('button', { name: 'Undo attached images' }).click();
+  await expect(picture).not.toHaveAttribute('src', /.+/);
+});
+
+test('keeps GIF and WebP illustrations through Markdown ZIP, EPUB export and reopening', async ({ page }) => {
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+  const webp = await readFile('tests/fixtures/whiteboard-readiness.webp');
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles([
+    { name: 'Atlas.md', mimeType: 'text/markdown', buffer: Buffer.from('# Estuary\n\n![Tide](tide.GIF)\n\nSee ![Marsh](art/map.webp) here.') },
+    { name: 'tide.GIF', mimeType: 'image/gif', buffer: gif },
+    { name: 'map.webp', mimeType: 'image/webp', buffer: webp },
+  ]);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const check = async () => {
+    for (const [name, type, data] of [['Tide', 'gif', gif], ['Marsh', 'webp', webp]] as const) {
+      const img = editor.getByRole('img', { name });
+      await expect(img).toHaveAttribute('src', 'data:image/' + type + ';base64,' + data.toString('base64'));
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+    }
+  };
+  await check();
+  const download = async (name: string) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    return readFile(await (await pending).path());
+  };
+  const zip = await download('Export Markdown');
+  await picker.setInputFiles({ name: 'Marshes.zip', mimeType: 'application/zip', buffer: zip });
+  await expect(editor).toBeVisible();
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Marshes', exact: true })).toBeVisible();
+  await check();
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('Research team');
+  const epub = await download('Export EPUB \u2193');
+  const files = unzipSync(epub);
+  for (const [ext, bytes] of [['gif', gif], ['webp', webp]] as const) {
+    const key = Object.keys(files).find(path => path.endsWith('.' + ext));
+    expect(key).toBeTruthy();
+    expect(Buffer.from(files[key!])).toEqual(bytes);
+  }
+  await chooseEPUB(page, 'Published.epub', epub);
+  await expect(tabs.getByRole('button', { name: 'Marshes', exact: true })).toHaveCount(2);
+  await check();
+});
+
 test('drops the exported Markdown ZIP into a new tab without replacing the edited draft', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const png = unzipSync(makeEPUB())[imagePath];

@@ -6,7 +6,8 @@ import { maxCoverBytes, type Book } from './project';
 export type ManuscriptInput = { file: File; illustrations?: File[] };
 export const markdownImageBudget = 16 * 1024 * 1024;
 const markdown = /\.(?:md|markdown)$/i;
-const image = /\.(?:png|jpe?g)$/i;
+export const illustrationFiles = '.png,.jpg,.jpeg,.gif,.webp';
+const image = /\.(?:png|jpe?g|gif|webp)$/i;
 
 // Group before queuing. A second file selection must never supply images to
 // a manuscript waiting for the Library or an earlier import to finish.
@@ -93,8 +94,8 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
     catch { notes.add('Could not read “' + name + '”. Replace the image in Write.'); continue; }
     signal.throwIfAborted();
     const type = rasterType(bytes);
-    if (type !== 'image/png' && type !== 'image/jpeg') {
-      notes.add('“' + name + '” is not a recognized PNG or JPEG. Replace the image in Write.');
+    if (!type) {
+      notes.add('“' + name + '” is not a recognized PNG, JPEG, GIF or WebP image. Replace the image in Write.');
       continue;
     }
     const src = rasterDataURL(bytes, type);

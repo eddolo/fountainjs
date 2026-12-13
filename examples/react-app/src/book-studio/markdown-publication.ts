@@ -71,23 +71,20 @@ export function exportMarkdownBook(book: Book) {
       if (/^data:/i.test(src)) {
         let name = images.get(src);
         if (!name) {
-          const match = /^data:image\/(png|jpeg|gif|webp);base64,(.+)$/i.exec(src);
+          const match = /^data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=\s]+)$/i.exec(src);
           const bytes = match && decodeBase64(match[2]);
           const mime = bytes && rasterType(bytes);
-          if (!bytes || !mime || mime !== 'image/' + match![1].toLowerCase())
+          if (!bytes || !mime || mime !== 'image/' + match![1].toLowerCase().replace(/^jpg$/, 'jpeg'))
             throw Error('Replace the unreadable or unsupported embedded image before exporting Markdown.');
           const ext = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
           do { name = 'figure-' + ++sequence + '.' + ext; } while (reserved.has(name));
           images.set(src, name);
           files[name] = bytes;
         }
-        if (!/\.(png|jpg)$/.test(name)) warn('Studio can only reconnect PNG and JPEG files on Markdown import.', index);
-        else {
-          // Each reference becomes an embedded copy in a reopened project.
-          illustrationBytes += files[name].length;
-          if (files[name].length > maxCoverBytes || illustrationBytes > markdownImageBudget)
-            warn('The ZIP includes the images, but reopening in Studio can skip illustrations above 4 MiB each or 16 MiB total including repeats.', index);
-        }
+        // Each reference becomes an embedded copy in a reopened project.
+        illustrationBytes += files[name].length;
+        if (files[name].length > maxCoverBytes || illustrationBytes > markdownImageBudget)
+          warn('The ZIP includes the images, but reopening in Studio can skip illustrations above 4 MiB each or 16 MiB total including repeats.', index);
         attrs = { ...attrs, src: name };
       } else if (!/^https?:/i.test(src)) warn('Local image references need their original files alongside the Markdown.', index);
     }

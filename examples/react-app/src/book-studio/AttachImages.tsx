@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Book } from './project';
-import { planLocalImages } from './markdown-images';
+import { illustrationFiles, planLocalImages } from './markdown-images';
 
 type Plan = Awaited<ReturnType<typeof planLocalImages>>;
 
@@ -32,8 +32,8 @@ export function AttachImages({ book, count, apply }: {
     }
   };
   return <div>
-    <p>{count === 1 ? '1 image uses a local path.' : count + ' images use local paths.'} Select the matching PNG or JPEG files to include them in the book.</p>
-    <input type="file" hidden multiple accept=".png,.jpeg,.jpg" ref={picker} aria-label="Local illustration files"
+    <p>{count === 1 ? '1 image uses a local path.' : count + ' images use local paths.'} Select the matching PNG, JPEG, GIF or WebP files to include them in the book.</p>
+    <input type="file" hidden multiple accept={illustrationFiles} ref={picker} aria-label="Local illustration files"
       onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';

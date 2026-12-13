@@ -49,7 +49,7 @@ import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
 import { AttachImages } from './AttachImages';
-import { manuscriptInputs, type ManuscriptInput } from './markdown-images';
+import { illustrationFiles, manuscriptInputs, type ManuscriptInput } from './markdown-images';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
@@ -454,7 +454,7 @@ export function Studio() {
         <button type="button" onClick={() => backup.choose('history')}>Restore with version history ({backup.count})</button>
       </div>}
     </dialog>}
-    <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf,.png,.jpg,.jpeg'}
+    <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf,' + illustrationFiles}
       ref={importPicker} aria-label="Open book project file" onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
@@ -1378,7 +1378,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 dropFiles(Array.from(event.dataTransfer.files));
               }}>
               <strong>Drop or open manuscripts or PDFs</strong>
-              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown with PNG or JPEG images, TXT or PDF</small>
+              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown with PNG, JPEG, GIF or WebP images, TXT or PDF</small>
             </button>
             {!!book.importReports?.length && <details className="import-notes"><summary>Import notes</summary>
               <ul>{book.importReports.map(({ filename, notes }, index) => <li key={filename + ':' + index}>
