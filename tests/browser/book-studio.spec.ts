@@ -1562,6 +1562,29 @@ test('opens book search from a writing selection and resumes at the matched chap
   await expect(body).toContainText('Measure again.');
 });
 
+test('restores formatted mixed-direction text after a Word download', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'labels.epub', makeEPUB({
+    extraMarkup: '<p>First <bdi dir="rtl">שלום <strong>Badge</strong> עולם</bdi> last.</p>',
+  }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const badge = writer.locator('bdi[dir="rtl"] strong');
+  await expect(badge).toHaveText('Badge');
+  await page.getByLabel('Author', { exact: true }).fill('Mina Chen');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await expect(review).toContainText('Word may position punctuation differently');
+  const download = page.waitForEvent('download');
+  await review.getByRole('button', { name: 'Download with these changes' }).click();
+  const word = info.outputPath('mixed.docx');
+  await (await download).saveAs(word);
+  await page.getByLabel('Open book project file').setInputFiles(word);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('mixed');
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Creek discharge observations', exact: true }).click();
+  await expect(badge).toHaveText('Badge');
+  await writer.screenshot({ path: info.outputPath('mixed-word.png') });
+});
+
 test('edits one repeated label inside an RTL phrase and reopens the original EPUB layout', async ({ page, context }, info) => {
   const passage = '<p id="labels">First <strong>Badge</strong> <bdi dir="rtl">שלום <strong>Badge</strong> עולם</bdi> last <strong>Badge</strong>.</p>';
   const source = makeEPUB({ extraMarkup: passage });

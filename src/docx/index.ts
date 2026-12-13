@@ -634,7 +634,7 @@ function hiddenComplexFieldContent(story: XMLElement, projectPageFields = false)
 }
 
 function inlineContent(container: XMLElement, schema: Schema, media: ImportMediaContext, issues: DOCXIssue[], path: readonly number[]): FountainNode[] {
-  const output: FountainNode[] = [];
+  let output: FountainNode[] = [];
   const sourcePart = media.sourcePart ?? 'word/document.xml';
   const comments = !media.sourcePart ? media.comments : undefined;
   const commentPoints: WordCommentPoint[] = [];
@@ -694,6 +694,24 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
       return;
     }
     if (name === 'sdt') {
+      const control = structuralControl(element);
+      const dir = control && (['rtl', 'ltr', 'auto'] as const).find(value => control.tag === `${INLINE_DIRECTION_TAG}${value}:v1`);
+      // Comment offsets are paragraph-relative. Keep their runs at paragraph level.
+      if (control && dir && schema.nodes.inline_direction?.isInline &&
+          !(comments && ['commentRangeStart', 'commentRangeEnd', 'commentReference'].some(tag => descendants(control.content, tag).length))) {
+        const outer = output;
+        output = [];
+        elements(control.content).forEach(item => visit(item, hyperlink, revision));
+        const children = output;
+        output = outer;
+        try {
+          output.push(schema.node('inline_direction', { dir }, children));
+        } catch {
+          children.forEach(child => output.push(child));
+          issues.push({ code: 'content-control-unwrapped', severity: 'warning', message: 'The schema could not restore inline direction. The visible contents remain.', path, sourcePart });
+        }
+        return;
+      }
       for (const content of contentControlContents(element, issues, path)) {
         elements(content.element).forEach(item => visit(item, hyperlink, revision));
       }
@@ -1105,6 +1123,7 @@ function groupLists(items: readonly ParsedParagraph[], schema: Schema, issues: D
   return output;
 }
 
+const INLINE_DIRECTION_TAG = 'urn:fountainjs:docx:inline-direction:';
 const DEFINITION_TAG = 'urn:fountainjs:docx:definition:';
 const TABLE_HEADER_TAG = 'urn:fountainjs:docx:table-header:';
 const TABLE_HEADER_NS = TABLE_HEADER_TAG + 'v2';
@@ -2672,10 +2691,22 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
   const language = context.languages?.[path[0]];
-  const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision): string => {
-    const runPath = [...path, index];
+  const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision, parent = path): string => {
+    const runPath = [...parent, index];
+    if (inline.type.name === 'inline_direction') {
+      // Readers that skip w:dir would lose the whole phrase. Keep ordinary runs visible.
+      const content = inline.content.map((child, i) => {
+        const inherited = inline.marks.filter(mark => !child.marks.some(other => other.type === mark.type));
+        return render(inherited.length ? child.withMarks([...inherited, ...child.marks]) : child, i, deleted, formatting, runPath);
+      }).join('');
+      context.issues.push({ code: 'inline-fallback', severity: 'warning', path: runPath,
+        message: 'Word may position punctuation differently inside mixed-direction text. FountainJS restores inline direction if the tagged control survives.' });
+      const dir = inline.attrs.dir;
+      if (dir !== 'rtl' && dir !== 'ltr' && dir !== 'auto') return content;
+      return `<w:sdt><w:sdtPr><w:tag w:val="${INLINE_DIRECTION_TAG}${dir}:v1"/><w:id w:val="${context.nextControlId++}"/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+    }
     if (inline.type.name === 'html_anchor') {
-      const content = inline.content.map(child => render(child, index, deleted, formatting)).join('');
+      const content = inline.content.map((child, i) => render(child, i, deleted, formatting, runPath)).join('');
       const identifier = String(inline.attrs.id || inline.attrs.name || '');
       const name = !deleted && context.sourcePart === 'word/document.xml' && context.bookmarks.get(identifier);
       if (!name || context.writtenBookmarks.has(name)) {

@@ -5,12 +5,38 @@ import { describe, expect, it } from 'vitest';
 
 import { Schema } from '../src/core';
 import { exportDOCX, importDOCX } from '../src/docx';
+import { ServerHTMLImporter } from '../src/html/server';
 import { StarterKit } from '../src/extensions';
 import { composeExtensions, createEditor, createMathExtension } from '../src';
 
 const schema = new Schema(StarterKit.schema);
 const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const ONE_PIXEL_DATA_URL = `data:image/png;base64,${ONE_PIXEL_PNG}`;
+
+it('keeps directional runs editable and restores isolation around the current Word contents', () => {
+  const original = ServerHTMLImporter.parse('<p>Before <bdi dir="rtl">ABC <strong>Badge</strong><br>'
+    + '<bdi dir="auto"><a href="https://example.org/">Visit</a></bdi></bdi> after.</p>', schema);
+  const exported = exportDOCX(original);
+  expect(exported.report.issues.filter(issue => issue.code === 'inline-fallback').map(issue => issue.path))
+    .toEqual([[0, 1, 3], [0, 1]]);
+  const parts = unzipSync(exported.bytes);
+  const xml = strFromU8(parts['word/document.xml']!);
+  expect(xml).toContain('<w:hyperlink ');
+  expect(xml).toContain('<w:br/>');
+  expect(xml).not.toContain('<w:dir ');
+  const reopen = (source: string) => importDOCX(zipSync({ ...parts, 'word/document.xml': strToU8(source) }), schema);
+  const edited = reopen(xml.replace('Badge', 'Updated'));
+  const phrase = edited.document.child(0).child(1);
+  expect(phrase.attrs.dir).toBe('rtl');
+  expect(phrase.child(1).text).toBe('Updated');
+  expect(phrase.child(1).marks.map(mark => mark.type.name)).toContain('strong');
+  expect(phrase.child(2).type.name).toBe('hard_break');
+  expect(phrase.child(3).attrs.dir).toBe('auto');
+  expect(phrase.child(3).child(0).marks.find(mark => mark.type.name === 'link')?.attrs.href).toBe('https://example.org/');
+  const unknown = reopen(xml.replaceAll('inline-direction:', 'unknown:'));
+  expect(unknown.document.textContent).toBe(original.textContent);
+  expect(unknown.report.issues.some(issue => issue.code === 'content-control-unwrapped')).toBe(true);
+});
 
 it('round-trips native optional and nonbreaking hyphens as marked Unicode text', () => {
   const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:foreign="urn:foreign"><w:body>'

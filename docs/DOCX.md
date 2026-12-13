@@ -512,6 +512,12 @@ The exporter writes the requested language to the Latin, East Asian and complex-
 
 This is a summary for applications that need a document or section language. It does not preserve individual run declarations in the editable tree. Recompute the mapping after restructuring the document.
 
+### Mixed-direction phrases
+
+An `inline_direction` phrase exports as formatted Word runs inside a tagged rich-text content control. Links, emphasis and line breaks remain editable. The `inline-fallback` warning flags that Word may place punctuation differently because the control records direction without enforcing HTML isolation.
+
+FountainJS reads the visible runs on import, including edits made after export. It restores `ltr`, `rtl` or `auto` from an intact FountainJS control when the schema supports it. If another application strips the control, the remaining runs carry no isolation boundary. Unrecognized controls and controls with internal Word comment markers are unwrapped with a warning.
+
 ## Paragraph layout
 
 Unreleased 2026-09-12: `ParagraphLayout` is Fountain-owned document state rather
