@@ -5,6 +5,7 @@ export function sparseExperiment(core, Y) {
     if (
       [...doc.share.keys()].some(
         (key) =>
+          !/^experiment:cross:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(key) &&
           ![
             'experiment:order',
             'experiment:text',
@@ -26,6 +27,13 @@ export function sparseExperiment(core, Y) {
     const empty = doc.getMap('experiment:empty');
     const blocks = doc.getMap('experiment:blocks');
     const containers = doc.getMap('experiment:containers');
+    // Independently created axes have no pre-existing cell at their crossing.
+    // Use a named Y.Text so simultaneous first edits merge instead of racing
+    // to assign two different nested Y.Text instances to the same map key.
+    const crossings = new Map(),
+      crossStreams = new Map();
+    const streamOf = (id) => texts.get(id) ?? crossStreams.get(id);
+    const chainOf = (id) => containers.get(id) ?? crossings.get(id);
     // Keep the fast, flat stream order. A nested block carries its chain
     // of wrappers. Adjacent blocks share only their common ancestor prefix.
     const containerTypes = new Set([
@@ -66,6 +74,12 @@ export function sparseExperiment(core, Y) {
         )
           throw Error('Unsupported container');
         const descriptor = { type: node.type.name, attrs: { ...node.attrs }, first: content.length };
+        if (node.type.name === 'table') descriptor.columns = [];
+        if (parents.at(-1)?.type === 'table_row') {
+          const table = parents.at(-2),
+            col = path.at(-1);
+          descriptor.axis = table.columns[col] ??= {};
+        }
         const chain = [...parents, descriptor];
         node.content.forEach((child, j) => {
           // A row entirely covered by rowspans has no text stream.
@@ -96,7 +110,7 @@ export function sparseExperiment(core, Y) {
         stack = [],
         gaps = [];
       content.forEach((node, i) => {
-        const chain = containers.get(ids[i]) ?? [];
+        const chain = chainOf(ids[i]) ?? [];
         let depth = 0;
         while (depth < chain.length && stack[depth]?.id === chain[depth].id) depth++;
         stack.length = depth;
@@ -125,17 +139,18 @@ export function sparseExperiment(core, Y) {
         // indentation. Moving a task must not overwrite a peer's check.
         let key = crypto.randomUUID();
         if (type === 'task_item') {
-          const prior = ids[i] === id && containers.get(ids[first])?.findLast((entry) => entry.type === type);
+          const prior = ids[i] === id && chainOf(ids[first])?.findLast((entry) => entry.type === type);
           if (prior && i === first && prior.primary === ids[first]) key = prior.id;
           else if (attrs.checked) blocks.set(key + '/checked', attrs.checked);
           delete attrs.checked;
         }
         const entry = { id: key, type, attrs, primary: first === i ? id : ids[first] };
+        if (descriptor.axis) entry.column = descriptor.axis.id ??= crypto.randomUUID();
         if (descriptor.gaps) entry.gaps = descriptor.gaps;
         known.set(descriptor, entry);
         return entry;
       });
-      const previous = containers.get(id);
+      const previous = chainOf(id);
       if (previous && previous.length === chain.length && chain.every((entry, k) => entry.id === previous[k].id))
         return;
       if (chain.length) containers.set(id, chain);
@@ -188,7 +203,8 @@ export function sparseExperiment(core, Y) {
         for (let i = sequence.length - 1; i >= 0; i--) {
           const id = sequence[i];
           if (added.has(id)) placements.push([id, following]);
-          following = id;
+          // Derived intersections have no position in the physical log.
+          if (!crossStreams.has(id)) following = id;
         }
       }
       // A new cell must inherit the existing table and row even when it
@@ -197,10 +213,11 @@ export function sparseExperiment(core, Y) {
       const known = new Map(),
         claimed = new Set();
       sequence.forEach((id, i) => {
-        const priorChain = containers.get(id);
+        const priorChain = chainOf(id);
         if (!priorChain) return;
         next.chains[start + i].forEach((descriptor, k) => {
           const entry = priorChain[k];
+          if (descriptor.axis && entry?.column) descriptor.axis.id ??= entry.column;
           if (
             !entry ||
             known.has(descriptor) ||
@@ -314,7 +331,7 @@ export function sparseExperiment(core, Y) {
     const parts = new Map(),
       groups = new Map();
     const group = (id) => groups.get(id) ?? [id];
-    const valueOf = (id) => parts.get(id)?.value ?? texts.get(id).toString();
+    const valueOf = (id) => parts.get(id)?.value ?? streamOf(id).toString();
     const leaves = (id) => {
       const all = group(id);
       if (all.length === 1) return all;
@@ -322,7 +339,7 @@ export function sparseExperiment(core, Y) {
       return filled.length ? filled : [all[0]];
     };
     function runs(id) {
-      const stream = texts.get(id);
+      const stream = streamOf(id);
       // Yjs 13.6.32 can rule out formatted content. Fall back to reading
       // the full delta if that internal hint is unavailable.
       if (!parts.has(id) && stream && stream._hasFormatting !== false) scan(id);
@@ -345,7 +362,7 @@ export function sparseExperiment(core, Y) {
       const segments = [];
       let part = { stream, id: stream, offset: 0, value: '', runs: [] };
       segments.push(part);
-      for (const { insert, attributes: attrs = {} } of texts.get(stream).toDelta()) {
+      for (const { insert, attributes: attrs = {} } of streamOf(stream).toDelta()) {
         if (typeof insert === 'string') {
           part.runs.push({ stream, id: part.id, offset: part.offset + part.value.length, value: insert, attrs });
           part.value += insert;
@@ -386,9 +403,60 @@ export function sparseExperiment(core, Y) {
         }
       }
       doc.transact(() => {
-        for (const edit of edits) texts.get(edit.stream).format(edit.start, edit.length, edit.change);
+        for (const edit of edits) streamOf(edit.stream).format(edit.start, edit.length, edit.change);
       }, origin);
       for (const stream of new Set(edits.map((edit) => edit.stream))) scan(stream);
+    }
+    function completeGrid(rows) {
+      // Only rectangular, unmerged rows with an unambiguous full-width
+      // reference row can infer missing cells. Preserve multi-paragraph cells.
+      const tables = new Map();
+      for (const row of rows.values()) {
+        const [table, owner] = containers.get(row[0]) ?? [];
+        if (table?.type !== 'table' || owner?.type !== 'table_row') continue;
+        if (!tables.has(table.id)) tables.set(table.id, []);
+        tables.get(table.id).push(row);
+      }
+      for (const tableRows of tables.values()) {
+        const grids = tableRows.map((row) => {
+          const cells = new Map();
+          for (const id of row) {
+            const cell = containers.get(id)?.[2];
+            if (!cell?.column || cell.attrs.colspan !== 1 || cell.attrs.rowspan !== 1) return;
+            if (!cells.has(cell.column)) cells.set(cell.column, []);
+            cells.get(cell.column).push(id);
+          }
+          return cells;
+        });
+        if (grids.some((g) => !g)) continue;
+        const full = grids.reduce((a, b) => (a.size >= b.size ? a : b));
+        if (grids.every((g) => g.size === full.size)) continue;
+        const columns = [...full.keys()];
+        for (const [index, cells] of grids.entries()) {
+          if (cells.size === full.size) continue;
+          const row = tableRows[index];
+          const [table, owner, example] = containers.get(row[0]);
+          if ([...cells.keys()].some((column) => !full.has(column))) throw Error('Conflicting table axes');
+          const completed = [];
+          for (const column of columns) {
+            if (cells.has(column)) {
+              completed.push(...cells.get(column));
+              continue;
+            }
+            const id = 'experiment:cross:' + owner.id + ':' + column;
+            const sample = containers.get(full.get(column)[0])[2];
+            const attrs = { ...example.attrs, background: '', colwidth: sample.attrs.colwidth };
+            crossings.set(id, [table, owner, { type: example.type, attrs, id, column, primary: id }]);
+            if (!crossStreams.has(id)) {
+              const text = doc.getText(id);
+              crossStreams.set(id, text);
+              history?.addToScope(text);
+            }
+            completed.push(id);
+          }
+          row.splice(0, row.length, ...completed);
+        }
+      }
     }
     function order() {
       const result = initial.toArray();
@@ -470,7 +538,7 @@ export function sparseExperiment(core, Y) {
       const rows = new Map(),
         ordered = [];
       for (const id of visible) {
-        const row = containers.get(id)?.find((entry) => entry.type === 'table_row');
+        const row = chainOf(id)?.find((entry) => entry.type === 'table_row');
         if (!row) {
           ordered.push(id);
           continue;
@@ -482,6 +550,8 @@ export function sparseExperiment(core, Y) {
         }
         rows.get(row.id).push(id);
       }
+      crossings.clear();
+      if (rows.size) completeGrid(rows);
       return rows.size ? ordered.flat() : visible;
     }
 
@@ -535,7 +605,7 @@ export function sparseExperiment(core, Y) {
       for (const batch of edits.values()) batch.sort((a, b) => b.at - a.at);
       doc.transact(() => {
         for (const [stream, batch] of edits) {
-          const target = texts.get(stream);
+          const target = streamOf(stream);
           for (const { at, count, insert, attrs } of batch) {
             if (count) target.delete(at, count);
             if (insert) target.insert(at, insert, { ...attrs });
@@ -574,7 +644,7 @@ export function sparseExperiment(core, Y) {
         const { stream, offset, value } = fragments[k];
         // At a mark boundary stay on the selected side of the boundary.
         const assoc = index && (end || index === value.length) ? -1 : 0;
-        return Y.createRelativePositionFromTypeIndex(texts.get(stream), offset + index, assoc);
+        return Y.createRelativePositionFromTypeIndex(streamOf(stream), offset + index, assoc);
       }
       const start = pin(range.path, range.from, false);
       transaction.meta.set(bookmark, {
@@ -592,15 +662,14 @@ export function sparseExperiment(core, Y) {
         if (!pos) return;
         for (let i = 0; i < ids.length; i++) {
           const id = ids[i];
-          if (!groups.has(id) && texts.get(parts.get(id)?.stream ?? id) !== pos.type) continue;
+          if (!groups.has(id) && streamOf(parts.get(id)?.stream ?? id) !== pos.type) continue;
           const keys = leaves(id);
-          if (!keys.some((key) => texts.get(parts.get(key)?.stream ?? key) === pos.type)) continue;
+          if (!keys.some((key) => streamOf(parts.get(key)?.stream ?? key) === pos.type)) continue;
           const fragments = keys.flatMap(runs);
           let match;
           for (let k = 0; k < fragments.length; k++) {
             const { stream, offset, value } = fragments[k];
-            if (texts.get(stream) !== pos.type || pos.index < offset || pos.index > offset + value.length)
-              continue;
+            if (streamOf(stream) !== pos.type || pos.index < offset || pos.index > offset + value.length) continue;
             match = { path: paths ? [...paths[i], k] : [i, k], block: i, index: pos.index - offset };
             if (pin.assoc < 0 || match.index < value.length) break;
           }
@@ -631,7 +700,7 @@ export function sparseExperiment(core, Y) {
       ids = order();
       const styled = blocks.size > 0;
       const content = ids.map((id) => {
-        const stream = texts.get(id);
+        const stream = streamOf(id);
         if (!groups.has(id) && !parts.has(id) && stream?._hasFormatting === false && stream.length) {
           return projectBlock(id, [{ type: 'text', text: stream.toString() }], styled);
         }
@@ -671,13 +740,16 @@ export function sparseExperiment(core, Y) {
         } else read();
         // Insertion is one atomic update. Undo hides its new paragraphs while
         // retaining their streams and anchors for remote edits and redo.
-        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks, containers], {
-          trackedOrigins: new Set([origin]),
-          captureTimeout: 0,
-          deleteFilter: (item) =>
-            !(item.parent === texts && item.parentSub?.startsWith('~')) &&
-            (!undoingInsertion || item.parent === shown || item.parent === containers),
-        });
+        history = new Y.UndoManager(
+          [texts, moves, shown, removed, empty, blocks, containers, ...crossStreams.values()],
+          {
+            trackedOrigins: new Set([origin]),
+            captureTimeout: 0,
+            deleteFilter: (item) =>
+              !(item.parent === texts && item.parentSub?.startsWith('~')) &&
+              (!undoingInsertion || item.parent === shown || item.parent === containers),
+          }
+        );
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
           if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
         });
@@ -776,7 +848,7 @@ export function sparseExperiment(core, Y) {
             step.path.length < before.paths[flatPath(before, step.path)[0]].length
           ) {
             const index = flatPath(before, step.path)[0];
-            const item = containers.get(ids[index])?.[step.path.length - 1];
+            const item = chainOf(ids[index])?.[step.path.length - 1];
             const changed = document.chains[index][step.path.length - 1];
             if (
               transaction.steps.length !== 1 ||
@@ -851,7 +923,7 @@ export function sparseExperiment(core, Y) {
           if (!inserted?.isText || inserted.text.length !== step.length) throw Error('Unsupported insertion');
           doc.transact(
             () =>
-              texts.get(stream).insert(offset + step.offset, inserted.text, {
+              streamOf(stream).insert(offset + step.offset, inserted.text, {
                 ...attributes(inserted),
                 run: crypto.randomUUID(),
               }),
@@ -870,13 +942,13 @@ export function sparseExperiment(core, Y) {
           if (!supported(left) || !supported(right)) throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           doc.transact(() => {
-            texts.get(stream).insertEmbed(offset + split.offset, { boundary });
+            streamOf(stream).insertEmbed(offset + split.offset, { boundary });
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[index], left, before.child(index));
             writeBlock(boundary, right);
             if (document.chains) {
               const known = new Map();
-              const owner = containers.get(ids[index]) ?? [];
+              const owner = chainOf(ids[index]) ?? [];
               document.chains[index].forEach((d, k) => known.set(d, owner[k]));
               writeChain(document, index + 1, boundary, known);
             }
@@ -900,7 +972,7 @@ export function sparseExperiment(core, Y) {
         }
         if (ids.length && step instanceof core.ReplaceTextStep) {
           const { stream, offset, attrs, id } = point(flatPath(before, step.path));
-          const text = texts.get(stream);
+          const text = streamOf(stream);
           doc.transact(() => {
             if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
             if (step.text) text.insert(offset + step.from, step.text, { ...attrs });

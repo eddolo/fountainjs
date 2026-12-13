@@ -950,6 +950,25 @@ cell after author undo and redo. Chromium, Firefox and WebKit also verified
 that adding columns at opposite ends produced three rows of five cells and
 kept the typed value in the fourth column of the last row.
 
-These checks cover top-level tables. Concurrent row versus column insertion,
-overlapping merges, arbitrary cell replacement and migration remain
-unqualified. The experiment is isolated from production rooms.
+These checks cover top-level tables. The experiment is isolated from production rooms.
+
+### Concurrent row and column insertion
+
+When two disconnected authors insert a row and a column respectively,
+neither author creates the intersection. The private adapter now associates
+unmerged cells with a column identity. It reconstructs a missing intersection
+using the row identity and the full row's column order. Both authors edit
+the same named Y.Text at that coordinate, even when their first keystrokes
+occur before they exchange updates.
+
+The two delivery orders in `check-sparse-paragraphs.mjs` preserve both
+keystrokes, author-local undo, restoring the row and column, and inserting
+a column immediately before the intersection. A freshly reopened third
+editor types there and undoes its edit while both original edits survive.
+The mounted Chromium, Firefox and WebKit check uses the same public core
+build as above and grows a 3 × 5 table to 4 × 6. Both views retain the
+typed text through undo and redo of the row and one author's character.
+
+This inference is limited to unmerged rectangular tables with a full
+reference row. Competing spans, arbitrary cell replacement, retention of
+unused intersection streams and production migration remain unqualified.

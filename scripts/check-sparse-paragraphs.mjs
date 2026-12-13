@@ -102,6 +102,87 @@ const cell = (editor, r, c, offset = 0) =>
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync, source) => {
+    assert.ok(core.insertTable(left, { rows: 2, columns: 2 }));
+    sync();
+    cell(left, 0, 0);
+    cell(right, 1, 0);
+    assert.ok(core.addTableRow(left));
+    assert.ok(core.addTableColumn(right));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', ''],
+      ['', '', ''],
+    ]);
+    cell(left, 1, 1);
+    cell(right, 1, 1);
+    assert.ok(core.insertText(left, 'L'));
+    assert.ok(core.insertText(right, 'R'));
+    sync();
+    const both = grid(left)[1][1];
+    assert.ok(both === 'LR' || both === 'RL');
+    undo(left);
+    sync();
+    assert.equal(grid(left)[1][1], 'R');
+    undo(left);
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', ''],
+      ['', '', ''],
+    ]);
+    redo(left);
+    sync();
+    assert.equal(grid(left)[1][1], 'R');
+    redo(left);
+    sync();
+    assert.equal(grid(left)[1][1], both);
+    cell(left, 1, 1);
+    assert.ok(core.addTableColumn(left, 'before'));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', '', '', ''],
+      ['', '', both, ''],
+      ['', '', '', ''],
+    ]);
+    cell(left, 1, 1);
+    assert.ok(core.insertText(left, 'before'));
+    sync();
+    assert.deepEqual(grid(left)[1], ['', 'before', both, '']);
+    undo(left);
+    sync();
+    undo(left);
+    sync();
+    assert.equal(grid(left)[1][1], both);
+    cell(right, 1, 1);
+    assert.ok(core.deleteTableColumn(right));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['', ''],
+      ['', ''],
+      ['', ''],
+    ]);
+    undo(right);
+    sync();
+    assert.equal(grid(left)[1][1], both);
+    const copy = new Y.Doc();
+    send(source, copy);
+    const reopened = open(copy, false);
+    try {
+      cell(reopened, 1, 1, both.length);
+      assert.ok(core.insertText(reopened, '!'));
+      send(copy, source);
+      sync();
+      assert.equal(grid(right)[1][1], both + '!');
+      undo(reopened);
+      send(copy, source);
+      sync();
+      assert.equal(grid(right)[1][1], both);
+    } finally {
+      reopened.destroy();
+      copy.destroy();
+    }
+  });
   pair(reverse, (left, right, sync) => {
     assert.ok(core.insertTable(left, { rows: 2, columns: 2 }));
     sync();

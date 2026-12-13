@@ -341,6 +341,41 @@ for (const engine of [chromium, firefox, webkit]) {
       for (let i = 0; i < 3; i++) assert.equal(await rows.nth(i).locator('td,th').count(), 5);
       assert.equal(await rows.last().locator('td').nth(3).textContent(), 'Price USD!');
     }
+    // Insert a row after the first body row and a column after the
+    // second column while disconnected. Neither client seeded their crossing.
+    await page.locator('#a td p').first().click();
+    await page.locator('#b td p').nth(1).click();
+    await page.evaluate(() => {
+      const { core } = window.fixture;
+      if (!core.addTableRow(window.rooms.a.editor) || !core.addTableColumn(window.rooms.b.editor))
+        throw Error('Crossed table commands failed');
+    });
+    await checkGrid(4, 6, '');
+    const crossing = (id) =>
+      page
+        .locator('#' + id + ' tr')
+        .nth(2)
+        .locator('td p')
+        .nth(2);
+    await crossing('a').click();
+    await page.keyboard.type('L');
+    await crossing('b').click();
+    await page.keyboard.type('R');
+    await checkGrid(4, 6, '');
+    const both = await crossing('a').textContent();
+    assert.ok(both === 'LR' || both === 'RL');
+    assert.equal(await crossing('b').textContent(), both);
+    await history('a');
+    await checkGrid(4, 6, '');
+    assert.equal(await crossing('b').textContent(), 'R');
+    await history('a');
+    await checkGrid(3, 6, '');
+    await history('a', true);
+    await checkGrid(4, 6, '');
+    assert.equal(await crossing('a').textContent(), 'R');
+    await history('a', true);
+    await checkGrid(4, 6, '');
+    assert.equal(await crossing('b').textContent(), both);
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
