@@ -135,6 +135,23 @@ Its timing does not establish compatibility with existing rooms.
 [Raw samples and hashes](yjs-opening-83847a0f.json) ·
 [Setup and reproduction](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots)
 
+### Default alignment in the editor model
+
+In a local Chromium 151.0.7922.34 comparison with `e573a6cb`, 5,000
+left-aligned paragraphs retained one frozen alignment object instead of
+5,000. Count distinct references with
+`new Set(editor.state.doc.content.map(node => node.attrs)).size` on the
+plain fixture. Each paragraph keeps its own Yjs alignment register. The
+comparison checked every paragraph in the model and DOM, centered the last
+paragraph, checked the first and undid the edit.
+
+Using the same V1 snapshot (SHA-256 prefix `c629305c`) and fresh documents
+in one browser page, editor construction after applying the update took
+35.4 ms median before and 34.1 ms after. The new path was faster in four
+of ten alternating pairs after four warm-ups. These results establish a
+reduction in retained objects only. They do not establish faster startup
+or a reduction in wire size.
+
 ## Rendering a loaded collaborative document — 2026-12-13
 
 The view now skips text segmentation and widget lookups when there are no

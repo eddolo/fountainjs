@@ -24,6 +24,9 @@ function freezeAttributeValue(value: unknown, ancestors?: ReadonlySet<object>): 
 }
 
 const emptyAttributes: Readonly<Attributes> = Object.freeze({});
+// Default paragraphs can share the frozen model value. Each collaborative
+// paragraph still owns its alignment register, including during offline edits.
+const leftAlignment = Object.freeze({ align: 'left' });
 
 /** Clones and recursively freezes portable attribute arrays and plain objects. */
 export function freezeAttributes(attrs: Attributes): Readonly<Attributes> {
@@ -32,6 +35,7 @@ export function freezeAttributes(attrs: Attributes): Readonly<Attributes> {
   if (entries.length === 1) {
     // A computed key defines an own data property even for "__proto__".
     const [key, value] = entries[0]!;
+    if (key === 'align' && value === 'left') return leftAlignment;
     return Object.freeze({ [key]: freezeAttributeValue(value) });
   }
   return Object.freeze(Object.fromEntries(entries.map(([name, value]) => [name, freezeAttributeValue(value)])));

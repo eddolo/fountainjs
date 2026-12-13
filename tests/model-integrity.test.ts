@@ -7,7 +7,19 @@ import { freezeAttributes } from '../src/core/schema/node-spec';
 import { isDeeplyImmutable } from '../src/core/schema/attributes';
 
 describe('attribute allocation and deep immutability', () => {
-  it('shares only immutable empty snapshots and preserves single special keys as data', () => {
+  it('shares frozen left alignment without folding explicit alignment or other attributes into it', () => {
+    const supplied = { align: 'left' };
+    const first = freezeAttributes(supplied);
+    supplied.align = 'right';
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(first).toBe(freezeAttributes({ align: 'left' }));
+    expect(first).toEqual({ align: 'left' });
+    expect(freezeAttributes(supplied)).toEqual({ align: 'right' });
+    expect(freezeAttributes({ align: 'left', alignExplicit: true })).toEqual({ align: 'left', alignExplicit: true });
+    expect(freezeAttributes({ align: 'left', dir: 'rtl' })).toEqual({ align: 'left', dir: 'rtl' });
+  });
+
+  it('shares immutable empty snapshots and preserves single special keys as data', () => {
     const schema = new Schema({ ...CoreSchemaSpec, marks: { bold: {} } });
     const attrs: Record<string, string> = {};
     const marks: Mark[] = [];
