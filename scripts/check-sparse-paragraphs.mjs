@@ -183,6 +183,39 @@ for (const reverse of [false, true]) {
       ] } : block(whole ? 'ABCD' : 'ABxxCD'), block('Tail')]
     );
   }
+  for (const starts of [false, true]) for (const inline of [false, true]) {
+    const prefix = starts ? '' : 'AB';
+    const expected = suffix => inline ? [prefix + 'Body' + suffix, 'Tail'] : [prefix, 'Title', 'Body', suffix, 'Tail'];
+    pair(
+      reverse,
+      (left, right, sync) => {
+        left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], starts ? 0 : 2, [2, 0], starts ? 0 : 1)));
+        const bold = { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] };
+        const slice = left.state.schema.nodeFromJSON({
+          type: 'doc', content: inline ? [bold] : [block('Title'), bold],
+        });
+        assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+        const state = core.getCollaborationState(left);
+        assert.equal(state.status, 'connected', state.error?.message);
+        right.dispatch(right.createTransaction().insertText([1, 0], 6, '?'));
+        right.dispatch(right.createTransaction().insertText([2, 0], 2, '!'));
+        const merged = expected(starts ? 'xC!D' : 'C!D');
+        sync(merged);
+        for (let cycle = 0; cycle < 2; cycle++) {
+          undo(left);
+          sync(['ABx', 'Middle?', 'xC!D', 'Tail']);
+          redo(left);
+          sync(merged);
+          assert.equal(left.state.doc.child(inline ? 0 : 2).child(inline && !starts ? 1 : 0).marks[0].type.name, 'strong');
+        }
+        undo(right);
+        sync(expected(starts ? 'xCD' : 'CD'));
+        redo(right);
+        sync(merged);
+      },
+      [block('ABx'), block('Middle'), block('xCD'), block('Tail')]
+    );
+  }
   if (publicPaste) continue;
   for (const offset of [0, 2, 4])
     pair(

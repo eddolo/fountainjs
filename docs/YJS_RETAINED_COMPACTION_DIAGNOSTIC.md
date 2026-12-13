@@ -1163,9 +1163,27 @@ prepares the deletion and writes it alongside the insertion in one Yjs
 transaction. The editor keeps a surviving text run at the start of the
 suffix paragraph so the next keystroke there inherits its formatting.
 
-This evidence covers text selections within one paragraph. Selections
-across multiple blocks or embedded objects and pastes beginning with
-atomic blocks remain outside the private adapter's verified coverage.
+### Replacing text across paragraphs
+
+Use `node scripts/check-sparse-keys.mjs dist --cross-paste` with and
+without `--sparse`. The browser extends a selection across three paragraphs,
+checks the selected text, then pastes two paragraphs while the other author
+types into the surviving suffix. Both editors must retain the suffix edit
+through paste undo and redo, then retain the paste through typing undo
+and redo. Chromium and Firefox used native clipboard shortcuts. Windows
+WebKit used transferred clipboard events.
+
+The replica commands above also check inline and two-block replacements
+in both delivery orders. They cover partial endpoints and selections from
+one paragraph start to another. An edit to the fully selected middle
+paragraph stays hidden until the paste is undone. Undo must restore that
+edit, even on a second cycle. The checks reopen the room after each sync.
+
+The private adapter keeps both endpoint streams for partial selections.
+A start-to-start selection keeps the final block intact and targets its
+stream. These cross-block checks cover top-level text paragraphs. Nested
+containers, embedded objects and pastes beginning with atomic blocks
+remain outside this result.
 
 ### Cached V2 snapshots
 
