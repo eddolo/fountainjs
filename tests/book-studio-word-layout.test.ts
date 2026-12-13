@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
@@ -23,6 +24,37 @@ it.each<[BookPaper | undefined, number, number]>([
   expect(document.attrs.pageSettings).toMatchObject({
     width, height, orientation: 'portrait', marginTop: 62.35, marginRight: 62.35, marginBottom: 62.35, marginLeft: 62.35,
   });
+});
+
+it('keeps proofing languages with reordered chapters, nested text and footnotes', async () => {
+  const text = (value: string) => schema.node('paragraph', {}, [schema.text(value)]);
+  const chapter = { ...section('chapter', 'Recherche'), language: 'fr-ca',
+    body: schema.node('doc', {}, [
+      schema.node('blockquote', {}, [text('Première citation')]),
+      schema.node('paragraph', {}, [schema.text('Note'), schema.node('footnote_reference', { id: '1' })]),
+      schema.node('footnote_definition', { id: '1' }, [text('Une source')]),
+    ]).toJSON() };
+  const other = { ...section('chapter', 'Results'), body: schema.node('doc', {}, [text('Second reading')]).toJSON() };
+  for (const sections of [[chapter, other], [other, chapter]]) {
+    const book = { ...newBook(), title: 'Survey', author: 'Team', language: 'en-GB', sections };
+    const files = unzipSync(new Uint8Array(await (await publication(book, 'docx')).blob.arrayBuffer()));
+    const body = strFromU8(files['word/document.xml']!);
+    const runs = body.match(/<w:r>[\s\S]*?<\/w:r>/gu)!;
+    expect(strFromU8(files['word/styles.xml']!)).toContain('<w:lang w:val="en-GB"');
+    expect(runs.find(run => run.includes('Première citation'))).toContain('<w:lang w:val="fr-CA"');
+    expect(runs.find(run => run.includes('Second reading'))).not.toContain('<w:lang');
+    expect(strFromU8(files['word/footnotes.xml']!)).toContain('<w:lang w:val="fr-CA"');
+  }
+});
+
+it('omits unrequested Word proofing metadata and refuses invalid language tags', () => {
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Hello')])]);
+  const files = unzipSync(exportDOCX(doc).bytes);
+  for (const part of ['word/styles.xml', 'word/document.xml']) expect(strFromU8(files[part]!)).not.toContain('<w:lang');
+  expect(() => exportDOCX(doc, { proofingLanguage: 'en_US' })).toThrow(RangeError);
+  expect(() => exportDOCX(doc, { blockProofingLanguages: ['en"/>'] })).toThrow(RangeError);
+  const japanese = unzipSync(exportDOCX(doc, { blockProofingLanguages: ['ja-JP'] }).bytes);
+  expect(strFromU8(japanese['word/document.xml']!)).toContain('w:eastAsia="ja-JP"');
 });
 
 it('locates a repeated Word export warning in each affected section, including after reordering', async () => {

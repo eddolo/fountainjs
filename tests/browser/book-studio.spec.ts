@@ -1008,7 +1008,15 @@ test('authors section language and direction without changing the rest of the bo
   expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('xml:lang="ar" lang="ar" dir="rtl"');
   const word = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  const reopened = importDOCX(await readFile(await (await word).path()), bookStudioSchema).document;
+  const wordFile = info.outputPath('bilingual.docx');
+  await (await word).saveAs(wordFile);
+  const bytes = await readFile(wordFile);
+  const parts = unzipSync(bytes);
+  expect(strFromU8(parts['word/styles.xml']!)).toContain('<w:lang w:val="en"');
+  const runs = strFromU8(parts['word/document.xml']!).match(/<w:r>[\s\S]*?<\/w:r>/gu)!;
+  expect(runs.find(run => run.includes('قياسات المياه'))).toContain('w:bidi="ar"');
+  expect(runs.find(run => run.includes('Morning readings'))).not.toContain('<w:lang');
+  const reopened = importDOCX(bytes, bookStudioSchema).document;
   expect(reopened.content.find(node => node.textContent.includes('قياسات المياه'))?.attrs.dir).toBe('rtl');
   expect(reopened.content.find(node => node.textContent.includes('Morning readings'))?.attrs.dir).toBeUndefined();
   await open.click();

@@ -46,7 +46,7 @@ export function SectionLanguage({ section, bookLanguage, original, apply }: {
           <input name="language" defaultValue={section.language} placeholder={bookLanguage || 'en'}
             maxLength={64} spellCheck={false} autoCapitalize="none" aria-describedby={heading + '-hint'} aria-invalid={!!error} onChange={() => setError('')} />
         </label>
-        <p id={heading + '-hint'} className="paper-settings-note">Leave blank to follow the book language. Examples include en, ar and pt-BR.</p>
+        <p id={heading + '-hint'} className="paper-settings-note">Use a code such as en, ar or pt-BR. Leave blank to follow the book language. Word uses this setting for proofing.</p>
         <label>Reading direction
           <select name="direction" defaultValue={section.direction ?? ''}>
             <option value="">Inherit</option>

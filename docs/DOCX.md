@@ -504,6 +504,12 @@ taller than the page body. An automatic width uses the image’s intrinsic
 width up to the available space. Images with explicit pixel width
 and height keep both sizes, including figures imported from Word.
 
+### Word proofing language
+
+Pass `exportDOCX(document, { proofingLanguage: 'en-GB', blockProofingLanguages: [undefined, 'fr-CA'] })` to set British English as the document default and Canadian French for text under the second top-level child. The array follows document child indexes, including separate footnote definitions. An omitted entry inherits the default. If supplied, language tags must be accepted by `Intl.getCanonicalLocales`.
+
+The exporter writes the requested language to the Latin, East Asian and complex-script fields of [Word's language element](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.languages?view=openxml-3.0.1). Reading direction remains independent. These settings guide Word's proofing tools and do not persist as editable language metadata on DOCX import.
+
 ## Paragraph layout
 
 Unreleased 2026-09-12: `ParagraphLayout` is Fountain-owned document state rather

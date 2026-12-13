@@ -158,6 +158,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
   const content: NodeJSON[] = [];
   const sectionIds: (string | undefined)[] = [];
+  const languages: (string | undefined)[] = [];
   for (const section of sections) {
     const openingArt = section === cover || section === title;
     const [first, ...rest] = openingArt ? section.content.map(node =>
@@ -184,10 +185,16 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     }
     // Index the emitted Word body, including generated headings and page breaks.
     // Synthetic cover, contents and detached stories have no editable section.
-    while (sectionIds.length < content.length) sectionIds.push(section.id);
+    while (sectionIds.length < content.length) {
+      sectionIds.push(section.id);
+      languages.push(section.language);
+    }
   }
   const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
-  return { document, sectionIds };
+  const storyLanguages = new Map(outline.flatMap(section =>
+    section.content.filter(isFootnoteDefinition).map(note => [note, section.language] as const)));
+  for (const story of stories) languages.push(storyLanguages.get(story));
+  return { document, sectionIds, languages };
 }
 
 export function validatePublication(book: Book) {
@@ -456,8 +463,10 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
   const targets: ReviewLocations = new Map();
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const { document, sectionIds } = wordDocument(book, sections, authored);
+    const { document, sectionIds, languages } = wordDocument(book, sections, authored);
     const result = exportDOCX(document, {
+      proofingLanguage: book.language,
+      blockProofingLanguages: languages,
       title: book.title,
       creator: book.author,
       description: book.description,

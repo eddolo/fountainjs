@@ -138,6 +138,10 @@ export interface DOCXExportOptions extends Pick<DOCXLimits, 'maxMediaBytes' | 'm
   readonly title?: string;
   readonly creator?: string;
   readonly description?: string;
+  /** Default Word proofing language for all script categories. */
+  readonly proofingLanguage?: string;
+  /** Overrides by top-level document child index, including nested text runs. */
+  readonly blockProofingLanguages?: readonly (string | undefined)[];
   readonly page?: 'a4' | 'letter';
   /** Omit the live editor's untouched automatic typing paragraph from Word output. */
   readonly omitTrailingCaret?: boolean;
@@ -2305,7 +2309,15 @@ interface ExportedMedia {
   readonly contentType: DOCXImageContentType;
 }
 
+function wordLanguage(tag?: string): string {
+  if (tag === undefined) return '';
+  if (typeof tag !== 'string' || !tag || tag.length > 255) throw new RangeError('Invalid DOCX proofing language.');
+  const code = Intl.getCanonicalLocales(tag)[0];
+  return '<w:lang w:val="' + code + '" w:eastAsia="' + code + '" w:bidi="' + code + '"/>';
+}
+
 interface ExportContext {
+  readonly languages?: readonly string[];
   readonly document: FountainNode;
   readonly pageBodyWidth: number;
   readonly pageBodyHeight: number;
@@ -2529,7 +2541,7 @@ function paragraphRunDefaults(node: Pick<FountainNode, 'type' | 'attrs'>, defini
   if (definition?.term) return { family: '', size: '', bold: true };
 }
 
-function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: readonly number[] = [], explicitEmphasis = false, paragraphFont?: { family: string; size: string }, defaults?: ParagraphRunDefaults): { xml: string; hyperlink?: string; unsupported: string[] } {
+function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: readonly number[] = [], explicitEmphasis = false, paragraphFont?: { family: string; size: string }, defaults?: ParagraphRunDefaults, language?: string): { xml: string; hyperlink?: string; unsupported: string[] } {
   const properties: string[] = [];
   if (paragraphFont?.family && !marks.some(mark => mark.type.name === 'font_family')) properties.push(paragraphFont.family);
   if (paragraphFont?.size && !marks.some(mark => mark.type.name === 'font_size')) properties.push(paragraphFont.size);
@@ -2603,6 +2615,7 @@ function runProperties(marks: readonly Mark[], issues: DOCXIssue[] = [], path: r
       default: unsupported.push(item.type.name);
     }
   }
+  if (language) properties.push(language);
   return { xml: properties.length ? `<w:rPr>${properties.join('')}</w:rPr>` : '', hyperlink, unsupported };
 }
 
@@ -2612,6 +2625,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       message: 'Unresolved paragraph fonts use generated Word style defaults. Inline fonts remain; line geometry may change.', path });
   }
   const paragraphFont = paragraphFontProperties(isParagraphLayout(layout) ? layout : undefined, context.issues, path);
+  const language = context.languages?.[path[0]];
   const render = (inline: FountainNode, index: number, deleted: boolean, formatting?: WordFormattingRevision): string => {
     const runPath = [...path, index];
     if (inline.type.name === 'html_anchor') {
@@ -2628,7 +2642,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
       return `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${content}<w:bookmarkEnd w:id="${id}"/>`;
     }
     if (inline.type.name === 'page_field') {
-      const props = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+      const props = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults, language);
       if (props.hyperlink || props.unsupported.length) context.issues.push({ code: 'page-field-mark-omitted', severity: 'warning', message: 'Unsupported marks or links on a page field were omitted.', path: runPath });
       const instruction = inline.attrs.kind === 'page-count' ? 'NUMPAGES' : 'PAGE';
       return `<w:fldSimple w:instr="${instruction}" w:dirty="true"><w:r>${props.xml}<w:t>1</w:t></w:r></w:fldSimple>`;
@@ -2636,7 +2650,7 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
     if (inline.type.name === 'footnote_reference') {
       const note = context.footnotes.get(String(inline.attrs.id));
       if (!note) throw new Error('DOCX footnote reference has no exportable definition.');
-      const properties = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults);
+      const properties = runProperties(inline.marks, context.issues, runPath, node.attrs.emphasis === 'explicit', paragraphFont, defaults, language);
       if (properties.hyperlink || properties.unsupported.length) context.issues.push({ code: 'footnote-reference-mark-omitted', severity: 'warning', message: 'Unsupported marks or a hyperlink on the footnote marker were not exported.', path: runPath });
       const style = '<w:rStyle w:val="FootnoteReference"/>';
       const rPr = properties.xml ? properties.xml.replace('<w:rPr>', `<w:rPr>${style}`) : `<w:rPr>${style}</w:rPr>`;
@@ -2662,11 +2676,11 @@ function textRuns(node: FountainNode, context: ExportContext, path: readonly num
     }
     const marks = context.revisions ? inline.marks.filter(mark => mark.type.name !== TRACKED_CHANGE_MARK) : inline.marks;
     const explicitEmphasis = !hardBreak && node.attrs.emphasis === 'explicit';
-    const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, explicitEmphasis, paragraphFont, defaults);
+    const { xml, hyperlink, unsupported } = runProperties(marks, context.issues, runPath, explicitEmphasis, paragraphFont, defaults, language);
     let runStyle = xml;
     if (formatting) {
       const earlier = formatting.record.markChange!.before.map(mark => node.type.schema.markFromJSON(mark));
-      const previous = runProperties(earlier, context.issues, runPath, explicitEmphasis, paragraphFont, defaults);
+      const previous = runProperties(earlier, context.issues, runPath, explicitEmphasis, paragraphFont, defaults, language);
       const beforeLink = earlier.find(mark => mark.type.name === 'link');
       const currentLink = marks.find(mark => mark.type.name === 'link');
       const unsupportedHighlight = [...marks, ...earlier].some(mark => mark.type.name === 'highlight'
@@ -3064,7 +3078,7 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       const align = ['left', 'center', 'right'].includes(String(node.attrs.align)) ? String(node.attrs.align) : 'center';
       const captionFont = !node.childCount ? paragraphFontProperties(isParagraphLayout(node.attrs.captionLayout) ? node.attrs.captionLayout : undefined, context.issues, path) : undefined;
       const captionRuns = node.childCount ? textRuns(node, context, [...path, 0], node.attrs.captionLayout)
-        : `<w:r>${runProperties([], context.issues, path, false, captionFont).xml}<w:t>${xmlEscape(caption)}</w:t></w:r>`;
+        : `<w:r>${runProperties([], context.issues, path, false, captionFont, undefined, context.languages?.[path[0]]).xml}<w:t>${xmlEscape(caption)}</w:t></w:r>`;
       const captionParagraph = { type: node.type, attrs: { align: node.attrs.captionAlign ?? 'center', layout: node.attrs.captionLayout } };
       if (isParagraphLayout(node.attrs.captionLayout) && node.attrs.captionLayout.spacingGroup !== undefined) context.issues.push({
         code: 'paragraph-contextual-spacing-not-exported', severity: 'warning', path,
@@ -3169,7 +3183,9 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const pageSettings = readDocumentPageSettings(node);
   const pageLayout = wordPageLayout(pageSettings, options);
   const twips = (points: number) => Math.round(points * 20);
+  const defaultLanguage = wordLanguage(options.proofingLanguage);
   const context: ExportContext = {
+    languages: options.blockProofingLanguages?.map(tag => tag === options.proofingLanguage ? '' : wordLanguage(tag)),
     document: node, charts: [], paragraphBridge: createParagraphBridge(), sourcePart: 'word/document.xml',
     pageBodyWidth: (twips(pageLayout.width) - twips(pageLayout.marginLeft) - twips(pageLayout.marginRight) - twips(pageLayout.gutter)) / 15,
     pageBodyHeight: (twips(pageLayout.height) - twips(Math.max(0, pageLayout.marginTop)) - twips(Math.max(0, pageLayout.marginBottom))) / 15,
@@ -3315,7 +3331,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     '[Content_Types].xml': strToU8(contentTypes(context.media, overrides)),
     '_rels/.rels': strToU8(rootRelationships(Boolean(chartProperties))),
     'word/document.xml': strToU8(documentXML),
-    'word/styles.xml': strToU8(STYLES.replace('</w:styles>', styles.join('') + '</w:styles>')),
+    'word/styles.xml': strToU8(STYLES.replace('</w:rPr></w:rPrDefault>', defaultLanguage + '</w:rPr></w:rPrDefault>').replace('</w:styles>', styles.join('') + '</w:styles>')),
     'word/numbering.xml': strToU8(`${XML_DECLARATION}<w:numbering xmlns:w="${WORD_NS}">${context.numberingDefinitions.join('')}${context.numbering.join('')}</w:numbering>`),
     'word/_rels/document.xml.rels': strToU8(XML_DECLARATION + relationshipsXML(documentRels.join(''))),
     'docProps/core.xml': strToU8(core),
