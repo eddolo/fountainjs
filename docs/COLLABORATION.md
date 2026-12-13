@@ -77,6 +77,28 @@ trusted channel and apply received bytes with `Y.applyUpdate`. Yjs updates are
 binary CRDT data, not FountainJS JSON; validate room membership before relaying
 them and apply ordinary transport limits.
 
+### Opening a large room from a cached snapshot
+
+If your application controls both ends of a trusted snapshot channel, you
+can cache a Yjs V2 update on the server and keep live updates on V1.
+Label the encoding explicitly. Refresh the snapshot when the room changes
+or synchronize subsequent changes before treating the client as current.
+
+```ts
+// Server, once per authorized snapshot revision
+const bytes = Y.encodeStateAsUpdateV2(authoritativeDoc)
+
+// Client, before creating the collaboration extension
+const ydoc = new Y.Doc()
+Y.applyUpdateV2(ydoc, bytes)
+```
+
+This applies to raw Yjs updates. Keep FountainJS checkpoints, admission
+verification and provider protocols in their specified formats. Avoid
+transcoding on each client. In the [5,000-paragraph Chromium comparison](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#cached-v2-snapshots),
+the retained adapter opened in roughly 193–200 ms with prebuilt V2 data
+and 209 ms with V1. Measure your own workload before changing transport.
+
 ### Preserve conflicting room roots
 
 Seed a room once and load its authoritative update into every new client's

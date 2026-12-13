@@ -1146,3 +1146,32 @@ Adapter tests also cover simultaneous typing followed by undoing both
 authors' edits and a paste across a partial text selection. These checks
 do not establish general selection replacement in the private experiment
 or cover a paste beginning with an atomic block.
+
+### Cached V2 snapshots
+
+FountainJS `0c87a6ba`, Chromium 151.0.7922.34, Yjs 13.6.32, Tiptap 2.27.3.
+Use the three-way command above once as written and once with `--v2`.
+The runner converts each engine's snapshot before the timed page opens
+and checks exact V1 recovery. The browser bundle is identical across runs.
+Each entry is the median in milliseconds of ten fresh pages after two
+warmups. The timer includes update application, editor creation and full
+mount. It excludes encoding, transport, first paint and later edits.
+
+| Snapshot | Retained apply | Retained total | Private experiment total | Tiptap total |
+| --- | ---: | ---: | ---: | ---: |
+| [V1](yjs-opening-cold-v1.json) | 130.35 | 209.45 | 64.50 | 55.70 |
+| [V2](yjs-opening-cold-v2.json) | 110.65 | 192.80 | 68.30 | 54.00 |
+| [V2 with a V1 peer](yjs-opening-mixed-v2.json) | 105.55 | 199.75 | 64.35 | 52.45 |
+
+The first V2 run loaded both peers from V2. The current runner and
+the second V2 run load the checking peer from V1 and compare its V2
+encoding byte for byte. Both Fountain adapters exchanged V1 deltas after
+concurrent typing and a block move, undid and redid each change, and
+reopened from V1. Those checks run outside the timed interval.
+
+V2 reduced the retained snapshot from 3,618,345 to 3,232,973 bytes.
+All 90,010 records remain. The experiment still uses 10,001 records,
+and Tiptap uses 15,000. Encoding alone leaves a substantial opening gap.
+These are separate local runs with ordinary timing variation. The results
+support an optional host cache for this workload. Checkpoint formats,
+admission checks and default live updates are unchanged.

@@ -18,6 +18,15 @@ import assert from 'node:assert/strict';
 const dist = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'dist');
 const load = (name) => import(pathToFileURL(resolve(dist, name + '.js')).href);
 const core = await load('index');
+// Encode before opening a fresh page so neither decoder gets a warm-up.
+const v2 = process.argv.includes('--v2');
+const snapshot = (data) => {
+  if (!v2) return data;
+  const encoded = Y.convertUpdateFormatV1ToV2(data);
+  assert.deepEqual(Y.convertUpdateFormatV2ToV1(encoded), data);
+  return encoded;
+};
+const decode = v2 ? Y.decodeUpdateV2 : Y.decodeUpdate;
 const sparse = process.argv.includes('--sparse');
 const chapters = process.argv.includes('--chapters');
 const formatted = process.argv.includes('--formatted');
@@ -101,10 +110,10 @@ for (const [name, adapter] of Object.entries(formats)) {
   const source = new Y.Doc();
   source.clientID = 123456789;
   const writer = open(adapter, source, 'writer', paragraphs(size));
-  const data = (snapshots[name] = Y.encodeStateAsUpdate(source));
+  const data = (snapshots[name] = snapshot(Y.encodeStateAsUpdate(source)));
   results[name] = {
     bytes: data.length,
-    items: Y.decodeUpdate(data).structs.length,
+    items: decode(data).structs.length,
     hash: hash(data),
     movements: [false, true].map((reverse) => checkMove(adapter, reverse)),
     runs: [],
@@ -172,7 +181,7 @@ try {
       assert.equal(version, name === 'yjs' ? '13.6.32' : '2.27.3');
     const page = await browser.newPage();
     await page.addScriptTag({ content: code });
-    const data = (snapshots.tiptap = Uint8Array.from(
+    const data = (snapshots.tiptap = snapshot(Uint8Array.from(
       await page.evaluate((content) => {
         const { Y, tip } = window.probe;
         const doc = new Y.Doc();
@@ -184,12 +193,12 @@ try {
         doc.destroy();
         return data;
       }, paragraphs(size))
-    ));
+    )));
     await page.close();
     results.tiptap = {
       versions,
       bytes: data.length,
-      items: Y.decodeUpdate(data).structs.length,
+      items: decode(data).structs.length,
       hash: hash(data),
       runs: [],
     };
@@ -211,13 +220,14 @@ try {
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: code });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, chapters, checkSync }) => {
+        async ({ name, size, formatted, chapters, v2, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
           const start = performance.now(),
             doc = new Y.Doc();
-          Y.applyUpdate(doc, data);
+          const applySnapshot = v2 ? Y.applyUpdateV2 : Y.applyUpdate;
+          applySnapshot(doc, data);
           const applied = performance.now();
           if (name === 'tiptap') {
             const editor = window.probe.tip(host, doc);
@@ -278,7 +288,15 @@ try {
           if (core.getCollaborationState(editor).status !== 'connected') throw Error('Writer disconnected');
           if (checkSync) {
             const remote = new Y.Doc();
-            Y.applyUpdate(remote, data);
+            // Keep the peer and live deltas on V1 even when bootstrapping
+            // the first client from a cached V2 snapshot.
+            const canonical = v2 ? Y.convertUpdateFormatV2ToV1(data) : data;
+            Y.applyUpdate(remote, canonical);
+            if (v2) {
+              const roundTrip = Y.encodeStateAsUpdateV2(remote);
+              if (roundTrip.length !== data.length || !roundTrip.every((byte, i) => byte === data[i]))
+                throw Error('V2 snapshot differs from the peer encoding');
+            }
             const peer = open(window.probe[name], remote, 'peer');
             const exchange = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
             if (!core.moveBlock(peer, size - 1, 0)) throw Error('Peer move failed');
@@ -343,7 +361,7 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start };
         },
-        { name, size, formatted, chapters, checkSync: sparse && pair === 0 }
+        { name, size, formatted, chapters, v2, checkSync: sparse && pair === 0 }
       );
       results[name].runs.push(timing);
       clearTimeout(timer);
@@ -362,7 +380,7 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, chromium: browser.version(), bundle: hash(code), results },
+      { size, formatted, chapters, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), results },
       null,
       2
     )
