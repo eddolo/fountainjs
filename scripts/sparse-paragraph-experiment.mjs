@@ -249,6 +249,7 @@ export function sparseExperiment(core, Y) {
     function writeBlock(id, block, prior) {
       const a = block.attrs,
         b = prior?.attrs ?? { align: 'left' };
+      if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
       if (a.level !== b.level) blocks.set(id + '/level', a.level ?? null);
       if (a.dir !== b.dir) blocks.set(id + '/dir', a.dir ?? null);
       if (a.align !== b.align || a.alignExplicit !== b.alignExplicit) {
@@ -261,6 +262,8 @@ export function sparseExperiment(core, Y) {
         dir = blocks.get(id + '/dir');
       const align = blocks.get(id + '/align');
       const attrs = {};
+      const nodeId = blocks.get(id + '/nodeId');
+      if (nodeId != null) attrs.nodeId = nodeId;
       if (level != null) attrs.level = level;
       if (dir != null) attrs.dir = dir;
       if (align) {
@@ -282,7 +285,9 @@ export function sparseExperiment(core, Y) {
       node.childCount > 0 &&
       Object.keys(node.attrs).every(
         (key) =>
-          ['align', 'alignExplicit', 'dir'].includes(key) || (key === 'level' && node.type.name === 'heading')
+          (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
+          ['align', 'alignExplicit', 'dir'].includes(key) ||
+          (key === 'level' && node.type.name === 'heading')
       ) &&
       node.content.every(
         (leaf) =>
@@ -715,7 +720,12 @@ export function sparseExperiment(core, Y) {
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
       if (!content.length) content.push({ type: 'paragraph', content: [{ type: 'text', text: '' }] });
-      const next = ctx.editor.state.schema.nodeFromJSON({ type: 'doc', content: wrap(content) });
+      const attrs = blocks.get('/root');
+      const next = ctx.editor.state.schema.nodeFromJSON({
+        type: 'doc',
+        ...(attrs && { attrs: JSON.parse(attrs) }),
+        content: wrap(content),
+      });
       const selection = restore(transaction?.meta.get(bookmark), next);
       const changed = !next.eq(ctx.editor.state.doc) || (selection && !selection.eq(ctx.editor.state.selection));
       if (changed) nativeBackward = undefined;
@@ -728,14 +738,15 @@ export function sparseExperiment(core, Y) {
         if (!initial.length) {
           const root = ctx.editor.state.doc;
           const frame = root.content.some((n) => containerTypes.has(n.type.name)) ? layout(root) : root;
-          const blocks = frame.content;
-          if (doc.store.clients.size || !blocks.every(supported))
+          const leaves = frame.content;
+          if (root.marks.length || doc.store.clients.size || !leaves.every(supported))
             throw Error('Expected a fresh synthetic document');
-          ids = blocks.map((_, i) => i.toString(36));
+          ids = leaves.map((_, i) => i.toString(36));
           doc.transact(() => {
+            if (Object.keys(root.attrs).length) blocks.set('/root', JSON.stringify(root.attrs));
             initial.push(ids);
             if (frame.starts) setWrappers(frame, 0, root.childCount);
-            blocks.forEach((node, i) => seed(ids[i], node));
+            leaves.forEach((node, i) => seed(ids[i], node));
           });
         } else read();
         // Insertion is one atomic update. Undo hides its new paragraphs while
@@ -762,6 +773,8 @@ export function sparseExperiment(core, Y) {
         nativeBackward = range.backward ? { document, range } : undefined;
       },
       onLocalUpdate({ before, document, transaction }) {
+        if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
+          throw Error('Editing root metadata is unsupported');
         const [step, tail] = transaction.steps;
         // StarterKit appends an editable paragraph after a final quote or list.
         // Keep its stream alive when the author undoes the wrapper or move.

@@ -972,3 +972,20 @@ typed text through undo and redo of the row and one author's character.
 This inference is limited to unmerged rectangular tables with a full
 reference row. Competing spans, arbitrary cell replacement, retention of
 unused intersection streams and production migration remain unqualified.
+
+### Offline document transfer
+
+Run `node scripts/check-sparse-migration.mjs dist` against a local build.
+The script creates a synthetic retained room, edits it, restores a serialized
+snapshot and seeds an isolated experimental room from the editor JSON. It
+checks full model equality on reopen, including root metadata, stable node IDs,
+a centered heading, bold text, a link in a quote, a list and a table. Two
+replicas edit separate paragraphs and one author undoes and redoes their edit.
+The merged model returns to a fresh retained room and survives another edit,
+undo, redo and reopen. The original snapshot remains byte-identical. A fixture
+containing an unsupported image is rejected.
+
+This verifies document content only. Each transfer starts a new room and
+history. Existing undo stacks, relative anchors, auxiliary shared maps and
+pending offline updates remain outside this check. Root metadata is read-only
+in the experiment. Keep live rooms on the retained adapter.
