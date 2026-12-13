@@ -331,6 +331,21 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
         for (const id of ['a', 'b'])
           assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        await page.evaluate(() => {
+          const { editor } = window.rooms.b;
+          const { core } = window.fixture;
+          editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([3, 0, 0], 1)));
+          if (!core.setInlineDirection(editor, 'ltr')) throw Error('Could not change second phrase direction');
+        });
+        const directions = async expected => {
+          await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+          for (const id of ['a', 'b'])
+            assert.deepEqual(await page.locator('#' + id + ' bdi').evaluateAll(nodes =>
+              nodes.map(node => getComputedStyle(node).direction)), expected);
+        };
+        await directions(['rtl', 'ltr']);
+        await history('b');
+        await directions(['rtl', 'rtl']);
         await page.keyboard.press('Backspace');
         await sync(['123', 'שלום', 'Next', 'See שלום now']);
         await page.keyboard.type('XY');

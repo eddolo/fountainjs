@@ -545,7 +545,7 @@ export function sparseExperiment(core, Y) {
           offset += insert.length;
         } else {
           if (typeof insert?.boundary !== 'string') throw Error('Invalid directional text');
-          part = { offset: ++offset, boundary: insert.boundary, runs: [] };
+          part = { offset: ++offset, boundary: insert.boundary, dir: insert.dir, runs: [] };
           result.push(part);
         }
       }
@@ -574,6 +574,9 @@ export function sparseExperiment(core, Y) {
         { run: id }
       );
     }
+    // The first fragment retains the original embed ID. Each later
+    // fragment owns its attributes independently, even after reordering.
+    const inlineField = (figure, name) => '/inline/' + (figure.fragment ?? figure.inline) + '/' + name;
     function projectRun({ value, attrs, figure }) {
       if (!figure) return { type: 'text', text: value, marks: decode(attrs) };
       const node = JSON.parse(figure.source);
@@ -582,10 +585,11 @@ export function sparseExperiment(core, Y) {
       if (node.type === 'inline_direction') {
         const inner = blocks.get(directionKey(figure.inline));
         if (!(inner instanceof Y.Text)) throw Error('Missing directional text');
+        if (figure.dir !== undefined) node.attrs.dir = figure.dir;
         node.content = innerRuns(inner, directionKey(figure.inline), figure.fragment).map(projectRun);
       } else if (node.type !== 'inline_image') throw Error('Invalid inline image');
       for (const name of Object.keys(node.attrs)) {
-        const field = blocks.get('/inline/' + figure.inline + '/' + name);
+        const field = blocks.get(inlineField(figure, name));
         if (field !== undefined) node.attrs[name] = JSON.parse(field);
       }
       return node;
@@ -600,7 +604,6 @@ export function sparseExperiment(core, Y) {
       const { stream, offset, figure } = point(path);
       const target = streamOf(stream);
       if (!figure) throw Error('Missing inline image');
-      if (innerHasSplit(figure)) throw Error('Unsupported split phrase replacement');
       if (step instanceof core.SetNodeAttrsStep) {
         const next = after.child(i).child(k);
         if (
@@ -613,10 +616,11 @@ export function sparseExperiment(core, Y) {
           for (const [name, field] of Object.entries(next.attrs)) {
             const encoded = JSON.stringify(field);
             if (encoded !== JSON.stringify(old.attrs[name]))
-              blocks.set('/inline/' + figure.inline + '/' + name, encoded);
+              blocks.set(inlineField(figure, name), encoded);
           }
         }, origin);
       } else {
+        if (innerHasSplit(figure)) throw Error('Unsupported split phrase replacement');
         const [typed] = step.content;
         if (step.content.length > 1 || (typed && !typed.isText)) throw Error('Unsupported inline replacement');
         doc.transact(() => {
@@ -890,13 +894,13 @@ export function sparseExperiment(core, Y) {
         } else if (typeof insert?.inline === 'string') {
           const offset = part.offset + part.value.length;
           const inner = blocks.get(directionKey(insert.inline));
-          for (const { boundary } of inner ? innerParts(inner) : [{}]) {
+          for (const { boundary, dir } of inner ? innerParts(inner) : [{}]) {
             if (boundary) {
               // Every projected fragment shares one outer embed position.
               part = { stream, id: boundary, offset, value: '', runs: [] };
               segments.push(part);
             }
-            const figure = boundary ? { ...insert, fragment: boundary } : insert;
+            const figure = boundary ? { ...insert, fragment: boundary, dir } : insert;
             part.runs.push({ stream, id: part.id, offset, value: '\uFFFC', figure, attrs });
             part.value += '\uFFFC';
           }
@@ -1971,7 +1975,9 @@ export function sparseExperiment(core, Y) {
           doc.transact(() => {
             erase?.apply();
             if (inner) {
-              inner.text.insertEmbed(inner.offset + split.offset, { boundary });
+              // Snapshot the effective value, including a previous override.
+              // Undoing later changes must restore the direction at split time.
+              inner.text.insertEmbed(inner.offset + split.offset, { boundary, dir: right.child(0).attrs.dir });
               if (!left.child(leaf).textContent) rememberEmpty(inner.key, left.child(leaf).child(0));
               if (!right.child(0).textContent) rememberEmpty(boundary, right.child(0).child(0));
             } else streamOf(stream).insertEmbed(offset + split.offset, { boundary });

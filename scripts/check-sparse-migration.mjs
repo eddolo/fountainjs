@@ -648,7 +648,22 @@ async function verifyJournal(snapshot, before, readPath) {
     } finally { isolated.close(); }
     const a = open(sparse, { bytes: basis.wire }), b = open(sparse, { bytes: basis.wire });
     const vector = Y.encodeStateVector(a.document);
+    // Carry a live split through the actual journal and retained rollback.
+    const phrase = a.editor.state.doc.content.findIndex(node => node.content[1]?.type.name === 'inline_direction');
+    assert.ok(phrase >= 0);
+    a.editor.dispatch(a.editor.createTransaction().setSelection(core.Selection.cursor([phrase, 1, 0], 2)));
+    assert.ok(core.splitBlock(a.editor));
+    assert.ok(core.setInlineDirection(a.editor, 'ltr'));
     const first = type(a, 0, 'A');
+    const checkPhrase = editor => {
+      const opening = editor.state.doc.child(phrase).child(1);
+      const continuation = editor.state.doc.child(phrase + 1).child(0);
+      assert.deepEqual([opening.textContent, opening.attrs.dir], ['של', 'rtl']);
+      assert.deepEqual([continuation.textContent, continuation.attrs.dir], ['ום 123', 'ltr']);
+      assert.equal(continuation.child(0).marks[0]?.type.name, 'strong');
+      assert.equal(continuation.child(1).marks.length, 0);
+    };
+    checkPhrase(a.editor);
     const second = type(b, 7, 'B');
     const delta = room => Y.encodeStateAsUpdate(room.document, vector);
     // Both writers read the same generation. Commit A after B has staged
@@ -698,6 +713,9 @@ async function verifyJournal(snapshot, before, readPath) {
     assert.notDeepEqual(store.read().anchors, basis.anchors);
     assert.deepEqual(store.read(latest.revision), stable);
     const restored = open(retained, { bytes: store.read().wire });
+    checkPhrase(restored.editor);
+    restored.editor.dispatch(restored.editor.createTransaction().insertText([phrase + 1, 0, 1], 4, '!'));
+    assert.equal(restored.editor.state.doc.child(phrase + 1).child(0).textContent, 'ום 123!');
     const post = type(restored, 0, '+');
     const continued = store.update(rollback, () => save(restored));
     assert.deepEqual(store.read().model, post);

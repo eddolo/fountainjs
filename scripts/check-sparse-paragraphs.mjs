@@ -332,6 +332,44 @@ for (const reverse of [false, true]) {
     { type: 'text', text: ' now' },
   ] }, block('Tail')];
   pair(reverse, (left, right, sync) => {
+    const set = (editor, path, dir) => {
+      editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, 0)));
+      assert.ok(core.setInlineDirection(editor, dir));
+    };
+    const split = (path, at) => {
+      left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(path, at)));
+      assert.ok(core.splitBlock(left));
+    };
+    const check = (...expected) => {
+      sync();
+      assert.deepEqual(left.state.doc.content.flatMap(block => block.content
+        .filter(node => node.type.name === 'inline_direction')
+        .map(node => [node.textContent, node.attrs.dir])), expected);
+    };
+    const first = [0, 1, 0], second = [1, 0, 0];
+    set(left, first, 'auto');
+    check(['שלום', 'auto']);
+    split(first, 2);
+    check(['של', 'auto'], ['ום', 'auto']);
+    set(left, first, 'rtl');
+    set(right, second, 'ltr');
+    check(['של', 'rtl'], ['ום', 'ltr']);
+    undo(left);
+    check(['של', 'auto'], ['ום', 'ltr']);
+    undo(right);
+    check(['של', 'auto'], ['ום', 'auto']);
+    redo(right);
+    check(['של', 'auto'], ['ום', 'ltr']);
+    split(second, 1);
+    check(['של', 'auto'], ['ו', 'ltr'], ['ם', 'ltr']);
+    set(right, second, 'rtl');
+    check(['של', 'auto'], ['ו', 'rtl'], ['ם', 'ltr']);
+    undo(left);
+    check(['של', 'auto'], ['ום', 'rtl']);
+    redo(left);
+    check(['של', 'auto'], ['ו', 'rtl'], ['ם', 'ltr']);
+  }, directionalSeed);
+  pair(reverse, (left, right, sync) => {
     const path = [0, 1, 0];
     for (const [editor, at] of [[left, 3], [right, 1]]) {
       editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, at)));

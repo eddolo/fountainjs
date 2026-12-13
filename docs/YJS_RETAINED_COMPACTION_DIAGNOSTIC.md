@@ -1634,10 +1634,18 @@ paragraph uses its own range in that stream. The Node test runs in both
 delivery orders and reopens a snapshot after every sync. It checks two
 concurrent splits at different offsets, typing on the far side of a split,
 peer edits during split and join, and undo and redo without losing peer text.
-The SQLite test exercises the existing directional fixture, not a live split.
+Each new fragment inherits the effective direction at the time of the split.
+Subsequent direction changes use the fragment's own boundary ID. The Node
+test changes both halves concurrently, undoes each author's change and
+splits the second half again. Both browser adapters also passed a computed
+direction check on both peers after changing and undoing the second half.
+
+The SQLite test splits marked Hebrew text in a compact session, changes
+the second half to LTR, commits it alongside another writer's edit, and
+checks both halves after restart and rollback to the retained adapter.
+The restored editor can continue typing in the unmarked suffix.
 
 The experiment still requires matching clients. Nested inline objects,
 selections crossing an isolation boundary, replacing a whole split isolate,
-changing the direction of an individual fragment, and splitting or running
-search replacements at the join caret remain unsupported. The separate
+and splitting or running search replacements at the join caret remain unsupported. The separate
 `--selection-paste` test covers ordinary paragraph selections.
