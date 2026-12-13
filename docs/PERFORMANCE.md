@@ -153,6 +153,21 @@ The first pair checked concurrent edits and author undo. Transport and
 admission are excluded. The existing matched Tiptap comparison uses stock
 V1 and ends at mount, so these numbers cannot be substituted into that table.
 
+### Repeated V1 layout keys and format values
+
+The trusted loader and isolated checkpoint replay also reuse short strings
+in text layout records and JSON-encoded format values. Every embed is parsed
+separately so two identical objects retain independent mutable values.
+Other object shapes still use the standard decoder.
+
+In a [direct decoder comparison](yjs-layout-decoder.json) against `44e45d48`,
+median application time changed from 100.00 to 95.35 ms and median time
+through layout from 206.10 to 193.55 ms. Eight of ten measured pairs
+reached layout sooner. This is a local 5,000-paragraph Chromium sample,
+excluding the public loader's input copy. Reproduce with the command below
+using `44e45d48` as the baseline revision. The matched Tiptap results
+elsewhere on this page predate this change.
+
 ### V1 placement and reference records
 
 The checkpoint decoder reuses its per-update string table for two-field

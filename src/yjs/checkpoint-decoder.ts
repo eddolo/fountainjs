@@ -6,21 +6,30 @@ import { applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
 export class CheckpointDecoder extends UpdateDecoderV1 {
   private readonly slots = new Array<{ offset: number; length: number; value: string } | undefined>(256);
 
+  // Yjs V1 stores embeds and format values as JSON strings. Reuse only
+  // the string (including repeated null resets), never a parsed object.
+  override readJSON(): unknown { return JSON.parse(this.readString()); }
+
   override readKey(): string { return this.readString(); }
 
   override readAny(): unknown {
     // lib0's V1 string tag precedes the same var-length UTF-8 payload.
     const decoder = this.restDecoder;
     const start = decoder.pos;
-    // A retained reference or placement is a two-field object (tag 118).
+    // References, placements and text layouts use two-field objects (tag 118).
     // Reuse decoded strings only for these exact shapes. On any other
     // layout rewind to the original tag and defer to the stock decoder.
     if (decoder.arr[start] === 118 && decoder.arr[start + 1] === 2) {
       decoder.pos += 2;
       const key = this.readString();
-      if ((key === 'id' || key === 'parent') && decoder.arr[decoder.pos++] === 119) {
+      if ((key === 'id' || key === 'parent' || key === 'field') && decoder.arr[decoder.pos++] === 119) {
         const value = this.readString();
-        if (this.readString() === 'token' && decoder.arr[decoder.pos++] === 119) {
+        const second = this.readString();
+        const tag = decoder.arr[decoder.pos++];
+        // lib0 boolean tags. Only the exact layout shape has this meaning.
+        if (key === 'field') {
+          if (second === 'empty' && (tag === 120 || tag === 121)) return { field: value, empty: tag === 120 };
+        } else if (second === 'token' && tag === 119) {
           const token = this.readString();
           return key === 'id' ? { id: value, token } : { parent: value, token };
         }

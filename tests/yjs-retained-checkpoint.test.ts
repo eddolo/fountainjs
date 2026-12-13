@@ -480,12 +480,32 @@ it('replays colliding short strings, Unicode and multibyte lengths exactly as st
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('decodes identical V1 embeds into independent objects', () => {
+  const writer = new Y.Doc(), restored = new Y.Doc();
+  try {
+    const source = writer.getText('body');
+    source.insertEmbed(0, { name: '東京', values: [1, 2] });
+    source.insertEmbed(1, { name: '東京', values: [1, 2] });
+    const update = wire(writer);
+    Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    const [first, second] = restored.getText('body').toDelta();
+    expect(first.insert).toEqual({ name: '東京', values: [1, 2] });
+    expect(second.insert).toEqual(first.insert);
+    expect(second.insert).not.toBe(first.insert);
+    expect(second.insert.values).not.toBe(first.insert.values);
+    expect(wire(restored)).toEqual(update);
+  } finally { writer.destroy(); restored.destroy(); }
+});
+
 it('replays V1 primitive strings, rich-text keys and mixed values without changing update bytes', () => {
   const writer = new Y.Doc(), restored = new Y.Doc();
   try {
     const strings = ['abcde', 'axcde', 'abcde', '日本語', '日本語', '', 'x'.repeat(127), 'x'.repeat(128)];
     const values = [...strings, null, true, false, 119, -12.25, { label: 'abcde' },
       { id: 'abcde', token: 's' }, { parent: 'axcde', token: 's' }, { id: '日本語', token: 'x'.repeat(128) },
+      { field: 'x', empty: false }, { field: 'x', empty: true }, { field: '行', empty: null },
+      { field: 'x', token: 'other' }, { id: 'x', empty: false }, { field: 'x', empty: 0 },
+      { empty: true, field: 'x' }, { field: 'x', empty: 'false' },
       { id: '', token: '' }, { token: 's', id: 'abcde' }, { parent: 0, token: true },
       { id: 'abcde', token: { id: 'nested', token: 's' } }, { parent: 'root', other: 's' },
       { id: 'abcde', token: 's', extra: true }, { different: 'value', token: 's' },
