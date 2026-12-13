@@ -209,6 +209,34 @@ Use the same snapshot within each pair. The bound and supplied measurements
 above used different runs and should not be compared across tables.
 [Raw samples and bundle fingerprints](yjs-admission-opening-638d481f.json).
 
+### Comparing a verified room with its V1 archive
+
+The final byte comparison uses an internal V1 encoder for complete rooms
+with snapshots of at least 64 KiB. Short ASCII names and keys fit directly
+in the current lib0 buffer. Other strings use the stock implementation.
+The archive writer and provider encoding are unchanged. This optimization
+depends on the Yjs V1 encoder and lib0 buffer layout.
+
+Chromium 151.0.7922.34 opened 5,000 paragraphs from a verified checkpoint
+with a local provider stub. Compare a saved build of `373e727d` in
+`artifacts/previous` with the new build in `dist` using
+`node scripts/compare-yjs-opening.mjs --mount --verified --baseline=artifacts/previous`.
+Reverse the order with
+`node scripts/compare-yjs-opening.mjs artifacts/previous --mount --verified --baseline=dist`.
+In the second run the script labels the new version as the baseline.
+The table consistently lists the previous build first.
+
+| Snapshot SHA-256 prefix | Median to ready (ms) | Median through layout (ms) |
+| --- | ---: | ---: |
+| bfdf47f90ed7 | 322.70 → 283.45 | 367.80 → 338.80 |
+| 5b25c37183a8 | 318.35 → 284.50 | 363.20 → 341.55 |
+
+Both measurements improved in 20 of 20 alternating pairs after two
+warm-up pairs per run. Layout itself took about 9 ms longer on the new
+build. Every sample checked all paragraphs, stock V1 byte equality and a
+first edit. The first pair also checked peer convergence and author undo.
+These are local verified joins, separate from the raw update comparison below.
+
 ## Opening a shared document
 
 On December 13, 2026, the public retained adapter in `83847a0f` took

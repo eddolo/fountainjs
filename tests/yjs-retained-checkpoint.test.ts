@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { comparisonBytes } from '../src/yjs/checkpoint-encoder';
 import { CheckpointDecoder } from '../src/yjs/checkpoint-decoder';
 import { CoreExtension, Selection, composeExtensions, createEditor, insertText, redoCollaboration, toggleQuote, undoCollaboration } from '../src';
 import { createRetainedYjsCollaborationExtension } from '../src/yjs/retained-adapter';
@@ -458,6 +459,29 @@ it('replays V1 primitive strings, rich-text keys and mixed values without changi
     expect(restored.getText('marks').toDelta()).toEqual(text.toDelta());
     expect(wire(restored)).toEqual(update);
   } finally { writer.destroy(); restored.destroy(); }
+});
+
+it('compares large rooms against stock V1 across chunk boundaries and non-ASCII fallbacks', () => {
+  const doc = new Y.Doc();
+  try {
+    const map = doc.getMap('metadata');
+    doc.transact(() => {
+      for (let i = 0; i < 2000; i++) map.set(i + '-'.repeat(i % 130), i);
+      const values = ['', '\x00\x7f', 'abcé', '日本語', 'a'.repeat(126) + 'é', '😀', 'e\u0301',
+        'a'.repeat(127), 'b'.repeat(128), 'c'.repeat(256), 'd'.repeat(65536)];
+      const text = doc.getText('marks');
+      values.forEach((key, i) => {
+        map.set(key, i);
+        text.insert(text.length, 'x' + key, { [key]: i + 1 });
+      });
+      map.delete('0');
+    });
+    const expected = wire(doc);
+    expect(expected.length).toBeGreaterThan(65536);
+    expect(Buffer.compare(comparisonBytes(doc, expected), expected)).toBe(0);
+    map.set('0', 'changed');
+    expect(Buffer.compare(comparisonBytes(doc, expected), expected)).not.toBe(0);
+  } finally { doc.destroy(); }
 });
 
 it('checks large V1 archives against the stock wire and keeps their input isolated', async () => {

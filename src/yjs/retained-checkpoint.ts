@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { comparisonBytes } from './checkpoint-encoder';
 import { applyOwnedV1 } from './checkpoint-decoder';
 import type { Node, Schema } from '../core/schema';
 import { RetainedDocumentStore } from './retained-document';
@@ -140,7 +141,7 @@ function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc
 function assertUnchanged(document: Y.Doc, update: Uint8Array, entries: readonly Root[]): void {
   assertIdle(document);
   assertRetainedWireData(document);
-  if (!sameBytes(Y.encodeStateAsUpdate(document), update) || stableJSON(roots(document)) !== stableJSON(entries)) throw new Error('Checkpoint validation changed shared state.');
+  if (!sameBytes(comparisonBytes(document, update), update) || stableJSON(roots(document)) !== stableJSON(entries)) throw new Error('Checkpoint validation changed shared state.');
 }
 
 /** Yjs may join adjacent array records during replay. Recreate the source
@@ -169,7 +170,7 @@ export function assertRetainedCheckpointState(document: Y.Doc, checkpoint: Retai
   assertIdle(document); assertRetainedWireData(document);
   const entries = checkpoint.manifest.roots;
   if (stableJSON(roots(document)) !== stableJSON(entries)) throw new Error('Checkpoint validation changed shared state.');
-  const update = checkpoint.update, current = Y.encodeStateAsUpdate(document);
+  const update = checkpoint.update, current = comparisonBytes(document, update);
   if (!sameBytes(current, update)) {
     const copy = load(update, entries, checkpoint.manifest.guid);
     try { if (!preservesWire(document, copy, current)) throw new Error('Checkpoint validation changed shared state.'); }
