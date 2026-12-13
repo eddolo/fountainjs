@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { incompleteArtwork } from '../examples/react-app/src/book-studio/book-images';
 import { exportMarkdownBook } from '../examples/react-app/src/book-studio/markdown-publication';
 import { readStudioArchive } from '../examples/react-app/src/book-studio/read-version-archive';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
@@ -9,6 +11,15 @@ import { manuscriptInputs, planLocalImages } from '../examples/react-app/src/boo
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
 import { schema, readBook, usesBodyHeading } from '../examples/react-app/src/book-studio/project';
+
+it('checks the outer JPEG end marker even when all image rows are present', () => {
+  const jpeg = readFileSync('tests/fixtures/whiteboard-readiness.jpg');
+  const check = (bytes: Buffer) => incompleteArtwork('data:image/jpeg;base64,' + bytes.toString('base64'));
+  expect(check(jpeg)).toBe(false);
+  const scan = jpeg.subarray(0, jpeg.lastIndexOf(Buffer.from([0xff, 0xd9])));
+  expect(check(scan)).toBe(true);
+  expect(check(Buffer.concat([scan, Buffer.from([0xff, 0, 0xd9])]))).toBe(true);
+});
 
 async function open(text: string, filename = 'Voyage.md') {
   const book = await importManuscript(new File([text], filename), new AbortController().signal);

@@ -60,13 +60,41 @@ export function bookImageSpec(spec: NodeSpec): NodeSpec {
   };
 }
 
-// Browsers may resolve decode() on just the first rows of a truncated PNG.
-// Walk declared chunk boundaries rather than searching compressed data for IEND.
-export function incompletePNG(source: string): boolean {
-  if (!/^data:image\/png;base64,/i.test(source)) return false;
+// Browsers can report success after decoding only the first few rows.
+// Check the original container before trusting dimensions or decode().
+export function incompleteArtwork(source: string): boolean {
+  const header = /^data:image\/(png|jpe?g);base64,/i.exec(source);
+  if (!header) return false;
   let raw: string;
-  try { raw = atob(source.slice(source.indexOf(',') + 1)); }
+  try { raw = atob(source.slice(header[0].length)); }
   catch { return true; }
+  return header[1].toLowerCase() === 'png' ? incompletePNG(raw) : incompleteJPEG(raw);
+}
+
+// Metadata may contain a complete preview JPEG. Skip length-prefixed
+// segments, including embedded thumbnails, before looking for the outer end.
+function incompleteJPEG(raw: string): boolean {
+  if (!raw.startsWith('\xff\xd8')) return true;
+  let scan = false;
+  for (let at = 2; at < raw.length;) {
+    if (scan) at = raw.indexOf('\xff', at);
+    if (at < 0 || raw.charCodeAt(at) !== 0xff) return true;
+    while (raw.charCodeAt(at) === 0xff) at++;
+    const marker = raw.charCodeAt(at++);
+    if (marker === 0xd9) return !scan;
+    if (scan && (marker === 0 || (marker >= 0xd0 && marker <= 0xd7))) continue;
+    if (marker === 1) continue;
+    if (at + 2 > raw.length) return true;
+    const length = raw.charCodeAt(at) * 256 + raw.charCodeAt(at + 1);
+    if (length < 2 || at + length > raw.length) return true;
+    at += length;
+    if (marker === 0xda) scan = true;
+  }
+  return true;
+}
+
+// Walk declared chunk boundaries rather than searching compressed data for IEND.
+function incompletePNG(raw: string): boolean {
   if (!raw.startsWith('\x89PNG\r\n\x1a\n')) return true;
   let hasPixels = false;
   for (let at = 8; at + 12 <= raw.length;) {
@@ -87,7 +115,7 @@ export async function unreadableImages(sources: ReadonlySet<string>, signal: Abo
   const failed = new Set<string>();
   for (const source of sources) {
     if (signal.aborted) break;
-    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source) || incompletePNG(source)) {
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source) || incompleteArtwork(source)) {
       failed.add(source);
       continue;
     }

@@ -6384,6 +6384,38 @@ test('keeps unsaved edits when closing a manuscript waits for a restored tab', a
   await expect(manuscript).toHaveText('Start by calibrating the gauge.');
 });
 
+test('keeps the previous cover when a JPEG ends inside the main scan after a complete thumbnail', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 600;
+    const ctx = canvas.getContext('2d')!;
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = 'rgb(' + i * 4 + ',100,200)';
+      ctx.fillRect(0, i * 10, 400, 10);
+    }
+    return canvas.toDataURL('image/jpeg');
+  });
+  const bytes = Buffer.from(jpeg.split(',')[1], 'base64');
+  const input = page.getByLabel('Book cover', { exact: true });
+  const cover = page.getByRole('img', { name: 'Manuscript cover' });
+  await input.setInputFiles({ name: 'saved.jpg', mimeType: 'image/jpeg', buffer: bytes });
+  await expect(cover).toHaveAttribute('src', jpeg);
+  const thumbnail = await readFile('tests/fixtures/whiteboard-readiness.jpg');
+  const segment = Buffer.from([0xff, 0xef, 0, 0]);
+  segment.writeUInt16BE(thumbnail.length + 2, 2);
+  const withThumbnail = Buffer.concat([bytes.subarray(0, 2), segment, thumbnail, bytes.subarray(2)]);
+  await input.setInputFiles({ name: 'damaged.jpg', mimeType: 'image/jpeg',
+    buffer: withThumbnail.subarray(0, withThumbnail.length - Math.floor(bytes.length / 2)) });
+  await expect(page.getByRole('alert').filter({ hasText: 'cover file is incomplete' })).toBeVisible();
+  await expect(cover).toHaveAttribute('src', jpeg);
+  await input.setInputFiles({ name: 'complete.jpg', mimeType: 'image/jpeg', buffer: withThumbnail });
+  await expect(cover).toHaveAttribute('src', 'data:image/jpeg;base64,' + withThumbnail.toString('base64'));
+  await expect(cover).toHaveJSProperty('naturalWidth', 400);
+  await expect(page.getByText(/cover file is incomplete/)).toHaveCount(0);
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

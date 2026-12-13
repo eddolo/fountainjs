@@ -9,7 +9,7 @@ import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publicatio
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { PageNumbersDialog } from './PageNumbersDialog';
-import { incompletePNG } from './book-images';
+import { incompleteArtwork } from './book-images';
 import { paperbackMarginCheck } from './paperback';
 
 const unitsPerMillimetre = 96 / 25.4;
@@ -145,7 +145,7 @@ async function waitForImages(root: HTMLElement, signal: AbortSignal) {
     const checked = new Map<string, boolean>();
     const loads = images.map(async image => {
       const src = image.currentSrc || image.src;
-      if (!checked.has(src)) checked.set(src, incompletePNG(src));
+      if (!checked.has(src)) checked.set(src, incompleteArtwork(src));
       if (checked.get(src)) return;
       try { await image.decode(); ready.add(image); }
       catch { /* Keep undecodable images out of the printed manuscript. */ }
