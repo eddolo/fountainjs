@@ -73,6 +73,42 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
 
+for (const concurrent of ['caption', 'alt']) {
+  it.each([false, true])('keeps one figure through caption promotion alongside peer ' + concurrent + ' (reverse %s)', reverse => {
+    const pair = peers({ type: 'doc', content: [
+      { type: 'image_super', attrs: { nodeId: 'fig', src: '/plot.png', caption: 'Original', alt: 'Plot' } },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Tail' }] },
+    ] }, [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
+    const { left, right } = pair;
+    const caption = (editor: typeof left, text: string) => {
+      const figure = editor.state.doc.child(0);
+      const next = figure.withAttrs({ ...figure.attrs, caption: '' }).copy([editor.state.schema.text(text)]);
+      editor.dispatch(editor.createTransaction().replaceNode([0], [next]));
+    };
+    const sync = () => {
+      pair.sync(reverse);
+      const doc = left.state.doc;
+      expect(doc.childCount).toBe(2);
+      expect(doc.child(1).textContent).toBe('Tail');
+      expect(doc.child(0).attrs).toMatchObject({ nodeId: 'fig', src: '/plot.png', alt: concurrent === 'alt' ? 'Updated' : 'Plot' });
+      return doc.child(0);
+    };
+    try {
+      caption(left, 'First');
+      if (concurrent === 'caption') caption(right, 'Second');
+      else right.dispatch(right.createTransaction().setNodeAttrs([0], { alt: 'Updated' }));
+      const merged = sync();
+      expect(merged.content.map(child => child.text).sort()).toEqual(concurrent === 'caption' ? ['First', 'Second'] : ['First']);
+      expect(undoCollaboration(left)).toBe(true);
+      const other = sync();
+      if (concurrent === 'caption') expect(other.content.map(child => child.text)).toEqual(['Second']);
+      else expect(other.attrs.caption).toBe('Original');
+      expect(redoCollaboration(left)).toBe(true);
+      expect(sync().toJSON()).toEqual(merged.toJSON());
+    } finally { pair.destroy(); }
+  });
+}
+
 it.each([false, true])('does not write inferred defaults over a concurrent alignment change (reverse: %s)', reverse => {
   const content = { type: 'doc', content: ['One', 'Two'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
   const pair = peers(content, [CoreExtension], {}, [101, 202]);

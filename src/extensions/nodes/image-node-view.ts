@@ -4,6 +4,7 @@ import {
   type Node,
   type NodeViewLike,
 } from '../../core';
+import { inheritBlockLineage } from '../../core/schema/block-lineage';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { imageText } from './image-attributes';
 import { imageCaptionDOMAttributes, imageMediaFrameStyle, imageParagraphDOMAttributes } from '../../core/image-caption';
@@ -235,7 +236,9 @@ export class ImageNodeView implements NodeViewLike {
         undefined,
         live.marks,
       );
-      editor.dispatch(editor.state.createTransaction().replaceNode(path, [replacement]));
+      // Promoting a caption edits the same figure. Preserve its boundaries
+      // so concurrent caption edits cannot insert duplicate images.
+      editor.dispatch(editor.state.createTransaction().replaceNode(path, [inheritBlockLineage(live, replacement)]));
     } catch { /* Invalid caption input leaves the document unchanged. */ }
   };
 

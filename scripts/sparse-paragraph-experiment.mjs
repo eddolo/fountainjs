@@ -893,7 +893,8 @@ export function sparseExperiment(core, Y) {
             if (next.childCount) {
               const leaf = next.child(0);
               blocks.set(id + '/image/rich', true);
-              if (leaf.text) streamOf(id).insert(0, leaf.text, attributes(leaf));
+              // Each concurrent promotion is a distinct authored text run.
+              if (leaf.text) streamOf(id).insert(0, leaf.text, { ...attributes(leaf), run: crypto.randomUUID() });
               else rememberEmpty(id, leaf);
             }
           }, origin);

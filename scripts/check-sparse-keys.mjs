@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
   configFile: false,
@@ -18,7 +19,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && retainedMove)
+        if (id === entry && (retainedMove || (captionCheck && !process.argv.includes('--sparse'))))
           return "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -120,6 +121,63 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (captionCheck) {
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a;
+        const figure = editor.state.schema.node('image_super', {
+          src: '/figure.png',
+          alt: 'Plot',
+          caption: 'Original',
+          width: '160px',
+        });
+        editor.dispatch(editor.createTransaction().replace(0, 0, [figure]));
+        window.sync();
+      });
+      for (const [id, value] of [
+        ['a', 'First'],
+        ['b', 'Second'],
+      ]) {
+        const input = page.locator('#' + id + ' textarea[aria-label="Image caption"]').first();
+        await input.fill(value, { timeout: 3000 });
+        await page
+          .locator('#' + id + ' p')
+          .first()
+          .click();
+        assert.equal(
+          await page.evaluate((id) => window.rooms[id].editor.state.doc.child(0).content[0]?.text, id),
+          value,
+          id + ' failed to commit its caption'
+        );
+      }
+      async function check(expected) {
+        await page.evaluate(() => window.sync());
+        for (const id of ['a', 'b']) {
+          const figure = page.locator('#' + id + ' figure');
+          assert.equal(await figure.count(), 1, 'A caption edit duplicated a figure');
+          assert.deepEqual(
+            await page.evaluate(
+              (id) =>
+                window.rooms[id].editor.state.doc
+                  .child(0)
+                  .content.map((child) => child.text)
+                  .sort(),
+              id
+            ),
+            expected
+          );
+          const visible = await figure.locator('.fountain-image__caption-content').innerText();
+          for (const text of expected) assert.ok(visible.includes(text));
+        }
+      }
+      await check(['First', 'Second']);
+      await history('a');
+      await check(['Second']);
+      await history('a', true);
+      await check(['First', 'Second']);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed concurrent captions on one figure, undo and redo');
+      continue;
     }
     if (retainedMove) {
       await caret('b', 0, 4);

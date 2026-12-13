@@ -992,8 +992,20 @@ undoing deletion of the figure. The browser check in
 `scripts/check-sparse-keys.mjs` loads a local PNG in both views, commits a
 caption through the actual textarea, and checks that the peer's alt edit
 survives caption undo and redo in Chromium, Firefox and WebKit.
-Asset bytes remain external. Inline images, arbitrary caption nodes and
-simultaneous replacement of the same initial caption remain unqualified.
+Asset bytes remain external. Inline images and arbitrary caption nodes
+remain unqualified.
+
+### Concurrent first caption edits
+
+Run `node scripts/check-sparse-keys.mjs dist --captions` for the public
+retained adapter and append `--sparse` for the experiment. Two disconnected
+authors edit the same initial caption through the image view, click away,
+sync, undo one edit and redo it. Before the view preserved block lineage,
+the retained adapter produced two figures in Chromium. Both updated adapters
+keep a single figure in Chromium, Firefox and WebKit. Each author's text
+survives as an independent inline run. Undo removes only that author's run.
+The runs render adjacent to each other, so authors may still need to
+reconcile the wording. There is no automatic conflict resolution for prose.
 
 This verifies document content only. Each transfer starts a new room and
 history. Existing undo stacks, relative anchors, auxiliary shared maps and
