@@ -17,7 +17,15 @@ function connected(editor) {
 function open(adapter, { content, bytes, expectedIdentity } = {}) {
   const document = new Y.Doc();
   resources.push(document);
-  if (bytes) Y.applyUpdate(document, bytes);
+  if (bytes) {
+    Y.applyUpdate(document, bytes);
+    // Opening a missing or incomplete snapshot must never seed a new room.
+    if (document.store.pendingStructs || document.store.pendingDs) throw Error('Incomplete snapshot');
+    if (adapter === retained && document.getXmlFragment('fountain').length !== 1)
+      throw Error('Missing retained room identity');
+    if (adapter === sparse && document.getArray('experiment:gate').length !== 1)
+      throw Error('Invalid compact room identity');
+  }
   const id = 'author-' + resources.length;
   const kit = core.composeExtensions([
     ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
@@ -197,7 +205,130 @@ function verifyRecovery() {
   assert.deepEqual(copy.editor.getJSON(), draft);
   assert.deepEqual(save(copy), remote);
 }
-try {
+async function verifyJournal(snapshot, before, readPath) {
+  const { openJournal } = await import('./sparse-room-journal.mjs');
+  const { mkdtempSync, rmSync, rmdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const adapter = format => format === 'compact' ? sparse : retained;
+  const codec = {
+    project(format, bytes) {
+      const start = resources.length;
+      try {
+        const { document, editor } = open(adapter(format), { bytes });
+        if (format === 'retained') {
+          for (const key of document.share.keys()) {
+            if (!/^fountain(?::(?:document|splits)|-nodes:(?:metadata|nodes|placements|identities|root|root-children)|-text:(?:metadata|texts|owners|styles))?$/.test(key))
+              throw Error('Unclaimed retained data');
+          }
+        }
+        const identity = format === 'compact' ? document.getArray('experiment:gate').get(0)
+          : document.getXmlFragment('fountain').get(0).getAttribute('room');
+        return { identity, model: connected(editor) };
+      } finally {
+        for (const resource of resources.splice(start).reverse()) resource.destroy();
+      }
+    },
+    seed(format, content) {
+      const start = resources.length;
+      try { return save(open(adapter(format), { content })); }
+      finally { for (const resource of resources.splice(start).reverse()) resource.destroy(); }
+    },
+  };
+  if (readPath) {
+    const reader = openJournal(readPath, codec, true);
+    try {
+      const { generation, identity, model } = reader.read();
+      process.stdout.write(JSON.stringify({ generation, identity, model }));
+    } finally { reader.close(); }
+    return;
+  }
+  const { execFileSync } = await import('node:child_process');
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = mkdtempSync(resolve(tmpdir(), 'fountain-room-'));
+  const path = resolve(dir, 'trial.sqlite');
+  function checkRestart({ generation, identity }, model) {
+    const result = execFileSync(process.execPath, [process.argv[1], process.argv[2], '--sqlite-reader', path],
+      { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    assert.deepEqual(JSON.parse(result), { generation, identity, model });
+  }
+  let store, other;
+  try {
+    store = openJournal(path, codec);
+    assert.throws(() => store.initialize(new Uint8Array([0, 0])), /Missing retained room identity/);
+    const extra = open(retained, { bytes: snapshot });
+    extra.document.getMap('external-comments').set('note', 'Preserve this');
+    assert.throws(() => store.initialize(save(extra)), /Unclaimed retained data/);
+    const initial = store.initialize(snapshot);
+    assert.deepEqual(store.read().model, before);
+    const compact = store.transfer(initial);
+    assert.equal(compact.format, 'compact');
+    store.close();
+    store = undefined;
+    checkRestart(compact, before);
+    store = openJournal(path, codec);
+    other = openJournal(path, codec);
+    const untouched = () => assert.fail('Stale writer payload was accessed');
+    assert.throws(() => store.update(initial, untouched), /Stale room writer/);
+    const basis = store.read();
+    assert.deepEqual(basis.model, before);
+    const a = open(sparse, { bytes: basis.wire }), b = open(sparse, { bytes: basis.wire });
+    const vector = Y.encodeStateVector(a.document);
+    const first = type(a, 0, 'A');
+    const second = type(b, 7, 'B');
+    const delta = room => Y.encodeStateAsUpdate(room.document, vector);
+    // Both writers read the same generation. Commit A after B has staged
+    // its basis so B must also pass the SQL compare-and-swap at commit.
+    let winner;
+    assert.throws(() => other.update(compact, () => {
+      winner = store.update(compact, () => delta(a));
+      return delta(b);
+    }), /Stale room writer/);
+    assert.deepEqual(other.read().model, first);
+    assert.throws(() => other.update(compact, untouched), /Stale room writer/);
+    const latest = other.update(winner, () => delta(b));
+    const merged = structuredClone(first);
+    merged.content[7] = second.content[7];
+    assert.deepEqual(store.read().model, merged);
+    const bad = open(sparse, { bytes: basis.wire });
+    bad.document.getMap('experiment:blocks').set('/root', '{');
+    const stable = store.read();
+    assert.throws(() => store.update(latest, () => delta(bad)), /JSON/i);
+    assert.deepEqual(store.read(), stable);
+    const rollback = store.transfer(latest);
+    assert.equal(rollback.format, 'retained');
+    assert.notEqual(rollback.identity, initial.identity);
+    assert.throws(() => other.update(latest, untouched), /Stale room writer/);
+    other.close();
+    other = undefined;
+    store.close();
+    store = undefined;
+    checkRestart(rollback, merged);
+    store = openJournal(path, codec);
+    assert.deepEqual(store.read().model, merged);
+    assert.deepEqual(store.read(initial.revision).wire, snapshot);
+    assert.deepEqual(store.read(latest.revision), stable);
+    const restored = open(retained, { bytes: store.read().wire });
+    const post = type(restored, 0, '+');
+    store.update(rollback, () => save(restored));
+    assert.deepEqual(store.read().model, post);
+    const corrupt = new DatabaseSync(path);
+    try {
+      corrupt.prepare('UPDATE trial_snapshots SET wire=? WHERE revision=?').run(snapshot, rollback.revision + 1);
+      assert.throws(() => store.read(), /corrupt room snapshot/);
+      assert.throws(() => store.update(rollback, untouched), /corrupt room snapshot/);
+      assert.deepEqual(store.read(rollback.revision).model, merged);
+    } finally { corrupt.close(); }
+    console.log('SQLite writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
+  } finally {
+    other?.close();
+    store?.close();
+    for (const suffix of ['', '-wal', '-shm']) rmSync(path + suffix, { force: true });
+    rmdirSync(dir);
+  }
+}
+if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
+  await verifyJournal(undefined, undefined, process.argv[4]);
+} else try {
   verifyIsolation();
   verifyRecovery();
   const original = open(retained, { content: source });
@@ -205,6 +336,7 @@ try {
   assert.deepEqual(before.attrs, source.attrs);
   assert.equal(before.content[0].attrs.nodeId, 'intro');
   const snapshot = save(original);
+  if (process.argv.includes('--sqlite')) await verifyJournal(snapshot, before);
   const restored = open(retained, { bytes: snapshot });
   assert.deepEqual(connected(restored.editor), before);
   const a = transfer(sparse, connected(restored.editor));

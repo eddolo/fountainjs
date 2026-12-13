@@ -1284,3 +1284,37 @@ both sides, deliver the remote update and try reconnecting. Both adapters
 keep the separate visible drafts and allow continued local typing without
 changing shared bytes. The private replica check also verifies that a
 clean reconnect retains author undo.
+
+### Durable compact-room handoff trial
+
+On Node 24 run `node scripts/check-sparse-migration.mjs dist --sqlite`.
+The [private journal](../scripts/sparse-room-journal.mjs) uses a temporary
+local SQLite file with WAL and full synchronous writes. The public SQLite
+repository and its checkpoint formats are unchanged.
+
+Each revision stores the complete Yjs snapshot, format, room identity,
+generation and a SHA-256 checksum covering the bytes and metadata.
+A stale generation is rejected before reading the incoming delta. The
+trial applies valid deltas on isolated copies, rejects pending dependencies,
+reopens the candidate and checks the room identity. A single conditional
+insert commits only if the observed generation is still current. Earlier
+revisions stay available for inspection. The checksum detects accidental
+corruption and does not authenticate the sender.
+
+The test starts with an edited retained document, transfers it to a compact
+room and checks that a separate Node process can reopen the database.
+Two connections compete for the same revision. One loses the conditional
+insert, then retries its unchanged delta against the new revision. Both
+edits survive. A malformed update leaves the stored snapshot untouched.
+Transfer back seeds a fresh retained room from the latest edited model.
+A second reader process verifies recovery and the test continues editing.
+The original retained bytes and last compact snapshot remain readable.
+Empty seed data, an unclaimed auxiliary map, stale writers from both prior
+rooms and a deliberately corrupted latest row are rejected.
+
+This is an isolated document-only trial. The host supplies trusted writer
+bindings. Format changes reset CRDT identities and undo history. The trial
+does not translate relative anchors, rebase offline writes across formats,
+manage archival retention or establish distributed deployment safety.
+Each revision costs a full snapshot. Keep application rooms on the public
+retained adapter.

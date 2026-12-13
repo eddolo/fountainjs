@@ -1,0 +1,91 @@
+// Private, single-room SQLite experiment. Trusted local fixtures only.
+// The public checkpoint repository deliberately refuses this format.
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import * as Y from 'yjs';
+
+const maximum = 64 * 1024 * 1024;
+function checkBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > maximum)
+    throw Error('Invalid snapshot size');
+}
+function digest({ revision, generation, format, identity, wire }) {
+  return createHash('sha256').update(JSON.stringify([revision, generation, format, identity])).update(wire).digest('hex');
+}
+
+export function openJournal(path, { project, seed }, readOnly = false) {
+  const db = new DatabaseSync(path, { timeout: 2000, allowExtension: false, readOnly });
+  try {
+    if (!readOnly) db.exec(`PRAGMA journal_mode=WAL;
+      PRAGMA synchronous=FULL;
+      CREATE TABLE IF NOT EXISTS trial_snapshots (
+        revision INTEGER PRIMARY KEY CHECK(revision > 0),
+        generation TEXT UNIQUE NOT NULL,
+        format TEXT NOT NULL CHECK(format IN ('retained','compact')),
+        identity TEXT NOT NULL,
+        wire BLOB NOT NULL CHECK(length(wire) BETWEEN 1 AND 67108864),
+        digest TEXT NOT NULL
+      ) STRICT;`);
+    const latest = db.prepare('SELECT * FROM trial_snapshots ORDER BY revision DESC LIMIT 1');
+    const archived = db.prepare('SELECT * FROM trial_snapshots WHERE revision=?');
+    if (readOnly) return { read, close: () => db.close() };
+    // One conditional INSERT archives the prior state and activates the next.
+    // No write lock is held while the editor validates a disposable copy.
+    const append = db.prepare(`INSERT INTO trial_snapshots
+      SELECT ?,?,?,?,?,? WHERE (SELECT generation FROM trial_snapshots ORDER BY revision DESC LIMIT 1) IS ?`);
+    function read(revision) {
+      const row = revision === undefined ? latest.get() : archived.get(revision);
+      if (!row || digest(row) !== row.digest) throw Error('Missing or corrupt room snapshot');
+      const { identity, model } = project(row.format, row.wire);
+      if (identity !== row.identity) throw Error('Stored room identity mismatch');
+      return { ...row, model };
+    }
+    function current(lease) {
+      const row = read();
+      if (row.generation !== lease.generation || row.revision !== lease.revision ||
+          row.identity !== lease.identity || row.format !== lease.format) throw Error('Stale room writer');
+      return row;
+    }
+    function commit(previous, format, wire) {
+      checkBytes(wire);
+      const bytes = Uint8Array.from(wire);
+      const { identity, model } = project(format, bytes);
+      if (previous && previous.format === format && previous.identity !== identity)
+        throw Error('Update changed room identity');
+      if (previous && previous.format !== format && !isDeepStrictEqual(previous.model, model))
+        throw Error('Transfer changed document content');
+      const revision = (previous?.revision ?? 0) + 1;
+      const generation = randomUUID();
+      const next = { revision, generation, format, identity, wire: bytes };
+      if (!append.run(revision, generation, format, identity, bytes, digest(next), previous?.generation ?? null).changes)
+        throw Error('Stale room writer');
+      return { revision, generation, format, identity };
+    }
+    return {
+      read,
+      initialize: wire => commit(undefined, 'retained', wire),
+      transfer(lease) {
+        const prior = current(lease);
+        const format = prior.format === 'retained' ? 'compact' : 'retained';
+        return commit(prior, format, seed(format, structuredClone(prior.model)));
+      },
+      update(lease, getDelta) {
+        const prior = current(lease);
+        const delta = getDelta();
+        checkBytes(delta);
+        const candidate = new Y.Doc();
+        try {
+          Y.applyUpdate(candidate, prior.wire);
+          Y.applyUpdate(candidate, delta);
+          if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
+          return commit(prior, prior.format, Y.encodeStateAsUpdate(candidate));
+        } finally { candidate.destroy(); }
+      },
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
