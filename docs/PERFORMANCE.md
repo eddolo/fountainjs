@@ -1,5 +1,23 @@
 # Performance and memory contract
 
+## Building retained path indexes
+
+The initial traversal now builds each lookup key from its parent key and
+stores a frozen copy of the current path. In Chromium 151.0.7922.34, each
+pair constructed a fresh RetainedDocumentStore and called read() against
+the same loaded Y.Doc. After timing, the comparison checked the document
+JSON and the identity-to-path round trip for every paragraph. The baseline
+was `0617bbdd`, with four warm-up pairs and 30 alternating measured pairs
+for each 5,000-paragraph fixture described below.
+
+| Seed SHA-256 prefix | Previous median | New median | Faster pairs |
+| --- | ---: | ---: | ---: |
+| `1c5ba623` | 60.2 ms | 56.7 ms | 19/30 |
+| `df145db1` | 61.85 ms | 54.5 ms | 17/30 |
+
+The high pair-to-pair variation limits confidence in the size of the gain.
+The measurement excludes applying the update and mounting the editor.
+
 ## Cold room opening through browser layout — 2026-12-13
 
 After building the library, run `node scripts/compare-yjs-opening.mjs --mount`.

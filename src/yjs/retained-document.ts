@@ -815,20 +815,28 @@ export class RetainedDocumentStore {
     const textCandidates = new Map<string, { path: readonly number[]; bindings: readonly Binding[] } | null>();
     const identityPaths = new Map<string, readonly number[]>();
     const partitionPaths = new Map<string, { path: readonly number[]; binding: Binding }[]>();
-    const bind = (fragment: Fragment, path: number[]) => {
-      const key = pathKey(path), frozen = Object.freeze(path);
+    // Keep one mutable traversal stack. Only immutable snapshots escape into the indexes.
+    const path: number[] = [];
+    const bind = (fragment: Fragment, key: string) => {
+      const frozen = Object.freeze(path.slice());
       if (fragment.id) { nodePaths.set(key, fragment.id); identityPaths.set(fragment.id, frozen); }
       if (fragment.bindings) {
         textPaths.set(key, fragment.bindings);
         const candidateKey = bindingKey(fragment.bindings, fragment.leaf!);
         textCandidates.set(candidateKey, textCandidates.has(candidateKey) ? null : { path: frozen, bindings: fragment.bindings });
         for (const binding of fragment.bindings) {
-          const entries = partitionPaths.get(binding.id) ?? []; entries.push({ path: frozen, binding }); partitionPaths.set(binding.id, entries);
+          const entries = partitionPaths.get(binding.id);
+          if (entries) entries.push({ path: frozen, binding });
+          else partitionPaths.set(binding.id, [{ path: frozen, binding }]);
         }
       }
-      fragment.children?.forEach((child, index) => bind(child, [...path, index]));
+      if (fragment.children) for (let i = 0; i < fragment.children.length; i++) {
+        path.push(i);
+        bind(fragment.children[i], key ? key + '.' + i : String(i));
+        path.pop();
+      }
     };
-    bind(result, []); this.nodePaths = nodePaths; this.textPaths = textPaths; this.textCandidates = textCandidates;
+    bind(result, ''); this.nodePaths = nodePaths; this.textPaths = textPaths; this.textCandidates = textCandidates;
     this.identityPaths = identityPaths; this.partitionPaths = partitionPaths;
     this.groups = groupStates; this.graph = projection.root; this.model = result.node;
     return result.node;
