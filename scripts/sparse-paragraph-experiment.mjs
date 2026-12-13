@@ -1,5 +1,5 @@
-// Private synthetic experiment. Only a single seed, paragraphs and headings,
-// text steps and top-level paragraph operations. Never attach to an application room.
+// Private synthetic experiment. Single seed with paragraphs, headings,
+// quotes and lists. Never attach to an application room.
 export function sparseExperiment(core, Y) {
   function adapter(doc) {
     if (
@@ -13,7 +13,7 @@ export function sparseExperiment(core, Y) {
             'experiment:removed',
             'experiment:empty',
             'experiment:blocks',
-            'experiment:quotes',
+            'experiment:containers',
           ].includes(key)
       )
     )
@@ -25,61 +25,102 @@ export function sparseExperiment(core, Y) {
     const removed = doc.getArray('experiment:removed');
     const empty = doc.getMap('experiment:empty');
     const blocks = doc.getMap('experiment:blocks');
-    const quotes = doc.getMap('experiment:quotes');
-    // A wrapper owns a contiguous range of block identities. A separate ID
-    // keeps two adjacent quotations distinct even when their text is equal.
+    const containers = doc.getMap('experiment:containers');
+    // Keep the fast, flat stream order. A nested block carries its chain
+    // of wrappers. Adjacent blocks share only their common ancestor prefix.
+    const containerTypes = new Set([
+      'blockquote',
+      'bullet_list',
+      'ordered_list',
+      'task_list',
+      'list_item',
+      'task_item',
+    ]);
     function layout(root) {
       const starts = [],
         paths = [],
-        content = [];
-      root.content.forEach((block, i) => {
-        starts.push(content.length);
-        if (block.type.name === 'blockquote') {
-          if (
-            Object.keys(block.attrs).length ||
-            block.marks.length ||
-            !block.childCount ||
-            block.content.some((n) => n.type.name === 'blockquote')
-          )
-            throw Error('Unsupported quote wrapper');
-          block.content.forEach((child, j) => {
-            paths.push([i, j]);
-            content.push(child);
-          });
-        } else {
-          paths.push([i]);
-          content.push(block);
+        content = [],
+        chains = [],
+        offsets = new Map();
+      function visit(node, path, parents) {
+        offsets.set(path.join('.'), content.length);
+        if (!containerTypes.has(node.type.name)) {
+          paths.push(path);
+          content.push(node);
+          chains.push(parents);
+          return;
         }
+        if (
+          !node.childCount ||
+          node.marks.length ||
+          Object.values(node.attrs).some((v) => v !== null && typeof v === 'object')
+        )
+          throw Error('Unsupported container');
+        const descriptor = { type: node.type.name, attrs: { ...node.attrs }, first: content.length };
+        const chain = [...parents, descriptor];
+        node.content.forEach((child, j) => visit(child, [...path, j], chain));
+      }
+      root.content.forEach((node, i) => {
+        starts.push(content.length);
+        visit(node, [i], []);
       });
       starts.push(content.length);
-      return { starts, paths, content, childCount: content.length, child: (i) => content[i] };
+      return { starts, paths, content, chains, offsets, childCount: content.length, child: (i) => content[i] };
     }
     function flatPath(frame, path) {
       if (!frame.starts) return path;
-      const i = frame.starts[path[0]];
-      return frame.paths[i].length === 1 ? [i, ...path.slice(1)] : [i + path[1], ...path.slice(2)];
+      const exact = frame.offsets.get(path.join('.'));
+      if (exact !== undefined) return [exact];
+      const parent = frame.offsets.get(path.slice(0, -1).join('.'));
+      if (parent === undefined) throw Error('Missing nested block');
+      return [parent, path.at(-1)];
     }
     function wrap(content) {
-      if (!quotes.size) return content;
-      const result = [];
-      let previous;
+      if (!containers.size) return content;
+      const result = [],
+        stack = [];
       content.forEach((node, i) => {
-        const owner = quotes.get(ids[i]);
-        if (!owner) result.push(node);
-        else if (owner === previous) result.at(-1).content.push(node);
-        else result.push({ type: 'blockquote', content: [node] });
-        previous = owner;
+        const chain = containers.get(ids[i]) ?? [];
+        let depth = 0;
+        while (depth < chain.length && stack[depth]?.id === chain[depth].id) depth++;
+        stack.length = depth;
+        let target = stack.at(-1)?.content ?? result;
+        for (const { type, id, attrs } of chain.slice(depth)) {
+          const children = [];
+          const values = { ...attrs };
+          if (type === 'task_item') values.checked = blocks.get(id + '/checked') ?? false;
+          target.push({ type, attrs: values, content: children });
+          stack.push({ id, content: children });
+          target = children;
+        }
+        target.push(node);
       });
       return result;
     }
-    function setWrappers(frame, from, to) {
-      for (let i = from; i < to; i++) {
-        const owner = frame.paths[frame.starts[i]].length === 2 ? crypto.randomUUID() : null;
-        for (let j = frame.starts[i]; j < frame.starts[i + 1]; j++) {
-          if (owner) quotes.set(ids[j], owner);
-          else if (quotes.has(ids[j])) quotes.delete(ids[j]);
+    function writeChain(frame, i, id, known = new Map()) {
+      const chain = frame.chains[i].map((descriptor) => {
+        if (known.has(descriptor)) return known.get(descriptor);
+        const { type, first } = descriptor;
+        const attrs = { ...descriptor.attrs };
+        // A task's checked register follows its first paragraph through
+        // indentation. Moving a task must not overwrite a peer's check.
+        let key = crypto.randomUUID();
+        if (type === 'task_item') {
+          const prior = ids[i] === id && containers.get(ids[first])?.findLast((entry) => entry.type === type);
+          if (prior && i === first && prior.primary === ids[first]) key = prior.id;
+          else if (attrs.checked) blocks.set(key + '/checked', attrs.checked);
+          delete attrs.checked;
         }
-      }
+        const entry = { id: key, type, attrs, primary: first === i ? id : ids[first] };
+        known.set(descriptor, entry);
+        return entry;
+      });
+      if (chain.length) containers.set(id, chain);
+      else if (containers.has(id)) containers.delete(id);
+    }
+    function setWrappers(frame, from, to) {
+      const known = new Map();
+      for (let i = frame.starts[from]; i < frame.starts[to]; i++) writeChain(frame, i, ids[i], known);
     }
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
@@ -392,7 +433,7 @@ export function sparseExperiment(core, Y) {
           : model;
       const range = selection.kind === 'range' ? selection.textSelection : selection;
       if (range?.kind !== 'text') return;
-      const frame = quotes.size ? layout(ctx.editor.state.doc) : ctx.editor.state.doc;
+      const frame = containers.size ? layout(ctx.editor.state.doc) : ctx.editor.state.doc;
       function pin(raw, index, end) {
         const path = flatPath(frame, raw);
         // An erased marked leaf can remain as an empty caret in the editor
@@ -421,7 +462,7 @@ export function sparseExperiment(core, Y) {
     }
     function restore(saved, next) {
       if (!saved) return;
-      const paths = quotes.size ? layout(next).paths : undefined;
+      const paths = containers.size ? layout(next).paths : undefined;
       function find(pin) {
         const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
         if (!pos) return;
@@ -493,7 +534,7 @@ export function sparseExperiment(core, Y) {
         ctx = context;
         if (!initial.length) {
           const root = ctx.editor.state.doc;
-          const frame = root.content.some((n) => n.type.name === 'blockquote') ? layout(root) : root;
+          const frame = root.content.some((n) => containerTypes.has(n.type.name)) ? layout(root) : root;
           const blocks = frame.content;
           if (doc.store.clients.size || !blocks.every(supported))
             throw Error('Expected a fresh synthetic document');
@@ -506,7 +547,7 @@ export function sparseExperiment(core, Y) {
         } else read();
         // Insertion is one atomic update. Undo hides its new paragraphs while
         // retaining their streams and anchors for remote edits and redo.
-        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks, quotes], {
+        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks, containers], {
           trackedOrigins: new Set([origin]),
           captureTimeout: 0,
           deleteFilter: (item) =>
@@ -526,7 +567,7 @@ export function sparseExperiment(core, Y) {
       },
       onLocalUpdate({ before, document, transaction }) {
         const [step, tail] = transaction.steps;
-        // StarterKit appends an editable paragraph after a final quote.
+        // StarterKit appends an editable paragraph after a final quote or list.
         // Keep its stream alive when the author undoes the wrapper or move.
         if (
           transaction.steps.length === 2 &&
@@ -565,7 +606,7 @@ export function sparseExperiment(core, Y) {
           doc.transact(() => setWrappers(next, step.from, step.from + step.content.length), origin);
           return;
         }
-        if (quotes.size) {
+        if (containers.size) {
           before = layout(before);
           document = layout(document);
         }
@@ -583,6 +624,24 @@ export function sparseExperiment(core, Y) {
               (s instanceof core.SetNodeAttrsStep || s.node === document.child(flatPath(before, s.path)[0]))
           )
         ) {
+          if (
+            step instanceof core.SetNodeAttrsStep &&
+            before.offsets &&
+            step.path.length < before.paths[flatPath(before, step.path)[0]].length
+          ) {
+            const index = flatPath(before, step.path)[0];
+            const item = containers.get(ids[index])?.[step.path.length - 1];
+            const changed = document.chains[index][step.path.length - 1];
+            if (
+              transaction.steps.length !== 1 ||
+              item?.type !== 'task_item' ||
+              changed.type !== 'task_item' ||
+              Object.keys(changed.attrs).some((k) => k !== 'checked')
+            )
+              throw Error('Unsupported wrapper properties');
+            doc.transact(() => blocks.set(item.id + '/checked', changed.attrs.checked), origin);
+            return;
+          }
           const indices = new Set(transaction.steps.map((s) => flatPath(before, s.path)[0]));
           if (before.childCount !== document.childCount) throw Error('Unexpected block count');
           for (const i of indices) {
@@ -596,7 +655,36 @@ export function sparseExperiment(core, Y) {
           }, origin);
           return;
         }
-        if (transaction.steps.length !== 1) throw Error('Expected one operation');
+        // Backspace at an item boundary replaces the previous item and
+        // removes its sibling. Only accept the precise two-to-one text join.
+        let joinPath = step.getRetainedJoin?.();
+        if (
+          transaction.steps.length === 2 &&
+          step instanceof core.ReplaceNodeStep &&
+          tail instanceof core.ReplaceNodeStep &&
+          step.content.length === 1 &&
+          !tail.content.length &&
+          step.path.length === tail.path.length &&
+          step.path.at(-1) + 1 === tail.path.at(-1) &&
+          step.path.slice(0, -1).every((n, i) => tail.path[i] === n) &&
+          before.offsets
+        ) {
+          const first = before.offsets.get(step.path.join('.'));
+          const second = before.offsets.get(tail.path.join('.'));
+          const kind = before.chains[first]?.[step.path.length - 1]?.type;
+          if (
+            !['list_item', 'task_item'].includes(kind) ||
+            second !== first + 1 ||
+            document.childCount !== before.childCount - 1 ||
+            before.content.some(
+              (n, i) => i !== first && i !== second && n !== document.child(i > second ? i - 1 : i)
+            ) ||
+            document.child(first).textContent !==
+              before.child(first).textContent + before.child(second).textContent
+          )
+            throw Error('Unsupported compound list join');
+          joinPath = step.path;
+        } else if (transaction.steps.length !== 1) throw Error('Expected one operation');
         if (
           step instanceof core.AddMarkStep ||
           step instanceof core.RemoveMarkStep ||
@@ -627,7 +715,6 @@ export function sparseExperiment(core, Y) {
           return;
         }
         const split = step.getRetainedSplit?.();
-        const joinPath = step.getRetainedJoin?.();
         const join = joinPath && flatPath(before, joinPath);
         if (split && ids.length) {
           const { stream, offset, id = stream } = point(flatPath(before, split.textPath));
@@ -641,8 +728,12 @@ export function sparseExperiment(core, Y) {
             moves.push([[boundary, id, 'split', stream]]);
             writeBlock(ids[index], left, before.child(index));
             writeBlock(boundary, right);
-            const owner = quotes.get(ids[index]);
-            if (owner) quotes.set(boundary, owner);
+            if (document.chains) {
+              const known = new Map();
+              const owner = containers.get(ids[index]) ?? [];
+              document.chains[index].forEach((d, k) => known.set(d, owner[k]));
+              writeChain(document, index + 1, boundary, known);
+            }
             if (!left.textContent) rememberEmpty(id, left.child(0));
             if (!right.textContent) rememberEmpty(boundary, right.child(0));
           }, origin);

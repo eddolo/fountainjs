@@ -262,11 +262,45 @@ for (const engine of [chromium, firefox, webkit]) {
     await quote('fooll!', false);
     await history('a', true);
     await quote('fooll!', true);
+    await caret('a', 1, 0);
+    await page.keyboard.type('Draft');
+    assert.ok(await page.evaluate(() => window.fixture.core.toggleList(window.rooms.a.editor, 'task')));
+    const tasks = async (labels, states) => {
+      await sync(['A very deep woo-ters!', 'fooll!', ...labels, '']);
+      for (const id of ['a', 'b']) {
+        const toggles = page.locator('#' + id + ' input[data-fountain-task-toggle]');
+        assert.deepEqual(await toggles.evaluateAll((nodes) => nodes.map((n) => n.checked)), states);
+      }
+    };
+    await tasks(['Draft'], [false]);
+    await page.locator('#b input[data-fountain-task-toggle]').click();
+    await caret('a', 1, 5);
+    await page.keyboard.type(' copy');
+    await tasks(['Draft copy'], [true]);
+    await caret('a', 1, 5);
+    await page.keyboard.press('Enter');
+    await tasks(['Draft', ' copy'], [true, false]);
+    await page.keyboard.press('Backspace');
+    await tasks(['Draft copy'], [true]);
+    await history('a');
+    await tasks(['Draft', ' copy'], [true, false]);
+    await history('a', true);
+    await tasks(['Draft copy'], [true]);
+    await caret('a', 1, 10);
+    await page.keyboard.press('Enter');
+    await tasks(['Draft copy', ''], [true, false]);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Next paragraph');
+    await tasks(['Draft copy', 'Next paragraph'], [true]);
+    for (const id of ['a', 'b']) {
+      assert.equal(await page.locator('#' + id + ' li').count(), 1);
+      assert.equal(await page.locator('#' + id + ' li p').textContent(), 'Draft copy');
+    }
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
+      'passed tasks, quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();

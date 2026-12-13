@@ -903,7 +903,28 @@ Replace All, alignment and undo/redo. Chromium, Firefox and WebKit checked
 the rendered blockquote around a marked passage, typing from the other
 editor and undo/redo of the wrapper.
 
-Only one level of unadorned quotes is covered. Nested quotes, wrapper
-attributes, arbitrary list and table structures, and competing structural
-changes such as simultaneous splits and lifts still need qualification.
-The quote map is private to this synthetic format.
+The initial quote check covers one level of unadorned quotes. The following
+experiment supersedes its private wrapper representation.
+
+### Lists and nested containers in the private experiment
+
+Each text block records its chain of containers. Consecutive blocks share
+their common ancestors. A separate checkbox value follows a task through
+indentation without a structural change overwriting a peer's check. These
+experimental snapshots are disposable and incompatible with the earlier
+quote-only experiment. Public rooms are unchanged.
+
+Using core build `76bd03a3`, the two-replica checks covered conversion
+between bullets, numbering and tasks, indent and outdent concurrent with a
+checkbox update, splitting a checked task and joining adjacent items during
+peer typing. Both delivery orders and fresh replicas preserved an ordered
+list starting at seven inside a quote with a nested checked task.
+
+The mounted Chromium, Firefox and WebKit check clicked the checkbox in one
+editor while typing in the other. Enter created an unchecked sibling,
+Backspace joined it, and undo and redo kept the checked state. Pressing
+Enter twice at the end let the author continue outside the list.
+
+This covers selected list operations. Concurrent structural rewrites,
+complex list styles, tables and migration remain outside the verified
+behavior.

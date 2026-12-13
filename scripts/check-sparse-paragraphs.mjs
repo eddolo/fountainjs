@@ -15,7 +15,9 @@ const open = (document, seed) => {
   const editor = core.createEditor({
     schema: kit.schema,
     plugins: kit.plugins,
-    ...(seed ? { content: { type: 'doc', content: ['A', 'B', 'C'].map(block) } } : {}),
+    ...(seed
+      ? { content: { type: 'doc', content: Array.isArray(seed) ? seed : ['A', 'B', 'C'].map(block) } }
+      : {}),
   });
   assert.equal(
     core.getCollaborationState(editor).status,
@@ -38,12 +40,12 @@ const type = (editor, i) => editor.dispatch(editor.createTransaction().insertTex
 const undo = (editor) => assert.ok(core.undoCollaboration(editor));
 const redo = (editor) => assert.ok(core.redoCollaboration(editor));
 const content = (editor) => editor.state.doc.content.map((n) => n.textContent);
-function pair(reverse, run) {
+function pair(reverse, run, seed = true) {
   const a = new Y.Doc(),
     b = new Y.Doc();
   a.clientID = 101;
   b.clientID = 202;
-  const left = open(a, true);
+  const left = open(a, seed);
   send(a, b);
   const right = open(b, false);
   const sync = (expected) => {
@@ -96,6 +98,89 @@ function mark(editor, range, name, attrs) {
 const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
+  pair(
+    reverse,
+    (left, right, sync) => {
+      sync();
+      const task = [0, 0, 0, 1, 0, 0, 0];
+      right.dispatch(right.createTransaction().setSelection(core.Selection.cursor(task, 4)));
+      assert.ok(core.toggleTaskItem(right));
+      left.dispatch(left.createTransaction().insertText(task, 4, '!'));
+      sync();
+      const list = left.state.doc.child(0).child(0);
+      assert.equal(list.attrs.start, 7);
+      const item = list.child(0).child(1).child(0);
+      assert.equal(item.attrs.checked, false);
+      assert.equal(item.textContent, 'Plan!');
+      undo(right);
+      sync();
+      assert.equal(left.state.doc.child(0).child(0).child(0).child(1).child(0).attrs.checked, true);
+    },
+    [
+      {
+        type: 'blockquote',
+        content: [
+          {
+            type: 'ordered_list',
+            attrs: { start: 7 },
+            content: [
+              {
+                type: 'list_item',
+                content: [
+                  block('Chapter'),
+                  {
+                    type: 'task_list',
+                    content: [{ type: 'task_item', attrs: { checked: true }, content: [block('Plan')] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      block('After'),
+    ]
+  );
+  pair(reverse, (left, right, sync) => {
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], 0, [1, 0], 1)));
+    assert.ok(core.toggleList(left, 'bullet'));
+    caret(right, 1, 1);
+    assert.ok(core.insertText(right, '!'));
+    sync(['AB!', 'C']);
+    assert.deepEqual(right.state.selection.path, [0, 1, 0, 0]);
+    assert.ok(core.toggleList(left, 'ordered'));
+    sync();
+    assert.equal(right.state.doc.child(0).attrs.start, 1);
+    assert.ok(core.toggleList(left, 'task'));
+    sync();
+    left.dispatch(left.createTransaction().setSelection(core.Selection.cursor([0, 1, 0, 0], 1)));
+    assert.ok(core.toggleTaskItem(right));
+    assert.ok(core.indentListItem(left));
+    sync(['AB!', 'C']);
+    assert.equal(left.state.doc.child(0).child(0).child(1).child(0).attrs.checked, true);
+    assert.ok(core.outdentListItem(left));
+    sync();
+    assert.equal(left.state.doc.child(0).child(1).attrs.checked, true);
+    undo(right);
+    sync();
+    assert.equal(left.state.doc.child(0).child(1).attrs.checked, false);
+    redo(right);
+    sync();
+    left.dispatch(left.createTransaction().setSelection(core.Selection.cursor([0, 1, 0, 0], 1)));
+    assert.ok(core.splitBlock(left));
+    sync();
+    assert.equal(right.state.doc.child(0).child(2).attrs.checked, false);
+    assert.equal(right.state.doc.child(0).child(1).attrs.checked, true);
+    assert.ok(core.deleteBackward(left));
+    right.dispatch(right.createTransaction().insertText([0, 2, 0, 0], 1, '?'));
+    sync(['AB!?', 'C']);
+    undo(left);
+    sync(['AB!?', 'C']);
+    assert.equal(right.state.doc.child(0).child(2).textContent, '!?');
+    redo(left);
+    sync(['AB!?', 'C']);
+    assert.equal(right.state.doc.child(0).childCount, 2);
+  });
   pair(reverse, (left, right, sync) => {
     left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], 0, [1, 0], 1)));
     assert.ok(core.toggleQuote(left));
@@ -526,5 +611,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed list conversion, indent, checkboxes, block quotes, headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );
