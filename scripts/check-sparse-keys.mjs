@@ -2,6 +2,7 @@
 import { build } from 'vite';
 import { chromium, firefox, webkit } from '@playwright/test';
 import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
@@ -11,7 +12,16 @@ const mathCheck = process.argv.includes('--math');
 const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
-const reviewImport = discussion ? "import * as comments from './comments.js';export {comments};" : '';
+const awarenessFixture = process.argv.find(arg => arg.startsWith('--awareness='))?.slice('--awareness='.length);
+let awarenessEntry;
+if (awarenessFixture) {
+  // Use the existing pinned comparison fixture without adding an editor dependency.
+  const fixture = createRequire(resolve(awarenessFixture, 'package.json'));
+  const collaboration = createRequire(fixture.resolve('@tiptap/extension-collaboration'));
+  const binding = createRequire(collaboration.resolve('y-prosemirror'));
+  awarenessEntry = resolve(binding.resolve('y-protocols/awareness'), '../../awareness.js');
+}
+const reviewImport = awarenessEntry ? "export * as protocol from 'virtual:awareness';" : discussion ? "import * as comments from './comments.js';export {comments};" : '';
 const rejoin = process.argv.includes('--rejoin');
 const emptyPaste = process.argv.includes('--empty-paste');
 const quotePaste = process.argv.includes('--quote-paste');
@@ -26,15 +36,17 @@ const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
   configFile: false,
+  resolve: { dedupe: ['yjs'] },
   logLevel: 'error',
   plugins: [
     {
       name: 'sparse-keys',
       resolveId(id) {
         if (id === entry) return entry;
+        if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -93,12 +105,14 @@ for (const engine of [chromium, firefox, webkit]) {
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
         }
         function open(document, id, seed) {
+          const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
           const kit = core.composeExtensions([
             ...(mathCheck ? [core.MathExtension] : []),
             ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
             adapter.createYjsCollaborationExtension({
               document,
               captureTimeout: 0,
+              awareness, presenceThrottleMs: 0,
               user: { id, name: id, color: '#7048e8' },
             }),
             ...(reviews ? [window.fixture.comments.createCommentsExtension({
@@ -143,7 +157,7 @@ for (const engine of [chromium, firefox, webkit]) {
           const state = core.getCollaborationState(editor);
           if (state?.status !== 'connected') throw Error(state?.error?.message ?? 'Editor failed to connect');
           const view = new core.EditorView(window.document.getElementById(id), editor);
-          return { document, editor, view };
+          return { document, editor, view, awareness };
         }
 
         const a = open(new Y.Doc(), 'a', true);
@@ -187,6 +201,68 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (awarenessEntry) {
+      const send = () => page.evaluate(() => {
+        const { a, b } = window.rooms, { protocol } = window.fixture;
+        const data = protocol.encodeAwarenessUpdate(a.awareness, [a.awareness.clientID]);
+        protocol.applyAwarenessUpdate(b.awareness, data, 'peer');
+      });
+      const presence = () => page.evaluate(() =>
+        window.fixture.core.getCollaborationState(window.rooms.b.editor).presences);
+      const highlight = page.locator('#b .fountain-collaboration-selection');
+      const cursor = page.locator('.fountain-widget-overlay .fountain-collaboration-caret');
+      const snapshot = () => page.evaluate(() => Array.from(window.fixture.Y.encodeStateAsUpdate(window.rooms.a.document)));
+      const before = await snapshot();
+      await caret('a', 0, 5);
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+      await send();
+      assert.deepEqual((await presence())[0]?.selection, { anchor: 6, head: 10 });
+      assert.deepEqual(await highlight.allTextContents(), ['fall']);
+      await cursor.waitFor({ state: 'visible', timeout: 2000 });
+      assert.equal(await cursor.count(), 1);
+      assert.equal(await cursor.getAttribute('aria-label'), "a's cursor");
+      await page.keyboard.press('ArrowRight');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+      await send();
+      assert.deepEqual((await presence())[0]?.selection, { anchor: 10, head: 6 });
+      assert.deepEqual(await snapshot(), before);
+      if (process.argv.includes('--sparse')) {
+        await page.evaluate(() => {
+          const { awareness } = window.rooms.a;
+          const value = awareness.getLocalState().fountain;
+          window.originalCursor = value;
+          awareness.setLocalStateField('fountain', { ...value, room: 'compact-v1:' + crypto.randomUUID() });
+        });
+        await send();
+        assert.deepEqual(await presence(), []);
+        assert.equal(await highlight.count(), 0);
+        await page.evaluate(() => window.rooms.a.awareness.setLocalStateField('fountain', window.originalCursor));
+        await send();
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 10, head: 6 });
+      }
+      await caret('b', 0, 0);
+      await page.keyboard.type('X');
+      assert.deepEqual((await presence())[0]?.selection, { anchor: 11, head: 7 });
+      assert.deepEqual(await highlight.allTextContents(), ['fall']);
+      await page.evaluate(() => window.sync());
+      await history('b');
+      await page.evaluate(() => window.sync());
+      assert.deepEqual((await presence())[0]?.selection, { anchor: 10, head: 6 });
+      assert.ok(await page.evaluate(() => window.fixture.core.disconnectCollaboration(window.rooms.a.editor)));
+      await send();
+      assert.deepEqual(await presence(), []);
+      assert.equal(await cursor.count(), 0);
+      assert.equal(await highlight.count(), 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.reconnectCollaboration(window.rooms.a.editor)));
+      await caret('a', 0, 2);
+      await send();
+      assert.deepEqual((await presence())[0]?.selection, { anchor: 3, head: 3 });
+      await cursor.waitFor({ state: 'visible', timeout: 2000 });
+      assert.equal(await highlight.count(), 0);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed remote selections, direction, typing, undo and presence cleanup');
+      continue;
     }
     if (mathCheck) {
       const formula = (id, kind) => page.locator('#' + id + ' [data-fountain-math="' + kind + '"]');

@@ -1398,3 +1398,38 @@ expression on undo, checks that revised source clears it and reopens
 the merged room. Replacing the entire document with a display equation
 and undoing restores a concurrent peer edit. Both equation forms are
 included in the SQLite transfer and rollback fixture.
+
+### Opening after the identity and editing changes
+
+[Raw samples and hashes](yjs-opening-0172584b.json) for commit
+`0172584b246e92cf96eabc7dd16f00151f5327c8` use the three-way command
+above, V1 updates and Chromium 151.0.7922.34. The runner rotates order,
+discards the first two runs per editor and takes ten measured samples.
+These are independent medians in milliseconds for 5,000 plain paragraphs.
+
+| Adapter | Snapshot bytes | Apply | Model and mount | Total |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS retained | 3,618,345 | 146.80 | 90.50 | 239.05 |
+| FountainJS compact experiment | 255,503 | 21.00 | 48.90 | 69.90 |
+| Tiptap 2.27.3 | 260,589 | 19.45 | 37.60 | 58.30 |
+
+Timing begins after fetching the local snapshot and ends at editor mount.
+The runner checks the mounted content and an edit after timing. These
+figures precede the optional awareness changes below. The compact format
+remains private. The retained adapter still spends more time applying
+the update alone than Tiptap spends on the whole measured operation.
+
+### Peer cursors and selected text
+
+Use the three-way comparison fixture above with y-protocols 1.0.7.
+Run `node scripts/check-sparse-keys.mjs dist --awareness=path/to/fixture`
+and repeat with `--sparse`. The two editor views exchange encoded Yjs
+awareness messages in the browser. No server is involved.
+
+Chromium, Firefox and WebKit check forward and backward keyboard selection,
+a visible named caret, the highlighted phrase after typing and undo,
+unchanged document bytes during selection, disconnect cleanup and a
+collapsed caret after reconnect. The compact adapter also filters a
+message with the wrong room identity. The identity check does not
+authenticate senders. This trial covers text ranges only. Production
+transport, presence throttling and structural selections remain unverified.

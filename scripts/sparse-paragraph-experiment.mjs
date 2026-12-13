@@ -1,7 +1,7 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
 // quotes, lists, block images and tables. Never attach to an application room.
 export function sparseExperiment(core, Y) {
-  function adapter(doc, expectedIdentity) {
+  function adapter(doc, expectedIdentity, { awareness, user, awarenessField = 'fountain' }) {
     const foreignRoots = () =>
       [...doc.share.keys()].some(
         (key) =>
@@ -35,6 +35,8 @@ export function sparseExperiment(core, Y) {
     }
     function stop(error) {
       failure = error instanceof Error ? error : new Error(String(error));
+      detachPresence();
+      ctx?.setPresences([]);
       ctx?.setStatus('error', { message: failure.message, recoverable: false });
     }
     function writable() {
@@ -1060,7 +1062,51 @@ export function sparseExperiment(core, Y) {
       if (changed && !ctx.applyRemoteDocument(next, { selection })) throw Error('Projection rejected');
     }
 
+    // Ephemeral coordinates only. Never write cursor traffic to the room
+    // or reuse coordinates after a migration changes its identity.
+    let published, painted, presenceDocument, listening = false;
+    function refreshPresence(change) {
+      if (!listening || !ctx || failure) return;
+      const local = awareness.clientID ?? doc.clientID;
+      if (change && [change.added, change.updated, change.removed].every(
+        clients => Array.isArray(clients) && clients.every(client => client === local)
+      )) return;
+      presenceDocument = ctx.editor.state.doc;
+      const peers = [];
+      for (const [client, state] of awareness.getStates()) {
+        if (peers.length >= 1000) break;
+        if (client === local) continue;
+        const remote = state?.[awarenessField];
+        if (remote?.room !== identity || !remote.user) continue;
+        const peer = { clientId: String(client), user: remote.user };
+        try {
+          if (remote.start && remote.end) {
+            const range = restore({
+              start: Y.createRelativePositionFromJSON(remote.start),
+              end: Y.createRelativePositionFromJSON(remote.end),
+              directed: true, backward: remote.backward === true,
+            }, ctx.editor.state.doc);
+            if (range) peer.selection = { anchor: range.anchor, head: range.head };
+          }
+        } catch {
+          // Malformed or detached peer coordinates must not interrupt editing.
+        }
+        peers.push(peer);
+      }
+      const signature = JSON.stringify(peers);
+      if (painted === signature) return;
+      painted = signature;
+      ctx.setPresences(peers);
+    }
+    function detachPresence() {
+      if (!listening) return;
+      listening = false;
+      awareness.off('change', refreshPresence);
+      published = painted = presenceDocument = undefined;
+      awareness.setLocalStateField(awarenessField, null);
+    }
     function disconnect() {
+      detachPresence();
       doc.off('beforeTransaction', capture);
       doc.off('afterTransaction', receive);
       if (ctx) disconnectedDraft = ctx.editor.state.doc;
@@ -1129,6 +1175,11 @@ export function sparseExperiment(core, Y) {
         doc.on('beforeTransaction', capture);
         doc.on('afterTransaction', receive);
         ctx.setStatus('connected');
+        if (awareness && ctx === context) {
+          listening = true;
+          awareness.on('change', refreshPresence);
+          refreshPresence();
+        }
       },
       captureRelativeRange(document, from, to) {
         if (!ctx || failure || !identity || from > to) return;
@@ -1150,6 +1201,21 @@ export function sparseExperiment(core, Y) {
       onLocalSelection(document, range) {
         // The editor may store ordered endpoints while the view retains direction.
         nativeBackward = range.backward ? { document, range } : undefined;
+        if (!listening || failure || !ctx) return;
+        const saved = ids.length && pinRange(document, range);
+        const value = { room: identity, user };
+        if (saved) {
+          value.start = Y.relativePositionToJSON(saved.start);
+          value.end = Y.relativePositionToJSON(saved.end);
+          value.backward = saved.backward === true;
+        }
+        const signature = JSON.stringify(value);
+        if (published !== signature) {
+          published = signature;
+          awareness.setLocalStateField(awarenessField, value);
+        }
+        // Relative positions can move even without a new awareness message.
+        if (presenceDocument !== document) refreshPresence();
       },
       onLocalUpdate(update) {
         if (!writable()) return;
@@ -1657,7 +1723,7 @@ export function sparseExperiment(core, Y) {
     };
   }
   return {
-    createYjsCollaborationExtension: ({ document, expectedIdentity }) =>
-      core.createCollaborationExtension({ adapter: () => adapter(document, expectedIdentity) }),
+    createYjsCollaborationExtension: ({ document, expectedIdentity, ...options }) =>
+      core.createCollaborationExtension({ adapter: () => adapter(document, expectedIdentity, options) }),
   };
 }

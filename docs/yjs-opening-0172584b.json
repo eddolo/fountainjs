@@ -1,0 +1,369 @@
+{
+  "size": 5000,
+  "formatted": false,
+  "chapters": false,
+  "encoding": "V1",
+  "chromium": "151.0.7922.34",
+  "bundle": "c3f48050d67b7aa29d62b79d0f7ee4448ea988c3431ff4350a8453327e2a398f",
+  "results": {
+    "retained": {
+      "bytes": 3618345,
+      "items": 90010,
+      "hash": "940a772e15e5624f6c3e8b4adcd0984a6e4caae2707b693742006185d08dd502",
+      "movements": [
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        },
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "apply": 149.7000000178814,
+          "model": 76.7999999821186,
+          "mount": 26.200000017881393,
+          "total": 252.7000000178814,
+          "modelAndMount": 103
+        },
+        {
+          "apply": 122.69999998807907,
+          "model": 53.5,
+          "mount": 19.900000005960464,
+          "total": 196.09999999403954,
+          "modelAndMount": 73.40000000596046
+        },
+        {
+          "apply": 158,
+          "model": 69.60000002384186,
+          "mount": 23,
+          "total": 250.60000002384186,
+          "modelAndMount": 92.60000002384186
+        },
+        {
+          "apply": 181.40000000596046,
+          "model": 82.19999998807907,
+          "mount": 27.100000023841858,
+          "total": 290.7000000178814,
+          "modelAndMount": 109.30000001192093
+        },
+        {
+          "apply": 129.5,
+          "model": 58.400000005960464,
+          "mount": 20.599999994039536,
+          "total": 208.5,
+          "modelAndMount": 79
+        },
+        {
+          "apply": 136.5,
+          "model": 61.599999994039536,
+          "mount": 21.80000001192093,
+          "total": 219.90000000596046,
+          "modelAndMount": 83.40000000596046
+        },
+        {
+          "apply": 151.30000001192093,
+          "model": 94,
+          "mount": 24.69999998807907,
+          "total": 270,
+          "modelAndMount": 118.69999998807907
+        },
+        {
+          "apply": 142.2999999821186,
+          "model": 76.90000000596046,
+          "mount": 23.099999994039536,
+          "total": 242.2999999821186,
+          "modelAndMount": 100
+        },
+        {
+          "apply": 167.89999997615814,
+          "model": 88.30000001192093,
+          "mount": 21.80000001192093,
+          "total": 278,
+          "modelAndMount": 110.10000002384186
+        },
+        {
+          "apply": 135.80000001192093,
+          "model": 58.099999994039536,
+          "mount": 24.5,
+          "total": 218.40000000596046,
+          "modelAndMount": 82.59999999403954
+        },
+        {
+          "apply": 129.59999999403954,
+          "model": 65.80000001192093,
+          "mount": 22.599999994039536,
+          "total": 218,
+          "modelAndMount": 88.40000000596046
+        },
+        {
+          "apply": 158.7000000178814,
+          "model": 56.89999997615814,
+          "mount": 20.200000017881393,
+          "total": 235.80000001192093,
+          "modelAndMount": 77.09999999403954
+        }
+      ],
+      "median": {
+        "apply": 146.8,
+        "model": 67.7,
+        "mount": 22.8,
+        "total": 239.05,
+        "modelAndMount": 90.5
+      }
+    },
+    "sparse": {
+      "bytes": 255503,
+      "items": 10002,
+      "hash": "fb8f67ef2d5126068b8499165fb8100797254d0f92a7f2e50e1e04bb9c2e0cf2",
+      "movements": [
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        },
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "apply": 18.5,
+          "model": 24,
+          "mount": 18.599999994039536,
+          "total": 61.099999994039536,
+          "modelAndMount": 42.599999994039536
+        },
+        {
+          "apply": 24,
+          "model": 35.70000001788139,
+          "mount": 23.5,
+          "total": 83.2000000178814,
+          "modelAndMount": 59.20000001788139
+        },
+        {
+          "apply": 21.80000001192093,
+          "model": 26.19999998807907,
+          "mount": 19.900000005960464,
+          "total": 67.90000000596046,
+          "modelAndMount": 46.099999994039536
+        },
+        {
+          "apply": 28.700000017881393,
+          "model": 39.099999994039536,
+          "mount": 30.599999994039536,
+          "total": 98.40000000596046,
+          "modelAndMount": 69.69999998807907
+        },
+        {
+          "apply": 19.700000017881393,
+          "model": 28.299999982118607,
+          "mount": 19.5,
+          "total": 67.5,
+          "modelAndMount": 47.79999998211861
+        },
+        {
+          "apply": 19.599999994039536,
+          "model": 24.599999994039536,
+          "mount": 19.19999998807907,
+          "total": 63.39999997615814,
+          "modelAndMount": 43.79999998211861
+        },
+        {
+          "apply": 25.600000023841858,
+          "model": 35.39999997615814,
+          "mount": 27.80000001192093,
+          "total": 88.80000001192093,
+          "modelAndMount": 63.19999998807907
+        },
+        {
+          "apply": 19.900000005960464,
+          "model": 26.799999982118607,
+          "mount": 19.30000001192093,
+          "total": 66,
+          "modelAndMount": 46.099999994039536
+        },
+        {
+          "apply": 19.900000005960464,
+          "model": 24.5,
+          "mount": 18.799999982118607,
+          "total": 63.19999998807907,
+          "modelAndMount": 43.29999998211861
+        },
+        {
+          "apply": 20.19999998807907,
+          "model": 26.100000023841858,
+          "mount": 27.69999998807907,
+          "total": 74,
+          "modelAndMount": 53.80000001192093
+        },
+        {
+          "apply": 25.5,
+          "model": 31.099999994039536,
+          "mount": 25.099999994039536,
+          "total": 81.69999998807907,
+          "modelAndMount": 56.19999998807907
+        },
+        {
+          "apply": 21.899999976158142,
+          "model": 27.600000023841858,
+          "mount": 22.399999976158142,
+          "total": 71.89999997615814,
+          "modelAndMount": 50
+        }
+      ],
+      "median": {
+        "apply": 21,
+        "model": 27.2,
+        "mount": 21.15,
+        "total": 69.9,
+        "modelAndMount": 48.9
+      }
+    },
+    "tiptap": {
+      "versions": {
+        "@tiptap/core": "2.27.3",
+        "@tiptap/extension-collaboration": "2.27.3",
+        "@tiptap/starter-kit": "2.27.3",
+        "@tiptap/pm": "2.27.3",
+        "yjs": "13.6.32"
+      },
+      "bytes": 260589,
+      "items": 15000,
+      "hash": "e46b0dac072867606e0e97225fc17075a4d17366d7e262b84676913672cb2043",
+      "runs": [
+        {
+          "apply": 22.600000023841858,
+          "modelAndMount": 42,
+          "total": 64.60000002384186
+        },
+        {
+          "apply": 18.19999998807907,
+          "modelAndMount": 36.900000005960464,
+          "total": 55.099999994039536
+        },
+        {
+          "apply": 22,
+          "modelAndMount": 35.80000001192093,
+          "total": 57.80000001192093
+        },
+        {
+          "apply": 22.5,
+          "modelAndMount": 47.19999998807907,
+          "total": 69.69999998807907
+        },
+        {
+          "apply": 18.799999982118607,
+          "modelAndMount": 45,
+          "total": 63.79999998211861
+        },
+        {
+          "apply": 25.399999976158142,
+          "modelAndMount": 54,
+          "total": 79.39999997615814
+        },
+        {
+          "apply": 17.099999994039536,
+          "modelAndMount": 33.30000001192093,
+          "total": 50.400000005960464
+        },
+        {
+          "apply": 23.5,
+          "modelAndMount": 35.30000001192093,
+          "total": 58.80000001192093
+        },
+        {
+          "apply": 18.400000005960464,
+          "modelAndMount": 41.599999994039536,
+          "total": 60
+        },
+        {
+          "apply": 19.80000001192093,
+          "modelAndMount": 38,
+          "total": 57.80000001192093
+        },
+        {
+          "apply": 19.099999994039536,
+          "modelAndMount": 35.70000001788139,
+          "total": 54.80000001192093
+        },
+        {
+          "apply": 18.599999994039536,
+          "modelAndMount": 37.19999998807907,
+          "total": 55.79999998211861
+        }
+      ],
+      "median": {
+        "apply": 19.45,
+        "modelAndMount": 37.6,
+        "total": 58.3
+      }
+    }
+  }
+}
