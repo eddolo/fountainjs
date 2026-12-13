@@ -161,11 +161,16 @@ export function readWordRunFormatting(properties: XMLElement | undefined, issues
     const local = name.slice(W.length + 1);
     const themeColor = local === 'color' ? resolveThemeColor?.(element) : undefined;
     const raw = themeColor ?? values[`${W}|val`];
-    const allowedAttributes = local === 'rFonts' ? FONT_ATTRIBUTES : themeColor ? ['val', ...WORD_RUN_THEME_COLOR_ATTRIBUTES] : ['val'];
+    const allowedAttributes = local === 'lang' ? ['val', 'bidi', 'eastAsia'] : local === 'rFonts' ? FONT_ATTRIBUTES : themeColor ? ['val', ...WORD_RUN_THEME_COLOR_ATTRIBUTES] : ['val'];
     for (const key of Object.keys(values)) {
       if (!allowedAttributes.some(allowed => key === `${W}|${allowed}`)) issue(local === 'color' && key.startsWith(`${W}|theme`) ? 'theme-color-not-resolved' : 'unsupported-run-attribute', `${local}/${key}`);
     }
-    if (Object.hasOwn(TOGGLES, local)) {
+    if (local === 'lang') {
+      for (const [slot, key] of [['val', 'language'], ['bidi', 'languageBidi'], ['eastAsia', 'languageEastAsia']] as const) {
+        const value = values[W + '|' + slot];
+        if (value !== undefined) result[key] = value.length && value.length <= 255 ? value : '?';
+      }
+    } else if (Object.hasOwn(TOGGLES, local)) {
       const value = onOff(raw);
       if (value === undefined) issue('invalid-run-property', local);
       else toggles[TOGGLES[local]!] = value;

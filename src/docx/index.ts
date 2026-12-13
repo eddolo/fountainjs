@@ -79,6 +79,10 @@ export interface DOCXChartWorkbook {
 }
 
 export interface DOCXImportResult {
+  /** Uniform document default, when declared. */
+  readonly proofingLanguage?: string;
+  /** Per top-level child. Null means mixed or invalid. Undefined means unspecified. */
+  readonly blockProofingLanguages?: readonly (string | null | undefined)[];
   /** Original embedded XLSX packages, available when requested at import. */
   readonly chartWorkbooks?: readonly DOCXChartWorkbook[];
   readonly document: FountainNode;
@@ -346,7 +350,24 @@ interface ImportedRelationship {
   readonly packageImage: boolean;
 }
 
+type Proofing = string | null | undefined;
+
+function proofing(...slots: (string | undefined)[]): Proofing {
+  let tag: string | undefined;
+  for (const slot of slots) {
+    if (slot === undefined || slot === tag) continue;
+    if (!slot || slot.length > 255) return null;
+    try {
+      const canonical = Intl.getCanonicalLocales(slot)[0];
+      if (tag && tag !== canonical) return null;
+      tag = canonical;
+    } catch { return null; }
+  }
+  return tag;
+}
+
 interface ImportMediaContext {
+  readonly languages: Map<FountainNode, Proofing>;
   readonly readChartPart: (path: string, drawingIndex?: string) => FountainNode | undefined;
   readonly readImagePart: (path: string) => Uint8Array | undefined;
   readonly relationships: ReadonlyMap<string, ImportedRelationship>;
@@ -625,10 +646,15 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
   };
   let reportedComplexField = false;
   const paragraphStyle = media.styles ? wordStyleReference(wordStyleChild(container, 'pPr'), 'pStyle') : undefined;
-  const projectedMarks = (run: XMLElement, hyperlink?: string) => {
+  let language: Proofing;
+  const projectedMarks = (run: XMLElement, hyperlink?: string, current = false) => {
     const effective = media.styles ? projectWordRunStyle(run, paragraphStyle, media.styles, (code, message) => {
       if (!issues.some(issue => issue.code === code && issue.message === message && issue.path === path)) issues.push({ code, severity: 'warning', message, path, sourcePart: media.sourcePart ?? 'word/document.xml' });
     }, media.tableText) : run;
+    if (current) {
+      const tag = wordStyleChild(wordStyleChild(effective, 'rPr'), 'lang');
+      language = tag && proofing(wordPageAttribute(tag, 'val'), wordPageAttribute(tag, 'bidi'), wordPageAttribute(tag, 'eastAsia'));
+    }
     return runMarks(effective, schema, hyperlink, issues, path, media.themeFonts, media.resolveThemeColor);
   };
   const appendPageField = (kind: PageFieldKind, run?: XMLElement, hyperlink?: string) => {
@@ -637,9 +663,16 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
   const appendText = (value: string, marks: readonly Mark[], explicitEmpty = false) => {
     if (!value && !explicitEmpty) return;
     const previous = output.at(-1);
+    let tag = language;
     if (previous?.isText && previous.marks.length === marks.length && previous.marks.every((item, index) => item.eq(marks[index]!))) {
+      // Coalescing equally styled runs must not hide a language change.
+      const prior = media.languages.get(previous);
+      if (!value.trim()) tag = prior;
+      else if (prior !== language && previous.text?.trim()) tag = null;
+      media.languages.delete(previous);
       output[output.length - 1] = previous.withText((previous.text ?? '') + value);
     } else output.push(schema.text(value, marks));
+    if (tag !== undefined) media.languages.set(output.at(-1)!, tag);
   };
   const visit = (element: XMLElement, hyperlink?: string, revision?: WordTextRevision | null) => {
     const name = localName(element.name);
@@ -703,7 +736,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
       return;
     }
     if (name === 'r') {
-      const baseMarks = projectedMarks(element, hyperlink);
+      const baseMarks = projectedMarks(element, hyperlink, true);
       const formatting = media.textRevisions?.formatting(element, path, baseMarks, before => projectedMarks(before, hyperlink), revision !== undefined || Boolean(media.sourcePart));
       const reviewMark = revision?.mark ?? formatting;
       const marks = reviewMark ? [...baseMarks, reviewMark] : baseMarks;
@@ -2093,7 +2126,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         message: 'Additional Word comment identifiers, people records and conversation metadata remain in the original file.' });
     }
   }
-  const media: ImportMediaContext = { readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, resolveThemeColor, styles, paragraphBridge, comments,
+  const media: ImportMediaContext = { languages: new Map(), readChartPart, readImagePart: readBinaryPart, relationships, options, restoredMath, importedParts, footnotes, themeFonts, resolveThemeColor, styles, paragraphBridge, comments,
     bookmarks: schema.nodes.html_anchor ? collectWordBookmarks(body) : undefined,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const blocks = parseBlocks(body, schema, media, numbering, issues, []);
@@ -2228,7 +2261,20 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const reviewThreads = comments?.finish(document) ?? Object.freeze([]);
   if (materializedThemeColor) issues.push({ code: 'theme-color-materialized', severity: 'info',
     message: 'Supported Word theme color declarations were resolved to fixed RGB. Live theme bindings stay with the original file.' });
-  return Object.freeze({ document, comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
+  const defaults = styles?.defaults;
+  const proofingLanguage = defaults && proofing(defaults.language, defaults.languageBidi, defaults.languageEastAsia);
+  const languages = !media.languages.size ? [] : document.content.map(block => {
+    let found = false, value: Proofing;
+    block.descendants(node => {
+      if (!node.isText || !node.text?.trim()) return;
+      const tag = media.languages.get(node);
+      value = found && tag !== value ? null : tag;
+      found = true;
+    });
+    return value;
+  });
+  return Object.freeze({ document, ...(proofingLanguage && { proofingLanguage }),
+    ...(languages.some(tag => tag !== undefined) && { blockProofingLanguages: Object.freeze(languages) }), comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
 }
 
 const PAGE_SIZE_KEYS = { width: 'w', height: 'h' } as const;

@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
@@ -37,13 +37,50 @@ it('keeps proofing languages with reordered chapters, nested text and footnotes'
   const other = { ...section('chapter', 'Results'), body: schema.node('doc', {}, [text('Second reading')]).toJSON() };
   for (const sections of [[chapter, other], [other, chapter]]) {
     const book = { ...newBook(), title: 'Survey', author: 'Team', language: 'en-GB', sections };
-    const files = unzipSync(new Uint8Array(await (await publication(book, 'docx')).blob.arrayBuffer()));
+    const { blob } = await publication(book, 'docx');
+    const reopened = await importManuscript(new File([blob], 'survey.docx'), new AbortController().signal);
+    expect(reopened.language).toBe('en-GB');
+    expect(reopened.sections.find(part => part.title === 'Recherche')?.language).toBe('fr-CA');
+    expect(reopened.sections.find(part => part.title === 'Results')?.language).toBeUndefined();
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     const body = strFromU8(files['word/document.xml']!);
     const runs = body.match(/<w:r>[\s\S]*?<\/w:r>/gu)!;
     expect(strFromU8(files['word/styles.xml']!)).toContain('<w:lang w:val="en-GB"');
     expect(runs.find(run => run.includes('Première citation'))).toContain('<w:lang w:val="fr-CA"');
     expect(runs.find(run => run.includes('Second reading'))).not.toContain('<w:lang');
     expect(strFromU8(files['word/footnotes.xml']!)).toContain('<w:lang w:val="fr-CA"');
+  }
+});
+
+it('resolves inherited Word language without extending it to an untagged paragraph', async () => {
+  const text = schema.node('paragraph', {}, [schema.text('First')]);
+  const doc = schema.node('doc', {}, [text, schema.node('paragraph', {}, [schema.text('Second')])]);
+  const files = unzipSync(exportDOCX(doc).bytes);
+  files['word/styles.xml'] = strToU8(strFromU8(files['word/styles.xml']!).replace('</w:styles>',
+    '<w:style w:type="character" w:styleId="Italian"><w:rPr><w:lang w:val="it-IT"/></w:rPr></w:style></w:styles>'));
+  files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']!).replace('<w:r><w:t>First',
+    '<w:r><w:rPr><w:rStyle w:val="Italian"/></w:rPr><w:t>First'));
+  const bytes = zipSync(files);
+  expect(importDOCX(bytes, schema).blockProofingLanguages).toEqual(['it-IT', undefined]);
+  const book = await importManuscript(new File([Uint8Array.from(bytes)], 'partial.docx'), new AbortController().signal);
+  expect(book.sections[0].language).toBeUndefined();
+  expect(book.importReports?.[0].notes.join(' ')).toContain('mixed or invalid Word proofing languages');
+});
+
+it('reports conflicting proofing declarations even when equally styled runs coalesce', async () => {
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Hello')])]);
+  const files = unzipSync(exportDOCX(doc, { proofingLanguage: 'en-GB' }).bytes);
+  const body = strFromU8(files['word/document.xml']!);
+  for (const lang of ['w:val="fr" w:bidi="fr" w:eastAsia="fr"', 'w:bidi="ar"', 'w:val="invalid_tag"']) {
+    files['word/document.xml'] = strToU8(body.replace('Hello</w:t></w:r>',
+      'Hello</w:t></w:r><w:r><w:rPr><w:lang ' + lang + '/></w:rPr><w:t>bonjour</w:t></w:r>'));
+    const bytes = zipSync(files);
+    const result = importDOCX(bytes, schema);
+    expect(result.document.textContent).toBe('Hellobonjour');
+    expect(result.blockProofingLanguages).toEqual([null]);
+    const book = await importManuscript(new File([Uint8Array.from(bytes)], 'mixed.docx'), new AbortController().signal);
+    expect(book.sections[0].language).toBeUndefined();
+    expect(book.importReports?.[0].notes.join(' ')).toContain('mixed or invalid Word proofing languages');
   }
 });
 

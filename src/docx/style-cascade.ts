@@ -23,6 +23,9 @@ export interface WordRunFormatting {
   readonly highlight?: string;
   readonly underline?: string;
   readonly verticalAlign?: string;
+  readonly language?: string;
+  readonly languageBidi?: string;
+  readonly languageEastAsia?: string;
   readonly fonts?: Readonly<Partial<Record<WordFontSlot, WordFontDeclaration>>>;
 }
 export const WORD_PARAGRAPH_BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -95,7 +98,7 @@ export interface ResolvedWordRun {
   readonly issues: readonly WordStyleIssue[];
 }
 
-const VALUE_KEYS = ['size', 'sizeCS', 'characterSpacing', 'color', 'highlight', 'underline', 'verticalAlign'] as const;
+const VALUE_KEYS = ['size', 'sizeCS', 'characterSpacing', 'color', 'highlight', 'underline', 'verticalAlign', 'language', 'languageBidi', 'languageEastAsia'] as const;
 type MutableFormatting = {
   -readonly [K in keyof Omit<WordRunFormatting, 'toggles' | 'fonts'>]: WordRunFormatting[K]
 } & {

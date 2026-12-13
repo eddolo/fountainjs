@@ -1033,6 +1033,18 @@ test('authors section language and direction without changing the rest of the bo
   await expect(review).toHaveCount(0);
   await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en');
   await expect(editor).toHaveCSS('direction', 'ltr');
+  await page.getByLabel('Open book project file').setInputFiles(wordFile);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('bilingual');
+  await sections.getByRole('button', { name: title, exact: true }).click();
+  await expect(page.locator('.sheet')).toHaveAttribute('lang', 'ar');
+  await expect(editor).toContainText('قياسات المياه');
+  await open.click();
+  await expect(code).toHaveValue('ar');
+  await dialog.screenshot({ path: info.outputPath('reopened-word-language.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await sections.getByRole('button', { name: 'Observations', exact: true }).click();
+  await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en');
+  await expect(editor).toContainText('Morning readings');
 });
 
 test('corrects chapter settings in the original EPUB while keeping other files intact', async ({ page }, info) => {

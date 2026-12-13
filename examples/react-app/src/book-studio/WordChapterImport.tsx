@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
-import { schema, section, type BookImportReport, type BookSection } from './project';
+import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
 interface WordChapter {
+  defaultLanguage?: string;
+  mixedChapter: boolean;
+  mixedSections: boolean;
   chapter: BookSection;
   byHeading: BookSection[];
   changes: string[];
   filename: string;
+}
+
+export function wordImportNotes(result: WordChapter, split: boolean) {
+  return (split ? result.mixedSections : result.mixedChapter)
+    ? [...result.changes, 'Some chapters have mixed or invalid Word proofing languages. Check Language and direction for those chapters.']
+    : result.changes;
 }
 
 export async function readChapter(file: File): Promise<WordChapter> {
@@ -35,6 +44,18 @@ export async function readChapter(file: File): Promise<WordChapter> {
   let start = 0;
   let heading: string | undefined;
   const blocks = body.content ?? [];
+  const proofing = new Map(blocks.map((block, index) => [block, result.blockProofingLanguages?.[index]]));
+  const untagged = new Set(blocks.filter((block, index) => result.blockProofingLanguages &&
+    proofing.get(block) === undefined && result.document.child(index).textContent.trim()));
+  const assignLanguage = (part: BookSection) => {
+    const tags = new Set(part.body.content?.map(block => proofing.get(block)));
+    tags.delete(undefined);
+    if (!tags.size) return false;
+    const [tag] = tags;
+    if (tags.size > 1 || !isSectionLanguage(tag) || part.body.content?.some(block => untagged.has(block))) return true;
+    part.language = tag;
+    return false;
+  };
   const footnotes = inspectFootnotes(result.document);
   const definitions = new Map(footnotes.definitions.map(note => [note.id, blocks[note.path[0]]]));
   const references = new Map<number, string[]>();
@@ -78,7 +99,11 @@ export async function readChapter(file: File): Promise<WordChapter> {
     }
   });
   if (heading !== undefined) collect(blocks.length);
+  const mixedSections = byHeading.map(assignLanguage).some(Boolean);
   return {
+    defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
+    mixedChapter: assignLanguage(chapter),
+    mixedSections,
     chapter,
     byHeading,
     changes: [...changes],
@@ -121,6 +146,7 @@ export function WordChapterImport({
       setReading(false);
     }
   };
+  const notes = pending ? wordImportNotes(pending, split) : [];
   return (
     <div className="chapter-import">
       <input
@@ -160,11 +186,11 @@ export function WordChapterImport({
               ))}
             </ol>
           )}
-          {pending.changes.length > 0 && (
+          {notes.length > 0 && (
             <details>
-              <summary>Review conversion notes ({pending.changes.length})</summary>
+              <summary>Review conversion notes ({notes.length})</summary>
               <ul>
-                {pending.changes.map((message) => (
+                {notes.map((message) => (
                   <li key={message}>{message}</li>
                 ))}
               </ul>
@@ -184,7 +210,7 @@ export function WordChapterImport({
             className="primary"
             onClick={() => {
               insert(split ? pending.byHeading : [pending.chapter], emptyStarter && useStarter,
-                { filename: pending.filename, notes: pending.changes });
+                { filename: pending.filename, notes });
               setPending(undefined);
             }}
           >

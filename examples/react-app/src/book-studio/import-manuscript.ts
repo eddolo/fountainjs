@@ -2,7 +2,7 @@ import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON }
 import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
-import { readChapter } from './WordChapterImport';
+import { readChapter, wordImportNotes } from './WordChapterImport';
 import { addReadingLandmarks } from './publication';
 
 export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
@@ -224,7 +224,11 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
   else if (extension === 'docx') {
     const result = await readChapter(file);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];
-    notes = result.changes;
+    if (result.defaultLanguage) {
+      book.language = result.defaultLanguage;
+      for (const part of book.sections) if (part.language === book.language) delete part.language;
+    }
+    notes = wordImportNotes(result, result.byHeading.length > 0);
     const paper = result.chapter.body.attrs?.pageSettings;
     if (isWordPaperSettings(paper)) book.wordPaper = paper;
     else if (paper) notes.push('Studio uses its standard A4 setup because this Word file has incomplete or unsupported page dimensions or margins.');

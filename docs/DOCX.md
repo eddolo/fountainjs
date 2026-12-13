@@ -508,7 +508,9 @@ and height keep both sizes, including figures imported from Word.
 
 Pass `exportDOCX(document, { proofingLanguage: 'en-GB', blockProofingLanguages: [undefined, 'fr-CA'] })` to set British English as the document default and Canadian French for text under the second top-level child. The array follows document child indexes, including separate footnote definitions. An omitted entry inherits the default. If supplied, language tags must be accepted by `Intl.getCanonicalLocales`.
 
-The exporter writes the requested language to the Latin, East Asian and complex-script fields of [Word's language element](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.languages?view=openxml-3.0.1). Reading direction remains independent. These settings guide Word's proofing tools and do not persist as editable language metadata on DOCX import.
+The exporter writes the requested language to the Latin, East Asian and complex-script fields of [Word's language element](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.languages?view=openxml-3.0.1). Reading direction remains independent. On import, `result.proofingLanguage` reports a consistent document default. The optional `result.blockProofingLanguages` array follows the returned document's top-level children. A string identifies a consistent language across the projected text, `null` indicates mixed or invalid declarations, and `undefined` means no usable language was specified. The importer resolves the three script fields separately through the Word style cascade before comparing them. Equal formatting can merge adjacent text runs without hiding a language conflict.
+
+This is a summary for applications that need a document or section language. It does not preserve individual run declarations in the editable tree. Recompute the mapping after restructuring the document.
 
 ## Paragraph layout
 

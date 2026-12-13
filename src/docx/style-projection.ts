@@ -47,6 +47,11 @@ export function projectWordRunStyle(run: XMLElement, paragraphStyle: string | un
   const formatting = resolved.formatting;
   const children: XMLElement[] = [];
   const add = (name: string, attrs: Record<string, string>) => children.push({ name: `w:${name}`, attrs: Object.fromEntries(Object.entries(attrs).map(([key, value]) => [`w:${key}`, value])), namespaces: { w: W }, children: [] });
+  if (formatting.language || formatting.languageBidi || formatting.languageEastAsia) add('lang', {
+    ...(formatting.language && { val: formatting.language }),
+    ...(formatting.languageBidi && { bidi: formatting.languageBidi }),
+    ...(formatting.languageEastAsia && { eastAsia: formatting.languageEastAsia }),
+  });
   const fontAttrs: Record<string, string> = {};
   for (const [slot, font] of Object.entries(formatting.fonts ?? {})) {
     if (font.name !== undefined) fontAttrs[slot] = font.name;
