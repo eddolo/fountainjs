@@ -1,5 +1,27 @@
 # Performance and memory contract
 
+## Cold room opening through browser layout — 2026-12-13
+
+After building the library, run `node scripts/compare-yjs-opening.mjs --mount`.
+The optional flag mounts an EditorView in a fresh, unstyled Chromium page
+and reads its host height to force layout. The existing `totalMs` still ends
+at editor readiness. The new `throughLayoutMs` includes view construction
+and synchronous layout. Network transfer, paint and application CSS are
+excluded. After timing, every run checks the 5,000 rendered paragraphs in
+order and the first edit in the final paragraph.
+
+Local medians in milliseconds for build `4349817d`, Chromium 151.0.7922.34,
+ten measured pairs after two warm-ups, alternating order per pair.
+
+| Yjs encoding | Apply update | Create editor | Construct view | Force layout | Through layout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V1 | 181.45 | 91.00 | 44.80 | 43.40 | 359.95 |
+| V2 | 133.65 | 96.25 | 51.05 | 45.25 | 323.60 |
+
+Each column has its own median. Applying the update was the largest single
+stage for both encodings. This compares two FountainJS loading paths on one
+build. The separate matched Tiptap comparison remains open.
+
 ## Rendering a loaded collaborative document — 2026-12-13
 
 The view now skips text segmentation and widget lookups when there are no

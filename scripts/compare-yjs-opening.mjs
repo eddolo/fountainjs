@@ -7,7 +7,8 @@ import { build } from 'vite';
 import * as Y from 'yjs';
 
 const verified = process.argv.includes('--verified');
-const dist = resolve(process.argv.slice(2).find(arg => arg !== '--verified') ?? 'dist');
+const mount = process.argv.includes('--mount');
+const dist = resolve(process.argv.slice(2).find(arg => arg !== '--verified' && arg !== '--mount') ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -65,7 +66,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: code });
-    runs[format].push(await page.evaluate(async ({ format, size, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, mount, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -119,12 +120,29 @@ try {
         editor = open(doc, 'reader');
       }
       const ready = performance.now();
+      const timings = manifest ? { total: ready - start } : { apply: applied - start, model: ready - applied, total: ready - start };
+      let view;
+      if (mount) {
+        const host = document.querySelector('main');
+        view = new core.EditorView(host, editor);
+        const mounted = performance.now();
+        const height = host.offsetHeight;
+        const laidOut = performance.now();
+        timings.view = mounted - ready;
+        timings.layout = laidOut - mounted;
+        timings.throughLayout = laidOut - start;
+        const paragraphs = host.querySelectorAll('p');
+        if (!height || paragraphs.length !== size || !Array.from(paragraphs).every((p, i) => p.textContent === 'Paragraph ' + i)) {
+          throw Error('Incomplete rendered document');
+        }
+      }
       if (editor.state.doc.childCount !== size || !editor.state.doc.content.every((n, i) => n.textContent === 'Paragraph ' + i)) {
         throw Error('Incomplete document');
       }
       const last = size - 1, tail = 'Paragraph ' + last;
       editor.dispatch(editor.createTransaction().insertText([last, 0], tail.length, '!'));
       if (editor.state.doc.child(last).textContent !== tail + '!') throw Error('First edit failed');
+      if (mount && document.querySelectorAll('main p')[last]?.textContent !== tail + '!') throw Error('First edit missing in view');
       if (checkPeer) {
         const remote = new Y.Doc();
         Y.applyUpdate(remote, await bytes('v1'));
@@ -144,10 +162,11 @@ try {
         peer.destroy();
         remote.destroy();
       }
+      view?.destroy();
       editor.destroy();
       doc.destroy();
-      return manifest ? { total: ready - start } : { apply: applied - start, model: ready - applied, total: ready - start };
-    }, { format, size, checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+      return timings;
+    }, { format, size, mount, checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -157,7 +176,7 @@ try {
   const summary = {};
   for (const format of order(0)) {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified ? undefined : median(encoding[format]) };
-    for (const key of verified ? ['total'] : ['apply', 'model', 'total']) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
+    for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
   console.log(JSON.stringify({ size, chromium: browser.version(), node: process.version, bundle: hash(code), summary, encoding: verified ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }
