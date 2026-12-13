@@ -4,6 +4,12 @@ import { downloadFile, downloadProject, filename, readBook, type Book } from './
 
 import { versions, type VersionKey } from './version-store';
 
+async function listVersions(id: string) {
+  const range = IDBKeyRange.bound([id], [id, []]);
+  const keys = await versions('readonly', store => store.getAllKeys(range));
+  return (keys as VersionKey[]).reverse();
+}
+
 type VersionSource = { book: Book; recovery?: never } | { book?: never; recovery: Pick<Book, 'id' | 'title'> };
 
 export function Versions({ book, recovery, open }: VersionSource & { open: (copy: Book, notice: string) => void }) {
@@ -27,9 +33,8 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
     let cancelled = false;
     setLoading(true);
     setError('');
-    const range = IDBKeyRange.bound([id], [id, []]);
-    versions('readonly', store => store.getAllKeys(range)).then(keys => {
-      if (!cancelled) setItems((keys as VersionKey[]).reverse());
+    listVersions(id).then(keys => {
+      if (!cancelled) setItems(keys);
     }, () => {
       if (!cancelled) setError('Could not load versions. Save a project file to keep a copy.');
     }).finally(() => { if (!cancelled) setLoading(false); });
@@ -54,19 +59,34 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
     setMessage('Version saved on this device.');
   };
   const backup = async () => {
-    const { versionArchive } = await import('./version-archive');
+    // Check keys without loading the full snapshots twice. Compare membership
+    // even when a deletion and an addition leave the same number of versions.
+    const matchesList = async () => {
+      const keys = await listVersions(id);
+      if (!panel.current?.isConnected || !panel.current.open) return false;
+      if (keys.length === items.length && keys.every((key, index) => indexedDB.cmp(key, items[index]) === 0)) return true;
+      setItems(keys);
+      setError('The saved versions changed. No ZIP was downloaded. ' + (keys.length
+        ? 'Review the refreshed list and start the backup again.'
+        : 'There are no saved versions left.'));
+      return false;
+    };
     try {
+      if (!await matchesList()) return;
+      const { versionArchive } = await import('./version-archive');
       const archive = await versionArchive(book, items, async key => {
         if (!panel.current?.isConnected || !panel.current.open) throw Error('Backup cancelled.');
         const saved = readBook(await versions('readonly', store => store.get(key)));
         if (saved.id !== id) throw Error('Mismatched manuscript.');
         return saved;
       });
-      if (!panel.current?.isConnected || !panel.current.open) return;
+      if (!await matchesList()) return;
       downloadFile(archive, filename(book ?? recovery) + ' - versions.zip');
       setMessage('Backup download started. Drop the ZIP into Studio to open a separate copy of a version.');
     } catch {
       setError('Could not back up every version. No ZIP was downloaded. Reopen the list and try again or download individual project files.');
+      // A listed snapshot can disappear between the two inventory checks.
+      try { await matchesList(); } catch { /* Keep the backup error when storage is unavailable. */ }
     }
   };
   const inspect = async (key: VersionKey, action: 'compare' | 'download' | 'open') => {
@@ -101,6 +121,7 @@ export function Versions({ book, recovery, open }: VersionSource & { open: (copy
       <button className="primary" disabled={pending || !label.trim()}>Save version</button>
     </form>}
     {!!items.length && <p>
+      {book && <small>The ZIP includes the draft open in this tab and the versions listed below.</small>}
       <button disabled={pending} onClick={() => void run(backup)}>
         {book ? 'Back up draft and versions (ZIP)' : 'Back up saved versions (ZIP)'}
       </button>

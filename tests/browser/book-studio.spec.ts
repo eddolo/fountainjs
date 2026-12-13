@@ -5321,6 +5321,60 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
 });
 
+test('detects versions added in another tab before moving a backup to a fresh profile', async ({ page, context, browser }) => {
+  const editor = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const versions = async (tab: Page) => {
+    await tab.getByRole('button', { name: 'Library', exact: true }).click();
+    const list = tab.locator('details.book-versions');
+    await list.locator('summary').click();
+    return list;
+  };
+  const saveVersion = async (tab: Page, name: string) => {
+    const list = await versions(tab);
+    await list.getByLabel('Version name').fill(name);
+    await list.getByRole('button', { name: 'Save version' }).click();
+    await expect(list.getByRole('status')).toContainText('Version saved');
+    return list;
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Island history');
+  await editor(page).fill('Opening chapter.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  const list = await saveVersion(page, 'First pass');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(editor(other)).toHaveText('Opening chapter.');
+  await editor(other).fill('Revised opening.');
+  await expect(other.locator('.save-state')).toHaveText('Saved locally');
+  await saveVersion(other, 'Second pass');
+  await other.close();
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  const backup = list.getByRole('button', { name: 'Back up draft and versions (ZIP)' });
+  await backup.click();
+  await expect(list.getByRole('alert')).toContainText('No ZIP was downloaded');
+  await expect(list.locator('li strong')).toHaveText(['Second pass', 'First pass']);
+  expect(downloads).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), backup.click()]);
+  const clean = await browser.newContext();
+  try {
+    const destination = await clean.newPage();
+    await destination.goto(page.url());
+    await destination.getByLabel('Open book project file').setInputFiles({
+      name: file.suggestedFilename(), mimeType: 'application/zip', buffer: await readFile(await file.path()),
+    });
+    await destination.getByRole('button', { name: 'Restore with version history (2)' }).click();
+    await expect(editor(destination)).toHaveText('Opening chapter.');
+    await destination.reload();
+    await expect(editor(destination)).toHaveText('Opening chapter.');
+    const restored = await versions(destination);
+    await expect(restored.locator('li strong')).toHaveText(['Second pass', 'First pass']);
+    await restored.getByRole('listitem').filter({ hasText: 'Second pass' }).getByRole('button', { name: 'Open copy' }).click();
+    await expect(editor(destination)).toHaveText('Revised opening.');
+    await expect(editor(page)).toHaveText('Opening chapter.');
+  } finally { await clean.close(); }
+});
+
 test('declines a partial backup when a listed version disappears', async ({ page }) => {
   await page.goto('book-studio.html');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
@@ -5349,6 +5403,7 @@ test('declines a partial backup when a listed version disappears', async ({ page
   page.on('download', file => downloads.push(file.suggestedFilename()));
   await versions.getByRole('button', { name: 'Back up draft and versions (ZIP)' }).click();
   await expect(versions.getByRole('alert')).toContainText('No ZIP was downloaded');
+  await expect(versions.getByRole('listitem')).toHaveCount(0);
   await expect(editor).toHaveText('Keep this text.');
   expect(downloads).toEqual([]);
 });
