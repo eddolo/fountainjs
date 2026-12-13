@@ -118,8 +118,12 @@ for (const engine of [chromium, firefox, webkit]) {
       );
     }
     if (retainedMove) {
-      assert.ok(await page.evaluate(() => window.fixture.core.moveBlock(window.rooms.a.editor, 0, 1)));
       await caret('b', 0, 4);
+      assert.ok(await page.evaluate(() => window.fixture.core.moveBlock(window.rooms.a.editor, 0, 1)));
+      assert.ok(
+        await page.evaluate(() => document.querySelector('#b').contains(document.activeElement)),
+        'A programmatic move in editor A stole focus from editor B'
+      );
       await sync(['same', 'same']);
       assert.ok(await page.evaluate(() => document.querySelector('#b').contains(document.activeElement)));
       await page.keyboard.type('!');
@@ -128,8 +132,15 @@ for (const engine of [chromium, firefox, webkit]) {
       await sync(['same!', 'same']);
       await history('a', true);
       await sync(['same', 'same!']);
+      await page.evaluate(() => {
+        const { editor, view } = window.rooms.a;
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.cursor([0, 0], 2)));
+        view.focus();
+      });
+      await page.keyboard.type('-');
+      await sync(['sa-me', 'same!']);
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed identical paragraph move, peer typing, undo and redo');
+      console.log(engine.name(), browser.version(), 'passed identical move, peer typing, undo, redo and focus handoff');
       continue;
     }
     await caret('a', 0, 2);

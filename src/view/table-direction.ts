@@ -3,7 +3,7 @@ import { addTableColumn, getActiveTableCell, type Editor } from '../core';
 type Direction = 'ltr' | 'rtl';
 type Roots = { roots: Set<HTMLElement>; listeners: Set<() => void>; lastFocused?: HTMLElement };
 const mountedRoots = new WeakMap<Editor, Roots>();
-const ownedRoots = new WeakSet<HTMLElement>();
+const ownedRoots = new WeakSet<Element>();
 const rootsFor = (editor: Editor): Roots => {
   let entry = mountedRoots.get(editor);
   if (!entry) { entry = { roots: new Set(), listeners: new Set() }; mountedRoots.set(editor, entry); }
@@ -42,11 +42,14 @@ export function registerTableDirectionRoot(editor: Editor, root: HTMLElement): (
   };
 }
 
+export function mountedEditorRoot(element: Element | null): Element | null {
+  while (element && !ownedRoots.has(element)) element = element.parentElement;
+  return element;
+}
+
 function findOwnedElement(root: HTMLElement, selector: string): HTMLElement | undefined {
   return [...root.querySelectorAll<HTMLElement>(selector)].find(element => {
-    let owner = element.parentElement;
-    while (owner && !ownedRoots.has(owner)) owner = owner.parentElement;
-    return owner === root;
+    return mountedEditorRoot(element.parentElement) === root;
   });
 }
 

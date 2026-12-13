@@ -834,6 +834,7 @@ The retained adapter regression in `tests/yjs-retained-adapter.test.ts`
 covers typing before and after sync, both exchange orders and the mover's
 undo and redo. Run `node scripts/check-sparse-keys.mjs dist --retained-move`
 after building to check the public adapter in Chromium, Firefox and WebKit.
-The receiving editor has focus at delivery. A separate programmatic command
-on another mounted editor can itself change browser focus before delivery.
+The receiving editor has focus before the move and through delivery.
+The regression also verifies that an explicit switch back to the moving
+editor places the next typed character at its requested selection.
 The isolated adapter checks also cover a direct swap with concurrent typing.

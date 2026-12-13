@@ -389,7 +389,7 @@ describe('EditorView', () => {
     view.destroy();
   });
 
-  it('does not let an unfocused editor update steal another editor DOM selection', async () => {
+  it.each([false, true])('does not let an unfocused editor update steal another editor DOM selection (remote: %s)', async remote => {
     const content = {
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Shared' }] }],
@@ -409,7 +409,7 @@ describe('EditorView', () => {
     second.dispatch(second.state.createTransaction()
       .insertText([0, 0], 0, 'Remote ')
       .setSelection(EditorSelection.cursor([0, 0], 7))
-      .setMeta(COLLABORATION_REMOTE_META, true));
+      .setMeta(COLLABORATION_REMOTE_META, remote));
     await Promise.resolve();
     expect(document.activeElement).toBe(firstView.dom);
     expect(firstView.dom.contains(document.getSelection()?.anchorNode ?? null)).toBe(true);
@@ -418,6 +418,10 @@ describe('EditorView', () => {
       bubbles: true, cancelable: true, inputType: 'insertText', data: '!',
     }));
     expect(first.getText()).toBe('Shared!');
+    secondView.focus();
+    expect(document.activeElement).toBe(secondView.dom);
+    expect(secondView.dom.contains(document.getSelection()?.anchorNode ?? null)).toBe(true);
+    expect(document.getSelection()?.anchorOffset).toBe(7);
 
     firstView.destroy();
     secondView.destroy();

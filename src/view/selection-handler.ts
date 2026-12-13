@@ -16,7 +16,7 @@ import {
   type Transaction,
 } from '../core';
 import { getNodeAtPath } from '../core/transaction/path';
-import { ownsViewSelection } from './table-direction';
+import { mountedEditorRoot, ownsViewSelection } from './table-direction';
 import { registerViewSelection } from '../core/view-selection';
 
 function parsePath(element: HTMLElement): number[] {
@@ -418,7 +418,11 @@ export class SelectionHandler {
     // A mapped model selection is not a request to leave a native field.
     // Explicit view.focus() focuses the editing host before calling sync.
     const active = activeInTree(this.dom);
-    applyDOM = applyDOM && ownsViewSelection(this.editor, this.dom) && !active?.matches('input,textarea,select');
+    // Setting a native range can move keyboard focus across editors. A
+    // background command updates its own model until the host requests focus.
+    const focusedEditor = active === this.dom ? this.dom : mountedEditorRoot(active);
+    applyDOM = applyDOM && (!focusedEditor || focusedEditor === this.dom)
+      && ownsViewSelection(this.editor, this.dom) && !active?.matches('input,textarea,select');
     this.clearSemanticSelectionMarkers();
     const domSelection = this.owner.getSelection();
     if (!domSelection) return;
