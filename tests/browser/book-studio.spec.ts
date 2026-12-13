@@ -1886,6 +1886,48 @@ test('exports a book-wide name correction across formatted runs and reopens both
   await expect(writer).toContainText('Meet Violet Lake at noon. Violet Lake stays.');
 });
 
+test('requires deliberate keyboard confirmation for book-wide replacements and deletions', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.insertText('Rose and Rose');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const query = page.getByLabel('Search manuscript');
+  await query.fill('Rose');
+  const trigger = page.getByRole('button', { name: 'Replace in book…' });
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  const input = dialog.getByLabel('Replace with');
+  await trigger.click();
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  for (const replacement of ['', 'Violet']) {
+    await trigger.click();
+    await input.fill(replacement);
+    await page.keyboard.press('Enter');
+    const summary = dialog.getByText(/^(Delete|Replace) 2 matches across 1 section/);
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Enter');
+    await input.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(writer).toHaveText('Rose and Rose');
+    if (!replacement) {
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(trigger).toBeFocused();
+      continue;
+    }
+    await dialog.screenshot({ path: info.outputPath('replacement-review.png') });
+    const confirm = dialog.getByRole('button', { name: 'Replace all' });
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    await expect(query).toBeFocused();
+    await expect(writer).toHaveText('Violet and Violet');
+    await page.getByRole('button', { name: 'Undo replacements' }).press('Enter');
+    await expect(query).toBeFocused();
+    await expect(writer).toHaveText('Rose and Rose');
+  }
+});
+
 test('reviews replacements across sections, restores both chapters and reopens saved changes', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'names.epub', makeEPUB({

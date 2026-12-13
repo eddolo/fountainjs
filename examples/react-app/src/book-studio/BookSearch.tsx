@@ -213,6 +213,12 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
   const label = useId();
   const [replacement, setReplacement] = useState('');
   const [plan, setPlan] = useState<Review[]>();
+  const summary = useRef<HTMLParagraphElement>(null);
+  const reviewing = !!plan;
+  useLayoutEffect(() => {
+    // Move focus once on entering review, never after a checkbox change.
+    if (reviewing) summary.current?.focus();
+  }, [reviewing]);
   const reviewedSections = useRef<Book['sections'] | undefined>(undefined);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -293,6 +299,25 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     writing?.addEventListener('keydown', navigate);
     return () => writing?.removeEventListener('keydown', navigate);
   });
+  function confirmReplacement() {
+    setError('');
+    try {
+      if (!selected?.length || invalidTitle) return;
+      // Keep preview ranges out of the manuscript's undo history.
+      const changes = selected.map(({ before, after, count }) => ({ before, after, count }));
+      if (reviewedSections.current !== book.sections || !apply(changes)) {
+        throw Error('The manuscript changed. Review the matches again.');
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to apply replacements.');
+      setPlan(undefined);
+      return;
+    }
+    setPosition(undefined);
+    setMessage(count === 1 ? 'Replaced 1 match.' : 'Replaced ' + count + ' matches.');
+    dialog.current?.close();
+    (picker.current ?? input.current)?.focus();
+  }
   return <div className="book-search" role="search" aria-label="Find in book">
     {hidden ? <select ref={picker} aria-label="Hidden character" value={character}
       onChange={event => changeMode(event.target.value)}>
@@ -327,12 +352,18 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         event.currentTarget.focus({ preventScroll: true });
         setBrowsing(true);
       }}>Browse matches…</button>
-      <button disabled={!total} onClick={() => {
+      <button disabled={!total} aria-haspopup="dialog" onClick={event => {
+        event.currentTarget.focus({ preventScroll: true });
         setPlan(undefined);
         setError('');
         dialog.current?.showModal();
       }}>Replace in book…</button>
-      {undo && <button onClick={() => { undo(); setPosition(undefined); setMessage('Replacements undone.'); }}>Undo replacements</button>}
+      {undo && <button onClick={() => {
+        undo();
+        setPosition(undefined);
+        setMessage('Replacements undone.');
+        (picker.current ?? input.current)?.focus();
+      }}>Undo replacements</button>}
       <span aria-live="polite">{message}</span>
     </div>
     {browsing && total > 0 && <MatchBrowser entries={entries} query={query} options={options}
@@ -341,31 +372,15 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
       onKeyDown={event => event.stopPropagation()} onClose={() => { setPlan(undefined); reviewedSections.current = undefined; }}>
       <form onSubmit={event => {
         event.preventDefault();
+        // Implicit form submissions (including Enter on a checkbox or in
+        // the replacement field) may request review, never commit the batch.
+        if (plan) { summary.current?.focus(); return; }
         setError('');
-        if (!plan) {
-          try {
-            const changes = planChanges(book, query, replacement, options);
-            if (!changes.length) setError('All matches already have this spelling.');
-            else { reviewedSections.current = book.sections; setPlan(changes); }
-          } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to prepare replacements.'); }
-          return;
-        }
         try {
-          if (!selected?.length || invalidTitle) return;
-          // Keep preview ranges out of the manuscript's undo history.
-          const changes = selected.map(({ before, after, count }) => ({ before, after, count }));
-          if (reviewedSections.current !== book.sections || !apply(changes)) {
-            throw Error('The manuscript changed. Review the matches again.');
-          }
-        } catch (reason) {
-          setError(reason instanceof Error ? reason.message : 'Unable to apply replacements.');
-          setPlan(undefined);
-          return;
-        }
-        setPosition(undefined);
-        setMessage(count === 1 ? 'Replaced 1 match.' : 'Replaced ' + count + ' matches.');
-        dialog.current?.close();
-        (picker.current ?? input.current)?.focus();
+          const changes = planChanges(book, query, replacement, options);
+          if (!changes.length) setError('All matches already have this spelling.');
+          else { reviewedSections.current = book.sections; setPlan(changes); }
+        } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to prepare replacements.'); }
       }}>
         <h2 id={label}>Replace in book</h2>
         <p>Find “{revealHidden(query)}” in section titles and text.</p>
@@ -375,7 +390,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         {plan && replacement && <p>Replace with <bdi>{revealHidden(replacement)}</bdi></p>}
         {error && <p role="alert">{error}</p>}
         {plan && selected && <>
-          <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
+          <p ref={summary} tabIndex={-1} aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
           <ul className="replacement-list">{plan.map(item => {
             const { before, after, count, included } = item;
             const toggle = (hit?: Match) => {
@@ -408,7 +423,9 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         </>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" type="submit" disabled={!!plan && (!count || !!invalidTitle)}>{action}</button>
+          {plan
+            ? <button className="primary" type="button" disabled={!count || !!invalidTitle} onClick={confirmReplacement}>{action}</button>
+            : <button className="primary" type="submit">{action}</button>}
         </div>
       </form>
     </dialog>
