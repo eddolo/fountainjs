@@ -9,7 +9,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
-import { PublicationFieldError, invalidXMLText, validateEPUBDetails, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, validateEPUBDetails, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -363,7 +363,9 @@ export function previewHTML(book: Book) {
   );
 }
 
-export type ReviewTarget = ({ kind: 'link' | 'image'; linkedImage?: boolean } | { kind: 'character'; offset: number }) & {
+export type ReviewTarget = CharacterTarget | {
+  kind: 'link' | 'image';
+  linkedImage?: boolean;
   path: number[];
   label: string;
 };
@@ -446,14 +448,8 @@ function characterTargets(draft: Book, affected: Set<string>) {
   const sections = new Map<string, ReviewTarget[]>();
   for (const section of draft.sections) {
     if (!affected.has(section.id)) continue;
-    schema.nodeFromJSON(section.body).descendants((node, path) => {
-      if (sections.has(section.id)) return false;
-      if (!node.isText) return;
-      const match = invalidXMLText.exec(node.textContent);
-      if (!match) return;
-      const label = 'U+' + match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
-      sections.set(section.id, [{ kind: 'character', label, path, offset: match.index }]);
-    });
+    const target = firstInvalidXMLCharacter(section.body);
+    if (target) sections.set(section.id, [target]);
   }
   return sections;
 }

@@ -25,6 +25,8 @@ If the title, author or description contains a character that XML cannot represe
 
 If EPUB export warns about a replacement symbol, choose **Find character** to select the first unsupported character in that section. Type a replacement or delete the selection, then export again. A label such as **U+0000** identifies a character that can be invisible on screen. Accepting the download leaves the draft unchanged.
 
+**Export EPUB with original layout** stops if the manuscript contains a character that XHTML cannot store. Book Studio names the section and character. If you stay on the export button, it opens the section and selects the character for you. Correct it and export again. You can still preview the imported edition unchanged.
+
 In **Write**, choose **Show pages** to keep that print preview open while editing. The preview refreshes after a pause in typing and keeps the last sheets on screen while it updates. On narrow screens it appears below the editor. Printing is available when the preview reflects the current draft.
 
 If a linked illustration fails to load, the page preview shows its alternative text and reports how many images are missing. Choose **Retry missing images** once the source is reachable. Printing becomes available again after the preview has rebuilt the pages.

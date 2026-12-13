@@ -7890,3 +7890,31 @@ test('Book Studio selects a hidden NUL before EPUB download and exports the corr
   expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('Before \ud83c\udf31A &amp; B after.');
   expect(downloads).toHaveLength(1);
 });
+
+test('original layout locates an unsupported character in a later chapter and preserves the corrected XHTML', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field team');
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const project = await readFile(await (await saved).path(), 'utf8');
+  expect(project).toContain('The readings are ready for review.');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'study.fbook', mimeType: 'application/json',
+    buffer: Buffer.from(project.replace('The readings are ready', 'The readings are re\\u0000dy')),
+  });
+  const publish = page.getByRole('button', { name: 'Export EPUB with original layout', exact: true });
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await publish.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'U+0000' })).toBeVisible();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toBeFocused();
+  expect(downloads).toEqual([]);
+  await page.keyboard.insertText('a');
+  await expect(editor).toContainText('The readings are ready for review.');
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const files = unzipSync(await readFile(await file.path()));
+  expect(strFromU8(files[secondChapter]!)).toContain('<p>The readings are ready for review.</p>');
+  expect(downloads).toHaveLength(1);
+});

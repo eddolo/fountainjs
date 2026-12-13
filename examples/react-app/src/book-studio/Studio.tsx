@@ -20,6 +20,7 @@ import {
   inReadingOrder,
   newBook,
   PublicationFieldError,
+  PublicationTextError,
   recordImport,
   schema,
   section,
@@ -1203,6 +1204,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     } catch (e) {
       if (current.current !== snapshot) {
         setNotice('The manuscript changed during export. Export the current draft again.');
+      } else if (e instanceof PublicationTextError) {
+        setNotice(e.message);
+        if (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body)) {
+          go(e.section.id, true);
+          setJump({ section: e.section.id, target: e.target });
+        }
       } else if (e instanceof PublicationFieldError &&
         (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
         if (e.sectionId) go(e.sectionId, true);

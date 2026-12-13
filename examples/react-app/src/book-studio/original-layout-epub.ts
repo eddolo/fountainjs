@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationFieldError, invalidXMLText, validateEPUBDetails, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, validateEPUBDetails, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -2233,8 +2233,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
   validateEPUBDetails(book);
-  const current = snapshot(book);
   const sections = inReadingOrder(book);
+  for (const section of sections) {
+    const target = firstInvalidXMLCharacter(section.body);
+    if (target) throw new PublicationTextError(section, target);
+  }
+  const current = snapshot(book);
   const legacy = sections.every(section => section.importedSectionIndex === undefined);
   const owners = new Map<string, number>();
   if (legacy) source.openings.forEach((ids, index) => {

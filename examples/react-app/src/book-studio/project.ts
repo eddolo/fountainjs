@@ -18,6 +18,34 @@ export class PublicationFieldError extends Error {
 
 export const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uDFFF\uFFFE\uFFFF]/u;
 
+export type CharacterTarget = { kind: 'character'; label: string; offset: number; path: number[] };
+
+export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | undefined {
+  const path: number[] = [];
+  function visit(node: NodeJSON): CharacterTarget | undefined {
+    if (node.text) {
+      const match = invalidXMLText.exec(node.text);
+      if (!match) return;
+      const label = 'U+' + match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+      return { kind: 'character', label, offset: match.index, path };
+    }
+    if (!node.content) return;
+    for (let i = 0; i < node.content.length; i++) {
+      path.push(i);
+      const found = visit(node.content[i]);
+      if (found) return found;
+      path.pop();
+    }
+  }
+  return visit(body);
+}
+
+export class PublicationTextError extends Error {
+  constructor(readonly section: BookSection, readonly target: CharacterTarget) {
+    super('Original layout cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');
+  }
+}
+
 export function validateEPUBDetails(book: Book) {
   for (const field of ['title', 'author', 'description'] as const) {
     const match = invalidXMLText.exec(book[field]);
