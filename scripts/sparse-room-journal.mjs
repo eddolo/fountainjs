@@ -27,6 +27,13 @@ export function openJournal(path, { project, seed }, readOnly = false) {
         wire BLOB NOT NULL CHECK(length(wire) BETWEEN 1 AND 67108864),
         anchors TEXT NOT NULL,
         digest TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS trial_offline (
+        ticket TEXT PRIMARY KEY,
+        started INTEGER NOT NULL REFERENCES trial_snapshots(revision),
+        accepted INTEGER REFERENCES trial_snapshots(revision),
+        payload TEXT,
+        CHECK ((accepted IS NULL) = (payload IS NULL))
       ) STRICT;`);
     const latest = db.prepare('SELECT * FROM trial_snapshots ORDER BY revision DESC LIMIT 1');
     const archived = db.prepare('SELECT * FROM trial_snapshots WHERE revision=?');
@@ -35,6 +42,17 @@ export function openJournal(path, { project, seed }, readOnly = false) {
     // No write lock is held while the editor validates a disposable copy.
     const append = db.prepare(`INSERT INTO trial_snapshots
       SELECT ?,?,?,?,?,?,? WHERE (SELECT generation FROM trial_snapshots ORDER BY revision DESC LIMIT 1) IS ?`);
+    // Registration and format changes compete inside SQLite, including
+    // registrations made while the new room is being prepared.
+    db.exec(`CREATE TRIGGER IF NOT EXISTS trial_wait_for_offline BEFORE INSERT ON trial_snapshots
+      WHEN NEW.format <> (SELECT format FROM trial_snapshots ORDER BY revision DESC LIMIT 1)
+        AND EXISTS (SELECT 1 FROM trial_offline WHERE accepted IS NULL)
+      BEGIN SELECT RAISE(ABORT, 'Pending offline edits'); END;`);
+    const reserve = db.prepare(`INSERT INTO trial_offline(ticket, started)
+      SELECT ?, revision FROM trial_snapshots WHERE generation = ?
+        AND revision = (SELECT MAX(revision) FROM trial_snapshots)`);
+    const session = db.prepare('SELECT * FROM trial_offline WHERE ticket = ?');
+    const accept = db.prepare('UPDATE trial_offline SET accepted=?, payload=? WHERE ticket=? AND accepted IS NULL');
     function read(revision) {
       const row = revision === undefined ? latest.get() : archived.get(revision);
       if (!row || digest(row) !== row.digest) throw Error('Missing or corrupt room snapshot');
@@ -49,7 +67,7 @@ export function openJournal(path, { project, seed }, readOnly = false) {
           row.identity !== lease.identity || row.format !== lease.format) throw Error('Stale room writer');
       return row;
     }
-    function commit(previous, format, wire, registrations = previous?.anchors ?? []) {
+    function commit(previous, format, wire, registrations = previous?.anchors ?? [], offline) {
       checkBytes(wire);
       const bytes = Uint8Array.from(wire);
       const transfer = previous && previous.format !== format;
@@ -65,9 +83,34 @@ export function openJournal(path, { project, seed }, readOnly = false) {
       const revision = (previous?.revision ?? 0) + 1;
       const generation = randomUUID();
       const next = { revision, generation, format, identity, wire: bytes, anchors: JSON.stringify(anchors) };
-      if (!append.run(revision, generation, format, identity, bytes, next.anchors, digest(next), previous?.generation ?? null).changes)
-        throw Error('Stale room writer');
+      if (offline) db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!append.run(revision, generation, format, identity, bytes, next.anchors, digest(next), previous?.generation ?? null).changes)
+          throw Error('Stale room writer');
+        if (offline) {
+          if (!accept.run(revision, offline.payload, offline.ticket).changes) throw Error('Offline session already closed');
+          db.exec('COMMIT');
+        }
+      } catch (error) {
+        if (offline && db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
       return { revision, generation, format, identity };
+    }
+    function merge(prior, delta, offline) {
+      checkBytes(delta);
+      const candidate = new Y.Doc();
+      try {
+        if (offline) {
+          Y.applyUpdate(candidate, delta);
+          if (!Y.snapshotContainsUpdate(Y.snapshot(candidate), offline.base))
+            throw Error('Offline snapshot predates its registered base');
+        }
+        Y.applyUpdate(candidate, prior.wire);
+        if (!offline) Y.applyUpdate(candidate, delta);
+        if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
+        return commit(prior, prior.format, Y.encodeStateAsUpdate(candidate), prior.anchors, offline);
+      } finally { candidate.destroy(); }
     }
     return {
       read,
@@ -94,16 +137,31 @@ export function openJournal(path, { project, seed }, readOnly = false) {
         return commit(prior, prior.format, prior.wire, registrations);
       },
       update(lease, getDelta) {
+        return merge(current(lease), getDelta());
+      },
+      // The trusted host records a unique ticket before granting offline
+      // editing. No timeout or disconnect implies permission to discard it.
+      beginOffline(lease, ticket) {
         const prior = current(lease);
-        const delta = getDelta();
-        checkBytes(delta);
-        const candidate = new Y.Doc();
-        try {
-          Y.applyUpdate(candidate, prior.wire);
-          Y.applyUpdate(candidate, delta);
-          if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
-          return commit(prior, prior.format, Y.encodeStateAsUpdate(candidate));
-        } finally { candidate.destroy(); }
+        if (typeof ticket !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(ticket)) throw Error('Invalid offline ticket');
+        if (!reserve.run(ticket, prior.generation).changes) throw Error('Stale room writer');
+        return prior.wire;
+      },
+      finishOffline(ticket, snapshot) {
+        const entry = session.get(ticket);
+        if (!entry) throw Error('Unknown offline session');
+        checkBytes(snapshot);
+        const bytes = Uint8Array.from(snapshot);
+        const payload = createHash('sha256').update(bytes).digest('hex');
+        if (entry.accepted !== null) {
+          if (entry.payload !== payload) throw Error('Offline session already closed');
+          const { revision, generation, format, identity } = read(entry.accepted);
+          return { revision, generation, format, identity };
+        }
+        const prior = read(), base = read(entry.started);
+        if (prior.format !== base.format || prior.identity !== base.identity ||
+            project(base.format, bytes, []).identity !== base.identity) throw Error('Foreign offline snapshot');
+        return merge(prior, bytes, { ticket, payload, base: base.wire });
       },
       close: () => db.close(),
     };

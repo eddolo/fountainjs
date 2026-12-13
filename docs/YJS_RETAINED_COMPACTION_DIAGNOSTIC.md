@@ -1354,6 +1354,30 @@ keyboard and check both editors' rendered highlights and reply counts
 through peer edits, undo and redo. The browsers share an in-memory
 comments store. SQLite recovery is a separate Node check.
 
+#### Offline editing during a format change
+
+In the same SQLite trial, the host calls `beginOffline(lease, ticket)`
+before allowing offline edits and keeps the unique ticket with the returned
+snapshot. A database trigger refuses format changes while any ticket is
+open, including one registered during preparation of the destination.
+Authors can continue to write in the current format.
+
+After stopping edits on that offline copy, the host calls
+`finishOffline(ticket, snapshot)` with its full Yjs state. The journal checks
+room identity and coverage of the registered starting state, including
+deletions. It merges with the latest revision before changing formats.
+The merged revision and receipt commit together. Keep the original bytes
+until acknowledgement. A retry with identical bytes returns the original
+receipt even after transfer. Different bytes require separate recovery.
+
+The two-connection check exercises both transfer directions, two offline
+authors, a concurrent online title edit, reopening the journal, stale and
+foreign snapshots, a forced receipt failure, retry and comment positions.
+A ticket never expires automatically. A lost offline copy therefore blocks
+the switch. The host must track the tickets and protect the local drafts.
+Unregistered devices and offline operations in external comment stores
+are outside this mechanism.
+
 The host supplies trusted writer bindings, accepted comment operations
 and the initial range list. The trial does not discover external stores,
 migrate block or document discussions, or translate arbitrary shared maps.

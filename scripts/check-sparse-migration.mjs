@@ -501,6 +501,74 @@ async function verifyJournal(snapshot, before, readPath) {
       { encoding: 'utf8', windowsHide: true, timeout: 30000 });
     assert.deepEqual(JSON.parse(result), { generation, identity, model, positions, discussion });
   }
+  function verifyOffline(anchors, format, expected) {
+    const file = resolve(dir, format + '.sqlite');
+    let writer, coordinator, duringSeed;
+    try {
+      writer = openJournal(file, codec);
+      coordinator = openJournal(file, {
+        ...codec,
+        seed(...args) {
+          duringSeed?.();
+          return codec.seed(...args);
+        },
+      });
+      let lease = writer.initialize(snapshot, anchors);
+      if (format === 'compact') lease = writer.transfer(lease);
+      const original = writer.read();
+      const ticket = 'Ada-1';
+      let draft;
+      duringSeed = () => {
+        draft = open(adapter(format), { bytes: writer.beginOffline(lease, ticket) });
+      };
+      assert.throws(() => coordinator.transfer(lease), /Pending offline edits/);
+      duringSeed = undefined;
+      assert.deepEqual(writer.read(), original);
+      const peer = open(adapter(format), { bytes: coordinator.beginOffline(lease, 'Grace-1') });
+      const local = type(draft, 0, 'L');
+      const bytes = save(draft);
+      const remote = type(peer, 7, 'R');
+      const online = open(adapter(format), { bytes: original.wire });
+      online.editor.dispatch(online.editor.createTransaction().setNodeAttrs([], { title: 'Published' }));
+      connected(online.editor);
+      const latest = coordinator.update(lease, () => save(online));
+      assert.throws(() => writer.beginOffline(lease, 'late'), /Stale room writer/);
+      writer.close();
+      writer = openJournal(file, codec);
+      assert.throws(() => writer.finishOffline(ticket, save(open(adapter(format), { content: before }))), /Foreign offline/);
+      assert.throws(() => writer.finishOffline(ticket, new Uint8Array([0, 0])), /room identity/);
+      assert.throws(() => coordinator.transfer(latest), /Pending offline edits/);
+      // Simulate a failure between writing the merged snapshot and its receipt.
+      const fault = new DatabaseSync(file);
+      try {
+        fault.exec("CREATE TRIGGER fail_receipt BEFORE UPDATE ON trial_offline BEGIN SELECT RAISE(ABORT, 'receipt failed'); END");
+        assert.throws(() => writer.finishOffline(ticket, bytes), /receipt failed/);
+        assert.equal(coordinator.read().revision, latest.revision);
+        fault.exec('DROP TRIGGER fail_receipt');
+      } finally { fault.close(); }
+      const saved = writer.finishOffline(ticket, bytes);
+      assert.throws(() => coordinator.transfer(saved), /Pending offline edits/);
+      const last = coordinator.finishOffline('Grace-1', save(peer));
+      const merged = structuredClone(local);
+      merged.content[7] = remote.content[7];
+      merged.attrs.title = 'Published';
+      assert.deepEqual(writer.read().model, merged);
+      const unchanged = writer.beginOffline(last, 'Ada-2');
+      assert.throws(() => writer.finishOffline('Ada-2', original.wire), /predates/);
+      assert.throws(() => coordinator.transfer(last), /Pending offline edits/);
+      const returned = writer.finishOffline('Ada-2', unchanged);
+      const switched = coordinator.transfer(returned);
+      assert.deepEqual(writer.read().model, merged);
+      assert.deepEqual(writer.read().positions, expected(merged));
+      assert.deepEqual(writer.finishOffline(ticket, bytes), saved);
+      assert.throws(() => writer.finishOffline(ticket, save(peer)), /already closed/);
+      assert.equal(writer.read().revision, switched.revision);
+    } finally {
+      coordinator?.close();
+      writer?.close();
+      for (const suffix of ['', '-wal', '-shm']) rmSync(file + suffix, { force: true });
+    }
+  }
   let store, other;
   try {
     store = openJournal(path, codec);
@@ -533,6 +601,7 @@ async function verifyJournal(snapshot, before, readPath) {
     });
     assert.equal(opening.anchor.quote, 'pening');
     anchors[0] = { id: opening.id, token: opening.anchor.relativeRange, thread: opening };
+    for (const format of ['retained', 'compact']) verifyOffline(anchors, format, expected);
     const initial = store.initialize(snapshot, anchors);
     assert.deepEqual(store.read().positions, expected(before));
     assert.deepEqual(store.read().model, before);
@@ -637,7 +706,7 @@ async function verifyJournal(snapshot, before, readPath) {
       assert.throws(() => store.update(rollback, untouched), /corrupt room snapshot/);
       assert.deepEqual(store.read(rollback.revision).model, merged);
     } finally { corrupt.close(); }
-    console.log('SQLite comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
+    console.log('SQLite offline handoff, atomic recovery, comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
   } finally {
     other?.close();
     store?.close();
