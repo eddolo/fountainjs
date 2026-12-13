@@ -1022,6 +1022,31 @@ it('preserves both peers first typing into the same initially empty text stream'
   } finally { pair.destroy(); }
 });
 
+it.each([false, true])('stores formatted seed runs once and preserves empty formatting through remote undo (reverse: %s)', reverse => {
+  const style = { attrs: { source: 'author' }, marks: [{ type: 'strong' }] };
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Alpha', ...style }] }] }, reverse);
+  const manager = new Y.UndoManager([...pair.left.store.scope], { captureTimeout: 0 });
+  try {
+    const { left, right } = pair;
+    const field = () => left.store.nodes.project().root.content[0].content[0];
+    const original = left.editor.getJSON();
+    expect(field().attrs).toBeUndefined();
+    expect(field().marks).toBeUndefined();
+    expect(right.store.read().toJSON()).toEqual(original);
+    left.editor.dispatch(left.editor.createTransaction().replaceText([0, 0], 0, 5, ''));
+    left.apply(); pair.sync(reverse);
+    const empty = left.editor.getJSON();
+    expect(empty.content![0].content![0]).toMatchObject({ text: '', ...style });
+    expect(field()).toMatchObject(style);
+    expect(right.store.read().toJSON()).toEqual(empty);
+    manager.undo(); pair.sync(!reverse);
+    expect(right.store.read().toJSON()).toEqual(original);
+    manager.redo(); pair.sync(reverse);
+    expect(right.store.read().toJSON()).toEqual(empty);
+    expect(left.store.read().toJSON()).toEqual(empty);
+  } finally { manager.destroy(); pair.destroy(); }
+});
+
 it('retains unseen peer typing when all locally observed characters are deleted', () => {
   const pair = peers();
   try {

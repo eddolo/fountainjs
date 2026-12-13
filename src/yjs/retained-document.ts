@@ -443,7 +443,11 @@ export class RetainedDocumentStore {
           }
           const content: Node[] = [child]; index++;
           if (child.nodeSize) while (hasNonemptyTextAt(node, index)) content.push(node.child(index++));
-          result.push({ id, type: 'text', attrs: { ...child.attrs }, marks: serializeMarks(child), textLayout: { field: id, empty: child.nodeSize === 0 }, content: [] });
+          // Nonempty runs carry their own metadata. Reconciliation writes the
+          // field's fallback attributes and marks when it becomes empty.
+          const empty = child.nodeSize === 0;
+          result.push({ id, type: 'text', textLayout: { field: id, empty }, content: [],
+            ...(empty ? { attrs: { ...child.attrs }, marks: serializeMarks(child) } : {}) });
           texts.push({ stream: allocate(), id, runs: content.filter(text => text.nodeSize).map(text => ({ text: text.text!, attributes: format(text, allocate()) })) });
         }
         return result;

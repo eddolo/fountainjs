@@ -612,3 +612,29 @@ The source checks cover 156 cases, including exact reads across independent
 connections and a return to raw storage on the next write. The 36 recorded
 Chromium, Firefox and WebKit journeys cover retained and cross-format
 migration, rollback, and offline draft recovery with compression enabled.
+
+### Seed metadata for formatted text
+
+Fresh rooms keep nonempty text attributes and marks in the character runs.
+An empty text field still needs metadata on its node. Clearing the last
+character writes that metadata during reconciliation. Older rooms with
+both copies remain readable. The explicit character formatting that
+protects concurrent insertions stays in place.
+
+With Yjs client ID 123456789, a StarterKit document of 5,000 left-aligned
+paragraphs, each containing a single strong run with the text `Paragraph N`
+(zero-based) and attribute `source: "author"`, measured as follows.
+
+| Fresh V1 update | Yjs records | Bytes |
+| --- | ---: | ---: |
+| Before on `188e55b3` | 140,010 | 6,214,920 |
+| Sparse field metadata | 130,010 | 5,779,776 |
+
+The savings depend on the first run in each field. The unformatted
+5,000-paragraph fixture already had no such copies and remains unchanged.
+This is a storage measurement only.
+
+In local Chromium, Firefox and WebKit, a new writer and the previous
+reader agreed after keyboard deletion of the full formatted run, undo
+and redo. In Node, both writer orders passed concurrent move and typing,
+undo, redo, split, checkpoint reopening and continued editing.
