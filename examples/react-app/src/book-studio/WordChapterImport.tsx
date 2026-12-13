@@ -3,6 +3,7 @@ import { chaptersByHeading } from './chapters-by-heading';
 import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
 interface WordChapter {
+  source?: Uint8Array;
   firstChapter?: number;
   defaultLanguage?: string;
   mixedChapter: boolean;
@@ -19,11 +20,12 @@ export function wordImportNotes(result: WordChapter, split: boolean) {
     : result.changes;
 }
 
-export async function readChapter(file: File): Promise<WordChapter> {
+export async function readChapter(file: File, includeSource = false): Promise<WordChapter> {
   const maxArchiveBytes = 25 * 1024 * 1024;
   if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
   const { importDOCX } = await import('fountainjs-editor/docx');
-  const result = importDOCX(await file.arrayBuffer(), schema, { maxArchiveBytes });
+  const source = new Uint8Array(await file.arrayBuffer());
+  const result = importDOCX(source, schema, { maxArchiveBytes });
   const changes = new Set(result.report.issues.map((issue) => issue.message));
   if (result.comments.length) {
     changes.add(
@@ -62,6 +64,7 @@ export async function readChapter(file: File): Promise<WordChapter> {
   };
   const mixedSections = byHeading.map(assignLanguage).some(Boolean);
   return {
+    source: includeSource ? source : undefined,
     firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
     mixedChapter: assignLanguage(chapter),

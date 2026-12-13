@@ -272,7 +272,7 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
   }
   if (extension === 'epub') ({ notes } = await readEPUB(file, book));
   else if (extension === 'docx') {
-    const result = await readChapter(file);
+    const result = await readChapter(file, true);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];
     if (result.defaultLanguage) {
       book.language = result.defaultLanguage;
@@ -282,6 +282,10 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
     if (result.byHeading.length >= 3 || (result.firstChapter && result.firstChapter > 0)) {
       const { restoreWordFrontMatter } = await import('./word-front-matter');
       restoreWordFrontMatter(book, result.firstChapter, notes);
+      if (book.sections[0]?.titlePage && result.source) {
+        const { restoreWordDetails } = await import('./word-details');
+        restoreWordDetails(book, result.source, notes);
+      }
     }
     const paper = result.chapter.body.attrs?.pageSettings;
     if (isWordPaperSettings(paper)) book.wordPaper = paper;

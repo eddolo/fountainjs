@@ -263,6 +263,31 @@ it('retains Word title styling and custom headers when applying revised book det
   expect(wordTitleUpdate(book)).toBeUndefined();
 });
 
+it('keeps separate Word publishing details through reopening without rewriting the printed page', async () => {
+  const bytes = new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'));
+  const open = (blob: Blob) => importManuscript(new File([blob], 'guide.docx'), new AbortController().signal);
+  const book = await open(new Blob([bytes]));
+  book.title = 'Coasts & islands';
+  book.author = 'Field research group';
+  book.language = 'en-GB';
+  book.description = 'Wind & water.\nA <coastal> guide.';
+  const { blob } = await publication(book, 'docx');
+  const reopened = await open(blob);
+  expect(reopened).toMatchObject({ title: book.title, author: book.author, description: book.description, language: book.language });
+  expect(reopened.sections[0].title).toBe('A field guide to the coast');
+  expect(reopened.importReports?.[0].notes.join(' ')).toContain('Word properties differ');
+  expect(wordTitleUpdate(reopened)?.author).toBe('Survey team');
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const xml = strFromU8(files['docProps/core.xml']);
+  for (const bad of [xml.replace('</dc:title>', '</dc:title><dc:title>Other</dc:title>'), 'x'.repeat(1024 * 1024 + 1)]) {
+    files['docProps/core.xml'] = strToU8(bad);
+    const fallback = await open(new Blob([Uint8Array.from(zipSync(files))]));
+    expect(fallback.title).toBe('A field guide to the coast');
+    expect(fallback.author).toBe('Survey team');
+    expect(fallback.importReports?.[0].notes.join(' ')).toContain('properties could not be read');
+  }
+});
+
 it('publishes the edited title page in Word metadata after adopting it', async () => {
   const bytes = new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'));
   const book = await importManuscript(new File([bytes], 'guide.docx'), new AbortController().signal);

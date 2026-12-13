@@ -3804,6 +3804,34 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('carries publishing details from a reopened Word manuscript into EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const open = page.getByLabel('Open book project file');
+  await open.setInputFiles('tests/fixtures/native-docx/writer-field-guide.docx');
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue('A field guide to the coast');
+  const description = page.getByRole('textbox', { name: 'Description', exact: true });
+  await title.fill('Coasts & islands');
+  await description.fill('Winds & tides.\nSecond edition.');
+  const word = page.waitForEvent('download', { timeout: 8000 });
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const path = info.outputPath('coastal-guide.docx');
+  await (await word).saveAs(path);
+  await description.fill('Different tab');
+  await open.setInputFiles(path);
+  await expect(description).toHaveValue('Winds & tides.\nSecond edition.');
+  await expect(title).toHaveValue('Coasts & islands');
+  await expect(page.getByRole('button', { name: 'Update title page', exact: true })).toBeVisible();
+  const epub = page.waitForEvent('download', { timeout: 8000 });
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const files = unzipSync(await readFile(await (await epub).path()));
+  const metadata = strFromU8(files['EPUB/package.opf']);
+  expect(metadata).toContain('Coasts &amp; islands');
+  expect(metadata).toContain('Winds &amp; tides.\nSecond edition.');
+  expect(strFromU8(files['EPUB/chapter-1.xhtml'])).toContain('A field guide to the coast');
+});
+
 test('copies an edited Word title page back into book details and running headers', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/writer-field-guide.docx');
