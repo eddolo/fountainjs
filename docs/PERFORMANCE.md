@@ -352,9 +352,29 @@ paragraph. [Samples and bundle hashes](yjs-fresh-room-reuse.json).
 
 ## Opening a shared document
 
+### Grouped ASCII decoding in isolated V1 replay
+
+For short strings up to 24 bytes, the decoder now processes eight ASCII
+bytes together. Any non-ASCII byte sends the entire string back to Yjs.
+Two paired Chromium runs on 5,000 plain paragraphs measured these medians
+in milliseconds. The grouped decoder applied faster in 16 of 20 pairs.
+
+| Stage | Previous decoder, runs 1 / 2 | Grouped decoder, runs 1 / 2 |
+| --- | ---: | ---: |
+| Apply | 76.70 / 76.25 | 73.35 / 72.25 |
+| Through DOM mount | 141.05 / 140.70 | 137.90 / 136.70 |
+| Through forced layout | 169.50 / 169.05 | 165.50 / 165.20 |
+
+Each pair used identical bytes and checked exact re-encoding and a final
+paragraph edit. The first pair also checked peer edits and undo. These
+[decoder samples](yjs-ascii-groups.json) exclude the public input copy.
+To reproduce, follow the short-string procedure below using
+`3b96a067:src/yjs/checkpoint-decoder.ts` as the baseline. The separate
+Tiptap comparison below predates this change.
+
 ### Short ASCII strings in isolated V1 replay
 
-On 5,000 plain paragraphs the retained decoder now reads up to 16 ASCII
+On 5,000 plain paragraphs the retained decoder at `ad4dfe1d` read up to 16 ASCII
 bytes directly on a cache miss. For non-ASCII strings Yjs still reads
 the entire string from its length prefix. The snapshot format is unchanged.
 

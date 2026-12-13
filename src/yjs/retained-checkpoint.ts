@@ -43,6 +43,7 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
   }
   return true;
 };
+function checkpointError(message: string): never { throw new Error(message); }
 function stableJSON(value: unknown): string {
   // Share only escaped property names during this checksum. A document
   // repeats the same few keys across thousands of distinct, mutable values.
@@ -63,7 +64,7 @@ function stableJSON(value: unknown): string {
       return result + '}';
     }
     const encoded = JSON.stringify(item);
-    if (encoded === undefined) throw new Error('Checkpoint metadata is not portable JSON.');
+    if (encoded === undefined) checkpointError('Checkpoint metadata is not portable JSON.');
     return encoded;
   }
   return encode(value);
@@ -77,7 +78,7 @@ async function digest(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(result), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 function version(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Checkpoint needs an explicit schema version.');
+  if (typeof value !== 'string' || !value.trim() || value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)) checkpointError('Checkpoint needs an explicit schema version.');
 }
 function rootKind(type: Y.AbstractType<any>): RootKind {
   if (type.constructor === Y.Map) return 'map';
@@ -86,26 +87,26 @@ function rootKind(type: Y.AbstractType<any>): RootKind {
   if (type.constructor === Y.XmlFragment) return 'xml-fragment';
   if (type.constructor === Y.XmlText) return 'xml-text';
   if (type.constructor === Y.AbstractType) return 'unresolved';
-  throw new Error('Checkpoint cannot preserve this custom top-level shared type.');
+  checkpointError('Checkpoint cannot preserve this custom top-level shared type.');
 }
 function roots(document: Y.Doc): readonly Root[] {
-  if (document.share.size > MAX_ROOTS) throw new Error('Too many checkpoint shared roots.');
+  if (document.share.size > MAX_ROOTS) checkpointError('Too many checkpoint shared roots.');
   return Object.freeze([...document.share].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([name, type]) => {
-    if (name.length > 1_000) throw new Error('Invalid checkpoint shared root name.');
+    if (name.length > 1_000) checkpointError('Invalid checkpoint shared root name.');
     return Object.freeze({ name, kind: rootKind(type) });
   }));
 }
 function assertIdle(document: Y.Doc): void {
-  if (document.isDestroyed || document._transaction) throw new Error('Checkpoint requires a live document outside a shared transaction.');
-  if (document.getSubdocs().size) throw new Error('Checkpoint does not include subdocument state.');
+  if (document.isDestroyed || document._transaction) checkpointError('Checkpoint requires a live document outside a shared transaction.');
+  if (document.getSubdocs().size) checkpointError('Checkpoint does not include subdocument state.');
 }
 function gate(document: Y.Doc, room: string): string {
-  if (!ROOM_NAME.test(room)) throw new Error('Invalid checkpoint room name.');
+  if (!ROOM_NAME.test(room)) checkpointError('Invalid checkpoint room name.');
   const fragment = document.getXmlFragment(room), entry = fragment.get(0);
   if (fragment.length !== 1 || !(entry instanceof Y.XmlElement) || entry.nodeName !== 'fountain-retained-room'
-    || entry.length || Object.keys(entry.getAttributes()).length !== 2 || entry.getAttribute('format') !== ROOM_FORMAT) throw new Error('Checkpoint needs a compatible retained room.');
+    || entry.length || Object.keys(entry.getAttributes()).length !== 2 || entry.getAttribute('format') !== ROOM_FORMAT) checkpointError('Checkpoint needs a compatible retained room.');
   const id = entry.getAttribute('room');
-  if (typeof id !== 'string' || !ROOM_ID.test(id)) throw new Error('Invalid checkpoint room identity.');
+  if (typeof id !== 'string' || !ROOM_ID.test(id)) checkpointError('Invalid checkpoint room identity.');
   return id;
 }
 function declare(document: Y.Doc, entries: readonly Root[]): void {
@@ -119,7 +120,7 @@ function declare(document: Y.Doc, entries: readonly Root[]): void {
   }
 }
 function projection(document: Y.Doc, room: string, schema: Schema): { node: Node; roots: readonly Root[] } {
-  const reader = new RetainedDocumentStore(document, room, schema, () => { throw new Error('Checkpoint reader cannot allocate identities.'); });
+  const reader = new RetainedDocumentStore(document, room, schema, () => { checkpointError('Checkpoint reader cannot allocate identities.'); });
   try {
     const declared = roots(document);
     return { node: reader.readProjection('portable'), roots: declared };
@@ -138,10 +139,19 @@ function load(update: Uint8Array, entries: readonly Root[], guid: string): Y.Doc
   }
   catch (error) { document.destroy(); throw error; }
 }
+function digestText(json: string) {
+  return digest(new TextEncoder().encode(json));
+}
+function sameRoots(document: Y.Doc, entries: readonly Root[]) {
+  return stableJSON(roots(document)) === stableJSON(entries);
+}
+function validGuid(guid: unknown) {
+  return typeof guid === 'string' && !!guid && guid.length <= 1_000;
+}
 function assertUnchanged(document: Y.Doc, update: Uint8Array, entries: readonly Root[]): void {
   assertIdle(document);
   assertRetainedWireData(document);
-  if (!sameBytes(comparisonBytes(document, update), update) || stableJSON(roots(document)) !== stableJSON(entries)) throw new Error('Checkpoint validation changed shared state.');
+  if (!sameBytes(comparisonBytes(document, update), update) || !sameRoots(document, entries)) checkpointError('Checkpoint validation changed shared state.');
 }
 
 /** Yjs may join adjacent array records during replay. Recreate the source
@@ -169,14 +179,14 @@ function preservesWire(source: Y.Doc, replay: Y.Doc, original: Uint8Array): bool
 export function assertRetainedCheckpointState(document: Y.Doc, checkpoint: RetainedCheckpoint): void {
   assertIdle(document); assertRetainedWireData(document);
   const entries = checkpoint.manifest.roots;
-  if (stableJSON(roots(document)) !== stableJSON(entries)) throw new Error('Checkpoint validation changed shared state.');
+  if (!sameRoots(document, entries)) checkpointError('Checkpoint validation changed shared state.');
   const update = checkpoint.update, current = comparisonBytes(document, update);
   if (!sameBytes(current, update)) {
     const copy = load(update, entries, checkpoint.manifest.guid);
-    try { if (!preservesWire(document, copy, current)) throw new Error('Checkpoint validation changed shared state.'); }
+    try { if (!preservesWire(document, copy, current)) checkpointError('Checkpoint validation changed shared state.'); }
     finally { copy.destroy(); }
   }
-  if (document.guid !== checkpoint.manifest.guid || document.gc !== checkpoint.manifest.gc) throw new Error('Checkpoint document options changed.');
+  if (document.guid !== checkpoint.manifest.guid || document.gc !== checkpoint.manifest.gc) checkpointError('Checkpoint document options changed.');
 }
 
 /** Capture a stable full-wire rollback point. The source is never repaired. */
@@ -197,7 +207,7 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
   assertIdle(document);
   assertRetainedWireData(document);
   const inventory = roots(document), original = archive ? Y.encodeStateAsUpdate(document) : plan.update, guid = document.guid, gc = document.gc;
-  if (!original.length || original.length > MAX_BYTES || typeof guid !== 'string' || !guid || guid.length > 1_000) throw new Error('Checkpoint exceeds its archive bounds.');
+  if (!original.length || original.length > MAX_BYTES || !validGuid(guid)) checkpointError('Checkpoint exceeds its archive bounds.');
   // Offline-only admission already loaded the full local update in isolation.
   // Require an exact re-encoding, including tombstones, before using that copy.
   // Archive capture and actual merges always need their own fresh replay.
@@ -205,19 +215,19 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
   const copy = isolated ? document : load(original, inventory, guid);
   try {
     const update = isolated ? original : Y.encodeStateAsUpdate(copy);
-    if (update.length > MAX_BYTES) throw new Error('Checkpoint exceeds its archive bounds.');
-    if (!sameBytes(original, update) && !preservesWire(document, copy, original)) throw new Error('Checkpoint validation changed shared state.');
+    if (update.length > MAX_BYTES) checkpointError('Checkpoint exceeds its archive bounds.');
+    if (!sameBytes(original, update) && !preservesWire(document, copy, original)) checkpointError('Checkpoint validation changed shared state.');
     const roomId = gate(copy, room), projected = projection(copy, room, schema);
     if (archive) plan.check?.(copy, projected.node, room);
-    else if (roomId !== plan.identity) throw new Error('Admission conflicts with the local room identity; both sources preserved.');
+    else if (roomId !== plan.identity) checkpointError('Admission conflicts with the local room identity; both sources preserved.');
     let result: RetainedCheckpoint | Node;
     if (archive) {
       const json = stableJSON(projected.node.toJSON());
       // Check before hashing if host validation received the replay document.
       if (plan.check) assertUnchanged(copy, update, projected.roots);
-      const [updateSha256, documentSha256] = await Promise.all([digest(update), digest(new TextEncoder().encode(json))]);
+      const [updateSha256, documentSha256] = await Promise.all([digest(update), digestText(json)]);
       const body = { format: FORMAT, room, roomId, schemaVersion: plan.schemaVersion, guid, gc, roots: projected.roots, bytes: update.length, updateSha256, documentSha256 } as const;
-      const checkpointSha256 = await digest(new TextEncoder().encode(stableJSON(body)));
+      const checkpointSha256 = await digestText(stableJSON(body));
       result = ownedCheckpoint(Object.freeze({ ...body, checkpointSha256 }), update);
     } else {
       // Admission can use the verified model directly.
@@ -226,7 +236,7 @@ async function checkpointReplay(document: Y.Doc, schema: Schema, room: string, p
     }
     assertUnchanged(copy, update, projected.roots);
     if (!isolated) assertUnchanged(document, original, inventory);
-    if (document.guid !== guid || document.gc !== gc) throw new Error('Checkpoint source options changed during capture.');
+    if (document.guid !== guid || document.gc !== gc) checkpointError('Checkpoint source options changed during capture.');
     return result;
   } finally { if (!isolated) copy.destroy(); }
 }
@@ -237,9 +247,9 @@ export function captureRetainedCheckpointWithProjection(document: Y.Doc, schema:
 }
 
 function fields<T extends object>(raw: T, keys: string): T {
-  if (!raw || Object.getPrototypeOf(raw) !== Object.prototype || Object.getOwnPropertySymbols(raw).length) throw new Error('Invalid checkpoint manifest fields.');
+  if (!raw || Object.getPrototypeOf(raw) !== Object.prototype || Object.getOwnPropertySymbols(raw).length) checkpointError('Invalid checkpoint manifest fields.');
   const descriptors = Object.getOwnPropertyDescriptors(raw);
-  if (Object.keys(descriptors).sort().join(',') !== keys || Object.values(descriptors).some(entry => !entry.enumerable || !('value' in entry))) throw new Error('Invalid checkpoint manifest fields.');
+  if (Object.keys(descriptors).sort().join(',') !== keys || Object.values(descriptors).some(entry => !entry.enumerable || !('value' in entry))) checkpointError('Invalid checkpoint manifest fields.');
   return Object.fromEntries(Object.entries(descriptors).map(([key, entry]) => [key, entry.value])) as T;
 }
 function invalidRootArray(raw: readonly Root[]) {
@@ -248,14 +258,14 @@ function invalidRootArray(raw: readonly Root[]) {
     || Object.keys(raw).some((key, index) => key !== String(index));
 }
 function copyRoots(raw: readonly Root[]): readonly Root[] {
-  if (invalidRootArray(raw)) throw new Error('Invalid checkpoint shared-root inventory.');
+  if (invalidRootArray(raw)) checkpointError('Invalid checkpoint shared-root inventory.');
   const seen = new Set<string>();
   const inventory = Array.from({ length: raw.length }, (_, index) => {
     const descriptor = Object.getOwnPropertyDescriptor(raw, String(index));
-    if (!descriptor || !('value' in descriptor)) throw new Error('Invalid checkpoint shared-root inventory.');
+    if (!descriptor || !('value' in descriptor)) checkpointError('Invalid checkpoint shared-root inventory.');
     const entry: Root = fields(descriptor.value, 'kind,name');
     if (typeof entry.name !== 'string' || entry.name.length > 1_000 || seen.has(entry.name)
-      || !['map', 'array', 'text', 'xml-fragment', 'xml-text', 'unresolved'].includes(entry.kind)) throw new Error('Invalid checkpoint shared-root inventory.');
+      || !['map', 'array', 'text', 'xml-fragment', 'xml-text', 'unresolved'].includes(entry.kind)) checkpointError('Invalid checkpoint shared-root inventory.');
     seen.add(entry.name); return Object.freeze({ name: entry.name, kind: entry.kind });
   });
   inventory.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -265,12 +275,12 @@ function manifestCopy(raw: RetainedCheckpointManifest, expected: string): Retain
   version(expected);
   raw = fields(raw, 'bytes,checkpointSha256,documentSha256,format,gc,guid,room,roomId,roots,schemaVersion,updateSha256');
   if (raw.format !== FORMAT || raw.schemaVersion !== expected || typeof raw.gc !== 'boolean'
-    || typeof raw.guid !== 'string' || !raw.guid || raw.guid.length > 1_000
+    || !validGuid(raw.guid)
     || typeof raw.room !== 'string' || !ROOM_NAME.test(raw.room)
     || typeof raw.roomId !== 'string' || !ROOM_ID.test(raw.roomId)
     || !Number.isSafeInteger(raw.bytes) || raw.bytes < 1 || raw.bytes > MAX_BYTES
     || ![raw.updateSha256, raw.documentSha256, raw.checkpointSha256].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value))
-    || invalidRootArray(raw.roots)) throw new Error('Invalid or incompatible checkpoint manifest.');
+    || invalidRootArray(raw.roots)) checkpointError('Invalid or incompatible checkpoint manifest.');
   return Object.freeze({ ...raw, roots: copyRoots(raw.roots) });
 }
 
@@ -290,21 +300,20 @@ export async function restoreRetainedCheckpoint(checkpoint: RetainedCheckpoint, 
 /** Verify the archive and keep an owned copy for the authority to serve. */
 export async function verifyRetainedCheckpoint(checkpoint: RetainedCheckpoint, schema: Schema, schemaVersion: string): Promise<{ document: Y.Doc; baseDocument: Node; checkpoint: RetainedCheckpoint }> {
   const manifest = manifestCopy(checkpoint.manifest, schemaVersion), supplied = checkpoint.update;
-  if (!(supplied instanceof Uint8Array) || supplied.length !== manifest.bytes) throw new Error('Invalid checkpoint update length.');
+  if (!(supplied instanceof Uint8Array) || supplied.length !== manifest.bytes) checkpointError('Invalid checkpoint update length.');
   const update = Uint8Array.from(supplied);
   const { checkpointSha256, ...body } = manifest;
-  if (await digest(new TextEncoder().encode(stableJSON(body))) !== checkpointSha256) throw new Error('Checkpoint manifest checksum mismatch.');
-  if (await digest(update) !== manifest.updateSha256) throw new Error('Checkpoint update checksum mismatch.');
+  if (await digestText(stableJSON(body)) !== checkpointSha256) checkpointError('Checkpoint manifest checksum mismatch.');
+  if (await digest(update) !== manifest.updateSha256) checkpointError('Checkpoint update checksum mismatch.');
   const document = load(update, manifest.roots, manifest.guid);
   try {
-    if (gate(document, manifest.room) !== manifest.roomId) throw new Error('Checkpoint room identity mismatch.');
+    if (gate(document, manifest.room) !== manifest.roomId) checkpointError('Checkpoint room identity mismatch.');
     const baseDocument = projection(document, manifest.room, schema).node;
-    const encoded = new TextEncoder().encode(stableJSON(baseDocument.toJSON()));
-    const projectedSha256 = await digest(encoded);
+    const projectedSha256 = await digestText(stableJSON(baseDocument.toJSON()));
     // The replay is isolated until it is returned. Check the entire wire
     // after the final await, including any writes during model projection.
     assertUnchanged(document, update, manifest.roots);
-    if (projectedSha256 !== manifest.documentSha256) throw new Error('Checkpoint document projection mismatch.');
+    if (projectedSha256 !== manifest.documentSha256) checkpointError('Checkpoint document projection mismatch.');
     document.gc = manifest.gc;
     return { document, baseDocument, checkpoint: ownedCheckpoint(manifest, update) };
   } catch (error) { document.destroy(); throw error; }

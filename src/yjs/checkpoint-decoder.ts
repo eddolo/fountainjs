@@ -67,9 +67,17 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
     // Most unique retained IDs fit in a short flat string. Keep the cursor
     // at the length prefix until every byte has been checked for ASCII.
     let value: string;
-    if (length <= 16) {
+    if (length <= 24) {
       let i = offset;
       value = '';
+      // Decode full ASCII groups together. A mixed group falls through to
+      // the tail check, which delegates the whole string to Yjs on non-ASCII.
+      for (; i + 8 <= offset + length; i += 8) {
+        const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2], d = bytes[i + 3];
+        const e = bytes[i + 4], f = bytes[i + 5], g = bytes[i + 6], h = bytes[i + 7];
+        if ((a | b | c | d | e | f | g | h) >= 128) break;
+        value += String.fromCharCode(a, b, c, d, e, f, g, h);
+      }
       for (; i < offset + length && bytes[i] < 128; i++) value += String.fromCharCode(bytes[i]);
       if (i === offset + length) decoder.pos = i;
       else value = super.readString();
