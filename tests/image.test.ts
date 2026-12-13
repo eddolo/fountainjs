@@ -68,6 +68,8 @@ describe('production image editing', () => {
       loading: 'eager',
       decoding: 'sync',
     });
+    expect(setImageAttributes(editor, { src: '/updated.jpg' }, [1])).toBe(true);
+    expect(editor.state.doc.child(1).attrs).toMatchObject({ src: '/updated.jpg', srcset: '', sizes: '', caption: 'Edited' });
   });
 
   it('supports true inline images with selection, deletion, HTML, and Markdown interchange', () => {
@@ -192,6 +194,57 @@ describe('production image editing', () => {
     await expect(invalid.completion).rejects.toThrow('between 0 and 1');
     expect(invalid.snapshot.status).toBe('failed');
     expect(editor.state.doc.content.some((node) => node.type.name === 'image_super')).toBe(false);
+  });
+
+  it('replaces a linked image without reviving old sources or overwriting edits made during upload', async () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'inline_image', attrs: {
+        src: '/old.png', alt: 'Original', srcset: '/old-large.png 2x', sizes: '50vw',
+      }, marks: [{ type: 'link', attrs: { href: '#map' } }] }] },
+    ] } });
+    const pending = deferred<string>();
+    const file = new File(['new'], 'new.png', { type: 'image/png' });
+    const task = startImageUpload(editor, file, { replacePath: [0, 0], upload: () => pending.promise });
+    try {
+      expect(setImageAttributes(editor, { alt: 'Revised', width: '42px' }, [0, 0])).toBe(true);
+      pending.resolve('/new.png');
+      await expect(task.completion).resolves.toBe(true);
+      const image = () => editor.state.doc.child(0).child(0);
+      expect(image().attrs).toMatchObject({ src: '/new.png', alt: 'Revised', width: '42px', srcset: '', sizes: '' });
+      expect(image().marks[0].attrs.href).toBe('#map');
+      await startImageUpload(editor, file, { replacePath: [0, 0], upload: async () => ({
+        src: '/latest.png', srcset: '/latest-large.png 2x', sizes: '75vw',
+      }) }).completion;
+      expect(image().attrs).toMatchObject({ src: '/latest.png', srcset: '/latest-large.png 2x', sizes: '75vw' });
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it('refuses to overwrite a newer image when a slower replacement finishes last', async () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertImage(editor, { src: '/old.png' });
+    const pending = deferred<string>();
+    const task = startImageUpload(editor, new File(['slow'], 'slow.png'), { replacePath: [1], upload: () => pending.promise });
+    try {
+      expect(setImageAttributes(editor, { src: '/latest.png' }, [1])).toBe(true);
+      pending.resolve('/slow.png');
+      await expect(task.completion).rejects.toThrow('changed');
+      expect(task.snapshot.status).toBe('failed');
+      expect(editor.state.doc.child(1).attrs.src).toBe('/latest.png');
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it.each(['block', 'inline', 'replace'] as const)('reports a filtered %s upload as failed', async mode => {
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [new Plugin({ filterTransaction: tr => !tr.docChanged })],
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] },
+        { type: 'image_super', attrs: { src: '/old.png' } }] } });
+    const original = editor.getJSON();
+    const task = startImageUpload(editor, new File(['new'], 'new.png'), { upload: async () => '/new.png',
+      ...(mode === 'replace' ? { replacePath: [1] } : { placement: mode }) });
+    try {
+      await expect(task.completion).rejects.toThrow('could not be inserted');
+      expect(task.snapshot.status).toBe('failed');
+      expect(editor.getJSON()).toEqual(original);
+    } finally { task.cancel(); editor.destroy(); }
   });
 
   it('maps a replacement target and refuses to overwrite an image deleted during upload', async () => {

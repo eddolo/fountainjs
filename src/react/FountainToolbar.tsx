@@ -352,6 +352,7 @@ export function FountainToolbar({
 
   const submitImage = (event: FormEvent) => {
     event.preventDefault();
+    const replacing = activeImage && url.trim() !== imageNode?.attrs.src;
     const attrs = {
       src: url,
       alt,
@@ -360,8 +361,8 @@ export function FountainToolbar({
       width: imageWidth,
       height: imageHeight,
       align: imageAlign,
-      srcset: imageSrcset,
-      sizes: imageSizes,
+      srcset: replacing && imageSrcset === imageNode?.attrs.srcset ? '' : imageSrcset,
+      sizes: replacing && imageSizes === imageNode?.attrs.sizes ? '' : imageSizes,
     };
     const accepted = activeImage
       ? setImageAttributes(editor, attrs)
@@ -410,18 +411,20 @@ export function FountainToolbar({
     if (!file) return;
     try {
       imageTaskRef.current?.cancel();
+      const fields = {
+        alt, title: imageTitle, caption, width: imageWidth, height: imageHeight,
+        align: imageAlign, srcset: imageSrcset, sizes: imageSizes,
+      };
+      // A direct toolbar replacement has no form edits. An open form may
+      // contain deliberate changes, including a cleared alt or title.
+      const changes = activeImage ? panel !== 'image' ? {} : Object.fromEntries(
+        Object.entries(fields).filter(([key, value]) => value !== activeImage.node.attrs[key]),
+      ) : { ...fields, alt: alt || undefined };
       const task = startImageUpload(editor, file, {
+        ...changes,
         upload: imageUpload,
         replacePath: activeImage?.path,
         placement: activeImage ? undefined : imagePlacement,
-        alt: alt || undefined,
-        title: imageTitle || undefined,
-        caption: caption || undefined,
-        width: imageWidth,
-        height: imageHeight,
-        align: imageAlign,
-        srcset: imageSrcset,
-        sizes: imageSizes,
       });
       imageTaskRef.current = task;
       setImageTask(task);

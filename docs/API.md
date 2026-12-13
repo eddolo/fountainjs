@@ -2044,10 +2044,14 @@ adjacent-node keyboard navigation can select the whole node.
 Snapshots contain `status`, normalized `progress`, `attempt`, and any error.
 The injected `ImageUploadHandler` receives `{ editor, signal, reportProgress }`
 and returns a URL or `ImageAttributes`. `placement: 'inline'` inserts inline;
-`replacePath` safely replaces a mapped existing image. Upload targets map through
-transactions while work is pending, and deletion makes a replacement fail
-instead of applying to an unrelated node. Without a handler, `FileReader`
-creates a size-limited data URL and honors cancellation.
+`replacePath` tracks the selected image through transactions. If the image
+disappears or its source has changed when the upload finishes, the replacement
+fails. The upload keeps current metadata unless options or the upload result
+explicitly override it. Supply new `srcset` and `sizes` for replacement files
+that have responsive variants. Replacing a file or changing `src` with
+`setImageAttributes` clears old variants by default. A rejected insertion
+or replacement fails the task. Without a handler, `FileReader` creates a
+size-limited data URL and honors cancellation.
 
 Paste and drop use the same task path and emit bubbling
 `fountain-image-upload` events whose detail contains `{ snapshot, task }`.

@@ -75,7 +75,7 @@ export interface InsertImageFileOptions {
 type UploadTarget =
   | { kind: 'block'; position: number }
   | { kind: 'inline'; bookmark: SelectionBookmark }
-  | { kind: 'replace'; from: number; to: number; nodeType: 'image_super' | 'inline_image' };
+  | { kind: 'replace'; from: number; to: number; src: string; nodeType: 'image_super' | 'inline_image' };
 
 let nextUploadId = 1;
 
@@ -113,7 +113,7 @@ function captureTarget(editor: Editor, options: InsertImageFileOptions): UploadT
     const active = getActiveImage(editor, options.replacePath);
     if (!active) throw new Error('The replacement target is not an image.');
     const range = nodeRangeAtPath(editor.state.doc, active.path);
-    return { kind: 'replace', ...range, nodeType: active.node.type.name as 'image_super' | 'inline_image' };
+    return { kind: 'replace', ...range, src: String(active.node.attrs.src), nodeType: active.node.type.name as 'image_super' | 'inline_image' };
   }
   if (options.placement === 'inline') {
     if (!(editor.state.selection instanceof Selection) || !editor.state.selection.isSingleText) {
@@ -162,10 +162,12 @@ function findImageAtRange(doc: Node, target: Extract<UploadTarget, { kind: 'repl
 }
 
 function insertAtTarget(editor: Editor, target: UploadTarget, attrs: ImageAttributes): boolean {
+  if (!editor.editable) return false;
   if (target.kind === 'inline') return insertInlineImage(editor, attrs, target.bookmark.resolve(editor.state.doc), false);
   if (target.kind === 'replace') {
     const path = findImageAtRange(editor.state.doc, target);
     if (!path) throw new Error('The image being replaced no longer exists.');
+    if (getActiveImage(editor, path)?.node.attrs.src !== target.src) throw new Error('The image source changed during upload.');
     return setImageAttributes(editor, attrs, path, false);
   }
   const image = createImageNode(editor, attrs);
@@ -173,29 +175,35 @@ function insertAtTarget(editor: Editor, target: UploadTarget, attrs: ImageAttrib
   const index = topLevelIndexAtPosition(editor.state.doc, target.position);
   const transaction = editor.state.createTransaction().replace(index, index, [image]);
   editor.state.schema.validate(transaction.doc);
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 function uploadAttributes(
   file: File,
   options: InsertImageFileOptions,
   result: ImageUploadResult,
-  base: Partial<ImageAttributes> = {},
+  replacing: boolean,
 ): ImageAttributes {
   const uploaded = typeof result === 'string' ? { src: result } : result;
+  if (replacing) {
+    // Patch the live node. Unspecified metadata may have changed during upload.
+    const patch: ImageAttributes = { src: uploaded.src, srcset: '', sizes: '' };
+    for (const key of ['alt', 'title', 'caption', 'width', 'height', 'align', 'srcset', 'sizes', 'loading', 'decoding'] as const) {
+      if (options[key] !== undefined) Object.assign(patch, { [key]: options[key] });
+    }
+    return { ...patch, ...uploaded };
+  }
   return {
-    ...base,
-    alt: options.alt ?? base.alt ?? file.name.replace(/\.[^.]+$/, ''),
-    title: options.title ?? base.title ?? '',
-    caption: options.caption ?? base.caption ?? '',
-    width: options.width ?? base.width ?? (options.placement === 'inline' ? 'auto' : '100%'),
-    height: options.height ?? base.height ?? (options.placement === 'inline' ? '1em' : 'auto'),
-    align: options.align ?? base.align ?? 'center',
-    srcset: options.srcset ?? base.srcset ?? '',
-    sizes: options.sizes ?? base.sizes ?? '',
-    loading: options.loading ?? base.loading ?? 'lazy',
-    decoding: options.decoding ?? base.decoding ?? 'async',
+    alt: options.alt ?? file.name.replace(/\.[^.]+$/, ''),
+    title: options.title ?? '',
+    caption: options.caption ?? '',
+    width: options.width ?? (options.placement === 'inline' ? 'auto' : '100%'),
+    height: options.height ?? (options.placement === 'inline' ? '1em' : 'auto'),
+    align: options.align ?? 'center',
+    srcset: options.srcset ?? '',
+    sizes: options.sizes ?? '',
+    loading: options.loading ?? 'lazy',
+    decoding: options.decoding ?? 'async',
     ...uploaded,
   };
 }
@@ -209,12 +217,8 @@ export class ImageUploadTask {
   private controller?: AbortController;
   private currentRun: Promise<boolean>;
   private state: ImageUploadSnapshot;
-  private readonly baseAttributes: Partial<ImageAttributes>;
 
   constructor(private readonly editor: Editor, private readonly file: File, private readonly options: InsertImageFileOptions = {}) {
-    this.baseAttributes = options.replacePath
-      ? { ...(getActiveImage(editor, options.replacePath)?.node.attrs ?? {}) } as Partial<ImageAttributes>
-      : {};
     this.target = captureTarget(editor, options);
     this.state = Object.freeze({ id: this.id, fileName: file.name, status: 'uploading', progress: 0, attempt: 1 });
     this.unsubscribe = editor.subscribe((_state, transaction) => { this.target = mapTarget(this.target, transaction); });
@@ -273,7 +277,7 @@ export class ImageUploadTask {
         : await imageFileToDataURL(this.file, this.options.maxInlineBytes, this.controller.signal);
       if (this.controller.signal.aborted) throw abortError();
       reportProgress(1);
-      if (!insertAtTarget(this.editor, this.target, uploadAttributes(this.file, this.options, result, this.baseAttributes))) {
+      if (!insertAtTarget(this.editor, this.target, uploadAttributes(this.file, this.options, result, this.target.kind === 'replace'))) {
         throw new Error('The uploaded image could not be inserted into this document.');
       }
       this.update({ status: 'succeeded', progress: 1, error: undefined });

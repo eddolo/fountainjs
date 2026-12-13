@@ -2320,7 +2320,7 @@ test('repairs a missing chapter destination on an inline illustration and export
   const marks = [{ type: 'link', attrs: { href: '#absent' } }];
   book.sections[2].body = { type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'See', marks },
-    { type: 'inline_image', attrs: { src, alt: 'Station map' }, marks },
+    { type: 'inline_image', attrs: { src, alt: 'Station map', srcset: '/old-variant.png 2x', sizes: '50vw' }, marks },
     { type: 'text', text: 'Legend', marks },
   ] }] };
   await page.goto('book-studio.html');
@@ -2352,9 +2352,31 @@ test('repairs a missing chapter destination on an inline illustration and export
   await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
   await dialog.screenshot({ path: info.outputPath('repair-image-link.png') });
   await dialog.getByRole('button', { name: 'Apply link' }).click();
+  const image = page.locator('.sheet a[href="#fjs-chapter-coast-1"] img');
+  await expect(image).toHaveAttribute('src', src);
+  await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 24;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#235e4f';
+    ctx.fillRect(0, 0, 48, 24);
+    return canvas.toDataURL('image/png');
+  });
+  const replacement = Buffer.from(data.split(',')[1], 'base64');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+  await (await chooser).setFiles({ name: 'updated.png', mimeType: 'image/png', buffer: replacement });
+  await expect(image).toHaveAttribute('src', data);
+  await page.getByLabel('Alternative text', { exact: true }).fill('Updated station map');
+  await page.getByRole('button', { name: 'Save image', exact: true }).click();
   await expect(page.locator('.save-state')).toHaveText('Saved locally');
   await page.reload();
-  await expect(page.locator('.sheet a[href="#fjs-chapter-coast-1"] img[alt="Station map"]')).toHaveAttribute('src', src);
+  await expect(image).toHaveAttribute('src', data);
+  await expect(image).toHaveAttribute('alt', 'Updated station map');
+  await expect(image).not.toHaveAttribute('srcset', /.+/);
+  await expect(image).not.toHaveAttribute('sizes', /.+/);
   await check.click();
   await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
   const pending = page.waitForEvent('download');
@@ -2363,7 +2385,9 @@ test('repairs a missing chapter destination on an inline illustration and export
   const html = strFromU8(files['EPUB/chapter-4.xhtml']!);
   expect(html).toContain('href="chapter-2.xhtml#fjs-chapter-coast-0">See</a>');
   expect(html).toContain('</a>Legend');
-  expect(html).toMatch(/<a [^>]*href="chapter-3\.xhtml#fjs-chapter-coast-1"[^>]*><img [^>]*alt="Station map"/);
+  expect(html).toMatch(/<a [^>]*href="chapter-3\.xhtml#fjs-chapter-coast-1"[^>]*><img [^>]*alt="Updated station map"/);
+  const path = html.match(/<img [^>]*src="([^"]+)"/)?.[1];
+  expect(Buffer.from(files['EPUB/' + path])).toEqual(replacement);
   expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('id="fjs-chapter-coast-1"');
 });
 

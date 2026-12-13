@@ -6325,6 +6325,10 @@ test('uses the public React image workflow for metadata, alignment, and replacem
   });
   await expect(page.locator('form.is-image').getByRole('status')).toContainText('replacement.gif inserted');
   await expect(figure.locator('img')).toHaveAttribute('src', /^data:image\/gif;base64,/);
+  await expect(figure.locator('img')).not.toHaveAttribute('srcset', /.+/);
+  await expect(figure).toHaveAttribute('data-align', 'right');
+  await expect(figure).toHaveCSS('width', '420px');
+  await expect(figure.getByRole('textbox', { name: 'Image caption' })).toHaveValue('Edited from the public React controls');
 });
 
 test('opens and cancels public configuration panels with keyboard focus and exact document retention', async ({ page }, info) => {

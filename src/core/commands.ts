@@ -1075,8 +1075,7 @@ export function insertInlineImage(
     const transaction = editor.state.createTransaction().replaceNode(targetSelection.path, replacement);
     if (selectInserted) transaction.setSelection(new NodeSelection(transaction.doc, imagePath));
     editor.state.schema.validate(transaction.doc);
-    editor.dispatch(transaction);
-    return true;
+    return editor.dispatch(transaction);
   } catch { return false; }
 }
 
@@ -1093,13 +1092,17 @@ export function setImageAttributes(
   const next = { ...active.node.attrs, ...attrs };
   if (typeof next.src !== 'string' || !next.src.trim() || !SAFE_CONTENT_URL.test(next.src.trim())) return false;
   next.src = next.src.trim();
+  if (next.src !== active.node.attrs.src) {
+    // Responsive candidates belong to the old file unless replaced explicitly.
+    next.srcset = attrs.srcset ?? '';
+    next.sizes = attrs.sizes ?? '';
+  }
   if (active.inline) delete next.caption;
   try {
     active.node.type.create(next);
     const transaction = editor.state.createTransaction().setNodeAttrs(active.path, next);
     if (selectUpdated) transaction.setSelection(new NodeSelection(transaction.doc, active.path));
-    editor.dispatch(transaction);
-    return true;
+    return editor.dispatch(transaction);
   } catch { return false; }
 }
 
