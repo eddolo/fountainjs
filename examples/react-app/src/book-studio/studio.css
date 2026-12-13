@@ -424,12 +424,18 @@ button:disabled,
 .match-browser li span { font: 16px/1.45 Georgia, serif; white-space: pre-wrap; }
 .match-browser mark { background: #ffe39b; color: #33250f; }
 .book-search dialog input[type="text"] { flex: none; width: 100%; }
-.replacement-list { max-height: 35vh; overflow: auto; padding: 0; list-style: none; }
+.book-search dialog:has(.replacement-list) { width: min(40rem, calc(100% - 2rem)); padding: 18px; max-height: 92dvh; }
+.book-search dialog form > p { margin: 9px 0; }
+.replacement-list { margin: 8px 0; max-height: 35vh; overflow: auto; padding: 0; list-style: none; }
 .replacement-list li { border-top: 1px solid var(--line); padding: 10px 5px; }
 .replacement-list li label { display: flex; align-items: center; font-weight: 600; cursor: pointer; }
 .replacement-list input { flex: none; accent-color: #214c3e; }
 .passage-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; margin: 6px 0; }
-.original-passage p { white-space: pre-wrap; font: 16px/1.5 Georgia, serif; margin: 0; }
+.proposed-passage { margin-top: 5px; padding: 5px 10px; border-inline-start: 3px solid var(--pine); background: #edf4eb; }
+.proposed-passage small { font-weight: 600; color: var(--pine); }
+.proposed-passage ins { color: #11372b; background: #bde5c8; }
+.deletion-point { display: inline-block; width: 2px; height: 1em; margin-inline: -1px; background: #9b3921; vertical-align: text-bottom; }
+.original-passage p, .proposed-passage p { white-space: pre-wrap; font: 16px/1.5 Georgia, serif; margin: 0; }
 .original-passage mark { background: #ffe39b; color: #33250f; }
 .book-search-options {
   display: flex;

@@ -3,11 +3,14 @@ import type { Node, TextMatch } from 'fountainjs-editor';
 // The preview receives a reading-order subset of findText results from this
 // exact snapshot. Work in original coordinates, copying each ancestor once.
 // Live editor transactions and history are still staged by replaceSections.
-export function replacePassages(doc: Node, hits: readonly TextMatch[], replacement: string): Node {
+export function replacePassages(doc: Node, hits: readonly TextMatch[], replacement: string,
+  positions?: Map<TextMatch, TextMatch>): Node {
   if (!hits.length) return doc;
   const invalid = () => { throw Error('The manuscript changed. Review the matches again.'); };
-  const visit = (parent: Node, depth: number, first: number, last: number): Node => {
+  const visit = (parent: Node, path: readonly number[], first: number, last: number): Node => {
+    const depth = path.length;
     const content: Node[] = [];
+    let written = 0;
     let child = 0, offset = 0;
     let pieces: string[] = [];
     let continuation = false;
@@ -17,6 +20,7 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], replaceme
       // emptied by another deletion in the same review.
       if (value || !continuation) content.push(node.withText(value));
       pieces = [];
+      written = 0;
     };
     const flush = () => {
       const node = parent.child(child);
@@ -39,7 +43,7 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], replaceme
         if (start !== end || offset || pieces.length) invalid();
         let next = i + 1;
         while (next < last && hits[next].path[depth] === start) next++;
-        content.push(visit(parent.child(start), depth + 1, i, next));
+        content.push(visit(parent.child(start), [...path, content.length], i, next));
         child++;
         i = next;
         continue;
@@ -47,6 +51,14 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], replaceme
       const text = parent.child(start).text, suffix = parent.child(end).text;
       if (text === undefined || suffix === undefined || hit.from < offset || hit.from >= text.length
         || hit.to > suffix.length || hit.to <= (start === end ? hit.from : 0)) return invalid();
+      // Record the output coordinate while copying. Earlier replacements can
+      // change both the offset and the number of surviving formatted runs.
+      const from = written + hit.from - offset;
+      written = from + replacement.length;
+      if (positions) {
+        const target = [...path, content.length];
+        positions.set(hit, { path: target, endPath: target, from, to: written, text: replacement });
+      }
       pieces.push(text.slice(offset, hit.from), replacement);
       if (start !== end) {
         emit(parent.child(start));
@@ -59,5 +71,5 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], replaceme
     while (child < parent.childCount) flush();
     return parent.copy(content);
   };
-  return visit(doc, 0, 0, hits.length);
+  return visit(doc, [], 0, hits.length);
 }

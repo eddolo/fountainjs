@@ -1724,6 +1724,9 @@ test('reviews mixed-direction matches in reading order with surrounding prose', 
   await group.getByRole('button', { name: 'Next original passage' }).click();
   await expect(group.locator('p')).toHaveText('First badge שלום Badge עולם last BADGE.');
   await expect(group.locator('bdi[dir="rtl"] mark')).toHaveText('Badge');
+  const proposed = dialog.getByRole('group', { name: 'Proposed text in Observations' });
+  await expect(proposed.locator('bdi[dir="rtl"] ins')).toHaveText('label');
+  await expect(proposed.locator('p')).toHaveText('First label שלום label עולם last label.');
   await group.getByLabel('Include match').uncheck();
   await page.screenshot({ path: info.outputPath('mixed-review.png') });
   await dialog.getByRole('button', { name: 'Replace selected' }).click();
@@ -2042,9 +2045,15 @@ test('spares individual title and body matches across formatting during replacem
   await next.click();
   await expect(include).toBeChecked();
   await expect(body.locator('mark')).toHaveText('rose');
+  const proposed = dialog.getByRole('group', { name: 'Proposed text in Rose and Rose' });
+  await expect(proposed.locator('p')).toHaveText('Violet Lake gave Rose a Violet Lake.');
+  await expect(proposed.locator('ins')).toHaveText('Violet Lake');
+  expect(await proposed.locator('ins').evaluate(node => node.nextSibling?.textContent)).toBe('.');
+  await dialog.screenshot({ path: info.outputPath('after-review.png') });
   await include.uncheck();
   await body.getByRole('button', { name: 'Previous original passage' }).click();
   await expect(include).not.toBeChecked();
+  await expect(proposed).toHaveCount(0);
   await expect(dialog).toContainText('Replace 2 matches across 1 section');
   await chapter.uncheck();
   await chapter.check();
@@ -9586,6 +9595,9 @@ test('reviews hidden characters across EPUB chapters without removing intentiona
   await review.getByRole('button', { name: 'Review changes' }).click();
   await expect(review.locator('mark')).toHaveText(['⟦ZWSP⟧', '⟦ZWSP⟧']);
   await expect(review).toContainText('👩⟦ZWJ⟧💻');
+  const proposed = review.getByRole('group', { name: 'Proposed text in Observations' });
+  await expect(proposed.locator('p')).toHaveText('BeforeAfter and 👩⟦ZWJ⟧💻.');
+  await expect(proposed.getByRole('img', { name: 'Deletion point' })).toBeVisible();
   await review.getByLabel('Include Method', { exact: true }).uncheck();
   await review.screenshot({ path: info.outputPath('hidden-review.png') });
   await review.getByRole('button', { name: 'Delete matches' }).click();

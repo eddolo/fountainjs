@@ -28,7 +28,15 @@ it('matches individual edits across every formatting boundary and inclusion patt
     for (let mask = 0; mask < 8; mask++) {
       const selected = hits.filter((_, i) => mask & (1 << i));
       for (const replacement of ['', 'A', '🎼 longer']) {
-        const result = replacePassages(doc, selected, replacement);
+        const positions = new Map<TextMatch, TextMatch>();
+        const result = replacePassages(doc, selected, replacement, positions);
+        const runs = result.child(0).content;
+        selected.forEach((hit, index) => {
+          const target = positions.get(hit)!;
+          const start = runs.slice(0, target.path[1]).map(run => run.text).join('').length + target.from;
+          expect(start).toBe(hits.indexOf(hit) * 2 + index * (replacement.length - 2));
+          expect(result.textContent.slice(start, start + target.to - target.from)).toBe(replacement);
+        });
         expect(result.toJSON()).toEqual(reference(doc, selected, replacement).toJSON());
         schema.validate(result);
       }

@@ -18,13 +18,14 @@ export type Replacement = { before: BookSection; after: BookSection; count: numb
 
 type Match = ReturnType<typeof findText>[number];
 type Review = Replacement & {
+  positions: ReadonlyMap<Match, Match>;
   passages: Match[];
   titles: Match[];
   skipped: ReadonlySet<Match>;
   included: boolean;
 };
 
-function context(before: BookSection, hit: Match, title: boolean) {
+function context(before: BookSection, hit: Match, title: boolean, proposed = false) {
   // Walk out from the match with a shared limit per side, including text
   // inside neighboring isolates. Keep each phrase's original direction.
   const isolate = (node: NodeJSON, children: ReactNode, key?: number) =>
@@ -54,16 +55,21 @@ function context(before: BookSection, hit: Match, title: boolean) {
     return { clip, siblings };
   }
   const left = side(-1), right = side(1);
-  const mark = <mark>{revealHidden(hit.text)}</mark>;
+  const mark = !proposed ? <mark>{revealHidden(hit.text)}</mark>
+    : hit.text ? <ins>{revealHidden(hit.text)}</ins>
+    : <span className="deletion-point" role="img" aria-label="Deletion point" />;
   if (title) return <>{left.clip(before.title.slice(0, hit.from))}{mark}{right.clip(before.title.slice(hit.to))}</>;
   const parents = [before.body];
   for (const child of hit.path.slice(0, -1)) parents.push(parents.at(-1)!.content![child]);
   let block = parents.pop()!;
-  const runs = block.content!;
+  const runs = block.content ?? [];
   const start = hit.path.at(-1)!, end = hit.endPath.at(-1)!;
-  const prefix = left.clip(runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from));
-  const suffix = right.clip(runs[end].text!.slice(hit.to, hit.to + 61));
-  let preview = <>{left.siblings(runs, start - 1)}{prefix}{mark}{suffix}{right.siblings(runs, end + 1)}</>;
+  // A deletion at offset zero may have removed the entire run. In that
+  // case the coordinate refers to the gap before the next surviving child.
+  const gap = !hit.text && !hit.from;
+  const prefix = gap ? null : left.clip(runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from));
+  const suffix = gap ? null : right.clip(runs[end].text!.slice(hit.to, hit.to + 61));
+  let preview = <>{left.siblings(runs, start - 1)}{prefix}{mark}{suffix}{right.siblings(runs, gap ? start : end + 1)}</>;
   while (block.type === 'inline_direction' && parents.length) {
     const index = hit.path[parents.length - 1];
     const parent = parents.pop()!;
@@ -81,7 +87,8 @@ function PassagePreview({ section, title = false, toggle }: {
   const passages = title ? section.titles : section.passages;
   const hit = passages[index];
   const name = title ? 'Original title' : 'Original text';
-  return <div className="original-passage" role="group" aria-label={name + ' in ' + revealHidden(before.title)}>
+  const proposed = included && section.positions.get(hit);
+  return <><div className="original-passage" role="group" aria-label={name + ' in ' + revealHidden(before.title)}>
     <div className="passage-controls">
       {name} {index + 1} of {passages.length}
       {passages.length > 1 && <>
@@ -97,7 +104,12 @@ function PassagePreview({ section, title = false, toggle }: {
       </label>}
     </div>
     <p dir="auto" aria-live="polite">{context(before, hit, title)}</p>
-  </div>;
+  </div>
+    {proposed && <div className="proposed-passage" role="group" aria-label={'Proposed text in ' + revealHidden(before.title)}>
+      <small>After {proposed.text ? 'replacement' : 'deletion'}</small>
+      <p dir="auto" aria-live="polite">{context(section.after, proposed, false, true)}</p>
+    </div>}
+  </>;
 }
 
 // Always use the original offsets. Skipping a match must also undo any length
@@ -110,11 +122,12 @@ function prepareSection(before: BookSection, titles: Match[], passages: Match[],
     if (!skipped.has(hit)) title = title.slice(0, hit.from) + replacement + title.slice(hit.to);
   }
   const body = passages.filter(hit => !skipped.has(hit));
-  if (body.length) doc = replacePassages(doc, body, replacement);
+  const positions = new Map<Match, Match>();
+  if (body.length) doc = replacePassages(doc, body, replacement, positions);
   schema.validate(doc);
   if (usesBodyHeading(before) && body.some(hit => hit.path[0] === 0)) title = doc.child(0).textContent.trim();
   const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
-  return { before, after, titles, passages, skipped, included: true, count: titles.length + passages.length - skipped.size };
+  return { before, after, titles, passages, positions, skipped, included: true, count: titles.length + passages.length - skipped.size };
 }
 
 function planChanges(book: Book, query: string, replacement: string, options: SearchOptions) {
@@ -387,7 +400,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         {hidden && <p>Joiners and direction marks can affect language and emoji. Review each occurrence before removing it.</p>}
         <label>Replace with<input type="text" autoFocus value={replacement} placeholder="Leave blank to delete matches"
           onChange={event => { setReplacement(event.target.value); setPlan(undefined); setError(''); }} /></label>
-        {plan && replacement && <p>Replace with <bdi>{revealHidden(replacement)}</bdi></p>}
+        {plan && replacement && revealHidden(replacement) !== replacement && <p>Replace with <bdi>{revealHidden(replacement)}</bdi></p>}
         {error && <p role="alert">{error}</p>}
         {plan && selected && <>
           <p ref={summary} tabIndex={-1} aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
