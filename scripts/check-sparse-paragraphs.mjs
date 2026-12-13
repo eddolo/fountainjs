@@ -76,7 +76,88 @@ function pair(reverse, run) {
     b.destroy();
   }
 }
+function caret(editor, index, offset, leaf = 0) {
+  editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([index, leaf], offset)));
+}
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    caret(left, 1, 2);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'ab', 'cdef', 'B', 'C']);
+    caret(right, 2, 2);
+    assert.ok(core.splitBlock(right));
+    sync(['A', 'ab', 'cd', 'ef', 'B', 'C']);
+    undo(left);
+    sync(['A', 'abcd', 'ef', 'B', 'C']);
+    redo(left);
+    sync(['A', 'ab', 'cd', 'ef', 'B', 'C']);
+  });
+  pair(reverse, (left, right, sync) => {
+    caret(left, 1, 1);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'B', '', 'C']);
+    caret(left, 2, 0);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'B', '', '', 'C']);
+    caret(left, 3, 0);
+    assert.ok(core.deleteBackward(left));
+    sync(['A', 'B', '', 'C']);
+    caret(left, 2, 0);
+    assert.ok(core.deleteBackward(left));
+    sync(['A', 'B', 'C']);
+  });
+
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'waterfall');
+    sync(['A', 'waterfall', 'B', 'C']);
+    caret(left, 1, 5);
+    assert.ok(core.splitBlock(left));
+    caret(right, 1, 9);
+    assert.ok(core.insertText(right, '!'));
+    sync(['A', 'water', 'fall!', 'B', 'C']);
+    undo(left);
+    sync(['A', 'waterfall!', 'B', 'C']);
+    redo(left);
+    sync(['A', 'water', 'fall!', 'B', 'C']);
+    caret(left, 2, 0);
+    assert.ok(core.deleteBackward(left));
+    sync(['A', 'waterfall!', 'B', 'C']);
+    caret(right, 1, 4, 1);
+    assert.ok(core.insertText(right, 's'));
+    sync(['A', 'waterfalls!', 'B', 'C']);
+    undo(left);
+    sync(['A', 'water', 'falls!', 'B', 'C']);
+    redo(left);
+    sync(['A', 'waterfalls!', 'B', 'C']);
+  });
+  pair(reverse, (left, right, sync) => {
+    caret(left, 1, 0);
+    assert.ok(core.deleteBackward(left));
+    type(right, 1);
+    sync(['AB!', 'C']);
+    undo(left);
+    sync(['A', 'B!', 'C']);
+    redo(left);
+    sync(['AB!', 'C']);
+    caret(left, 0, 1, 1);
+    assert.ok(core.splitBlock(left));
+    sync(['AB', '!', 'C']);
+  });
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    caret(left, 1, 2);
+    assert.ok(core.splitBlock(left));
+    caret(right, 1, 4);
+    assert.ok(core.splitBlock(right));
+    sync(['A', 'ab', 'cd', 'ef', 'B', 'C']);
+    undo(right);
+    sync(['A', 'ab', 'cdef', 'B', 'C']);
+    redo(right);
+    sync(['A', 'ab', 'cd', 'ef', 'B', 'C']);
+  });
   pair(reverse, (left, right, sync) => {
     remove(left, 0);
     remove(left, 0);
@@ -158,5 +239,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed concurrent insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

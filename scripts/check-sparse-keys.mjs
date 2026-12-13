@@ -1,0 +1,135 @@
+// Synthetic, disconnected editors only. Use a local Vite library build.
+import { build } from 'vite';
+import { chromium, firefox, webkit } from '@playwright/test';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
+
+const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
+const bundle = await build({
+  configFile: false,
+  logLevel: 'error',
+  plugins: [
+    {
+      name: 'sparse-keys',
+      resolveId(id) {
+        if (id === entry) return entry;
+      },
+      load(id) {
+        if (id === entry)
+          return (
+            "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
+            sparseExperiment.toString() +
+            ')(core,Y);'
+          );
+      },
+    },
+  ],
+  build: { write: false, lib: { entry, name: 'fixture', formats: ['iife'] } },
+});
+for (const engine of [chromium, firefox, webkit]) {
+  const browser = await engine.launch();
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' })
+    );
+    await page.goto('https://room.invalid/');
+    await page.setContent(
+      '<main style="display:flex;gap:40px"><article id="a"></article><article id="b"></article></main>'
+    );
+    await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
+    await page.evaluate(() => {
+      const { core, Y, adapter } = window.fixture;
+      function open(document, id, seed) {
+        const kit = core.composeExtensions([
+          ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
+          adapter.createYjsCollaborationExtension({ document }),
+        ]);
+        const editor = core.createEditor({
+          schema: kit.schema,
+          plugins: kit.plugins,
+          ...(seed
+            ? {
+                content: {
+                  type: 'doc',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'waterfall' }] }],
+                },
+              }
+            : {}),
+        });
+        const view = new core.EditorView(window.document.getElementById(id), editor);
+        return { document, editor, view };
+      }
+
+      const a = open(new Y.Doc(), 'a', true);
+      const copy = new Y.Doc();
+      Y.applyUpdate(copy, Y.encodeStateAsUpdate(a.document));
+      const b = open(copy, 'b', false);
+      window.rooms = { a, b };
+      window.sync = () => {
+        const send = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
+        send(a.document, b.document);
+        send(b.document, a.document);
+        for (const { editor } of [a, b])
+          if (core.getCollaborationState(editor).status !== 'connected')
+            throw Error(JSON.stringify(core.getCollaborationState(editor)));
+        if (JSON.stringify(a.editor.getJSON()) !== JSON.stringify(b.editor.getJSON()))
+          throw Error('Editor mismatch');
+      };
+    });
+    async function sync(expected) {
+      await page.evaluate(() => window.sync());
+      for (const id of ['a', 'b'])
+        assert.deepEqual(await page.locator('#' + id + ' p').allTextContents(), expected);
+    }
+    async function caret(id, line, offset) {
+      await page
+        .locator('#' + id + ' p')
+        .nth(line)
+        .click();
+      await page.keyboard.press('Home');
+      for (let i = 0; i < offset; i++) await page.keyboard.press('ArrowRight');
+    }
+    async function history(id, redo = false) {
+      assert.ok(
+        await page.evaluate(
+          ({ id, redo }) => {
+            const { core } = window.fixture;
+            return (redo ? core.redoCollaboration : core.undoCollaboration)(window.rooms[id].editor);
+          },
+          { id, redo }
+        )
+      );
+    }
+    await caret('a', 0, 2);
+    await page.keyboard.press('Enter');
+    await sync(['wa', 'terfall']);
+    await caret('b', 1, 3);
+    await page.keyboard.press('Enter');
+    await sync(['wa', 'ter', 'fall']);
+    await history('a');
+    await sync(['water', 'fall']);
+    await history('a', true);
+    await sync(['wa', 'ter', 'fall']);
+    await caret('a', 1, 0);
+    await page.keyboard.press('Backspace');
+    await caret('b', 1, 3);
+    await page.keyboard.type('s');
+    await sync(['waters', 'fall']);
+    await history('a');
+    await sync(['wa', 'ters', 'fall']);
+    await history('a', true);
+    await sync(['waters', 'fall']);
+    assert.deepEqual(errors, []);
+    console.log(
+      engine.name(),
+      browser.version(),
+      'passed nested Enter, Backspace with peer typing, undo and redo'
+    );
+  } finally {
+    await browser.close();
+  }
+}

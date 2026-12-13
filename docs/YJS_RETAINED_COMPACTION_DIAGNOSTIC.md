@@ -725,7 +725,32 @@ The Chromium `--sparse` diagnostic also edits a newly inserted paragraph
 from a disconnected peer, deletes it, undoes the deletion and insertion,
 then redoes the insertion and compares the reopened document.
 
-These are whole-paragraph transactions with a single initial writer.
-Enter inside a paragraph and Backspace across paragraphs need split and
-join semantics. Hidden streams and move records still consume space.
+These whole-paragraph transactions use a single initial writer. Hidden streams and move records still consume space.
 The adapter remains outside all published entry points.
+
+### Splitting and joining plain paragraphs
+
+Enter adds a boundary inside the existing Y.Text stream. Backspace links
+adjacent fragments without copying their text. A peer editing either side
+therefore continues to address the original characters. If a peer undoes an
+earlier split, the reader locates the surviving marker's nearest preceding
+fragment in the same stream. The first prototype lost the trailing fragment
+from view in this case. The reader now also rejects an unplaced fragment.
+
+After building the library, run the following from the repository root.
+
+- `node scripts/check-sparse-paragraphs.mjs` checks both delivery orders,
+  simultaneous splits, repeated blank lines, joining separate streams,
+  undo of a preceding split, offline typing and reopening after each sync.
+- `node scripts/check-sparse-keys.mjs` uses two mounted editors. Chromium
+  151.0.7922.34, Firefox 153.0 and WebKit 26.5 passed the nested Enter and
+  Backspace scenario with concurrent typing and author undo and redo.
+- `node scripts/compare-yjs-formats.mjs --sparse` measured 81.5 ms for the
+  prototype and 245.1 ms for the default adapter through mount in the same
+  5,000-paragraph Chromium workload above, with library build `58945482`.
+  The opening sample uses a fresh seed without split history.
+
+The experiment still handles plain paragraphs only. Arbitrary combinations
+of moves, split history and deletion, rich formatting, selection mapping,
+long-session performance and migration remain unqualified. These timings
+do not describe the published package's default behavior.
