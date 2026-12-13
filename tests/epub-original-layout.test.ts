@@ -24,10 +24,40 @@ it('distinguishes removing all EPUB contributors from inheriting the source cred
   const book = await project(makeEPUB({ layout: '<dc:contributor>Kai</dc:contributor>' }));
   book.epubContributors = [];
   expect(readBook(book).epubContributors).toEqual([]);
-  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/edited contributor credits/);
+  const removed = unzipSync(await exportOriginalLayoutEPUB(book));
+  expect(strFromU8(removed[packagePath])).not.toContain('dc:contributor');
   delete book.epubContributors;
   const original = unzipSync(await exportOriginalLayoutEPUB(book));
   expect(strFromU8(original[packagePath])).toContain('<dc:contributor>Kai</dc:contributor>');
+});
+
+it('updates contributor metadata alone without rewriting chapters or creator roles', async () => {
+  const author = '<dc:creator id="studio-credit-1">Ada</dc:creator><meta refines="#studio-credit-1" property="role">aut</meta>';
+  const source = makeEPUB({ layout: author + '<dc:contributor id="old">Kai</dc:contributor><meta refines="#old" property="role">trl</meta>' });
+  const book = await project(source);
+  book.epubContributors = [{ name: 'Lee & Jo', details: [{ property: 'role', value: 'ill', scheme: 'marc:relators' }] }];
+  const output = unzipSync(await exportOriginalLayoutEPUB(book));
+  for (const [path, bytes] of Object.entries(unzipSync(source))) if (path !== packagePath) expect(output[path]).toEqual(bytes);
+  const opf = strFromU8(output[packagePath]);
+  expect(opf).toContain(author);
+  expect(opf).toContain('id="studio-credit-2">Lee &amp; Jo');
+  expect(opf).not.toContain('#old');
+  expect(opf).toContain('refines="#studio-credit-2" property="role" scheme="marc:relators">ill');
+});
+
+it('uses qualified role and sort attributes for legacy EPUB contributors', async () => {
+  const book = await project(makeLegacyEPUB());
+  book.epubContributors = [{ name: 'Kai', details: [{ property: 'role', value: 'trl', scheme: 'marc:relators' },
+    { property: 'file-as', value: 'Lee, "Kai"' }] }];
+  const opf = strFromU8(unzipSync(await exportOriginalLayoutEPUB(book))[packagePath]);
+  expect(opf).toContain('opf:role="trl" opf:file-as="Lee, &quot;Kai&quot;">Kai');
+});
+
+it('refuses to silently detach an alternate script from an edited contributor', async () => {
+  const book = await project(makeEPUB({ layout: '<dc:contributor id="c">Kai</dc:contributor>' +
+    '<meta refines="#c" property="alternate-script" xml:lang="ja">カイ</meta>' }));
+  book.epubContributors = [];
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/custom or ambiguous metadata/);
 });
 
 it('rejects malformed contributor data before opening a project', () => {

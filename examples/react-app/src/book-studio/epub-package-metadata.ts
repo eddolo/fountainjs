@@ -1,3 +1,4 @@
+import type { Credit } from './epub-credits';
 import type { EPUBContents, EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { epubPreviewAddress } from './epub-preview-document';
 import { SaxesParser, type SaxesTagNS } from 'saxes';
@@ -13,6 +14,8 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
   const stack: Pick<ElementSpan, 'tag' | 'start' | 'inner'>[] = [];
   const fields = new Map<string, ElementSpan>();
   const creators: ElementSpan[] = [];
+  const contributors: ElementSpan[] = [], refinements: ElementSpan[] = [];
+  const duplicateIds = new Set<string>();
   let metadata: ElementSpan | undefined;
   let manifest: ElementSpan | undefined;
   const items: ElementSpan[] = [], spine: ElementSpan[] = [];
@@ -31,8 +34,12 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
   parser.on('opentagstart', () => { start = source.lastIndexOf('<', parser.position - 1); });
   parser.on('opentag', tag => {
     if (!stack.length && tag.uri === opf && tag.local === 'package') version = tag.attributes.version?.value ?? '';
+    if (tag.attributes.id) {
+      const id = tag.attributes.id.value;
+      if (ids.has(id)) duplicateIds.add(id);
+      ids.add(id);
+    }
     if (inspectCover) {
-      if (tag.attributes.id) ids.add(tag.attributes.id.value);
       if (tag.attributes['xml:base']) throw Error('Use Export EPUB for images with a custom XML base.');
       if (positions.size) {
         attributes.set(tag, positions);
@@ -66,16 +73,18 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
         if (stack[1].tag.local === 'metadata' && tag.local === 'meta' && tag.attributes.name?.value === 'cover') legacy.push(span);
       }
     }
+    if (tag.attributes.refines) refinements.push(span);
     if (metadata) return;
     if (stack.length === 1 && tag.uri === opf && tag.local === 'metadata') metadata = span;
     if (stack.length === 2 && stack[1].tag.uri === opf && stack[1].tag.local === 'metadata'
       && tag.uri === dc) {
       if (tag.local === 'creator') creators.push(span);
+      if (tag.local === 'contributor') contributors.push(span);
       if (!fields.has(tag.local)) fields.set(tag.local, span);
     }
   });
   parser.write(source).close();
-  return { metadata, fields, creators, version, manifest, covers, legacy, ids, names, attributes, items, spine };
+  return { metadata, fields, creators, contributors, refinements, duplicateIds, version, manifest, covers, legacy, ids, names, attributes, items, spine };
 }
 
 export function packageStylesheets(source: string, packagePath: string) {
@@ -127,6 +136,70 @@ export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUB
   }
   parts.push(source.slice(cursor));
   return parts.join('');
+}
+
+// Rebuild only the credit records we can account for. Keep the rest of the
+// package (including creator refinements and extension metadata) verbatim.
+export function replaceContributors(source: string, credits: Credit[]) {
+  const { metadata, version, contributors, refinements, ids, duplicateIds } = metadataSpans(source);
+  const modern = /^3(?:\.|$)/u.test(version);
+  const unsupported = () => Error('Use Export EPUB for contributors with custom or ambiguous metadata. Original layout cannot safely replace those credits.');
+  if (!metadata || metadata.tag.isSelfClosing || (!modern && !/^2(?:\.|$)/u.test(version))) throw unsupported();
+  const targets = new Set<string>();
+  const remove = [...contributors];
+  for (const { tag } of contributors) {
+    const id = tag.attributes.id?.value;
+    if (id) {
+      if (duplicateIds.has(id)) throw unsupported();
+      targets.add('#' + id);
+    }
+    for (const attr of Object.values(tag.attributes)) {
+      if (attr.name === 'id' || attr.prefix === 'xmlns' || attr.name === 'xmlns') continue;
+      if (modern || attr.uri !== opf || !['role', 'file-as'].includes(attr.local)) throw unsupported();
+    }
+  }
+  for (const span of refinements) {
+    const { tag } = span;
+    const attrs = tag.attributes;
+    const ref = attrs.refines.value;
+    if (!targets.has(ref)) continue;
+    if (!modern || tag.uri !== opf || tag.local !== 'meta' || span.start < metadata.inner || span.end > metadata.close ||
+        !['role', 'file-as'].includes(attrs.property?.value) ||
+        (attrs.scheme && (attrs.scheme.value !== 'marc:relators' || attrs.property.value !== 'role')) ||
+        Object.keys(attrs).some(key => !['refines', 'property', 'scheme'].includes(key))) throw unsupported();
+    remove.push(span);
+  }
+  let cursor = 0;
+  let output = '';
+  for (const span of remove.sort((a, b) => a.start - b.start)) {
+    if (span.start < cursor || source.slice(span.inner, span.close).includes('<')) throw unsupported();
+    output += source.slice(cursor, span.start);
+    cursor = span.end;
+  }
+  output += source.slice(cursor, metadata.close);
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  let index = 0;
+  for (const { name, details } of credits) {
+    let attrs = '', refs = '';
+    if (modern && details.length) {
+      let id: string;
+      do { id = 'studio-credit-' + ++index; } while (ids.has(id));
+      attrs = ' id="' + id + '"';
+      for (const { property, value, scheme } of details) {
+        const kind = scheme ? ' scheme="marc:relators"' : '';
+        refs += `<meta xmlns="${opf}" refines="#${id}" property="${property}"${kind}>${escape(value)}</meta>`;
+      }
+    } else if (!modern && details.length) {
+      attrs = ' xmlns:opf="' + opf + '"';
+      if (new Set(details.map(detail => detail.property)).size !== details.length) throw unsupported();
+      for (const { property, value } of details) {
+        if (property === 'role' && !/^[a-z]{3}$/u.test(value)) throw unsupported();
+        attrs += ` opf:${property}="${escape(value)}"`;
+      }
+    }
+    output += `<dc:contributor xmlns:dc="${dc}"${attrs}>${escape(name)}</dc:contributor>${refs}`;
+  }
+  return output + source.slice(metadata.close);
 }
 
 function resourceWriter(

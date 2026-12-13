@@ -3852,6 +3852,16 @@ test('edits EPUB contributors separately from authors and restores the source cr
   await dialog.screenshot({ path: info.outputPath('credits-mobile.png') });
   await action('Cancel');
   await page.setViewportSize(viewport);
+  const retained = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const retainedPath = info.outputPath('retained-credits.epub');
+  await (await retained).saveAs(retainedPath);
+  const metadata = strFromU8(unzipSync(await readFile(retainedPath))['OEBPS/book.opf']);
+  expect(metadata).toContain('>Kai Lee</dc:contributor>');
+  expect(metadata).toContain('>Jo &amp; Kim</dc:contributor>');
+  expect(metadata).toContain('>Lee, Kai</meta>');
+  expect(metadata).toContain('>ill</meta>');
+  expect(metadata).not.toContain('refines="#tr"');
   const epub = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   const path = info.outputPath('credits.epub');

@@ -51,7 +51,7 @@ function CreditsDialog({ book, apply, close }: {
 
   return <dialog className="paper-settings-dialog epub-credits" ref={dialog} aria-labelledby={heading} onClose={close}>
     <h2 id={heading}>EPUB contributors</h2>
-    <p className="paper-settings-note">Credit people separately from the book’s authors. Choose Export EPUB to publish changes.</p>
+    <p className="paper-settings-note">Credit people separately from the book’s authors. These credits travel with your EPUB.</p>
     {warnings.map(message => <p key={message}>{message}</p>)}
     <form onSubmit={event => {
       event.preventDefault();

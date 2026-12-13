@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -105,7 +105,7 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope,
-    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, description, language, ...settings } = book;
+    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, description, language, ...settings } = book;
   return {
     settings, coverImage, authors: additionalAuthors(book), details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) => {
@@ -2250,8 +2250,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
-  if (book.epubContributors !== undefined)
-    throw Error('Use Export EPUB to publish edited contributor credits, or restore the original credits under EPUB contributors.');
+  const credits = book.epubContributors;
+  if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
   validateBookEPUB(book);
   const sections = inReadingOrder(book);
   for (const section of sections) {
@@ -2305,7 +2305,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const section = originalSections[index];
     return new PublicationSectionError(section.id, section.title, reason);
   };
-  if (!moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
+  if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
   const authorEdits = new Map<number, string>();
   if (current.authors.length !== source.state.authors.length)
     throw Error('Use Export EPUB to add or remove authors. Original layout keeps each existing creator and its linked metadata.');
@@ -2418,15 +2418,16 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  if (resources.size || coverChanged || authorEdits.size || detailEdits.size || writesLinks || sectionChanges.size) {
-    const { replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
+  if (credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size || writesLinks || sectionChanges.size) {
+    const { replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
     if (writesLinks) targetAllowed = modern;
     if (authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits);
+    if (credits !== undefined) opf = replaceContributors(opf, credits);
     if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);
     if (resources.size) opf = addPackageIllustrations(opf, archive, packagePath, resources);
-    if (authorEdits.size || detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
+    if (credits !== undefined || authorEdits.size || detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
     if (!targetAllowed) {
       for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
         if (opening.includes(' target="_self"')) throw Error('This EPUB package does not support changing the link opening mode.');
@@ -2500,6 +2501,16 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     : titles.size && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
   if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
+  if (credits !== undefined) {
+    const { readCredits } = await import('./epub-credits');
+    const actual = readCredits(rebuilt, []).contributors;
+    const comparable = (entries: typeof credits) => entries.map(({ name, details }) => [
+      name.trim(), ...(['role', 'file-as'] as const).map(key =>
+        details.filter(item => item.property === key).map(item => [item.value.trim(), item.scheme])),
+    ]);
+    if (!same(comparable(actual), comparable(credits)))
+      throw Error('The contributor credits changed on reopening. Use Export EPUB instead.');
+  }
   const reopened = await read(rebuilt, sourceLinks);
   if (updateGeneratedList) {
     // A file listed for the first time gains an opening bookmark on import.
