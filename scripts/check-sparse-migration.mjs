@@ -120,6 +120,13 @@ const source = {
     { type: 'direction_scope', attrs: { dir: 'auto', directionGroup: 'opening', nodeId: 'direction' },
       content: [para('digits', '123'), para('word', 'שלום')] },
     { ...para('next', 'Next'), attrs: { nodeId: 'next', dir: 'auto', directionGroup: 'opening' } },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'See ' },
+      { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [
+        { type: 'text', text: 'שלום', marks: [{ type: 'strong' }] }, { type: 'text', text: ' 123' },
+      ] },
+      { type: 'text', text: '.' },
+    ] },
     { type: 'paragraph', content: [{ type: 'text', text: 'Line' }, { type: 'hard_break' }, { type: 'text', text: 'Two' }] },
   ],
 };
@@ -799,7 +806,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
       transfer(sparse, {
         ...before,
         content: [...before.content, { type: 'paragraph', content: [
-          { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'x' }] },
+          { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'hard_break' }] },
         ] }, para('tail', 'Tail')],
       }),
     /Expected a fresh synthetic document/
@@ -807,7 +814,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope and hard break transfer, unsupported inline direction rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

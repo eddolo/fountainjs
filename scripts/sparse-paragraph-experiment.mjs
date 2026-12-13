@@ -177,6 +177,11 @@ export function sparseExperiment(core, Y) {
       const exact = frame.offsets.get(path.join('.'));
       if (exact !== undefined) return [exact];
       const parent = frame.offsets.get(path.slice(0, -1).join('.'));
+      if (parent === undefined && path.length >= 3) {
+        const block = frame.offsets.get(path.slice(0, -2).join('.'));
+        if (block !== undefined && frame.child(block).content[path.at(-2)]?.type.name === 'inline_direction')
+          return [block, ...path.slice(-2)];
+      }
       if (parent === undefined) throw Error('Missing nested block');
       return [parent, path.at(-1)];
     }
@@ -514,14 +519,39 @@ export function sparseExperiment(core, Y) {
         .sort((a, b) => a[0] - b[0])
         .map((entry) => entry[1]);
     }
-    const inline = (leaf) => (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break' || inlineMath(leaf)) && !leaf.childCount;
+    const directional = leaf => leaf?.type.name === 'inline_direction';
+    const inline = (leaf) => directional(leaf)
+      ? leaf.childCount > 0 && leaf.content.every(child => child.isText && !Object.keys(child.attrs).length &&
+          (child.text || leaf.childCount === 1) && new Set(child.marks.map(mark => mark.type.name)).size === child.marks.length)
+      : (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break' || inlineMath(leaf)) && !leaf.childCount;
+    // The outer embed owns one position. Its editable text has a separate
+    // Y.Text so offsets inside the phrase cannot spill into surrounding prose.
+    const directionKey = id => '/bdi/' + id;
+    function innerRuns(text, key) {
+      let offset = 0;
+      const result = text.toDelta().map(({ insert, attributes: attrs = {} }) => {
+        if (typeof insert !== 'string') throw Error('Invalid directional text');
+        const run = { offset, value: insert, attrs };
+        offset += insert.length;
+        return run;
+      });
+      return result.length ? result : [{ offset: 0, value: '', attrs: empty.get(key) ?? {} }];
+    }
     // Embed identity keeps field edits independent of the surrounding text.
     // An empty final text leaf is a caret, not a character in the stream.
     function insertFigure(text, at, node, tail) {
       const id = crypto.randomUUID();
+      const source = node.toJSON();
+      if (directional(node)) {
+        const inner = new Y.Text();
+        blocks.set(directionKey(id), inner);
+        insertContent(inner, node, 0);
+        if (!inner.length) rememberEmpty(directionKey(id), node.child(0));
+        delete source.content;
+      }
       text.insertEmbed(
         at,
-        { inline: id, source: JSON.stringify(node.toJSON()), ...(tail && { caret: attributes(tail) }) },
+        { inline: id, source: JSON.stringify(source), ...(tail && { caret: attributes(tail) }) },
         { run: id }
       );
     }
@@ -530,7 +560,11 @@ export function sparseExperiment(core, Y) {
       const node = JSON.parse(figure.source);
       if (node.type === 'hard_break') return node;
       if (node.type === 'inline_math') return readMath('/inline/' + figure.inline, node);
-      if (node.type !== 'inline_image') throw Error('Invalid inline image');
+      if (node.type === 'inline_direction') {
+        const inner = blocks.get(directionKey(figure.inline));
+        if (!(inner instanceof Y.Text)) throw Error('Missing directional text');
+        node.content = innerRuns(inner, directionKey(figure.inline)).map(projectRun);
+      } else if (node.type !== 'inline_image') throw Error('Invalid inline image');
       for (const name of Object.keys(node.attrs)) {
         const field = blocks.get('/inline/' + figure.inline + '/' + name);
         if (field !== undefined) node.attrs[name] = JSON.parse(field);
@@ -580,7 +614,9 @@ export function sparseExperiment(core, Y) {
             ? target.at(-1) !== start.at(-1) || (boundary?.offset ?? paste.offset) !== deletion.from
             : target.length !== start.length - 1 || deletion.from))
         throw Error('Paste does not match selected text');
-      const [index, first] = flatPath(before, start), [stop, last] = flatPath(before, end);
+      const fromPath = flatPath(before, start), toPath = flatPath(before, end);
+      if (fromPath.length !== 2 || toPath.length !== 2) throw Error('Unsupported nested paste selection');
+      const [index, first] = fromPath, [stop, last] = toPath;
       const across = stop !== index;
       // Follow the core deletion's actual shape. Sibling list items can
       // join, whereas cells must retain separate streams and grid positions.
@@ -755,6 +791,14 @@ export function sparseExperiment(core, Y) {
     function point(path) {
       return leaves(ids[path[0]]).flatMap(runs)[path[1]];
     }
+    function innerPoint(path) {
+      const key = directionKey(point(path).figure?.inline);
+      const text = blocks.get(key);
+      if (!(text instanceof Y.Text)) throw Error('Missing directional text');
+      const run = innerRuns(text, key)[path[2]];
+      if (!run) throw Error('Stale directional text');
+      return { ...run, text, key };
+    }
     function scan(stream) {
       const segments = [];
       let part = { stream, id: stream, offset: 0, value: '', runs: [] };
@@ -797,34 +841,34 @@ export function sparseExperiment(core, Y) {
         last = flatPath(before, step.endPath ?? step.path);
       const key = 'm:' + (step.mark?.type ?? step.markType).name;
       const edits = [];
+      function add(path, leaf, start, end) {
+        const from = start ? step.from : 0, to = end ? step.to : leaf.text.length;
+        if (from === to) return;
+        const { stream, text, offset, attrs, value } = path.length === 3 ? innerPoint(path) : point(path);
+        if (text && value !== leaf.text) throw Error('Stale directional mark');
+        const rank = attrs[key] ? JSON.parse(attrs[key])[0] : 1 + Math.max(-1,
+          ...Object.keys(attrs).filter(k => k.startsWith('m:')).map(k => JSON.parse(attrs[k])[0]));
+        const change = { [key]: step.mark ? JSON.stringify([rank, step.mark.toJSON()]) : null };
+        // Fountain retains boundaries after a mark is removed.
+        if (from || to < leaf.text.length) change.run = crypto.randomUUID();
+        edits.push({ stream, text: text ?? streamOf(stream), start: offset + from, length: to - from, change });
+      }
       for (let i = first[0]; i <= last[0]; i++) {
         const block = before.child(i);
         for (let j = i === first[0] ? first[1] : 0; j <= (i === last[0] ? last[1] : block.childCount - 1); j++) {
           const leaf = block.child(j);
-          if (!leaf.isText) continue;
-          const from = i === first[0] && j === first[1] ? step.from : 0;
-          const to = i === last[0] && j === last[1] ? step.to : leaf.text.length;
-          if (from === to) continue;
-          const { stream, offset, attrs } = point([i, j]);
-          const rank = attrs[key]
-            ? JSON.parse(attrs[key])[0]
-            : 1 +
-              Math.max(
-                -1,
-                ...Object.keys(attrs)
-                  .filter((k) => k.startsWith('m:'))
-                  .map((k) => JSON.parse(attrs[k])[0])
-              );
-          const change = { [key]: step.mark ? JSON.stringify([rank, step.mark.toJSON()]) : null };
-          // Fountain retains boundaries after a mark is removed.
-          if (from || to < leaf.text.length) change.run = crypto.randomUUID();
-          edits.push({ stream, start: offset + from, length: to - from, change });
+          const start = i === first[0] && j === first[1], end = i === last[0] && j === last[1];
+          if (leaf.isText) add([i, j], leaf, start, end);
+          else if (directional(leaf)) {
+            for (let k = start ? first[2] : 0; k <= (end ? last[2] : leaf.childCount - 1); k++)
+              add([i, j, k], leaf.child(k), start && k === first[2], end && k === last[2]);
+          }
         }
       }
       doc.transact(() => {
-        for (const edit of edits) streamOf(edit.stream).format(edit.start, edit.length, edit.change);
+        for (const edit of edits) edit.text.format(edit.start, edit.length, edit.change);
       }, origin);
-      for (const stream of new Set(edits.map((edit) => edit.stream))) scan(stream);
+      for (const stream of new Set(edits.map((edit) => edit.stream))) if (stream !== undefined) scan(stream);
     }
     function completeGrid(rows) {
       // Only rectangular, unmerged rows with an unambiguous full-width
@@ -1054,6 +1098,16 @@ export function sparseExperiment(core, Y) {
       const frame = containers.size ? layout(current) : current;
       function pin(raw, index, end) {
         const path = flatPath(frame, raw);
+        if (path.length === 3) {
+          // The editor may still have an empty styled run after deletion.
+          // Pin by the phrase offset even if Y.Text has coalesced its runs.
+          const phrase = frame.child(path[0]).child(path[1]);
+          const text = blocks.get(directionKey(point(path).figure?.inline));
+          if (!(text instanceof Y.Text)) throw Error('Missing directional text');
+          const assoc = index && (end || index === phrase.child(path[2]).text.length) ? -1 : 0;
+          for (let j = 0; j < path[2]; j++) index += phrase.child(j).text.length;
+          return Y.createRelativePositionFromTypeIndex(text, index, assoc);
+        }
         // An erased marked leaf can remain as an empty caret in the editor
         // until sync. Y.Text already coalesced its adjacent runs.
         const block = frame.child(path[0]);
@@ -1100,6 +1154,19 @@ export function sparseExperiment(core, Y) {
       function find(pin) {
         const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
         if (!pos) return;
+        if (pos.type.parent === blocks) {
+          for (let i = 0; i < ids.length; i++) {
+            const fragments = leaves(ids[i]).flatMap(runs);
+            const k = fragments.findIndex(run => run.figure && blocks.get(directionKey(run.figure.inline)) === pos.type);
+            if (k < 0) continue;
+            const inner = innerRuns(pos.type, directionKey(fragments[k].figure.inline));
+            const j = inner.findIndex(({ offset, value }, n) => pos.index < offset + value.length ||
+              (pos.index === offset + value.length && (pin.assoc < 0 || n === inner.length - 1)));
+            if (j < 0) return;
+            return { path: [...(paths?.[i] ?? [i]), k, j], block: i, index: pos.index - inner[j].offset };
+          }
+          return;
+        }
         const candidates = cursors?.streams.get(pos.type);
         if (cursors && !candidates) return;
         for (let n = 0; n < (candidates?.length ?? ids.length); n++) {
@@ -1136,10 +1203,9 @@ export function sparseExperiment(core, Y) {
           ? new core.RangeSelection(next, end, start)
           : new core.RangeSelection(next, start, end);
       }
-      const reversed =
-        a.block > b.block ||
-        (a.block === b.block &&
-          (a.path.at(-1) > b.path.at(-1) || (a.path.at(-1) === b.path.at(-1) && a.index > b.index)));
+      const reversed = a.block === b.block
+        ? core.textPointToPosition(next, a.path, a.index) > core.textPointToPosition(next, b.path, b.index)
+        : a.block > b.block;
       return reversed
         ? core.Selection.range(b.path, b.index, a.path, a.index)
         : core.Selection.range(a.path, a.index, b.path, b.index);
@@ -1774,7 +1840,9 @@ export function sparseExperiment(core, Y) {
         const split = step.getRetainedSplit?.();
         const join = joinPath && flatPath(before, joinPath);
         if (split && ids.length) {
-          const [index, leaf] = flatPath(before, split.textPath);
+          const splitPath = flatPath(before, split.textPath);
+          if (splitPath.length !== 2) throw Error('Unsupported nested split');
+          const [index, leaf] = splitPath;
           const destination = erase?.destination ?? index;
           const { stream, offset, id = stream } = point([destination, leaf]);
           if (
@@ -1840,7 +1908,19 @@ export function sparseExperiment(core, Y) {
           return;
         }
         if (ids.length && step instanceof core.ReplaceTextStep) {
-          const { stream, offset, attrs, id } = point(flatPath(before, step.path));
+          const path = flatPath(before, step.path);
+          if (path.length === 3) {
+            const { text, offset, attrs, key, value } = innerPoint(path);
+            if (before.child(path[0]).child(path[1]).child(path[2]).text !== value)
+              throw Error('Stale directional text');
+            doc.transact(() => {
+              if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
+              if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
+              if (!text.length) rememberEmpty(key, document.child(path[0]).child(path[1]).child(0));
+            }, origin);
+            return;
+          }
+          const { stream, offset, attrs, id } = point(path);
           const text = streamOf(stream);
           doc.transact(() => {
             if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);

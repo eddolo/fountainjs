@@ -983,8 +983,8 @@ a centered heading, bold text, a link in a quote, a list and a table. Two
 replicas edit separate paragraphs and one author undoes and redoes their edit.
 The merged model returns to a fresh retained room and survives another edit,
 undo, redo and reopen. The original snapshot remains byte-identical. Block
-direction scopes and horizontal rules transfer. A separate fixture with an
-unsupported inline direction boundary is rejected.
+direction scopes, horizontal rules and directional phrases containing marked
+text transfer. A hard break nested inside a directional phrase is rejected.
 
 Block images retain their source references, dimensions, alignment, alt text,
 IDs and plain or formatted text captions. The two authors change independent
@@ -1601,3 +1601,23 @@ sync orders retain the text through undo, redo and reopen.
 scope, its stable ID and group through transfer and rollback. These checks
 cover existing groups. They do not establish support for every structural
 transformation that creates or splits a group.
+
+### Inline reading direction
+
+The same `--direction` browser journey also edits a Hebrew phrase inside
+an English paragraph. One author types punctuation while the other makes
+part of the phrase bold. Both peers kept the `<bdi dir="rtl">` boundary,
+the surrounding English text and the peer edit through independent undo
+in Chromium 151, Firefox 153 and WebKit 26.5 with both adapters.
+
+The private adapter uses one outer position for the phrase and a nested
+Y.Text for its text runs. Relative positions inside the phrase refer to that
+text. The two-order Node check covers concurrent insertions, cursor movement,
+direction changes, partial formatting, clearing and retyping the phrase,
+undo, redo and reopen inside a quote. The SQLite transfer fixture includes
+marked and unmarked runs in the same phrase.
+
+This experiment supports text children. Nested inline objects, splitting
+inside a phrase and pasting over a selection with endpoints inside it remain
+unsupported. The separate `--selection-paste` test covers ordinary paragraph
+selections. The new encoding requires matching experimental clients.

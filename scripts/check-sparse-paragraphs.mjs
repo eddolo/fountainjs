@@ -326,6 +326,45 @@ for (const reverse of [false, true]) {
     }, [wrapper, block('Tail')]);
   }
   if (publicPaste) continue;
+  pair(reverse, (left, right, sync) => {
+    const path = [0, 0, 1, 0];
+    const phrase = () => left.getJSON().content[0].content[0].content[1];
+    right.dispatch(right.createTransaction().setSelection(core.Selection.cursor(path, 2)));
+    left.dispatch(left.createTransaction().insertText(path, 0, 'א'));
+    sync(['See אשלום now', 'Tail']);
+    assert.deepEqual(right.state.selection.path, path);
+    assert.equal(right.state.selection.from, 3);
+    right.dispatch(right.createTransaction().insertText(path, 5, '!'));
+    left.dispatch(left.createTransaction().setNodeAttrs([0, 0, 1], { dir: 'auto' }));
+    sync(['See אשלום! now', 'Tail']);
+    assert.equal(phrase().attrs.dir, 'auto');
+    undo(left);
+    sync(['See אשלום! now', 'Tail']);
+    assert.equal(phrase().attrs.dir, 'rtl');
+    undo(left);
+    sync(['See שלום! now', 'Tail']);
+    redo(left);
+    sync(['See אשלום! now', 'Tail']);
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range(path, 1, path, 3)));
+    assert.ok(core.toggleMark(left, 'strong'));
+    sync();
+    assert.equal(phrase().content[1].marks[0].type, 'strong');
+    undo(left);
+    sync(['See אשלום! now', 'Tail']);
+    left.dispatch(left.createTransaction().insertText(path, 0, 'ב'));
+    right.dispatch(right.createTransaction().insertText(path, 6, '?'));
+    sync(['See באשלום!? now', 'Tail']);
+    undo(left);
+    sync(['See אשלום!? now', 'Tail']);
+    right.dispatch(right.createTransaction().replaceText(path, 0, 7, ''));
+    sync(['See  now', 'Tail']);
+    left.dispatch(left.createTransaction().insertText(path, 0, 'שוב'));
+    sync(['See שוב now', 'Tail']);
+  }, [{ type: 'blockquote', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'See ' },
+    { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },
+    { type: 'text', text: ' now' },
+  ] }] }, block('Tail')]);
   for (const scopeFirst of [false, true]) {
     const auto = { dir: 'auto', directionGroup: 'opening' };
     const seed = [

@@ -146,6 +146,11 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                       { type: 'direction_scope', attrs: { dir: 'auto', directionGroup: 'opening', nodeId: 'scope' },
                         content: [paragraph('123'), paragraph('שלום')] },
                       { ...paragraph('Next'), attrs: { dir: 'auto', directionGroup: 'opening' } },
+                      { type: 'paragraph', content: [
+                        { type: 'text', text: 'See ' },
+                        { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },
+                        { type: 'text', text: ' now' },
+                      ] },
                     ] : peers ? Array.from({ length: 5000 }, (_, i) => paragraph('Paragraph ' + i)) : multi
                       ? [
                           { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
@@ -236,7 +241,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     }
     if (direction) {
       const check = async (first, scope, next, grouped = true) => {
-        await sync([first, 'שלום', 'Next']);
+        await sync([first, 'שלום', 'Next', 'See שלום now']);
         for (const id of ['a', 'b']) {
           const actual = await page.locator('#' + id + ' [data-fountain-direction-scope]').evaluate(el => [
             getComputedStyle(el).direction, getComputedStyle(el.nextElementSibling).direction,
@@ -264,7 +269,32 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await history('a');
       await check('123', 'rtl', 'rtl');
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed shared direction, peer typing, scope override and undo');
+      await page.locator('#a bdi').click();
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a;
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.cursor([2, 1, 0], 4)));
+      });
+      await page.keyboard.type('!');
+      await page.evaluate(() => {
+        const { editor } = window.rooms.b;
+        editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.range([2, 1, 0], 0, [2, 1, 0], 2)));
+        if (!window.fixture.core.toggleMark(editor, 'strong')) throw Error('Inline formatting failed');
+      });
+      const phrase = async (suffix, bold) => {
+        await sync(['123', 'שלום', 'Next', 'See שלום' + suffix + ' now']);
+        for (const id of ['a', 'b']) {
+          const bdi = page.locator('#' + id + ' bdi[dir="rtl"]');
+          assert.equal(await bdi.textContent(), 'שלום' + suffix);
+          assert.deepEqual(await bdi.locator('strong').allTextContents(), bold ? ['של'] : []);
+        }
+      };
+      await phrase('!', true);
+      await history('b');
+      await phrase('!', false);
+      await history('a');
+      await phrase('', false);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed shared direction, scope override, inline peer typing, formatting and undo');
       continue;
     }
     if (layoutCheck) {
