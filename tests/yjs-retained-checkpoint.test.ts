@@ -461,7 +461,7 @@ it('refuses empty snapshots and unresolved V1 inserts and deletes', () => {
 });
 
 it('replays colliding short strings, Unicode and multibyte lengths exactly as stock V1', () => {
-  // Same length, first, middle and last bytes. These deliberately share a slot.
+  // Same length, first, middle, penultimate and last bytes. These deliberately share a slot.
   const strings = ['abcde', 'axcde', 'axcde', 'abcde', '日本語', '日本語', '🌊', 'e\u0301',
     'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256)];
   const writer = new Y.Doc(), restored = new Y.Doc();
@@ -477,6 +477,26 @@ it('replays colliding short strings, Unicode and multibyte lengths exactly as st
       try { expect(() => Y.applyUpdateV2(invalid, broken, null, decoder)).toThrow(); }
       finally { invalid.destroy(); }
     }
+  } finally { writer.destroy(); restored.destroy(); }
+});
+
+it('preserves alternating owner and style maps and distinguishes literal null text from format resets', () => {
+  const writer = new Y.Doc(), restored = new Y.Doc();
+  try {
+    const owners = writer.getMap('fountain-text:owners'), styles = writer.getMap('fountain-text:styles');
+    const body = writer.getText('body');
+    for (let i = 0; i < 300; i++) {
+      owners.set(String(i), 'abcde');
+      styles.set(String(i), 'axcde');
+      body.insert(body.length, 'a', { label: 'null' });
+      body.insert(body.length, 'b', {});
+    }
+    const update = wire(writer);
+    Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    expect(restored.getMap('fountain-text:owners').toJSON()).toEqual(owners.toJSON());
+    expect(restored.getMap('fountain-text:styles').toJSON()).toEqual(styles.toJSON());
+    expect(restored.getText('body').toDelta()).toEqual(body.toDelta());
+    expect(wire(restored)).toEqual(update);
   } finally { writer.destroy(); restored.destroy(); }
 });
 

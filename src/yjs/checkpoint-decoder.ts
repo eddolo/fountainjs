@@ -8,7 +8,10 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
 
   // Yjs V1 stores embeds and format values as JSON strings. Reuse only
   // the string (including repeated null resets), never a parsed object.
-  override readJSON(): unknown { return JSON.parse(this.readString()); }
+  override readJSON(): unknown {
+    const value = this.readString();
+    return value === 'null' ? null : JSON.parse(value);
+  }
 
   override readKey(): string { return this.readString(); }
 
@@ -47,7 +50,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
     // Leave empty strings, multi-byte lengths and truncated data to Yjs.
     if (!(length > 0 && length < 128 && start + length < bytes.length)) return super.readString();
     const offset = start + 1;
-    const slot = (length * 31 ^ bytes[offset] ^ bytes[start + length] * 7 ^ bytes[offset + (length >> 1)]) & 255;
+    // Plural map names can agree on the first, middle and last byte
+    // (e.g. fountain-text:owners and fountain-text:styles). Mix in the
+    // penultimate byte too. For a one-byte string this is the length.
+    const slot = (length * 31 ^ bytes[offset] ^ bytes[start + length] * 7
+      ^ bytes[start + length - 1] * 31 ^ bytes[offset + (length >> 1)]) & 255;
     const previous = this.slots[slot];
     if (previous?.length === length) {
       let i = 0;
@@ -58,7 +65,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
       }
     }
     const value = super.readString();
-    this.slots[slot] = { offset, length, value };
+    if (previous) {
+      previous.offset = offset;
+      previous.length = length;
+      previous.value = value;
+    } else this.slots[slot] = { offset, length, value };
     return value;
   }
 }
