@@ -344,13 +344,16 @@ export class EditorView {
     const revealLocalCaret = transaction.docChanged
       && (transaction.selectionSet || this.virtualized && state.doc.childCount < transaction.originalDoc.childCount)
       && !remote;
+    // Reading native endpoints can synchronously lay out an entire newly
+    // mounted document. Consume one-shot intent even on passive updates,
+    // but only probe the range when ownership still needs deciding.
+    const syncSelection = renderContent || transaction.selectionSet;
     const ownsDOMSelection = this.selections.consumeDOMSyncRequest()
-      || this.selections.ownsDOMSelection()
-      || this.dom === document.activeElement
-      || (transaction.selectionSet && !remote);
+      || (syncSelection && ((transaction.selectionSet && !remote)
+        || this.dom === this.dom.ownerDocument.activeElement || this.selections.ownsDOMSelection()));
     // Claim this reconciliation before NodeView/render hooks can dispatch a
     // newer transaction synchronously.
-    const syncVersion = renderContent || transaction.selectionSet ? ++this.selectionSyncVersion : this.selectionSyncVersion;
+    const syncVersion = syncSelection ? ++this.selectionSyncVersion : this.selectionSyncVersion;
     const DOMMatchesDocument = this.renderedDocument === state.doc;
     const restoreNativeSelection = DOMMatchesDocument && !transaction.docChanged
       && (transaction.getMeta('fountain$selectionFromDOM') === true || renderContent && !transaction.selectionSet);
@@ -369,7 +372,7 @@ export class EditorView {
     this.blockHandles?.syncSelection(state.selection);
     // Presence/status and overlay-only updates do not own the user's caret.
     // Native navigation may already have moved ahead of the model snapshot.
-    if (!renderContent && !transaction.selectionSet) return;
+    if (!syncSelection) return;
     if (syncVersion !== this.selectionSyncVersion || this.editor.state.doc !== state.doc
       || !this.editor.state.selection.eq(state.selection)) return;
     const active = this.dom.ownerDocument.activeElement;

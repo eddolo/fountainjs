@@ -42,6 +42,37 @@ it.each([true, false])('claims editor focus when explicitly extending a cell sel
   } finally { view.destroy(); editor.destroy(); mount.remove(); field.remove(); document.getSelection()?.removeAllRanges(); }
 });
 
+it('avoids synchronous native range reads for status updates and known selection owners', async () => {
+  const editor = createEditor({ schema: CoreSchemaSpec, content: {
+    type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Text' }] }],
+  } });
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const view = new EditorView(mount, editor);
+  const probe = vi.spyOn(SelectionHandler.prototype, 'ownsDOMSelection');
+  try {
+    await Promise.resolve();
+    expect(editor.dispatch(editor.createTransaction().setMeta('force', true))).toBe(true);
+    expect(probe).not.toHaveBeenCalled();
+    selectText(editor, [0, 0], 1);
+    expect(probe).not.toHaveBeenCalled();
+    view.focus();
+    await Promise.resolve();
+    probe.mockClear();
+    editor.dispatch(editor.createTransaction().insertText([0, 0], 1, '!'));
+    expect(probe).not.toHaveBeenCalled();
+    expect(view.dom.textContent).toBe('T!ext');
+    await Promise.resolve();
+    view.dom.blur();
+    probe.mockClear();
+    editor.dispatch(editor.createTransaction().insertText([0, 0], 2, '?').setMeta('fountain$collaborationRemote', true));
+    expect(probe).toHaveBeenCalled();
+  } finally {
+    probe.mockRestore();
+    view.destroy(); editor.destroy(); mount.remove(); document.getSelection()?.removeAllRanges();
+  }
+});
+
 describe('external controls own focus while an editor range remains selected', () => {
   it('does not capture native selection changes made while an external colour field owns focus', async () => {
     const editor = createEditor({ schema: CoreSchemaSpec, content: {
