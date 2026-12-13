@@ -102,6 +102,41 @@ const cell = (editor, r, c, offset = 0) =>
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
 for (const reverse of [false, true]) {
+  pair(
+    reverse,
+    (left, right, sync) => {
+      caret(left, 0, 0);
+      const slice = left.state.schema.nodeFromJSON({
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] },
+        ],
+      });
+      assert.ok(core.insertDocument(left, slice));
+      right.dispatch(right.createTransaction().insertText([0, 0], 0, '!'));
+      const merged = sync();
+      assert.ok(['Title!', '!Title'].includes(merged[0]));
+      assert.deepEqual(merged.slice(1), ['Body', 'Tail']);
+      right.dispatch(right.createTransaction().insertText([1, 0], 4, '?'));
+      const expected = [merged[0], 'Body?', 'Tail'];
+      sync(expected);
+      for (let cycle = 0; cycle < 2; cycle++) {
+        undo(left);
+        sync(['!', 'Tail']);
+        assert.equal(left.state.doc.child(0).type.name, 'paragraph');
+        redo(left);
+        sync(expected);
+        assert.equal(left.state.doc.child(0).type.name, 'heading');
+        assert.equal(right.state.doc.child(1).child(0).marks[0].type.name, 'strong');
+      }
+      undo(right);
+      sync(merged);
+      undo(right);
+      sync(['Title', 'Body', 'Tail']);
+    },
+    [block(''), block('Tail')]
+  );
   for (const offset of [0, 2, 4])
     pair(
       reverse,

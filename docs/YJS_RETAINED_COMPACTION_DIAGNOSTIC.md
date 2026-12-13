@@ -1128,5 +1128,21 @@ a bold run and peer typing through undo and redo. Chromium and Firefox
 use the native clipboard. Windows WebKit uses transferred events as above.
 The private replica test also pastes a heading, quote and bold paragraph,
 then checks that an edit inside the paste survives undo and redo of the
-paste. Replacing an entirely empty destination and pasting across a selected
-range are separate operations outside this check.
+paste.
+
+Use `node scripts/check-sparse-keys.mjs dist --empty-paste` for a blank
+destination, again with optional `--sparse`. Both adapters retain the
+original paragraph's text stream when the first pasted paragraph fills it.
+The test permits either concurrent character order, then requires the
+same result after each author's undo and redo. The same Windows WebKit
+clipboard limitation applies. The private replica check also exercises a
+heading, a peer edit to a new bold paragraph, two undo/redo cycles and
+reopening in both sync orders.
+
+The default adapter keeps the empty caret fallback dormant while the
+field contains text. Concurrent first writes previously replaced the
+same layout key, so undo could remove the key and disconnect the room.
+Adapter tests also cover simultaneous typing followed by undoing both
+authors' edits and a paste across a partial text selection. These checks
+do not establish general selection replacement in the private experiment
+or cover a paste beginning with an atomic block.

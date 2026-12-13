@@ -302,7 +302,7 @@ export function sparseExperiment(core, Y) {
       else empty.delete(id);
     }
     const origin = {};
-    let undoingInsertion = false;
+    let undoingInsertion = false, fillTarget;
     const supported = (node) =>
       !node.marks.length &&
       (image(node) ||
@@ -440,11 +440,16 @@ export function sparseExperiment(core, Y) {
       }
       const text = new Y.Text();
       texts.set(id, text);
+      insertContent(text, block, 0);
+    }
+    function insertContent(text, block, start) {
+      const previousLength = text.length;
       block.content.forEach((leaf, i) => {
         const next = block.content[i + 1];
-        if (inline(leaf)) insertFigure(text, text.length, leaf, next?.text === '' ? next : undefined);
+        const at = start + text.length - previousLength;
+        if (inline(leaf)) insertFigure(text, at, leaf, next?.text === '' ? next : undefined);
         else if (leaf.text)
-          text.insert(text.length, leaf.text, {
+          text.insert(at, leaf.text, {
             ...attributes(leaf),
             ...(block.childCount > 1 ? { run: crypto.randomUUID() } : {}),
           });
@@ -906,6 +911,10 @@ export function sparseExperiment(core, Y) {
               // and its ordering record while keeping pasted streams for redo.
               (!undoingInsertion ||
                 item.parent === shown ||
+                // A fill paste writes into the original stream too. Only
+                // newly allocated siblings should keep their data on undo.
+                (fillTarget && (item.parent === fillTarget.text ||
+                  (item.parent === blocks && item.parentSub.startsWith(fillTarget.id + '/')))) ||
                 item.parent === containers ||
                 (item.parent instanceof Y.Text &&
                   item.content instanceof Y.ContentEmbed &&
@@ -915,6 +924,7 @@ export function sparseExperiment(core, Y) {
         );
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
           if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
+          if (fillTarget) stackItem.meta.set(texts, fillTarget);
         });
         doc.on('beforeTransaction', capture);
         doc.on('afterTransaction', read);
@@ -1132,6 +1142,43 @@ export function sparseExperiment(core, Y) {
         ) {
           return spliceInline(step, flatPath(before, step.path), before);
         }
+        if (
+          step instanceof core.ReplaceNodeStep &&
+          step.path.length === 1 &&
+          !before.starts &&
+          step.content.length &&
+          before.child(step.path[0]).type.name === 'paragraph' &&
+          !before.child(step.path[0]).textContent &&
+          before.child(step.path[0]).content.every((leaf) => leaf.isText) &&
+          step.content.every(supported) &&
+          !image(step.content[0]) &&
+          step.content[0].child(0).isText
+        ) {
+          const index = step.path[0], id = ids[index];
+          const { stream, offset } = point([index, 0]);
+          const [first, ...rest] = step.content;
+          const added = rest.map(() => '+' + crypto.randomUUID());
+          const anchor = ids[index + 1] ?? null;
+          fillTarget = { id, text: streamOf(stream) };
+          try {
+            doc.transact(() => {
+              writeBlock(id, first, before.child(index));
+              insertContent(streamOf(stream), first, offset);
+              if (added.length) {
+                initial.push(added);
+                added.forEach((key, i) => {
+                  seed(key, rest[i]);
+                  shown.set(key, true);
+                });
+                moves.push(added.map((key) => [key, anchor]));
+              }
+            }, origin);
+          } finally {
+            fillTarget = undefined;
+          }
+          ids = order();
+          return;
+        }
         const split = step.getRetainedSplit?.();
         const join = joinPath && flatPath(before, joinPath);
         if (split && ids.length) {
@@ -1250,14 +1297,24 @@ export function sparseExperiment(core, Y) {
         doc.transact(() => moves.push(moved.flatMap(group).map((key) => [key, anchor])), origin);
       },
       undo() {
-        undoingInsertion = history.undoStack.at(-1)?.meta.has(shown) === true;
+        const meta = history.undoStack.at(-1)?.meta;
+        undoingInsertion = meta?.has(shown) === true;
+        fillTarget = meta?.get(texts);
         try {
           return !!history.undo();
         } finally {
           undoingInsertion = false;
+          fillTarget = undefined;
         }
       },
-      redo: () => !!history.redo(),
+      redo() {
+        fillTarget = history.redoStack.at(-1)?.meta.get(texts);
+        try {
+          return !!history.redo();
+        } finally {
+          fillTarget = undefined;
+        }
+      },
       canUndo: () => history.canUndo(),
       canRedo: () => history.canRedo(),
       destroy() {

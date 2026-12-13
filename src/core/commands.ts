@@ -482,6 +482,18 @@ export function setContent(editor: Editor, content: Node): boolean {
   return editor.dispatch(transaction);
 }
 
+// Fill the existing empty text block, then append the remaining siblings.
+// Deleting its opening token would detach text a peer typed at that caret.
+class FillBlockStep extends ReplaceNodeStep {
+  override getMap(doc: Node): StepMap {
+    const { from, to } = nodeRangeAtPath(doc, this.path);
+    const [first, ...rest] = this.content;
+    const ranges = [from + 1, 0, first.nodeSize - 2];
+    if (rest.length) ranges.push(to, 0, rest.reduce((size, node) => size + node.nodeSize, 0));
+    return new StepMap(ranges);
+  }
+}
+
 // A block paste splits the existing paragraph around the inserted blocks.
 // Map only the two boundary tokens and the new content so bookmarks and
 // shared text on both sides keep their original character identities.
@@ -571,7 +583,10 @@ export function insertDocument(editor: Editor, document: Node): boolean {
   const blockIndex = blockPath.at(-1) as number;
   if (blockPath.length && TEXT_BLOCKS.includes(parent.type.name)
     && parent.content.every(child => child.isText && child.nodeSize === 0)) {
-    const transaction = state.createTransaction().replaceNode(blockPath, blocks);
+    const transaction = state.createTransaction();
+    if (TEXT_BLOCKS.includes(blocks[0].type.name) && blocks[0].content[0]?.isText) {
+      transaction.step(new FillBlockStep(blockPath, blocks));
+    } else transaction.replaceNode(blockPath, blocks);
     setSelectionAfterInserted(transaction, containerPath, blockIndex, blocks);
     return dispatchIfValid(editor, transaction);
   }

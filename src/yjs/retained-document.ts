@@ -1033,7 +1033,7 @@ export class RetainedDocumentStore {
     if (!original.isText || !target.isText || !original.nodeSize || !target.nodeSize || to - from === original.nodeSize) return;
     const bindings = this.textPaths.get(pathKey(path)), binding = bindings?.length === 1 ? bindings[0] : undefined;
     if (!binding || binding.modelFrom || binding.length !== original.nodeSize
-      || this.groups.get(binding.id)?.value.textLayout?.empty !== false) return;
+      || !this.groups.get(binding.id)?.value.textLayout) return;
     const frame = this.frameCurrent ? this.frame : undefined;
     // A trailing model leaf may be only the last format run of its partition
     // after marks were added/removed. Prove only appending there: replacement
@@ -1290,7 +1290,12 @@ export class RetainedDocumentStore {
         // Empty runs have no character data to carry their formatting.
         const previous = group.empty ? values.get(id) : undefined;
         if (previous) this.metadataFor(id, previous, group.leaves[0].node);
-        this.nodes.setTextLayout(id, { field: group.field, empty: group.empty });
+        // An empty caret is a fallback when the field has no characters.
+        // Keep it dormant while typing. Concurrent writes to the same Y.Map
+        // key could otherwise erase the layout when one author undoes.
+        const fallback = this.groups.get(id)?.value.textLayout;
+        const empty = group.empty || (fallback?.field === group.field && fallback.empty);
+        this.nodes.setTextLayout(id, { field: group.field, empty });
       }
       for (const piece of group.pieces) {
         if (piece.from === piece.to) continue;

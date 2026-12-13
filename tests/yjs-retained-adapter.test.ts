@@ -73,6 +73,69 @@ function peers(content = source, extensions: Parameters<typeof composeExtensions
   }, destroy: () => { left.destroy(); right.destroy(); leftDoc.destroy(); rightDoc.destroy(); } };
 }
 
+it.each([false, true])('allows both peers to undo typing into the same blank paragraph (reverse %s)', reverse => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }] },
+    [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
+  const { left, right } = pair;
+  try {
+    const original = left.getJSON();
+    left.dispatch(left.createTransaction().insertText([0, 0], 0, 'A'));
+    right.dispatch(right.createTransaction().insertText([0, 0], 0, 'B'));
+    pair.sync(reverse);
+    const merged = left.getJSON();
+    expect(['AB', 'BA']).toContain(left.state.doc.textContent);
+    expect(undoCollaboration(left)).toBe(true);
+    pair.sync(reverse);
+    expect(left.state.doc.textContent).toBe('B');
+    expect(undoCollaboration(right)).toBe(true);
+    pair.sync(reverse);
+    expect(left.getJSON()).toEqual(original);
+    expect(redoCollaboration(right)).toBe(true);
+    pair.sync(reverse);
+    expect(redoCollaboration(left)).toBe(true);
+    pair.sync(reverse);
+    expect(left.getJSON()).toEqual(merged);
+  } finally { pair.destroy(); }
+});
+
+for (const empty of [true, false]) {
+  const label = empty ? 'paste into empty text' : 'paste over selected text';
+  it.each([false, true])(`preserves concurrent typing on ${label} (reverse %s)`, reverse => {
+    const pair = peers({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: empty ? '' : 'ABxxCD' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Tail' }] },
+    ] }, [CoreExtension], {}, reverse ? [202, 101] : [101, 202]);
+    const { left, right } = pair;
+    const sync = () => {
+      pair.sync(reverse);
+      return left.state.doc.content.map(node => node.textContent);
+    };
+    try {
+      const selection = empty ? Selection.cursor([0, 0], 0) : Selection.range([0, 0], 2, [0, 0], 4);
+      left.dispatch(left.createTransaction().setSelection(selection));
+      const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Title' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Body', marks: [{ type: 'strong' }] }] },
+      ] });
+      expect(left.runCommandBatch(() => insertDocument(left, slice))).toBe(true);
+      right.dispatch(right.createTransaction().insertText([0, 0], empty ? 0 : 5, '!'));
+      const merged = sync();
+      if (empty) {
+        expect(['Title!', '!Title']).toContain(merged[0]);
+        expect(merged.slice(1)).toEqual(['Body', 'Tail']);
+      } else expect(merged).toEqual(['AB', 'Title', 'Body', 'C!D', 'Tail']);
+      expect(undoCollaboration(left)).toBe(true);
+      expect(sync()).toEqual([empty ? '!' : 'ABxxC!D', 'Tail']);
+      expect(redoCollaboration(left)).toBe(true);
+      expect(sync()).toEqual(merged);
+      expect(undoCollaboration(right)).toBe(true);
+      expect(sync()).toEqual(empty ? ['Title', 'Body', 'Tail'] : ['AB', 'Title', 'Body', 'CD', 'Tail']);
+      expect(redoCollaboration(right)).toBe(true);
+      expect(sync()).toEqual(merged);
+    } finally { pair.destroy(); }
+  });
+}
+
 for (const offset of [0, 2, 4]) {
   it.each([false, true])(`keeps edits around block paste at offset ${offset} (reverse %s)`, reverse => {
     const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'ABCD' }] }] },
