@@ -6,6 +6,7 @@ import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks } from './chapter-links';
 import { bookContents } from './book-contents';
+import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
@@ -54,6 +55,33 @@ type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; versi
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
+function CompareDrafts({ db, book }: { db: IDBDatabase; book: Book }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [snapshot, setSnapshot] = useState<Draft>();
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState('');
+  const compare = async () => {
+    setReading(true);
+    setError('');
+    try {
+      const saved = await readDraft(db, book.id);
+      if (!saved) throw Error('The saved draft is no longer in the Library.');
+      if (trigger.current?.isConnected) setSnapshot(saved);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setReading(false);
+    }
+  };
+  return <>
+    <button ref={trigger} disabled={reading} onClick={compare}>{reading ? 'Reading draft…' : 'Compare drafts'}</button>
+    {error && <span role="alert">{error}</span>}
+    {snapshot && <VersionComparison saved={snapshot.book} current={book}
+      label={new Date(snapshot.updated).toLocaleString()}
+      close={() => { setSnapshot(undefined); trigger.current?.focus(); }} />}
+  </>;
+}
+
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
 type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
@@ -1219,7 +1247,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         <strong>Book Studio</strong>
         <div className="file-bar">
           <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
-            {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : 'Local save failed'}
+            {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
           </span>
           <StudioGuide details={showBookDetails}
             library={() => library ? libraryClose.current?.focus() : void listing()}
@@ -1232,6 +1260,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             title="Download the current .fbook project (Ctrl+S or Command+S)">Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
           {status === 'failed' && session.db && <button onClick={() => save(current.current)}>Retry local save</button>}
+          {status === 'conflict' && session.db && <CompareDrafts db={session.db} book={book} />}
           {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
           {close && <button disabled={status !== 'saved'}
             onClick={event => close(event.currentTarget, () => !dirty.current)}>Close tab</button>}

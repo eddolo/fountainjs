@@ -5124,6 +5124,17 @@ test('recover edits from a stale browser tab as a separate local manuscript', as
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');
   const recover = stale.getByRole('button', { name: 'Save as local copy' });
   await expect(recover).toBeVisible();
+  await expect(stale.locator('.save-state')).toHaveText('Draft conflict');
+  const compare = stale.getByRole('button', { name: 'Compare drafts' });
+  await compare.click();
+  const dialog = stale.getByRole('dialog', { name: 'Compare manuscript' });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.getByText('Open recovered copy', { exact: false })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Show edits' }).click();
+  await expect(dialog.locator('ol')).toContainText('newer');
+  await expect(dialog.locator('ol')).toContainText('separate ending');
+  await stale.keyboard.press('Escape');
+  await expect(compare).toBeFocused();
   await recover.click();
   await saved(stale);
   await expect(editor(stale)).toHaveText('The first draft. A separate ending.');

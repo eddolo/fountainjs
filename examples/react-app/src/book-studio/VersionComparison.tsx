@@ -144,7 +144,7 @@ function ChapterEdits({ saved, current }: { saved: BookSection; current: BookSec
 }
 
 export function VersionComparison({ saved, current, label, close, open }: {
-  saved: Book; current: Book; label: string; close: () => void; open: (copy: Book) => void;
+  saved: Book; current: Book; label: string; close: () => void; open?: (copy: Book) => void;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
   const [restoreCover, setRestoreCover] = useState(false);
@@ -166,9 +166,10 @@ export function VersionComparison({ saved, current, label, close, open }: {
   ] as const;
   return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <div className="row"><h2>Changes since “{label}”</h2>
+    <div className="row"><h2>{open ? <>Changes since “{label}”</> : <>Compare drafts · {label}</>}</h2>
       <button onClick={() => dialog.current?.close()}>Close comparison</button></div>
-    <p><del>Saved version</del> <ins>Current draft</ins></p>
+    <p><del>{open ? 'Saved version' : 'Saved in this browser'}</del>{' '}
+      <ins>{open ? 'Current draft' : 'Unsaved edits in this tab'}</ins></p>
     {fields.map(key => <p key={key}><strong>{key[0].toUpperCase() + key.slice(1)}</strong>{' '}
       <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
     {coverChanged && <div className="artwork-comparison">
@@ -177,23 +178,23 @@ export function VersionComparison({ saved, current, label, close, open }: {
     </div>}
     {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
     {!!contents?.changes.length && <fieldset className="recover-contents">
-      <legend>Restore saved contents labels</legend>
-      <p>Labels that follow chapter titles will use the chapter titles in the recovered copy.</p>
+      <legend>{open ? 'Restore saved contents labels' : 'Contents labels'}</legend>
+      {open && <p>Labels that follow chapter titles will use the chapter titles in the recovered copy.</p>}
       {contents.changes.map(({ key, name, target, previous, current }) => <label className="recover-selection" key={key}>
-        <input type="checkbox" checked={labels.has(key)} onChange={event => {
+        {open && <input type="checkbox" checked={labels.has(key)} onChange={event => {
           const next = new Set(labels);
           if (event.target.checked) next.add(key);
           else next.delete(key);
           setLabels(next);
           setProblem('');
-        }} />
+        }} />}
         <span><strong>{name}</strong>{' '}<del><bdi>{previous}</bdi></del>{' '}<ins><bdi>{current}</bdi></ins>
           {target && <span className="contents-destination"> {'\u2192'} <bdi>{destinations?.get(target) || 'Destination unavailable'}</bdi></span>}
         </span>
       </label>)}
     </fieldset>}
     {!sections.length && <p>No section changes.</p>}
-    {(coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
+    {open && (coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
       <p>Restore selected items in a new copy. Everything else keeps your current edits.</p>
       {coverChanged && <label className="recover-selection">
         <input type="checkbox" checked={restoreCover} onChange={event => {
@@ -211,7 +212,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
     {sections.map(({ id, changes, edited, old, now, recoverable, group }) => <section key={id}>
       <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
       <p>{changes.join(' \u00b7 ')}</p>
-      {recoverable && old && <label className="recover-selection">
+      {open && recoverable && old && <label className="recover-selection">
         <input type="checkbox" checked={selected.has(id)} onChange={event => {
           const next = new Set(selected);
           for (const section of group?.earlier ?? [old]) {
