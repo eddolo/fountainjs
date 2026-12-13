@@ -6,10 +6,10 @@ import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
-import { bookContents, type BookContentsEntry } from './book-contents';
+import { bookContents, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { isRunningTemplate, publicationTemplates } from './page-numbering';
-import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, validateEPUBDetails, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -455,7 +455,7 @@ function characterTargets(draft: Book, affected: Set<string>) {
 }
 
 export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
-  if (kind === 'epub') validateEPUBDetails(book);
+  if (kind === 'epub') validateBookEPUB(book);
   validatePublication(book);
   const sections = parts(book);
   const authored = bookContents(book);

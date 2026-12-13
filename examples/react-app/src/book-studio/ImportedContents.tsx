@@ -1,18 +1,33 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type Ref, useImperativeHandle, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EPUBContents, EPUBContentsEntry } from 'fountainjs-editor/epub';
-import { contentsDestinations, linkedContents } from './book-contents';
+import { contentsDestinations, contentsLabelError, linkedContents, type ContentsLabelError } from './book-contents';
 import type { Book } from './project';
 
 const clean = (value: string) => value.trim().replace(/\s+/gu, ' ');
 
-export function ImportedContents({ book, apply }: { book: Book; apply: (contents: EPUBContents) => void }) {
+export function ImportedContents({ book, apply, editLabels }: {
+  book: Book;
+  apply: (contents: EPUBContents) => void;
+  editLabels: Ref<(error: ContentsLabelError) => void>;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [view, setView] = useState<EPUBContents>();
-  const [error, setError] = useState('');
+  const errorId = useId();
+  const [error, setError] = useState<{ key: string; message: string; offset?: number }>();
+  useImperativeHandle(editLabels, () => problem => {
+    setView(linkedContents(book));
+    setError(problem);
+  }, [book]);
   useLayoutEffect(() => {
-    if (view) dialog.current?.showModal();
-  }, [view]);
+    if (!view || !dialog.current) return;
+    if (!dialog.current.open) dialog.current.showModal();
+    if (!error) return;
+    const field = dialog.current.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+    field?.focus();
+    if (error.offset !== undefined) field?.setSelectionRange(error.offset, error.offset + 1);
+  }, [view, error]);
+  const invalid = (key: string) => error?.key === key ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
   const destinations = useMemo(() => view ? contentsDestinations(book.sections) : new Map<string, string>(), [view, book.sections]);
   const fields = (entries: readonly EPUBContentsEntry[], prefix: string) => (
     <ol>{entries.map((entry, index) => {
@@ -20,7 +35,7 @@ export function ImportedContents({ book, apply }: { book: Book; apply: (contents
       return <li key={key}>
         <label>{entry.target ? 'Link' : 'Group'} {key}
           {entry.target && <span className="contents-destination"> → <bdi>{destinations.get(entry.target) || 'Destination unavailable'}</bdi></span>}
-          <input name={key} required maxLength={512} defaultValue={entry.label} />
+          <input {...invalid(key)} name={key} required maxLength={512} defaultValue={entry.label} />
         </label>
         {!!entry.children.length && fields(entry.children, key + '.')}
       </li>;
@@ -29,42 +44,47 @@ export function ImportedContents({ book, apply }: { book: Book; apply: (contents
   return <>
     <button type="button" className="split-chapter" aria-haspopup="dialog" onClick={event => {
       event.currentTarget.focus({ preventScroll: true });
-      setError('');
+      setError(undefined);
       setView(linkedContents(book));
     }}>Edit contents labels</button>
     <dialog ref={dialog} className="paper-settings-dialog contents-editor" aria-labelledby={heading} onClose={() => setView(undefined)}>
       <h2 id={heading}>Edit contents labels</h2>
       <p className="paper-settings-note">Listed in the imported order. Editing labels keeps the chapter headings and link destinations. Use Export EPUB if the original layout cannot preserve these changes.</p>
-      {view && <form onInput={() => setError('')} onSubmit={event => {
+      {view && <form onInput={() => setError(undefined)} onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
-        const data = new FormData(form);
-        const read = (key: string) => clean(String(data.get(key) ?? ''));
-        for (const [key] of data) {
-          const text = read(key);
-          if (!text || /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u.test(text)) {
-            setError('Enter a readable label for every entry.');
-            (form.elements.namedItem(key) as HTMLInputElement).focus();
+        // Read input values before whitespace cleanup or FormData conversion
+        // can turn an invalid character into a space or replacement symbol.
+        const values = new Map<string, string>();
+        for (const input of form.querySelectorAll('input')) {
+          const issue = contentsLabelError(input.name, input.value);
+          const text = clean(input.value);
+          if (issue || !text) {
+            setError(issue ?? { key: input.name, message: 'Enter a readable label for every entry.' });
             return;
           }
+          values.set(input.name, text);
         }
+        const saved = (key: string, visible: string, source: string) => {
+          const text = values.get(key)!;
+          return text === clean(visible) && !contentsLabelError(key, visible) ? source : text;
+        };
         const update = (entries: readonly EPUBContentsEntry[], visible: readonly EPUBContentsEntry[], prefix: string): EPUBContentsEntry[] =>
           entries.map((entry, index) => {
             const key = prefix + (index + 1);
-            const label = read(key);
             // Keep automatic chapter renames linked until their label is edited.
-            return { ...entry, label: label === clean(visible[index].label) ? entry.label : label,
+            return { ...entry, label: saved(key, visible[index].label, entry.label),
               children: update(entry.children, visible[index].children, key + '.') };
           });
         const source = book.contents!;
-        apply({ title: read('heading') === clean(source.title) ? source.title : read('heading'),
+        apply({ title: saved('heading', view.title, source.title),
           entries: update(source.entries, view.entries, '') });
         dialog.current?.close();
       }}>
-        <label>Contents heading<input name="heading" defaultValue={view.title} required maxLength={512} /></label>
+        <label>Contents heading<input {...invalid('heading')} name="heading" defaultValue={view.title} required maxLength={512} /></label>
         {fields(view.entries, '')}
-        {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
+          {error && <p id={errorId} className="publication-error" role="alert">{error.message}</p>}
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
           <button type="submit" className="primary">Save labels</button>
         </div>

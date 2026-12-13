@@ -1,7 +1,7 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
-import { inReadingOrder, type Book, type BookSection } from './project';
+import { inReadingOrder, validateEPUBDetails, type Book, type BookSection } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
   readonly sectionIndex?: number;
@@ -67,6 +67,39 @@ export function linkedContents(book: Book) {
     return { ...entry, label, children: entry.children.map(update) };
   };
   return { ...book.contents, entries: book.contents.entries.map(update) };
+}
+
+export class ContentsLabelError extends Error {
+  constructor(readonly key: string, readonly offset: number, character: string) {
+    const code = character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+    super('Replace or delete U+' + code + ' in the ' + (key === 'heading' ? 'contents heading' : 'label for entry ' + key) + '.');
+  }
+}
+
+export function contentsLabelError(key: string, value: string) {
+  const match = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u.exec(value);
+  if (match) return new ContentsLabelError(key, match.index, match[0]);
+}
+
+export function validateBookEPUB(book: Book) {
+  validateEPUBDetails(book);
+  const contents = linkedContents(book);
+  if (!contents) return;
+  // Use the imported order and numbering shown in the labels dialog, even
+  // after chapters have moved or several links share the same destination.
+  const check = (key: string, value: string) => {
+    const error = contentsLabelError(key, value);
+    if (error) throw error;
+  };
+  const visit = (entries: readonly EPUBContentsEntry[], prefix: string) => {
+    entries.forEach((entry, index) => {
+      const key = prefix + (index + 1);
+      check(key, entry.label);
+      visit(entry.children, key + '.');
+    });
+  };
+  check('heading', contents.title);
+  visit(contents.entries, '');
 }
 
 export function bookContents(book: Book) {

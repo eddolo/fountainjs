@@ -6,7 +6,7 @@ import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import type { FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks } from './chapter-links';
-import { bookContents } from './book-contents';
+import { bookContents, ContentsLabelError } from './book-contents';
 import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
 import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
@@ -607,6 +607,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const layoutButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const metadata = useRef<HTMLDetailsElement>(null);
+  const editLabels = useRef<((error: ContentsLabelError) => void) | null>(null);
   const contentsSettings = useRef<HTMLDetailsElement>(null);
   const showBookDetails = () => {
     if (!metadata.current) return;
@@ -1214,6 +1215,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     } catch (e) {
       if (current.current !== snapshot) {
         setNotice('The manuscript changed during export. Export the current draft again.');
+      } else if (e instanceof ContentsLabelError && editLabels.current &&
+        (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
+        editLabels.current(e);
       } else if (e instanceof PublicationTextError) {
         setNotice(e.message);
         if (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body)) {
@@ -1590,7 +1594,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return { ...rest, ...settings };
                 }),
               })} />
-            {book.contents && <ImportedContents book={book} apply={contents => {
+            {book.contents && <ImportedContents editLabels={editLabels} book={book} apply={contents => {
               if (JSON.stringify(contents) === JSON.stringify(current.current.contents)) return;
               setMerge(undefined);
               change({ ...current.current, contents });

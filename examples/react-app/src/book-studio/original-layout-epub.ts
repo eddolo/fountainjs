@@ -7,9 +7,9 @@ import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON,
 import { scanInvisibleCharacters } from 'fountainjs-editor/integrity';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
-import { bookContents, linkedContents, openingBookmarks } from './book-contents';
+import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, validateEPUBDetails, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -2232,7 +2232,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
   if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
-  validateEPUBDetails(book);
+  validateBookEPUB(book);
   const sections = inReadingOrder(book);
   for (const section of sections) {
     const target = firstInvalidXMLCharacter(section.body);

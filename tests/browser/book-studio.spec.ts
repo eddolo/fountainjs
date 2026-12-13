@@ -7366,6 +7366,59 @@ test('updates paired navigation and follows the edited link through either reade
   }
 });
 
+test('repairs damaged imported contents without losing nested links or chapter markup', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
+    '<li><a href="Text/observations.xhtml"><i>Notes</i></a></li>' +
+    '<li><a href="Text/method.xhtml">Notes</a></li></ol></li></ol></nav>';
+  const source = makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', source);
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field team');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const [saved] = await Promise.all([page.waitForEvent('download'), button('Save project file').click()]);
+  const project = JSON.parse(await readFile(await saved.path(), 'utf8'));
+  project.contents.title = 'Field\0guide';
+  project.contents.entries[0].label = 'Field\u000bwork';
+  project.contents.entries[0].children[1].label = 'Method\u0001notes';
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'field.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  const original = button('Export EPUB with original layout');
+  const publish = button('Export EPUB \u2193');
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  await original.press('Enter');
+  await expect(dialog.getByLabel('Contents heading')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await publish.press('Enter');
+  for (const [name, code, value] of [
+    ['Contents heading', '0000', 'Field guide'], ['Group 1', '000B', 'Field work'], ['Link 1.2', '0001', 'Method notes'],
+  ]) {
+    const input = dialog.getByLabel(name);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAccessibleDescription(new RegExp('U\\+' + code));
+    if (code === '0001') await dialog.screenshot({ path: info.outputPath('repair.png') });
+    await page.keyboard.insertText(' ');
+    await expect(input).toHaveValue(value);
+    await button('Save labels').click();
+  }
+  await expect(dialog).toBeHidden();
+  expect(downloads).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), original.press('Enter')]);
+  const input = unzipSync(source), output = unzipSync(await readFile(await file.path()));
+  const path = 'OEBPS/nav.xhtml';
+  expect(strFromU8(output[path])).toBe(strFromU8(input[path]).replace('Contents</h1>', 'Field guide</h1>')
+    .replace('>Notes</a>', '>Method notes</a>'));
+  for (const name of Object.keys(input)) if (name !== path) expect(output[name]).toEqual(input[name]);
+  const [standard] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const nav = strFromU8(unzipSync(await readFile(await standard.path()))['EPUB/nav.xhtml']!);
+  expect(nav).toMatch(/Field guide[\s\S]*Field work[\s\S]*Notes[\s\S]*Method notes/);
+});
+
 test('edits imported contents labels without changing duplicate links, styles or chapter headings', async ({ page }, info) => {
   const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
     '<li><a href="Text/observations.xhtml"><i>Notes</i></a></li>' +
