@@ -123,11 +123,32 @@ for (const engine of [chromium, firefox, webkit]) {
     await sync(['wa', 'ters', 'fall']);
     await history('a', true);
     await sync(['waters', 'fall']);
+    await caret('a', 1, 0);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Control+b');
+    await caret('b', 1, 1);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Control+i');
+    await sync(['waters', 'fall']);
+    async function styles(bold, italic) {
+      for (const id of ['a', 'b']) {
+        const line = page.locator('#' + id + ' p').nth(1);
+        assert.equal((await line.locator('strong,b').allTextContents()).join(''), bold);
+        assert.equal((await line.locator('em,i').allTextContents()).join(''), italic);
+      }
+    }
+    await styles('fal', 'all');
+    await history('a');
+    await sync(['waters', 'fall']);
+    await styles('', 'all');
+    await history('a', true);
+    await sync(['waters', 'fall']);
+    await styles('fal', 'all');
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed nested Enter, Backspace with peer typing, undo and redo'
+      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, undo and redo'
     );
   } finally {
     await browser.close();

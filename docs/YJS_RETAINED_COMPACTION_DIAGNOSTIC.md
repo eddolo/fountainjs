@@ -750,7 +750,43 @@ After building the library, run the following from the repository root.
   5,000-paragraph Chromium workload above, with library build `58945482`.
   The opening sample uses a fresh seed without split history.
 
-The experiment still handles plain paragraphs only. Arbitrary combinations
+At this stage the experiment handled plain paragraphs only. Arbitrary combinations
 of moves, split history and deletion, rich formatting, selection mapping,
 long-session performance and migration remain unqualified. These timings
 do not describe the published package's default behavior.
+
+### Inline formatting in the private prototype
+
+The prototype now uses independent Y.Text formatting keys per mark type.
+A stored rank preserves authored nesting, with name order resolving concurrent
+ties. When the last character is deleted, a separate entry keeps formatting
+for the empty caret. The reader uses the Yjs 13.6.32 internal formatting
+hint to skip delta decoding on plain streams. It reads the delta when the
+hint is unavailable.
+
+The Node checks cover overlapping bold and italic, a link across edits,
+underline in an inserted paragraph, mark removal, typing before and after
+synchronization, empty caret formatting, split and join, undo, redo and
+reopening in both exchange orders. The two-editor keyboard check verifies
+overlapping bold and italic in the DOM after sync and author undo and redo
+on Chromium 151.0.7922.34, Firefox 153.0 and WebKit 26.5.
+
+Run `node scripts/compare-yjs-formats.mjs --sparse --formatted` after building
+the library. Every one of 5,000 paragraphs contains one bold run. The probe
+checks every paragraph's text and bold formatting in the model and rendered
+DOM before and after the last-paragraph edit. With library build `58945482`
+and Chromium 151.0.7922.34, ten measured pairs after two warm-ups gave
+these medians. The timer ends at view construction and excludes transport,
+layout and paint.
+
+| Adapter | V1 bytes | Items | Apply | Model | Mount | Through mount |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default retained | 5,124,437 | 120,010 | 173.45 ms | 116.55 ms | 38.85 ms | 334.45 ms |
+| Paragraph experiment | 589,101 | 20,001 | 33.30 ms | 38.05 ms | 37.30 ms | 112.75 ms |
+
+[Measured samples](../artifacts/remote-typing-comparison-20261118/replay/sparse-formatted.json).
+The formatted fixture has uniform styling. Results do not establish speed
+for heavily fragmented text or long histories. The prototype still lacks
+general nested blocks, repeated marks of the same type, arbitrary multi-step
+transactions, full concurrent formatting guarantees and migration support.
+It remains isolated from deployed documents.

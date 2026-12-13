@@ -79,7 +79,132 @@ function pair(reverse, run) {
 function caret(editor, index, offset, leaf = 0) {
   editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([index, leaf], offset)));
 }
+function mark(editor, range, name, attrs) {
+  const [start, from, end, to] = range;
+  editor.dispatch(editor.createTransaction().setSelection(core.Selection.range([1, start], from, [1, end], to)));
+  assert.ok(core.setMark(editor, name, attrs));
+}
+const marked = (editor) =>
+  editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
+  pair(reverse, (left, right, sync) => {
+    const paragraph = left.state.schema.nodeFromJSON({
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'Three ', marks: [{ type: 'em' }, { type: 'strong' }] },
+        { type: 'text', text: 'runs' },
+        { type: 'text', text: '!', marks: [{ type: 'underline' }] },
+      ],
+    });
+    left.dispatch(left.createTransaction().replace(1, 1, [paragraph]));
+    sync(['A', 'Three runs!', 'B', 'C']);
+    assert.deepEqual(marked(right), [['Three ', 'em', 'strong'], ['runs'], ['!', 'underline']]);
+    caret(right, 1, 4, 1);
+    assert.ok(core.insertText(right, ' here'));
+    sync(['A', 'Three runs here!', 'B', 'C']);
+    undo(left);
+    sync(['A', 'B', 'C']);
+    redo(left);
+    sync(['A', 'Three runs here!', 'B', 'C']);
+  });
+  pair(reverse, (left, right, sync) => {
+    mark(left, [0, 0, 0, 1], 'strong');
+    sync();
+    caret(left, 1, 1);
+    assert.ok(core.deleteBackward(left));
+    sync(['A', '', 'C']);
+    assert.deepEqual(marked(right), [['', 'strong']]);
+    caret(right, 1, 0);
+    assert.ok(core.insertText(right, 'X'));
+    sync();
+    assert.deepEqual(marked(left), [['X', 'strong']]);
+  });
+
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    mark(left, [0, 1, 0, 5], 'strong');
+    caret(right, 1, 3);
+    assert.ok(core.insertText(right, '!'));
+    sync(['A', 'abc!def', 'B', 'C']);
+    assert.deepEqual(marked(left), [['a'], ['bc!de', 'strong'], ['f']]);
+    undo(left);
+    sync();
+    assert.deepEqual(marked(right), [['abc!def']]);
+    redo(left);
+    sync();
+    undo(right);
+    sync();
+    assert.deepEqual(marked(right), [['a'], ['bcde', 'strong'], ['f']]);
+  });
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    mark(left, [0, 1, 0, 5], 'strong');
+    sync();
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range([1, 1], 0, [1, 1], 4)));
+    assert.ok(core.unsetMark(left, 'strong'));
+    sync();
+    assert.deepEqual(marked(right), [['a'], ['bcde'], ['f']]);
+    undo(left);
+    sync();
+    caret(left, 1, 2, 1);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'abc', 'def', 'B', 'C']);
+    assert.deepEqual(marked(right), [['a'], ['bc', 'strong']]);
+    caret(right, 2, 0);
+    assert.ok(core.deleteBackward(right));
+    sync();
+    assert.deepEqual(marked(right), [['a'], ['bc', 'strong'], ['de', 'strong'], ['f']]);
+  });
+
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    mark(left, [0, 0, 0, 4], 'strong');
+    mark(right, [0, 2, 0, 6], 'em');
+    sync();
+    assert.deepEqual(marked(left), [
+      ['ab', 'strong'],
+      ['cd', 'em', 'strong'],
+      ['ef', 'em'],
+    ]);
+    undo(left);
+    sync();
+    assert.deepEqual(marked(left), [['ab'], ['cdef', 'em']]);
+    redo(left);
+    sync();
+    assert.deepEqual(marked(left), [
+      ['ab', 'strong'],
+      ['cd', 'em', 'strong'],
+      ['ef', 'em'],
+    ]);
+  });
+  pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'abcdef');
+    sync();
+    mark(left, [0, 1, 0, 5], 'link', { href: 'https://example.org/' });
+    sync();
+    assert.equal(right.getJSON().content[1].content[1].marks[0].attrs.href, 'https://example.org/');
+    mark(right, [0, 0, 2, 1], 'strong');
+    sync();
+    caret(left, 1, 2, 1);
+    assert.ok(core.insertText(left, '!'));
+    sync(['A', 'abc!def', 'B', 'C']);
+    assert.deepEqual(marked(right), [
+      ['a', 'strong'],
+      ['bc!de', 'link', 'strong'],
+      ['f', 'strong'],
+    ]);
+  });
+  pair(reverse, (left, right, sync) => {
+    caret(left, 1, 1);
+    assert.ok(core.toggleMark(left, 'strong'));
+    assert.ok(core.insertText(left, 'hi'));
+    sync();
+    assert.deepEqual(marked(right), [['B'], ['hi', 'strong']]);
+  });
+
   pair(reverse, (left, right, sync) => {
     insert(left, 1, 'abcdef');
     sync();
@@ -239,5 +364,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

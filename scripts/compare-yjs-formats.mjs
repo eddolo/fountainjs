@@ -1,5 +1,6 @@
 // After pnpm build, run node scripts/compare-yjs-formats.mjs [dist].
-// Append --sparse for the private plain-paragraph prototype instead of XML.
+// Append --sparse for the private paragraph prototype instead of XML.
+// --formatted seeds every paragraph with bold text.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 import { resolve } from 'node:path';
@@ -10,10 +11,11 @@ import * as Y from 'yjs';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
-const dist = resolve(process.argv.slice(2).find((arg) => arg !== '--sparse') ?? 'dist');
+const dist = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'dist');
 const load = (name) => import(pathToFileURL(resolve(dist, name + '.js')).href);
 const core = await load('index');
 const sparse = process.argv.includes('--sparse');
+const formatted = process.argv.includes('--formatted');
 const control = sparse ? 'sparse' : 'xml';
 const formats = {
   retained: await load('yjs'),
@@ -34,7 +36,7 @@ const paragraphs = (n) => ({
   type: 'doc',
   content: Array.from({ length: n }, (_, i) => ({
     type: 'paragraph',
-    content: [{ type: 'text', text: 'Paragraph ' + i }],
+    content: [{ type: 'text', text: 'Paragraph ' + i, ...(formatted ? { marks: [{ type: 'strong' }] } : {}) }],
   })),
 });
 function checkMove(adapter, reverse) {
@@ -140,7 +142,7 @@ try {
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: code });
       const timing = await page.evaluate(
-        async ({ name, size, checkSync }) => {
+        async ({ name, size, formatted, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
@@ -159,6 +161,12 @@ try {
               const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
               if (list[i].textContent !== wanted || editor.state.doc.child(i).textContent !== wanted)
                 throw Error('Mismatch at ' + i);
+              if (
+                formatted &&
+                (list[i].querySelector('strong,b')?.textContent !== wanted ||
+                  editor.state.doc.child(i).child(0).marks[0]?.type.name !== 'strong')
+              )
+                throw Error('Formatting lost at ' + i);
             }
           };
           check('');
@@ -234,7 +242,7 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start };
         },
-        { name, size, checkSync: sparse && pair === 0 }
+        { name, size, formatted, checkSync: sparse && pair === 0 }
       );
       results[name].runs.push(timing);
       clearTimeout(timer);
@@ -250,7 +258,9 @@ try {
       row.median[key] = +((values[4] + values[5]) / 2).toFixed(2);
     }
   }
-  console.log(JSON.stringify({ size, chromium: browser.version(), bundle: hash(code), results }, null, 2));
+  console.log(
+    JSON.stringify({ size, formatted, chromium: browser.version(), bundle: hash(code), results }, null, 2)
+  );
 } finally {
   await browser.close();
 }
