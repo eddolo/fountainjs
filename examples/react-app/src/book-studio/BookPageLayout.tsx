@@ -9,6 +9,7 @@ import { bookPrintFlow, printLinkTargets, type ReviewTarget } from './publicatio
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { PageNumbersDialog } from './PageNumbersDialog';
+import { incompletePNG } from './book-images';
 import { paperbackMarginCheck } from './paperback';
 
 const unitsPerMillimetre = 96 / 25.4;
@@ -140,8 +141,17 @@ async function waitForImages(root: HTMLElement, signal: AbortSignal) {
     signal.addEventListener('abort', finish, { once: true });
   });
   try {
-    await Promise.race([Promise.all([root.ownerDocument.fonts.ready, ...images.map(image => image.decode().catch(() => undefined))]), deadline]);
-    return images.filter(image => !image.complete || !image.naturalWidth);
+    const ready = new Set<HTMLImageElement>();
+    const checked = new Map<string, boolean>();
+    const loads = images.map(async image => {
+      const src = image.currentSrc || image.src;
+      if (!checked.has(src)) checked.set(src, incompletePNG(src));
+      if (checked.get(src)) return;
+      try { await image.decode(); ready.add(image); }
+      catch { /* Keep undecodable images out of the printed manuscript. */ }
+    });
+    await Promise.race([Promise.all([root.ownerDocument.fonts.ready, ...loads]), deadline]);
+    return images.filter(image => !ready.has(image) || !image.complete || !image.naturalWidth);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', finish);

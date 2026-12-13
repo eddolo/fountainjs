@@ -1,3 +1,4 @@
+import { incompletePNG } from './book-images';
 import { useEffect, useRef, useState } from 'react';
 import type { NodeJSON } from 'fountainjs-editor';
 import { downloadFile, filename, isBookCover, maxCoverBytes } from './project';
@@ -87,6 +88,7 @@ export function BookCover({ image, title, artwork, change }: {
         reader.readAsDataURL(file);
       });
       if (!isBookCover(source)) throw Error('Choose a JPEG or PNG image.');
+      if (incompletePNG(source)) throw Error('The cover PNG is incomplete. Choose a complete copy.');
       const img = new Image();
       img.src = source;
       try { await img.decode(); } catch { throw Error('The cover image could not be decoded.'); }

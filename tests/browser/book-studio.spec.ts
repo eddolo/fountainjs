@@ -6637,6 +6637,49 @@ test('finds the exact missing print image across chapters and inserted bookmarks
   await expect(page.getByLabel('Alternative text', { exact: true })).toHaveValue(alt);
 });
 
+test('flags a truncated PNG with dimensions before printing and keeps its description in the PDF', async ({ page, context, browserName }, info) => {
+  const png = await readFile('tests/fixtures/cross-container-figure.png');
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[1]];
+  book.sections[0].body = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Compare these two plates.' }] },
+    { type: 'image_super', attrs: { src: 'data:image/png;base64,' + png.subarray(0, 100).toString('base64'), alt: 'Damaged plate' } },
+    { type: 'image_super', attrs: { src: 'data:image/png;base64,' + png.toString('base64'), alt: 'Complete plate' } },
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'plates.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Check links and images' }).click();
+  await expect(page.getByText(/cannot display 1 embedded image/)).toBeVisible();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = frame.locator('[data-fountain-page]').filter({ hasText: 'Compare these two plates.' });
+  await expect(sheet.getByText('Image unavailable: Damaged plate')).toBeVisible();
+  await expect(sheet.getByAltText('Complete plate')).toHaveJSProperty('naturalWidth', 400);
+  await sheet.screenshot({ path: info.outputPath('plate-preview.png') });
+  await page.getByRole('button', { name: 'Print / Save PDF', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review before printing' });
+  await expect(review).toContainText('Damaged plate');
+  await expect(review).not.toContainText('Complete plate');
+  if (browserName !== 'chromium') return;
+  const print = await context.newPage();
+  try {
+    await print.setContent(await frame.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+    const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('plates.pdf') });
+    const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      const printed = await pdf.getPage(Number(await sheet.getAttribute('data-fountain-page')));
+      const text = (await printed.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join(' ');
+      expect(text).toContain('Image unavailable: Damaged plate');
+      expect((await printed.getOperatorList()).fnArray.filter(op => op === OPS.paintImageXObject)).toHaveLength(1);
+    } finally { await task.destroy(); }
+  } finally { await print.close(); }
+});
+
 test('retries an unavailable print illustration and restores it without changing the manuscript', async ({ page }, info) => {
   const link = './print-fixtures/field-illustration.png';
   const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);

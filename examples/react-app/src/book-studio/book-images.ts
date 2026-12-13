@@ -60,13 +60,34 @@ export function bookImageSpec(spec: NodeSpec): NodeSpec {
   };
 }
 
+// Browsers may resolve decode() on just the first rows of a truncated PNG.
+// Walk declared chunk boundaries rather than searching compressed data for IEND.
+export function incompletePNG(source: string): boolean {
+  if (!/^data:image\/png;base64,/i.test(source)) return false;
+  let raw: string;
+  try { raw = atob(source.slice(source.indexOf(',') + 1)); }
+  catch { return true; }
+  if (!raw.startsWith('\x89PNG\r\n\x1a\n')) return true;
+  let hasPixels = false;
+  for (let at = 8; at + 12 <= raw.length;) {
+    const length = raw.charCodeAt(at) * 0x1000000 + (raw.charCodeAt(at + 1) << 16)
+      + (raw.charCodeAt(at + 2) << 8) + raw.charCodeAt(at + 3);
+    const kind = raw.slice(at + 4, at + 8);
+    if (at === 8 && (kind !== 'IHDR' || length !== 13)) return true;
+    if (kind === 'IDAT' && length) hasPixels = true;
+    if (kind === 'IEND') return !hasPixels || length !== 0;
+    at += length + 12;
+  }
+  return true;
+}
+
 // Decode one distinct embedded file at a time, including unmounted chapters.
 // Never resolve file paths, visit remote URLs or load active document formats.
 export async function unreadableImages(sources: ReadonlySet<string>, signal: AbortSignal) {
   const failed = new Set<string>();
   for (const source of sources) {
     if (signal.aborted) break;
-    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source)) {
+    if (!/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(source) || incompletePNG(source)) {
       failed.add(source);
       continue;
     }

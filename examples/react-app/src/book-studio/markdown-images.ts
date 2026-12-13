@@ -1,5 +1,5 @@
 import type { NodeJSON } from 'fountainjs-editor';
-import { isFileReference } from './book-images';
+import { incompletePNG, isFileReference } from './book-images';
 import { rasterDataURL, rasterType } from '../../../../src/core/raster-type';
 import { maxCoverBytes, type Book } from './project';
 
@@ -119,6 +119,7 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
       continue;
     }
     const src = rasterDataURL(bytes, type);
+    if (incompletePNG(src)) { notes.add('Incomplete PNG “' + name + '”. Replace the damaged image in Write.'); continue; }
     if (typeof Image !== 'undefined') {
       const preview = new Image();
       preview.src = src;

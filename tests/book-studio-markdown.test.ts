@@ -108,6 +108,14 @@ it('embeds a selected local Markdown image in block and inline positions without
   expect(book.importReports).toBeUndefined();
 });
 
+it('keeps a repairable Markdown path when the PNG ends before its final chunk', async () => {
+  const bytes = Uint8Array.from(unzipSync(makeEPUB())[imagePath]);
+  const broken = new File([bytes.slice(0, -1)], 'map.png');
+  const book = await importManuscript(new File(['![Map](map.png)'], 'Maps.md'), new AbortController().signal, [broken]);
+  expect(book.sections[0].body.content![0].attrs?.src).toBe('map.png');
+  expect(book.importReports?.[0].notes).toContainEqual(expect.stringContaining('Incomplete PNG'));
+});
+
 it('avoids guessing ambiguous local images, rejects disguised files and isolates separate selections', async () => {
   const png = new File([Uint8Array.from(unzipSync(makeEPUB())[imagePath])], 'map.png');
   const bad = new File(['<svg/>'], 'bad.jpg', { type: 'image/jpeg' });
