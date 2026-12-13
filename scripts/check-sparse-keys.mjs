@@ -321,6 +321,24 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await phrase('!', false);
       await history('a');
       await phrase('', false);
+      if (!process.argv.includes('--sparse')) {
+        await page.locator('#a bdi').click();
+        await page.evaluate(() => {
+          const { editor } = window.rooms.a;
+          editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.cursor([2, 1, 0], 2)));
+        });
+        await page.keyboard.press('Enter');
+        await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+        for (const id of ['a', 'b'])
+          assert.deepEqual(await page.locator('#' + id + ' bdi[dir="rtl"]').allTextContents(), ['של', 'ום']);
+        await page.keyboard.press('Backspace');
+        await sync(['123', 'שלום', 'Next', 'See שלום now']);
+        await history('a');
+        await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+        await history('a');
+        await phrase('', false);
+        console.log(engine.name(), 'passed retained paragraph split, backspace and undo inside RTL text');
+      }
       assert.deepEqual(errors, []);
       console.log(engine.name(), browser.version(), 'passed shared direction, scope override, inline peer typing, formatting, rich paste, undo and redo');
       continue;

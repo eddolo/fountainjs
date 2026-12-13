@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { AllSelection, CellSelection, CoreExtension, CoreSchemaSpec, HTMLExporter, MarkdownExporter,
   NodeSelection, Plugin, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin,
-  redo, setBlockType, setTextAlignment, setTextDirection, splitBlock, undo } from '../src';
+  joinBackward, joinForward, redo, setBlockType, setTextAlignment, setTextDirection, splitBlock, undo } from '../src';
 import { ServerHTMLImporter } from '../src/html/server';
 import { exportDOCX, importDOCX } from '../src/docx';
 import { createYjsCollaborationExtension } from '../src/yjs';
@@ -18,6 +18,39 @@ const document = () => schema.node('doc', {}, [schema.node('heading', {}, [schem
 const make = () => createEditor({ schema: CoreSchemaSpec, content: document().toJSON(), plugins: [createHistoryPlugin()] });
 const directions = (node: ReturnType<typeof document>): unknown[] => ['paragraph', 'heading'].includes(node.type.name)
   ? [node.attrs.dir] : node.content.flatMap(directions);
+
+describe('paragraph boundaries inside directional phrases', () => {
+  for (const list of [false, true]) it('splits nested isolation and rejoins in ' + (list ? 'a list' : 'a heading'), () => {
+    const content = 'See <bdi dir="rtl">א<bdi dir="ltr"><strong>AB</strong></bdi>ב</bdi> now';
+    const doc = ServerHTMLImporter.parse(list ? '<ul><li><p>' + content + '</p></li></ul>' : '<h2>' + content + '</h2>', schema);
+    const editor = createEditor({ schema: CoreSchemaSpec, content: doc.toJSON(), plugins: [createHistoryPlugin()] });
+    const left = list ? [0, 0, 0] : [0], right = list ? [0, 1, 0] : [1];
+    const path = [...left, 1, 1, 0];
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor(path, 1)));
+    expect(splitBlock(editor)).toBe(true);
+    const parent = () => list ? editor.state.doc.child(0) : editor.state.doc;
+    expect(parent().content.map(node => node.textContent)).toEqual(['See אA', 'Bב now']);
+    expect(editor.state.selection.path).toEqual([...right, 0, 0, 0]);
+    const next = list ? parent().child(1).child(0) : parent().child(1);
+    expect(next.type.name).toBe('paragraph');
+    expect(next.child(0).attrs.dir).toBe('rtl');
+    expect(next.child(0).child(0).attrs.dir).toBe('ltr');
+    expect(next.child(0).child(0).child(0).marks[0]?.type.name).toBe('strong');
+    expect(joinBackward(editor)).toBe(true);
+    expect(parent().childCount).toBe(1);
+    expect(editor.state.doc.textContent).toBe(doc.textContent);
+    expect(undo(editor)).toBe(true);
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor(path, 1)));
+    expect(joinForward(editor)).toBe(true);
+    expect(parent().childCount).toBe(1);
+    expect(editor.state.doc.textContent).toBe(doc.textContent);
+    expect(undo(editor)).toBe(true);
+    expect(undo(editor)).toBe(true);
+    expect(editor.state.doc.toJSON()).toEqual(doc.toJSON());
+    expect(redo(editor)).toBe(true);
+    expect(parent().childCount).toBe(2);
+  });
+});
 
 describe('portable block direction', () => {
   it('uses an already-read direction without another ancestor walk, with no cross-element cache', () => {

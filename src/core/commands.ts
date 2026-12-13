@@ -1275,6 +1275,14 @@ export function insertTable(editor: Editor, options: TableOptions = {}): boolean
   return insertNode(editor, schema.node('table', {}, content));
 }
 
+// Reading-direction isolates are inline ancestors. Enter and boundary
+// deletion operate on the enclosing block, even through nested isolates.
+function enclosingBlockPath(doc: Node, path: readonly number[]): number[] {
+  const parent = path.slice(0, -1);
+  while (parent.length > 1 && getNodeAtPath(doc, parent).type.name === 'inline_direction') parent.pop();
+  return parent;
+}
+
 export function splitBlock(editor: Editor): boolean {
   if (!editor.editable) return false;
   if (editor.state.selection instanceof RangeSelection) return editor.runCommandBatch(() => {
@@ -1309,11 +1317,11 @@ export function splitBlock(editor: Editor): boolean {
   }
   const { path, from, to } = state.selection;
   if (path.length < 2 || !state.selection.isSingleText) return false;
-  const blockPath = path.slice(0, -1);
+  const blockPath = enclosingBlockPath(state.doc, path);
   const blockIndex = blockPath.at(-1) as number;
-  const textIndex = path.at(-1) as number;
+  const splitPath = path.slice(blockPath.length);
   const block = getNodeAtPath(state.doc, blockPath);
-  const text = block.child(textIndex);
+  const text = getNodeAtPath(block, splitPath);
   if (!text.isText) return false;
   const containerPath = blockPath.slice(0, -1);
   const container = getNodeAtPath(state.doc, containerPath);
@@ -1342,13 +1350,25 @@ export function splitBlock(editor: Editor): boolean {
         ...(block.attrs.align !== undefined && nextType.spec.attrs?.align ? { align: block.attrs.align } : {}),
         ...(block.attrs.alignExplicit === true && nextType.spec.attrs?.alignExplicit ? { alignExplicit: true } : {}),
       };
-  const following = block.content.slice(textIndex + 1);
-  const atBlockEnd = rightText.length === 0 && following.every(node => node.isText && !node.text?.length);
+  const shapes: Node[] = [];
+  let parent = block, atBlockEnd = rightText.length === 0;
+  for (const index of splitPath) {
+    atBlockEnd &&= parent.content.slice(index + 1).every(node => node.isText && !node.text?.length);
+    parent = parent.child(index);
+    shapes.push(parent);
+  }
   // A new paragraph continues emphasis but ends a hyperlink or inline code span.
   // Splitting inside existing content preserves its marks on both sides.
-  const rightTextNode = atBlockEnd ? text.withText(rightText).withMarks(text.marks.filter(mark => mark.type.name !== 'link' && mark.type.name !== 'code'))
+  let suffix = atBlockEnd ? text.withText(rightText).withMarks(text.marks.filter(mark => mark.type.name !== 'link' && mark.type.name !== 'code'))
     : text.withText(rightText);
-  const right = nextType.create(nextAttrs, [rightTextNode, ...following]);
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    shapes[i] = suffix;
+    const ancestor = i ? shapes[i - 1]! : block;
+    const children = [suffix, ...ancestor.content.slice(splitPath[i]! + 1)];
+    suffix = i ? ancestor.copy(children) : nextType.create(nextAttrs, children);
+  }
+  const right = suffix;
+  const landing = splitPath.map(() => 0);
   const itemPath = blockPath.slice(0, -1);
   const item = itemPath.length ? getNodeAtPath(state.doc, itemPath) : undefined;
   if (item && LIST_ITEMS.includes(item.type.name)) {
@@ -1360,13 +1380,13 @@ export function splitBlock(editor: Editor): boolean {
       [right, ...item.content.slice(paragraphIndex + 1)],
     );
     const transaction = state.createTransaction()
-      .step(new SplitNodeStep(itemPath, item, [paragraphIndex, textIndex], from, [rightItem, right, rightTextNode]))
-      .setSelection(Selection.cursor([...itemPath.slice(0, -1), itemIndex + 1, 0, 0], 0));
+      .step(new SplitNodeStep(itemPath, item, [paragraphIndex, ...splitPath], from, [rightItem, right, ...shapes]))
+      .setSelection(Selection.cursor([...itemPath.slice(0, -1), itemIndex + 1, 0, ...landing], 0));
     return dispatchIfValid(editor, transaction);
   }
   const transaction = state.createTransaction()
-    .step(new SplitNodeStep(blockPath, block, [textIndex], from, [right, rightTextNode]))
-    .setSelection(Selection.cursor([...blockPath.slice(0, -1), blockIndex + 1, 0], 0));
+    .step(new SplitNodeStep(blockPath, block, splitPath, from, [right, ...shapes]))
+    .setSelection(Selection.cursor([...blockPath.slice(0, -1), blockIndex + 1, ...landing], 0));
   return dispatchIfValid(editor, transaction);
 }
 
@@ -1376,7 +1396,8 @@ export function joinBackward(editor: Editor): boolean {
   if (state.selection.kind !== 'text') return false;
   const { path, from, to } = state.selection;
   if (path.length < 2 || !state.selection.isCollapsed || from !== 0 || to !== 0) return false;
-  const currentPath = path.slice(0, -1);
+  const currentPath = enclosingBlockPath(state.doc, path);
+  if (currentPath.length < path.length - 1 && path.slice(currentPath.length).some(index => index !== 0)) return false;
   const currentIndex = currentPath.at(-1) as number;
   if (currentIndex === 0) {
     const itemPath = currentPath.slice(0, -1);
@@ -1448,7 +1469,7 @@ export function joinForward(editor: Editor): boolean {
   if (path.length < 2 || !state.selection.isCollapsed) return false;
   const target = getNodeAtPath(state.doc, path);
   if (!target.isText || from !== (target.text?.length ?? 0)) return false;
-  const blockPath = path.slice(0, -1);
+  const blockPath = enclosingBlockPath(state.doc, path);
   const block = getNodeAtPath(state.doc, blockPath);
   const blockLeaves = getTextLeaves(block);
   if (comparePaths(blockLeaves.at(-1)?.path ?? [], path.slice(blockPath.length)) !== 0) return false;
