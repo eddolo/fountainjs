@@ -983,7 +983,17 @@ a centered heading, bold text, a link in a quote, a list and a table. Two
 replicas edit separate paragraphs and one author undoes and redoes their edit.
 The merged model returns to a fresh retained room and survives another edit,
 undo, redo and reopen. The original snapshot remains byte-identical. A fixture
-containing an unsupported image is rejected.
+containing an unsupported horizontal rule is rejected.
+
+Block images retain their source references, dimensions, alignment, alt text,
+IDs and plain or formatted text captions. The two authors change independent
+image fields, undo one edit, and recover a disconnected caption edit when
+undoing deletion of the figure. The browser check in
+`scripts/check-sparse-keys.mjs` loads a local PNG in both views, commits a
+caption through the actual textarea, and checks that the peer's alt edit
+survives caption undo and redo in Chromium, Firefox and WebKit.
+Asset bytes remain external. Inline images, arbitrary caption nodes and
+simultaneous replacement of the same initial caption remain unqualified.
 
 This verifies document content only. Each transfer starts a new room and
 history. Existing undo stacks, relative anchors, auxiliary shared maps and

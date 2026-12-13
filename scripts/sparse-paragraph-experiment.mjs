@@ -1,5 +1,5 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
-// quotes, lists and tables. Never attach to an application room.
+// quotes, lists, block images and tables. Never attach to an application room.
 export function sparseExperiment(core, Y) {
   function adapter(doc) {
     if (
@@ -246,7 +246,24 @@ export function sparseExperiment(core, Y) {
     }
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
+    const image = (node) => node.type.name === 'image_super';
     function writeBlock(id, block, prior) {
+      if (image(block)) {
+        // Separate attributes let e.g. an alt edit survive a peer's resize.
+        const key = id + '/image';
+        const fields = prior ? blocks.get(key) : new Y.Map();
+        if (!prior) {
+          blocks.set(key, fields);
+          if (block.childCount) blocks.set(key + '/rich', true);
+        }
+        for (const name of Object.keys(prior?.attrs ?? {}))
+          if (!Object.hasOwn(block.attrs, name)) fields.delete(name);
+        for (const [name, value] of Object.entries(block.attrs)) {
+          const encoded = JSON.stringify(value);
+          if (!prior || JSON.stringify(prior.attrs[name]) !== encoded) fields.set(name, encoded);
+        }
+        return;
+      }
       const a = block.attrs,
         b = prior?.attrs ?? { align: 'left' };
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
@@ -258,6 +275,13 @@ export function sparseExperiment(core, Y) {
     }
     function projectBlock(id, content, styled) {
       if (!styled) return { type: 'paragraph', content };
+      const fields = blocks.get(id + '/image');
+      if (fields)
+        return {
+          type: 'image_super',
+          attrs: Object.fromEntries(Array.from(fields, ([key, value]) => [key, JSON.parse(value)])),
+          ...((blocks.has(id + '/image/rich') || content.some((leaf) => leaf.text)) && { content }),
+        };
       const level = blocks.get(id + '/level'),
         dir = blocks.get(id + '/dir');
       const align = blocks.get(id + '/align');
@@ -280,15 +304,16 @@ export function sparseExperiment(core, Y) {
     const origin = {};
     let undoingInsertion = false;
     const supported = (node) =>
-      (node.type.name === 'paragraph' || node.type.name === 'heading') &&
       !node.marks.length &&
-      node.childCount > 0 &&
-      Object.keys(node.attrs).every(
-        (key) =>
-          (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
-          ['align', 'alignExplicit', 'dir'].includes(key) ||
-          (key === 'level' && node.type.name === 'heading')
-      ) &&
+      (image(node) ||
+        ((node.type.name === 'paragraph' || node.type.name === 'heading') &&
+          node.childCount > 0 &&
+          Object.keys(node.attrs).every(
+            (key) =>
+              (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
+              ['align', 'alignExplicit', 'dir'].includes(key) ||
+              (key === 'level' && node.type.name === 'heading')
+          ))) &&
       node.content.every(
         (leaf) =>
           leaf.isText &&
@@ -315,9 +340,9 @@ export function sparseExperiment(core, Y) {
     }
     function seed(id, block) {
       writeBlock(id, block);
-      if (!block.textContent) rememberEmpty(id, block.child(0));
-      if (block.childCount === 1 && !block.child(0).marks.length) {
-        texts.set(id, new Y.Text(block.textContent));
+      if (block.childCount === 1 && !block.child(0).text) rememberEmpty(id, block.child(0));
+      if (!block.childCount || (block.childCount === 1 && !block.child(0).marks.length)) {
+        texts.set(id, new Y.Text(block.childCount ? block.child(0).text : ''));
         return;
       }
       const text = new Y.Text();
@@ -841,6 +866,39 @@ export function sparseExperiment(core, Y) {
           before = layout(before);
           document = layout(document);
         }
+        // The image view promotes the initial textarea to editable inline
+        // content on blur. Keep the existing image identity and peer edits.
+        if (
+          transaction.steps.length === 1 &&
+          step instanceof core.ReplaceNodeStep &&
+          step.content.length === 1 &&
+          image(step.content[0])
+        ) {
+          const path = flatPath(before, step.path);
+          const prior = before.child(path[0]),
+            next = step.content[0],
+            id = ids[path[0]];
+          if (
+            path.length !== 1 ||
+            !image(prior) ||
+            prior.childCount ||
+            next.childCount > 1 ||
+            !supported(next) ||
+            next.attrs.caption !== '' ||
+            next !== document.child(path[0])
+          )
+            throw Error('Unsupported image replacement');
+          doc.transact(() => {
+            writeBlock(id, next, prior);
+            if (next.childCount) {
+              const leaf = next.child(0);
+              blocks.set(id + '/image/rich', true);
+              if (leaf.text) streamOf(id).insert(0, leaf.text, attributes(leaf));
+              else rememberEmpty(id, leaf);
+            }
+          }, origin);
+          return;
+        }
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
           replaceRanges(transaction.steps, before, document);
           return;
@@ -878,7 +936,12 @@ export function sparseExperiment(core, Y) {
           for (const i of indices) {
             const a = before.child(i),
               b = document.child(i);
-            if (!supported(b) || a.childCount !== b.childCount || a.content.some((leaf, k) => leaf !== b.child(k)))
+            if (
+              image(a) !== image(b) ||
+              !supported(b) ||
+              a.childCount !== b.childCount ||
+              a.content.some((leaf, k) => leaf !== b.child(k))
+            )
               throw Error('Unsupported block conversion');
           }
           doc.transact(() => {
@@ -952,7 +1015,8 @@ export function sparseExperiment(core, Y) {
           const index = flatPath(before, split.textPath)[0];
           const left = document.child(index),
             right = document.child(index + 1);
-          if (!supported(left) || !supported(right)) throw Error('Unsupported split');
+          if (image(before.child(index)) || image(left) || image(right) || !supported(left) || !supported(right))
+            throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           doc.transact(() => {
             streamOf(stream).insertEmbed(offset + split.offset, { boundary });
@@ -975,7 +1039,13 @@ export function sparseExperiment(core, Y) {
           const left = group(ids[join[0]]).at(-1),
             right = ids[join[0] + 1];
           const joined = document.child(join[0]);
-          if (!supported(joined)) throw Error('Unsupported joined block');
+          if (
+            image(before.child(join[0])) ||
+            image(before.child(join[0] + 1)) ||
+            image(joined) ||
+            !supported(joined)
+          )
+            throw Error('Unsupported joined block');
           doc.transact(() => {
             moves.push([[left, right, 'join']]);
             writeBlock(ids[join[0]], joined, before.child(join[0]));
@@ -990,7 +1060,7 @@ export function sparseExperiment(core, Y) {
             if (step.to > step.from) text.delete(offset + step.from, step.to - step.from);
             if (step.text) text.insert(offset + step.from, step.text, { ...attrs });
             const block = document.child(flatPath(before, step.path)[0]);
-            if (!block.textContent) rememberEmpty(id, block.child(0));
+            if (block.childCount === 1 && !block.child(0).text) rememberEmpty(id, block.child(0));
           }, origin);
           if (parts.has(stream)) scan(stream);
           return;

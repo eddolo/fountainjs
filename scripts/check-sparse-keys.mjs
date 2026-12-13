@@ -40,6 +40,9 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.route('**/*', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' })
     );
+    await page.route('**/figure.png', (route) =>
+      route.fulfill({ path: resolve('tests/fixtures/cross-container-figure.png'), contentType: 'image/png' })
+    );
     await page.goto('https://room.invalid/');
     await page.setContent(
       '<main style="display:flex;gap:40px"><article id="a"></article><article id="b"></article></main>'
@@ -376,11 +379,52 @@ for (const engine of [chromium, firefox, webkit]) {
     await history('a', true);
     await checkGrid(4, 6, '');
     assert.equal(await crossing('b').textContent(), both);
+    await page.evaluate(() => {
+      const { editor } = window.rooms.a;
+      const figure = editor.state.schema.node('image_super', {
+        src: '/figure.png',
+        alt: 'Plot',
+        caption: 'Original',
+        width: '160px',
+      });
+      editor.dispatch(editor.createTransaction().replace(0, 0, [figure]));
+      window.sync();
+    });
+    const caption = page.locator('#a textarea[aria-label="Image caption"]').first();
+    await caption.fill('New caption', { timeout: 3000 });
+    await caption.press('Tab');
+    await page.evaluate(() => {
+      const { editor } = window.rooms.b;
+      editor.dispatch(editor.createTransaction().setNodeAttrs([0], { alt: 'Updated plot' }));
+      window.sync();
+    });
+    const checkFigure = async (rich) => {
+      await page.evaluate(() => window.sync());
+      for (const id of ['a', 'b']) {
+        const figure = page.locator('#' + id + ' figure').first();
+        const img = figure.locator('img').first();
+        assert.equal(await img.getAttribute('alt'), 'Updated plot');
+        assert.ok(
+          await img.evaluate(async (el) => {
+            await el.decode();
+            return el.naturalWidth > 0;
+          })
+        );
+        if (rich)
+          assert.equal(await figure.locator('.fountain-image__caption-content').innerText(), 'New caption');
+        else assert.equal(await figure.locator('textarea').inputValue(), 'Original');
+      }
+    };
+    await checkFigure(true);
+    await history('a');
+    await checkFigure(false);
+    await history('a', true);
+    await checkFigure(true);
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed table editing, tasks, quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
+      'passed image caption and alt edits, table editing, tasks, quote, heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();

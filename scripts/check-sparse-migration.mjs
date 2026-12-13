@@ -80,6 +80,15 @@ const source = {
       type: 'table',
       content: [{ type: 'table_row', content: [{ type: 'table_cell', content: [para('cell', 'Value')] }] }],
     },
+    {
+      type: 'image_super',
+      attrs: { nodeId: 'fig', src: '/figure.png', alt: 'Figure', caption: 'Chart', align: 'center', width: '50%' },
+    },
+    {
+      type: 'image_super',
+      attrs: { src: '/plot.png', alt: 'Plot' },
+      content: [{ type: 'text', text: 'Results', marks: [{ type: 'strong' }] }],
+    },
     para('end', 'Closing'),
   ],
 };
@@ -94,7 +103,7 @@ try {
   const a = transfer(sparse, connected(restored.editor));
   const b = open(sparse, { bytes: save(a) });
   type(a, 0, 'A');
-  const onlyB = type(b, 5, 'B');
+  const onlyB = type(b, 7, 'B');
   const sync = (from, to) =>
     Y.applyUpdate(to.document, Y.encodeStateAsUpdate(from.document, Y.encodeStateVector(to.document)));
   sync(a, b);
@@ -109,28 +118,59 @@ try {
   assert.ok(core.redoCollaboration(a.editor));
   sync(a, b);
   assert.deepEqual(connected(b.editor), merged);
+  function edit(room, attrs) {
+    room.editor.dispatch(room.editor.createTransaction().setNodeAttrs([5], attrs));
+    connected(room.editor);
+  }
+  edit(a, { alt: 'Revised description' });
+  edit(b, { width: '75%', caption: 'New chart' });
+  b.editor.dispatch(b.editor.createTransaction().insertText([6, 0], 7, '!'));
+  const peer = connected(b.editor);
+  assert.equal(peer.content[6].content[0].text, 'Results!');
+  assert.equal(peer.content[5].attrs.width, '75%');
+  assert.equal(peer.content[5].attrs.caption, 'New chart');
+  sync(b, a);
+  sync(a, b);
+  const expected = structuredClone(peer);
+  expected.content[5].attrs.alt = 'Revised description';
+  assert.deepEqual(connected(a.editor), expected);
+  assert.deepEqual(connected(b.editor), expected);
+  assert.ok(core.undoCollaboration(a.editor));
+  sync(a, b);
+  assert.deepEqual(connected(b.editor), peer);
+  assert.ok(core.redoCollaboration(a.editor));
+  sync(a, b);
+  assert.deepEqual(connected(b.editor), expected);
+  // Hiding an image must not discard a disconnected peer's late edit.
+  a.editor.dispatch(a.editor.createTransaction().replace(5, 6, []));
+  assert.equal(connected(a.editor).content.length, expected.content.length - 1);
+  edit(b, { caption: 'Final chart' });
+  sync(b, a);
+  sync(a, b);
+  assert.deepEqual(connected(a.editor), connected(b.editor));
+  assert.ok(core.undoCollaboration(a.editor));
+  sync(a, b);
+  expected.content[5].attrs.caption = 'Final chart';
+  assert.deepEqual(connected(a.editor), expected);
+  assert.deepEqual(connected(b.editor), expected);
   const returned = transfer(retained, connected(b.editor));
   const after = type(returned, 0, '+');
   assert.ok(core.undoCollaboration(returned.editor));
-  assert.deepEqual(connected(returned.editor), merged);
+  assert.deepEqual(connected(returned.editor), expected);
   assert.ok(core.redoCollaboration(returned.editor));
   assert.deepEqual(connected(open(retained, { bytes: save(returned) }).editor), after);
   assert.throws(
     () =>
       transfer(sparse, {
         ...before,
-        content: [
-          ...before.content,
-          { type: 'image_super', attrs: { src: '/figure.png', alt: 'Figure' } },
-          para('tail', 'Tail'),
-        ],
+        content: [...before.content, { type: 'horizontal_rule' }, para('tail', 'Tail')],
       }),
     /Expected a fresh synthetic document/
   );
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Retained / sparse / retained model transfer, concurrent edits, undo, redo, unsupported image rejection and original snapshot passed.'
+    'Retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, unsupported divider rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();
