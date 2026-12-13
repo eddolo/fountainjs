@@ -2317,10 +2317,11 @@ test('repairs a missing chapter destination on an inline illustration and export
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const book = coastalNotesWithBrokenLinks();
   book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Start' }] }] };
+  const marks = [{ type: 'link', attrs: { href: '#absent' } }];
   book.sections[2].body = { type: 'doc', content: [{ type: 'paragraph', content: [
-    { type: 'text', text: 'See ' },
-    { type: 'inline_image', attrs: { src, alt: 'Station map' }, marks: [{ type: 'link', attrs: { href: '#absent' } }] },
-    { type: 'text', text: ' here.' },
+    { type: 'text', text: 'See', marks },
+    { type: 'inline_image', attrs: { src, alt: 'Station map' }, marks },
+    { type: 'text', text: 'Legend', marks },
   ] }] };
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
@@ -2328,10 +2329,24 @@ test('repairs a missing chapter destination on an inline illustration and export
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
   const check = page.getByRole('button', { name: 'Check links and images' });
-  await check.click();
-  await page.getByRole('button', { name: 'Find link · Image: Station map' }).click({ timeout: 5000 });
-  await page.getByRole('button', { name: 'Link to chapter', exact: true }).click();
+  const open = page.getByRole('button', { name: 'Link to chapter', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Link to chapter' });
+  const findings = page.getByRole('button', { name: /^Find link/ });
+  await check.click();
+  await expect(findings).toHaveText(['Find link · See', 'Find link · Image: Station map', 'Find link · Legend']);
+  await findings.first().click();
+  await open.click();
+  await dialog.getByLabel('Destination').selectOption({ label: '1. North' });
+  await dialog.getByRole('button', { name: 'Apply link' }).click();
+  await check.click();
+  await expect(findings).toHaveText(['Find link · Image: Station map', 'Find link · Legend']);
+  await findings.last().click();
+  await open.click();
+  await dialog.getByRole('button', { name: 'Remove link' }).click();
+  await check.click();
+  await expect(findings).toHaveText(['Find link · Image: Station map']);
+  await findings.first().click();
+  await open.click();
   await expect(dialog).toContainText('No matching chapter or bookmark');
   await expect(dialog.getByRole('button', { name: 'Remove link' })).toBeVisible();
   await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
@@ -2346,6 +2361,8 @@ test('repairs a missing chapter destination on an inline illustration and export
   await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
   const files = unzipSync(await readFile(await (await pending).path()));
   const html = strFromU8(files['EPUB/chapter-4.xhtml']!);
+  expect(html).toContain('href="chapter-2.xhtml#fjs-chapter-coast-0">See</a>');
+  expect(html).toContain('</a>Legend');
   expect(html).toMatch(/<a [^>]*href="chapter-3\.xhtml#fjs-chapter-coast-1"[^>]*><img [^>]*alt="Station map"/);
   expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('id="fjs-chapter-coast-1"');
 });

@@ -98,8 +98,11 @@ export function getActiveLink(editor: Editor): ActiveLink | null {
   const index = selection.path.at(-1) as number;
   let start = index;
   let end = index;
-  while (start > 0 && linkIn(parent.child(start - 1))?.eq(active)) start -= 1;
-  while (end + 1 < parent.childCount && linkIn(parent.child(end + 1))?.eq(active)) end += 1;
+  // Text formatting can split one label into several runs. A linked atom
+  // has its own selection and must also separate the labels on either side.
+  const continues = (child: Node) => child.isText && linkIn(child)?.eq(active);
+  while (start > 0 && continues(parent.child(start - 1))) start -= 1;
+  while (end + 1 < parent.childCount && continues(parent.child(end + 1))) end += 1;
   return Object.freeze({
     href: String(active.attrs.href),
     title: String(active.attrs.title ?? ''),
@@ -144,8 +147,7 @@ function rewriteActiveLink(editor: Editor, href: string | null, attrs: Omit<Attr
   });
   const transaction = editor.state.createTransaction().replaceNode(parentPath, [parent.copy(content)]);
   transaction.setSelection(new Selection(selection.path, selection.from, selection.to, selection.endPath));
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 /** Links selected text or an inline image, or edits the whole link surrounding a caret. */
@@ -155,6 +157,7 @@ export function editLink(
   attrs: LinkEditAttributes = {},
   options: LinkBehaviorOptions = {},
 ): boolean {
+  if (!editor.editable) return false;
   const href = normalizeLinkURL(value, options, 'manual');
   if (!href) return false;
   const markAttrs = { title: attrs.title ?? '', target: attrs.target ?? '_blank' };
@@ -167,6 +170,7 @@ export function editLink(
 
 /** Removes a selected link or the complete link surrounding a caret. */
 export function removeLink(editor: Editor): boolean {
+  if (!editor.editable) return false;
   const { selection } = editor.state;
   return selection.isCollapsed || selection.kind === 'node' && selection.nodeType === 'inline_image'
     ? rewriteActiveLink(editor, null) : unsetLink(editor);
@@ -219,8 +223,7 @@ function insertLinkAtCaret(
   const path = [...selection.path.slice(0, -1), baseIndex + inserted.cursorIndex];
   const transaction = editor.state.createTransaction().replaceNode(selection.path, inserted.nodes);
   transaction.setSelection(Selection.cursor(path, inserted.cursorOffset));
-  editor.dispatch(transaction);
-  return true;
+  return editor.dispatch(transaction);
 }
 
 function selectionIsCode(editor: Editor): boolean {

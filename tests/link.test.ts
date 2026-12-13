@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CoreExtension,
+  Plugin,
   EditorView,
   Selection,
   StarterKit,
@@ -119,6 +120,52 @@ describe('link behavior extension', () => {
     expect(links(ordinaryEditor)).toEqual([]);
     ordinaryView.destroy();
     ordinaryEditor.destroy();
+  });
+
+  it('keeps text on opposite sides of a linked image independently editable', () => {
+    const link = { type: 'link', attrs: { href: '#map' } };
+    const editor = createEditor({ schema: StarterKit.schema, content: {
+      type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'Coast', marks: [link] },
+        { type: 'text', text: 'line', marks: [link, { type: 'strong' }] },
+        { type: 'inline_image', attrs: { src: '/map.png', alt: 'Map' }, marks: [link] },
+        { type: 'text', text: 'Legend', marks: [link] },
+      ] }],
+    } });
+    try {
+      selectText(editor, [0, 3], 1);
+      expect(getActiveLink(editor)).toMatchObject({ text: 'Legend', from: 3, to: 3 });
+      selectText(editor, [0, 1], 1);
+      expect(getActiveLink(editor)).toMatchObject({ text: 'Coastline', from: 0, to: 1 });
+      expect(editLink(editor, '#coast')).toBe(true);
+      const hrefs = () => editor.state.doc.child(0).content.map(n => n.marks.find(m => m.type.name === 'link')?.attrs.href);
+      expect(hrefs()).toEqual(['#coast', '#coast', '#map', '#map']);
+      expect(removeLink(editor)).toBe(true);
+      expect(hrefs()).toEqual([undefined, undefined, '#map', '#map']);
+      expect(editor.state.doc.child(0).child(1).marks[0].type.name).toBe('strong');
+    } finally { editor.destroy(); }
+  });
+
+  it.each(['read-only', 'filtered'])('reports rejected link commands without changing a %s document', policy => {
+    const link = { type: 'link', attrs: { href: '#map' } };
+    const editor = createEditor({ schema: StarterKit.schema, editable: policy !== 'read-only',
+      plugins: policy === 'filtered' ? [new Plugin({ filterTransaction: tr => !tr.docChanged })] : [],
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'See ' },
+        { type: 'text', text: 'map', marks: [link] },
+        { type: 'inline_image', attrs: { src: '/map.png', alt: 'Map' }, marks: [link] },
+      ] }] },
+    });
+    try {
+      const original = editor.getJSON();
+      for (const index of [0, 1, 2]) {
+        if (index === 2) selectNode(editor, [0, index]);
+        else selectText(editor, [0, index], 1);
+        expect(editLink(editor, '#other')).toBe(false);
+        expect(removeLink(editor)).toBe(false);
+        expect(editor.getJSON()).toEqual(original);
+      }
+    } finally { editor.destroy(); }
   });
 
   it('links, retargets and unlinks just the selected inline image', () => {
