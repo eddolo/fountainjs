@@ -88,6 +88,43 @@ const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
   pair(reverse, (left, right, sync) => {
+    caret(left, 1, 1);
+    caret(right, 1, 1);
+    assert.ok(core.setBlockType(left, 'heading', { level: 2 }));
+    assert.ok(core.setTextAlignment(right, 'center'));
+    sync(['A', 'B', 'C']);
+    const check = (i, type, attrs) => {
+      const node = left.state.doc.child(i);
+      assert.equal(node.type.name, type);
+      assert.deepEqual({ ...node.attrs }, attrs);
+    };
+    check(1, 'heading', { level: 2, align: 'center' });
+    undo(left);
+    sync();
+    check(1, 'paragraph', { align: 'center' });
+    redo(left);
+    sync();
+    assert.ok(core.setTextDirection(right, 'rtl'));
+    assert.ok(core.moveBlock(left, 1, 2));
+    sync(['A', 'C', 'B']);
+    check(2, 'heading', { level: 2, align: 'center', dir: 'rtl' });
+    caret(left, 2, 1);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'C', 'B', '']);
+    check(3, 'paragraph', { align: 'center', dir: 'rtl' });
+    undo(left);
+    sync(['A', 'C', 'B']);
+    check(2, 'heading', { level: 2, align: 'center', dir: 'rtl' });
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range([0, 0], 0, [2, 0], 1)));
+    assert.ok(core.setTextAlignment(left, 'left'));
+    sync();
+    check(2, 'heading', { level: 2, align: 'left', alignExplicit: true, dir: 'rtl' });
+    undo(left);
+    sync();
+    check(2, 'heading', { level: 2, align: 'center', dir: 'rtl' });
+  });
+
+  pair(reverse, (left, right, sync) => {
     insert(left, 1, 'A');
     sync(['A', 'A', 'B', 'C']);
     caret(right, 0, 1);
@@ -429,5 +466,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed headings, alignment, direction, caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

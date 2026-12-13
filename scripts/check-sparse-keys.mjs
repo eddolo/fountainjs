@@ -96,7 +96,7 @@ for (const engine of [chromium, firefox, webkit]) {
     async function sync(expected) {
       await page.evaluate(() => window.sync());
       for (const id of ['a', 'b'])
-        assert.deepEqual(await page.locator('#' + id + ' p').allTextContents(), expected);
+        assert.deepEqual(await page.locator('#' + id + ' :is(p,h2)').allTextContents(), expected);
     }
     async function caret(id, line, offset) {
       await page
@@ -140,7 +140,11 @@ for (const engine of [chromium, firefox, webkit]) {
       await page.keyboard.type('-');
       await sync(['sa-me', 'same!']);
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed identical move, peer typing, undo, redo and focus handoff');
+      console.log(
+        engine.name(),
+        browser.version(),
+        'passed identical move, peer typing, undo, redo and focus handoff'
+      );
       continue;
     }
     await caret('a', 0, 2);
@@ -215,11 +219,36 @@ for (const engine of [chromium, firefox, webkit]) {
     assert.equal(await page.evaluate(() => getSelection().toString()), 'woo-');
     await page.keyboard.press('Shift+ArrowLeft');
     assert.equal(await page.evaluate(() => getSelection().toString()), ' woo-');
+    await caret('a', 0, 0);
+    await caret('b', 0, 0);
+    await page.evaluate(() => {
+      const { core } = window.fixture;
+      if (
+        !core.setBlockType(window.rooms.a.editor, 'heading', { level: 2 }) ||
+        !core.setTextAlignment(window.rooms.b.editor, 'center')
+      )
+        throw Error('Heading or alignment failed');
+    });
+    const assertTitle = async (tag, title) => {
+      await sync([title, 'fooll']);
+      for (const id of ['a', 'b']) {
+        const element = page.locator('#' + id + ' ' + tag).first();
+        assert.equal(await element.textContent(), title);
+        assert.equal(await element.evaluate((el) => getComputedStyle(el).textAlign), 'center');
+      }
+    };
+    await assertTitle('h2', 'very deep woo-ters!');
+    await page.keyboard.type('A ');
+    await assertTitle('h2', 'A very deep woo-ters!');
+    await history('a');
+    await assertTitle('p', 'A very deep woo-ters!');
+    await history('a', true);
+    await assertTitle('h2', 'A very deep woo-ters!');
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
+      'passed heading and alignment, nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();

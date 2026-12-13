@@ -857,3 +857,32 @@ stage itself varied from 229.0 to 217.2 ms between groups, so the total
 difference cannot be attributed to the reader. Each sample verified every
 paragraph and mounted a view to edit the last one outside the timed region.
 This is not a new matched Tiptap result.
+
+### Headings and paragraph formatting in the private experiment
+
+The synthetic adapter uses separate keys per block for heading level,
+alignment and reading direction. The alignment key includes explicit left
+alignment. Default paragraphs need no new records. No existing room reader
+or writer uses this layout.
+
+The two-replica check exercises concurrent heading conversion and centering,
+a move concurrent with right-to-left direction, a split into a paragraph,
+and a multi-block alignment change with undo. Both exchange orders check
+reopening. Chromium, Firefox and WebKit also checked the actual heading tag
+and computed alignment after peer typing and the heading author's undo/redo.
+
+Run `node scripts/compare-yjs-formats.mjs dist --sparse --chapters` after
+building. The [Chromium samples](../artifacts/remote-typing-comparison-20261118/replay/sparse-chapters.json)
+use core build `76bd03a3` with 5,000 synthetic blocks, 50 centered level-two
+headings and 500 bold runs including the headings. Each column is a separate
+median over ten alternating pairs after two warmups. The timed region starts
+after fetching V1 bytes and ends at view construction.
+
+| Format | V1 bytes | Yjs items | Apply | Create editor | Mount | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retained | 3,770,941 | 93,060 | 190.75 ms | 113.60 ms | 51.05 ms | 354.20 ms |
+| Experiment | 292,507 | 11,101 | 31.30 ms | 51.40 ms | 43.05 ms | 122.95 ms |
+
+This compares FountainJS adapters only. The experiment still lacks nested
+content, migration and general transaction support. These numbers cannot be
+substituted for the public editor's matched comparison with Tiptap.

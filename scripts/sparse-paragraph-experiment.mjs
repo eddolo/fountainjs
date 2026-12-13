@@ -1,4 +1,4 @@
-// Private synthetic experiment. Only a single seed, text paragraphs,
+// Private synthetic experiment. Only a single seed, paragraphs and headings,
 // text steps and top-level paragraph operations. Never attach to an application room.
 export function sparseExperiment(core, Y) {
   function adapter(doc) {
@@ -12,6 +12,7 @@ export function sparseExperiment(core, Y) {
             'experiment:shown',
             'experiment:removed',
             'experiment:empty',
+            'experiment:blocks',
           ].includes(key)
       )
     )
@@ -22,6 +23,32 @@ export function sparseExperiment(core, Y) {
     const shown = doc.getMap('experiment:shown');
     const removed = doc.getArray('experiment:removed');
     const empty = doc.getMap('experiment:empty');
+    const blocks = doc.getMap('experiment:blocks');
+    // Level carries heading identity, and alignment and explicit-left are a
+    // single choice. Concurrent edits to different properties must commute.
+    function writeBlock(id, block, prior) {
+      const a = block.attrs,
+        b = prior?.attrs ?? { align: 'left' };
+      if (a.level !== b.level) blocks.set(id + '/level', a.level ?? null);
+      if (a.dir !== b.dir) blocks.set(id + '/dir', a.dir ?? null);
+      if (a.align !== b.align || a.alignExplicit !== b.alignExplicit) {
+        blocks.set(id + '/align', [a.align, a.alignExplicit === true]);
+      }
+    }
+    function projectBlock(id, content, styled) {
+      if (!styled) return { type: 'paragraph', content };
+      const level = blocks.get(id + '/level'),
+        dir = blocks.get(id + '/dir');
+      const align = blocks.get(id + '/align');
+      const attrs = {};
+      if (level != null) attrs.level = level;
+      if (dir != null) attrs.dir = dir;
+      if (align) {
+        attrs.align = align[0];
+        if (align[1]) attrs.alignExplicit = true;
+      }
+      return { type: level == null ? 'paragraph' : 'heading', attrs, content };
+    }
     // Y.Text has no characters on which to retain formatting at an empty caret.
     function rememberEmpty(id, leaf) {
       if (leaf.marks.length) empty.set(id, attributes(leaf));
@@ -30,10 +57,13 @@ export function sparseExperiment(core, Y) {
     const origin = {};
     let undoingInsertion = false;
     const supported = (node) =>
-      node.type.name === 'paragraph' &&
+      (node.type.name === 'paragraph' || node.type.name === 'heading') &&
+      !node.marks.length &&
       node.childCount > 0 &&
-      node.attrs.align === 'left' &&
-      Object.keys(node.attrs).length === 1 &&
+      Object.keys(node.attrs).every(
+        (key) =>
+          ['align', 'alignExplicit', 'dir'].includes(key) || (key === 'level' && node.type.name === 'heading')
+      ) &&
       node.content.every(
         (leaf) =>
           leaf.isText &&
@@ -59,6 +89,7 @@ export function sparseExperiment(core, Y) {
         .map((entry) => entry[1]);
     }
     function seed(id, block) {
+      writeBlock(id, block);
       if (!block.textContent) rememberEmpty(id, block.child(0));
       if (block.childCount === 1 && !block.child(0).marks.length) {
         texts.set(id, new Y.Text(block.textContent));
@@ -370,17 +401,19 @@ export function sparseExperiment(core, Y) {
     function read(transaction) {
       if (transaction?.origin === origin) return;
       ids = order();
+      const styled = blocks.size > 0;
       const content = ids.map((id) => {
         const stream = texts.get(id);
         if (!groups.has(id) && !parts.has(id) && stream?._hasFormatting === false && stream.length) {
-          return { type: 'paragraph', content: [{ type: 'text', text: stream.toString() }] };
+          return projectBlock(id, [{ type: 'text', text: stream.toString() }], styled);
         }
-        return {
-          type: 'paragraph',
-          content: leaves(id)
+        return projectBlock(
+          id,
+          leaves(id)
             .flatMap(runs)
             .map(({ value, attrs }) => ({ type: 'text', text: value, marks: decode(attrs) })),
-        };
+          styled
+        );
       });
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
@@ -407,7 +440,7 @@ export function sparseExperiment(core, Y) {
         } else read();
         // Insertion is one atomic update. Undo hides its new paragraphs while
         // retaining their streams and anchors for remote edits and redo.
-        history = new Y.UndoManager([texts, moves, shown, removed, empty], {
+        history = new Y.UndoManager([texts, moves, shown, removed, empty, blocks], {
           trackedOrigins: new Set([origin]),
           captureTimeout: 0,
           deleteFilter: (item) => !undoingInsertion || item.parent === shown,
@@ -427,6 +460,27 @@ export function sparseExperiment(core, Y) {
         const [step] = transaction.steps;
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
           replaceRanges(transaction.steps, before, document);
+          return;
+        }
+        if (
+          ids.length &&
+          transaction.steps.length &&
+          transaction.steps.every(
+            (s) =>
+              s.path?.length === 1 && (s instanceof core.SetNodeAttrsStep || s.node === document.child(s.path[0]))
+          )
+        ) {
+          const indices = new Set(transaction.steps.map((s) => s.path[0]));
+          if (before.childCount !== document.childCount) throw Error('Unexpected block count');
+          for (const i of indices) {
+            const a = before.child(i),
+              b = document.child(i);
+            if (!supported(b) || a.childCount !== b.childCount || a.content.some((leaf, k) => leaf !== b.child(k)))
+              throw Error('Unsupported block conversion');
+          }
+          doc.transact(() => {
+            for (const i of indices) writeBlock(ids[i], document.child(i), before.child(i));
+          }, origin);
           return;
         }
         if (transaction.steps.length !== 1) throw Error('Expected one operation');
@@ -463,13 +517,16 @@ export function sparseExperiment(core, Y) {
         const join = step.getRetainedJoin?.();
         if (split && ids.length) {
           const { stream, offset, id = stream } = point(split.textPath);
+          const index = split.textPath[0];
+          const left = document.child(index),
+            right = document.child(index + 1);
+          if (!supported(left) || !supported(right)) throw Error('Unsupported split');
           const boundary = '#' + crypto.randomUUID();
           doc.transact(() => {
             texts.get(stream).insertEmbed(offset + split.offset, { boundary });
             moves.push([[boundary, id, 'split', stream]]);
-            const index = split.textPath[0];
-            const left = document.child(index),
-              right = document.child(index + 1);
+            writeBlock(ids[index], left, before.child(index));
+            writeBlock(boundary, right);
             if (!left.textContent) rememberEmpty(id, left.child(0));
             if (!right.textContent) rememberEmpty(boundary, right.child(0));
           }, origin);
@@ -479,7 +536,12 @@ export function sparseExperiment(core, Y) {
         if (join) {
           const left = group(ids[join[0]]).at(-1),
             right = ids[join[0] + 1];
-          doc.transact(() => moves.push([[left, right, 'join']]), origin);
+          const joined = document.child(join[0]);
+          if (!supported(joined)) throw Error('Unsupported joined block');
+          doc.transact(() => {
+            moves.push([[left, right, 'join']]);
+            writeBlock(ids[join[0]], joined, before.child(join[0]));
+          }, origin);
           ids = order();
           return;
         }

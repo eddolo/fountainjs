@@ -1,5 +1,6 @@
 // After pnpm build, run node scripts/compare-yjs-formats.mjs [dist].
 // Append --sparse for the private paragraph prototype instead of XML.
+// --chapters adds a centered heading every 100 blocks and bold every tenth block.
 // --formatted seeds every paragraph with bold text.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
@@ -15,6 +16,7 @@ const dist = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) 
 const load = (name) => import(pathToFileURL(resolve(dist, name + '.js')).href);
 const core = await load('index');
 const sparse = process.argv.includes('--sparse');
+const chapters = process.argv.includes('--chapters');
 const formatted = process.argv.includes('--formatted');
 const control = sparse ? 'sparse' : 'xml';
 const formats = {
@@ -35,8 +37,16 @@ function open(adapter, document, id, content) {
 const paragraphs = (n) => ({
   type: 'doc',
   content: Array.from({ length: n }, (_, i) => ({
-    type: 'paragraph',
-    content: [{ type: 'text', text: 'Paragraph ' + i, ...(formatted ? { marks: [{ type: 'strong' }] } : {}) }],
+    ...(chapters && i % 100 === 0
+      ? { type: 'heading', attrs: { level: 2, align: 'center' } }
+      : { type: 'paragraph' }),
+    content: [
+      {
+        type: 'text',
+        text: 'Paragraph ' + i,
+        ...(formatted || (chapters && i % 10 === 0) ? { marks: [{ type: 'strong' }] } : {}),
+      },
+    ],
   })),
 });
 function checkMove(adapter, reverse) {
@@ -142,7 +152,7 @@ try {
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: code });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, checkSync }) => {
+        async ({ name, size, formatted, chapters, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
@@ -155,14 +165,25 @@ try {
           const view = new core.EditorView(host, editor);
           const end = performance.now();
           const check = (suffix) => {
-            const list = host.querySelectorAll('p');
+            const list = host.querySelectorAll('p,h2');
             if (list.length !== size || editor.state.doc.childCount !== size) throw Error('Incomplete page');
             for (let i = 0; i < size; i++) {
               const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
               if (list[i].textContent !== wanted || editor.state.doc.child(i).textContent !== wanted)
                 throw Error('Mismatch at ' + i);
+              const node = editor.state.doc.child(i);
+              const title = chapters && i % 100 === 0;
               if (
-                formatted &&
+                list[i].localName !== (title ? 'h2' : 'p') ||
+                node.type.name !== (title ? 'heading' : 'paragraph') ||
+                (title &&
+                  (node.attrs.level !== 2 ||
+                    node.attrs.align !== 'center' ||
+                    getComputedStyle(list[i]).textAlign !== 'center'))
+              )
+                throw Error('Block presentation lost at ' + i);
+              if (
+                (formatted || (chapters && i % 10 === 0)) &&
                 (list[i].querySelector('strong,b')?.textContent !== wanted ||
                   editor.state.doc.child(i).child(0).marks[0]?.type.name !== 'strong')
               )
@@ -186,7 +207,7 @@ try {
               exchange(doc, remote);
               const expected = 'Paragraph ' + (size - 1) + suffix;
               if (
-                host.querySelectorAll('p')[index]?.textContent !== expected ||
+                host.querySelectorAll('p,h2')[index]?.textContent !== expected ||
                 peer.state.doc.child(index).textContent !== expected ||
                 JSON.stringify(editor.getJSON()) !== JSON.stringify(peer.getJSON())
               )
@@ -211,7 +232,7 @@ try {
                 exchange(doc, remote);
                 exchange(remote, doc);
                 if (
-                  host.querySelectorAll('p')[1]?.textContent !== expected ||
+                  host.querySelectorAll('p,h2')[1]?.textContent !== expected ||
                   JSON.stringify(editor.getJSON()) !== JSON.stringify(peer.getJSON())
                 )
                   throw Error('Diverged after insertion, deletion or restoration');
@@ -242,7 +263,7 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start };
         },
-        { name, size, formatted, checkSync: sparse && pair === 0 }
+        { name, size, formatted, chapters, checkSync: sparse && pair === 0 }
       );
       results[name].runs.push(timing);
       clearTimeout(timer);
@@ -259,7 +280,11 @@ try {
     }
   }
   console.log(
-    JSON.stringify({ size, formatted, chromium: browser.version(), bundle: hash(code), results }, null, 2)
+    JSON.stringify(
+      { size, formatted, chapters, chromium: browser.version(), bundle: hash(code), results },
+      null,
+      2
+    )
   );
 } finally {
   await browser.close();
