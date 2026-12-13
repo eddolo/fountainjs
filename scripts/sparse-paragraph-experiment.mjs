@@ -275,6 +275,7 @@ export function sparseExperiment(core, Y) {
     // Level carries heading identity, and alignment and explicit-left are a
     // single choice. Concurrent edits to different properties must commute.
     const image = (node) => node.type.name === 'image_super';
+    const code = (node) => node?.type.name === 'code_block';
     const divider = (node) => node.type.name === 'horizontal_rule';
     const nonText = (node) => image(node) || divider(node);
     function writeBlock(id, block, prior) {
@@ -282,9 +283,11 @@ export function sparseExperiment(core, Y) {
         blocks.set(id + '/divider', JSON.stringify(block.attrs));
         return;
       }
-      if (image(block)) {
-        // Separate attributes let e.g. an alt edit survive a peer's resize.
-        const key = id + '/image';
+      if (image(block) || code(block)) {
+        // Source stays in Y.Text. A language change, line-number toggle
+        // and peer typing must be independent operations.
+        const key = id + (code(block) ? '/code' : '/image');
+        if (prior?.type !== block.type) prior = undefined;
         const fields = prior ? blocks.get(key) : new Y.Map();
         if (!prior) {
           blocks.set(key, fields);
@@ -298,6 +301,10 @@ export function sparseExperiment(core, Y) {
         }
         return;
       }
+      if (code(prior)) {
+        blocks.delete(id + '/code');
+        blocks.delete(id + '/code/rich');
+      }
       const a = block.attrs,
         b = prior?.attrs ?? { align: 'left' };
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
@@ -309,12 +316,13 @@ export function sparseExperiment(core, Y) {
     }
     function projectBlock(id, content, styled) {
       if (!styled) return { type: 'paragraph', content };
-      const fields = blocks.get(id + '/image');
+      const source = blocks.get(id + '/code');
+      const fields = source ?? blocks.get(id + '/image');
       if (fields)
         return {
-          type: 'image_super',
+          type: source ? 'code_block' : 'image_super',
           attrs: Object.fromEntries(Array.from(fields, ([key, value]) => [key, JSON.parse(value)])),
-          ...((blocks.has(id + '/image/rich') || content.some((leaf) => leaf.text)) && { content }),
+          ...((blocks.has(id + (source ? '/code/rich' : '/image/rich')) || content.some((leaf) => leaf.text)) && { content }),
         };
       const rule = blocks.get(id + '/divider');
       if (rule) return { type: 'horizontal_rule', attrs: JSON.parse(rule) };
@@ -341,7 +349,7 @@ export function sparseExperiment(core, Y) {
     let undoingInsertion = false, fillTarget;
     const supported = (node) =>
       !node.marks.length &&
-      ((divider(node) && !node.childCount) || image(node) ||
+      ((divider(node) && !node.childCount) || image(node) || code(node) ||
         ((node.type.name === 'paragraph' || node.type.name === 'heading') &&
           node.childCount > 0 &&
           Object.keys(node.attrs).every(
@@ -1221,6 +1229,41 @@ export function sparseExperiment(core, Y) {
           if (path.length === 2 && inline(before.child(path[0]).child(path[1])))
             return changeInline(step, path, before, document);
         }
+        // Source editors can submit a whole node (e.g. setLeanSource).
+        // Keep the unchanged prefix and suffix attached to their Yjs IDs.
+        if (transaction.steps.length === 1 && step instanceof core.ReplaceNodeStep &&
+            step.content.length === 1 && code(step.content[0])) {
+          const path = flatPath(before, step.path);
+          const index = path[0], prior = before.child(index), next = step.content[0];
+          if (path.length !== 1 || !code(prior) || !supported(next) ||
+              prior.childCount > 1 || next.childCount !== 1 || prior.content.some(leaf => leaf.marks.length) ||
+              next.child(0).marks.length || next !== document.child(index))
+            throw Error('Unsupported code replacement');
+          const { stream, offset, value } = point([index, 0]);
+          if (value !== prior.textContent) throw Error('Stale code source');
+          const source = next.textContent;
+          let left = 0, right = value.length, limit = source.length;
+          while (left < right && left < limit && value[left] === source[left]) left++;
+          // Never cut a UTF-16 surrogate pair at either splice boundary.
+          if (left && /[\uD800-\uDBFF]/.test(value[left - 1])) left--;
+          while (right > left && limit > left && value[right - 1] === source[limit - 1]) {
+            right--;
+            limit--;
+          }
+          if (right < value.length && /[\uDC00-\uDFFF]/.test(value[right])) {
+            right++;
+            limit++;
+          }
+          doc.transact(() => {
+            const target = streamOf(stream);
+            writeBlock(ids[index], next, prior);
+            if (!prior.childCount) blocks.set(ids[index] + '/code/rich', true);
+            if (right > left) target.delete(offset + left, right - left);
+            if (limit > left) target.insert(offset + left, source.slice(left, limit), {});
+          }, origin);
+          if (parts.has(stream)) scan(stream);
+          return;
+        }
         // The image view promotes the initial textarea to editable inline
         // content on blur. Keep the existing image identity and peer edits.
         if (
@@ -1370,7 +1413,7 @@ export function sparseExperiment(core, Y) {
           !before.child(step.path[0]).textContent &&
           before.child(step.path[0]).content.every((leaf) => leaf.isText) &&
           step.content.every(supported) &&
-          !nonText(step.content[0]) &&
+          !nonText(step.content[0]) && step.content[0].childCount &&
           step.content[0].child(0).isText
         ) {
           const index = erase?.destination ?? step.path[0], id = ids[index];

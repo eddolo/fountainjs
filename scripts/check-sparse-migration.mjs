@@ -106,6 +106,9 @@ const source = {
     },
     para('end', 'Closing'),
     { type: 'horizontal_rule' },
+    { type: 'code_block', attrs: { language: 'python', lineNumbers: false, nodeId: 'snippet', dir: 'ltr' },
+      content: [{ type: 'text', text: 'def square(x):\n    return x ** 2\n' }] },
+    { type: 'code_block', attrs: { language: 'lean' }, content: [{ type: 'text', text: '' }] },
     { type: 'paragraph', content: [{ type: 'text', text: 'Line' }, { type: 'hard_break' }, { type: 'text', text: 'Two' }] },
   ],
 };
@@ -131,6 +134,39 @@ function sync(from, to) {
     candidate.destroy();
   }
   Y.applyUpdate(to.document, delta);
+}
+function verifyCodeSource() {
+  for (const reverse of [false, true]) {
+    const a = open(sparse, { content: { type: 'doc', content: [para('title', 'Proof')] } });
+    const initial = '-- 😀\nexample : 1 = 1 := by\n  rfl';
+    const revised = initial.replace('😀', '🧮');
+    assert.ok(core.insertLeanBlock(a.editor, initial));
+    const b = open(sparse, { bytes: save(a) });
+    const binding = core.getCollaborationAdapter(b.editor);
+    const end = core.textPointToPosition(b.editor.state.doc, [1, 0], initial.length);
+    const token = binding.captureRelativeRange(b.editor.state.doc, end - 3, end);
+    assert.ok(token);
+    assert.ok(core.setLeanSource(a.editor, revised, [1]));
+    connected(a.editor);
+    b.editor.dispatch(b.editor.createTransaction().insertText([1, 0], 0, '-- Peer\n'));
+    b.editor.dispatch(b.editor.createTransaction().setNodeAttrs([1], { lineNumbers: false }));
+    const [first, second] = reverse ? [b, a] : [a, b];
+    sync(first, second);
+    sync(second, first);
+    const merged = connected(a.editor);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.equal(merged.content[1].content[0].text, '-- Peer\n' + revised);
+    assert.equal(merged.content[1].attrs.lineNumbers, false);
+    assert.deepEqual(binding.resolveRelativeRange(b.editor.state.doc, token), { from: end + 5, to: end + 8 });
+    assert.ok(core.undoCollaboration(a.editor));
+    sync(a, b);
+    assert.equal(connected(b.editor).content[1].content[0].text, '-- Peer\n' + initial);
+    assert.ok(core.redoCollaboration(a.editor));
+    sync(a, b);
+    assert.deepEqual(connected(b.editor), merged);
+    assert.deepEqual(connected(open(sparse, { bytes: save(b) }).editor), merged);
+    assert.deepEqual(connected(transfer(retained, merged).editor), merged);
+  }
 }
 function verifyBreaks() {
   for (const reverse of [false, true]) {
@@ -485,6 +521,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
 } else try {
   verifyIsolation();
   verifyBreaks();
+  verifyCodeSource();
   verifyRecovery();
   const original = open(retained, { content: source });
   const before = type(original, 0, '!');
@@ -555,14 +592,14 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
     () =>
       transfer(sparse, {
         ...before,
-        content: [...before.content, { type: 'code_block', content: [{ type: 'text', text: 'x' }] }, para('tail', 'Tail')],
+        content: [...before.content, { type: 'direction_scope', content: [para('inner', 'x')] }, para('tail', 'Tail')],
       }),
     /Expected a fresh synthetic document/
   );
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, divider and hard break transfer, unsupported code block rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, divider, code and hard break transfer, unsupported direction scope rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

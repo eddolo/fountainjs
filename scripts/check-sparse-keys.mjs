@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const reviewImport = discussion ? "import * as comments from './comments.js';export {comments};" : '';
@@ -32,7 +33,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -184,6 +185,84 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (codeCheck) {
+      async function checkSource(source, language = 'python', numbers = false) {
+        await page.evaluate(() => window.sync());
+        for (const id of ['a', 'b']) {
+          const pre = page.locator('#' + id + ' pre');
+          assert.equal(await pre.count(), 1);
+          assert.equal(await pre.getAttribute('data-language'), language);
+          assert.equal(await pre.getAttribute('data-line-numbers'), String(numbers));
+          assert.equal(await pre.locator('code').first().textContent(), source);
+        }
+      }
+      await caret('a', 0, 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.insertBlock(
+        window.rooms.a.editor, 'code_block', { language: 'python', lineNumbers: false }
+      )));
+      await checkSource('');
+      await page.locator('#a pre').click();
+      await page.keyboard.type('def square(x):');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('    return x ** 2');
+      const source = 'def square(x):\n    return x ** 2';
+      await checkSource(source);
+      await page.keyboard.type('0');
+      await page.evaluate(() => {
+        const { editor } = window.rooms.b;
+        editor.dispatch(editor.createTransaction().setNodeAttrs([1], { language: 'python3', lineNumbers: true }));
+      });
+      await checkSource(source + '0', 'python3', true);
+      await history('b');
+      await checkSource(source + '0');
+      await history('a');
+      await checkSource(source);
+      await history('b', true);
+      await checkSource(source, 'python3', true);
+      await caret('a', 0, 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.setBlockType(
+        window.rooms.a.editor, 'code_block', { language: 'text' }
+      )));
+      await page.evaluate(() => window.sync());
+      assert.deepEqual(await page.locator('#b pre').allTextContents(), ['waterfall', source]);
+      await history('a');
+      await checkSource(source, 'python3', true);
+      await page.locator('#b pre').click();
+      await page.keyboard.press('Control+End');
+      const pasted = '\n\t# <literal> **raw**  \n';
+      await page.evaluate(text => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        clipboardData.setData('text/html', '<b>Wrong rich content</b>');
+        const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+        // Firefox can discard constructor-supplied clipboard data.
+        // This check exercises the paste handler with a known payload.
+        if (event.clipboardData?.getData('text/plain') !== text)
+          Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+        if (event.clipboardData.getData('text/plain') !== text) throw Error('Clipboard event lost source');
+        const selection = window.rooms.b.editor.state.selection;
+        if (selection.path[0] !== 1) throw Error('Unexpected caret ' + JSON.stringify(selection));
+        if (document.activeElement.dispatchEvent(event)) throw Error('Paste ignored at ' + document.activeElement.tagName);
+      }, pasted);
+      await checkSource(source + pasted, 'python3', true);
+      await history('b');
+      await checkSource(source, 'python3', true);
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a;
+        editor.dispatch(editor.createTransaction().setNodeAttrs([1], { language: 'lean' }));
+      });
+      await checkSource(source, 'lean', true);
+      const proof = 'example : ∀ n : Nat, n = n := by\n  intro n\n  rfl';
+      assert.ok(await page.evaluate(text => window.fixture.core.setLeanSource(window.rooms.b.editor, text, [1]), proof));
+      await checkSource(proof, 'lean', true);
+      await history('b');
+      await checkSource(source, 'lean', true);
+      await history('b', true);
+      await checkSource(proof, 'lean', true);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed code typing, metadata, conversion, source paste, Lean replacement and history');
+      continue;
     }
     if (breaks) {
       async function lines(count, text) {

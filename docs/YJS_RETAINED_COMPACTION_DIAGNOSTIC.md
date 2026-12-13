@@ -1356,4 +1356,26 @@ Y.Text so edits to surrounding characters keep their original identities.
 The SQLite trial above now includes both block dividers and hard breaks.
 The replica test in `check-sparse-migration.mjs` also edits both sides of
 a concurrent break in both delivery orders, undoes and redoes the break
-and reopens the merged snapshot. Code blocks remain outside this trial.
+and reopens the merged snapshot.
+
+### Collaborative code blocks
+
+Run `node scripts/check-sparse-keys.mjs dist --code` for the retained
+adapter and append `--sparse` for the compact trial. Chromium, Firefox and
+WebKit check code insertion, Enter and indentation, concurrent typing
+and language/line-number changes, paragraph conversion, Lean source
+replacement and independent undo/redo. The paste check dispatches a
+synthetic clipboard event with competing HTML and plain source. It
+checks exact tabs, trailing spaces, newlines and literal markup in both
+editors. It does not exercise the operating system clipboard.
+
+Compact rooms store code in Y.Text with independent attribute fields.
+The SQLite transfer fixture includes an indented Python function and
+an empty Lean block. The replica check changes an emoji using the Lean
+source command while a peer inserts a comment and disables line numbers.
+Both delivery orders preserve the proof's final text anchor, peer edits,
+undo, redo, snapshot recovery and transfer back to the retained adapter.
+Whole-source replacement keeps the shared prefix and suffix. It replaces
+the intervening span as one edit, so character identities inside that
+span may change. This path covers plain single-leaf source. It does
+not run a proof checker or execute code.
