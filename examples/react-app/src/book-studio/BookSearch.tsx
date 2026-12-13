@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
-import { findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
+import { countTextMatches, findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
 import { hiddenCharacters, revealHidden } from './hidden-characters';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
@@ -155,11 +155,17 @@ function MatchBrowser({ entries, query, options, initial, select, dismiss }: {
   const { section, start, titles, count } = entries[current];
   const first = Math.floor(Math.min(count - 1, index - start) / pageSize) * pageSize;
   const end = Math.min(first + pageSize, count);
-  // Keep ranges only for the chapter being inspected. Reuse them while paging.
-  const matches = useMemo(() => [
-    ...(titles ? titleMatches(section.title, query, options) : []),
-    ...findText(schema.nodeFromJSON(section.body), query, options),
-  ], [section, query, options, titles]);
+  // Keep the parsed chapter across page turns, but collect at most one page
+  // of body ranges, even for very common phrases.
+  const body = useMemo(() => count > titles ? schema.nodeFromJSON(section.body) : undefined,
+    [section.body, count, titles]);
+  const matches = useMemo(() => {
+    const headings = first < titles ? titleMatches(section.title, query, options).slice(first, end) : [];
+    if (!body || end <= titles) return headings;
+    return [...headings, ...findText(body, query, options, {
+      offset: Math.max(0, first - titles), limit: end - Math.max(first, titles),
+    })];
+  }, [section.title, body, query, options, titles, first, end]);
   useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
@@ -187,7 +193,7 @@ function MatchBrowser({ entries, query, options, initial, select, dismiss }: {
         onClick={() => turnPage(start + end)}>Next</button>
     </div>
     <ol ref={list} start={start + first + 1} aria-label="Matching passages">
-      {matches.slice(first, end).map((hit, i) => {
+      {matches.map((hit, i) => {
         const title = first + i < titles;
         const target = start + first + i;
         return <li key={target}>
@@ -251,7 +257,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
       const titles = usesBodyHeading(section) ? 0 : titleMatches(section.title, query, options).length;
       let body = counts.get(section.body);
       if (body === undefined) {
-        body = findText(schema.nodeFromJSON(section.body), query, options).length;
+        body = countTextMatches(schema.nodeFromJSON(section.body), query, options);
         counts.set(section.body, body);
       }
       if (titles + body) entries.push({ section, start: total, titles, count: titles + body });

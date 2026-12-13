@@ -25,15 +25,41 @@ interface InlineSegment {
 const wordStart = /^[\p{L}\p{M}\p{N}_]/u;
 const wordEnd = /[\p{L}\p{M}\p{N}_]$/u;
 
-/** Finds model ranges across adjacent marked fragments within every text block. */
-export function findText(document: Node, query: string, options: SearchOptions = {}): readonly TextMatch[] {
-  if (!query) return [];
+export interface SearchWindow {
+  /** Zero-based number of matches to skip in reading order. */
+  offset?: number;
+  /** Maximum number of ranges to return. */
+  limit: number;
+}
+
+/** Finds model ranges across marked fragments. Omit the window for every match. */
+export function findText(document: Node, query: string, options: SearchOptions = {}, window?: SearchWindow): readonly TextMatch[] {
+  const offset = window?.offset ?? 0, limit = window ? window.limit : Number.MAX_SAFE_INTEGER;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 0)
+    throw new RangeError('Search offset and limit must be nonnegative safe integers.');
+  const matches: TextMatch[] = [];
+  if (limit) scanText(document, query, options, match => matches.push(match) === limit, offset);
+  return Object.freeze(matches);
+}
+
+/** Count matches without retaining their model ranges. */
+export function countTextMatches(document: Node, query: string, options: SearchOptions = {}): number {
+  return scanText(document, query, options);
+}
+
+function scanText(document: Node, query: string, options: SearchOptions,
+  onMatch?: (match: TextMatch) => boolean, offset = 0): number {
+  if (!query) return 0;
   // Match in the original string so Unicode case folding cannot shift model offsets.
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options.caseSensitive ? 'gu' : 'giu');
-  const matches: TextMatch[] = [];
-  let nested = false;
-  document.descendants((node, path) => {
-    if (node.isText || !node.content.some((child) => child.isText) || !node.content.every((child) => child.type.isInline)) return;
+  let count = 0;
+  // Visit inline containers between the text on either side. This keeps
+  // windows in model order without collecting and sorting the entire result.
+  const visit = (node: Node, path: number[]): boolean => {
+    if (!node.childCount) return false;
+    if (!node.content.some(child => child.isText) || !node.content.every(child => child.type.isInline)) {
+      return node.content.some((child, index) => child.childCount > 0 && visit(child, [...path, index]));
+    }
     let value = '';
     let segments: InlineSegment[] = [];
     const collectMatches = () => {
@@ -54,38 +80,41 @@ export function findText(document: Node, query: string, options: SearchOptions =
         while (endIndex < segments.length && segments[endIndex]!.end < end) endIndex++;
         const endSegment = segments[endIndex];
         if (!endSegment || endSegment.start >= end) continue;
-        matches.push({ path: startSegment.path, from: start - startSegment.start,
-          endPath: endSegment.path, to: end - endSegment.start, text: match[0] });
+        if (count++ < offset || !onMatch) continue;
+        if (onMatch({ path: startSegment.path, from: start - startSegment.start,
+          endPath: endSegment.path, to: end - endSegment.start, text: match[0] })) return true;
       }
+      return false;
     };
-    node.content.forEach((child, index) => {
+    for (let index = 0; index < node.childCount; index++) {
+      const child = node.child(index);
       if (!child.isText && child.type.name !== 'hard_break') {
-        if (child.childCount) nested = true;
-        // An opaque inline node breaks the searched run and must survive replacement.
-        collectMatches();
+        if (collectMatches() || (child.childCount && visit(child, [...path, index]))) return true;
         value = '';
         segments = [];
-        return;
+        continue;
       }
       const start = value.length;
       value += child.isText ? child.text ?? '' : '\n';
       if (child.isText) segments.push({ path: Object.freeze([...path, index]), start, end: value.length });
-    });
-    collectMatches();
-  });
-  // The parent visits its trailing text before descendants visit inline
-  // containers. Restore reading order for navigation and reverse edits.
-  if (nested) matches.sort((a, b) => comparePaths(a.path, b.path) || a.from - b.from);
-  return Object.freeze(matches);
+    }
+    return collectMatches();
+  };
+  visit(document, []);
+  return count;
 }
 
 /** Selects the next match after the current range and wraps at the end. */
 export function selectNextMatch(editor: Editor, query: string, options: SearchOptions = {}): boolean {
-  const matches = findText(editor.state.doc, query, options);
-  if (!matches.length) return false;
   const selection = editor.state.selection;
-  const next = matches.find((match) => comparePaths(match.path, selection.endPath) > 0
-    || (comparePaths(match.path, selection.endPath) === 0 && match.from >= selection.to)) ?? matches[0];
+  let next: TextMatch | undefined;
+  scanText(editor.state.doc, query, options, match => {
+    next ??= match; // Wrap to the first occurrence if none follows the selection.
+    const order = comparePaths(match.path, selection.endPath);
+    if (order < 0 || (!order && match.from < selection.to)) return false;
+    next = match;
+    return true;
+  });
   if (!next) return false;
   return editor.dispatch(editor.state.createTransaction().setSelection(Selection.range(next.path, next.from, next.endPath, next.to)));
 }

@@ -6,6 +6,7 @@ import {
   deleteTableColumn,
   deleteTableRow,
   HTMLExporter,
+  countTextMatches,
   findText,
   JSONExporter,
   MarkdownExporter,
@@ -857,6 +858,35 @@ describe('document model and transactions', () => {
     expect(editor.getText()).toBe('Welcome world\nWelcome again');
     expect(undo(editor)).toBe(true);
     expect(editor.getText()).toBe('Hello world\nHELLO again');
+  });
+
+  it('counts and pages search across inline boundaries without changing full replacement', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'ID iden ID ' },
+        { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [
+          { type: 'text', text: 'i', marks: [{ type: 'strong' }] }, { type: 'text', text: 'd' },
+        ] },
+        { type: 'text', text: ' ID' },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'İ ID' }] },
+    ] } });
+    const doc = editor.state.doc, options = { wholeWord: true };
+    const all = findText(doc, 'id', options);
+    expect(all.map(m => m.path)).toEqual([[0, 0], [0, 0], [0, 1, 0], [0, 2], [1, 0]]);
+    expect(countTextMatches(doc, 'id', options)).toBe(5);
+    expect(countTextMatches(doc, 'id', { ...options, caseSensitive: true })).toBe(1);
+    expect(countTextMatches(doc, '')).toBe(0);
+    for (let offset = 0; offset <= 6; offset++)
+      expect(findText(doc, 'id', options, { offset, limit: 2 })).toEqual(all.slice(offset, offset + 2));
+    expect(findText(doc, 'id', options, { limit: 0 })).toEqual([]);
+    for (const n of [-1, 1.5, Infinity, NaN]) {
+      expect(() => findText(doc, 'id', {}, { limit: n })).toThrow(RangeError);
+      expect(() => findText(doc, 'id', {}, { offset: n, limit: 1 })).toThrow(RangeError);
+    }
+    expect(replaceAllText(editor, 'id', 'key', options)).toBe(5);
+    expect(countTextMatches(editor.state.doc, 'key')).toBe(5);
+    editor.destroy();
   });
 
   it('visits matches inside directional text before the following prose', () => {

@@ -761,7 +761,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             title.scrollIntoView({ block: 'center' });
           }
         } else {
-          const match = findText(editor.state.doc, jump.query, jump.options)[jump.index];
+          const match = findText(editor.state.doc, jump.query, jump.options, { offset: jump.index, limit: 1 })[0];
           if (match) {
             const selection = Selection.range(match.path, match.from, match.endPath, match.to);
             editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));

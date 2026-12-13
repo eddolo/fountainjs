@@ -18,7 +18,7 @@ import {
   indentListItem,
   isInsideNode,
   isMarkActive,
-  findText,
+  countTextMatches,
   outdentListItem,
   replaceAllText,
   selectNextMatch,
@@ -1069,7 +1069,7 @@ export function FountainToolbar({
         <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
       {panel === 'search' && <form {...panelProps('search')} className="fountain-toolbar__popover is-search" onSubmit={(event) => { event.preventDefault(); selectNextMatch(editor, query); }}>
-        <strong>{query ? t('{count} matches', { count: findText(state?.doc ?? editor.state.doc, query).length }) : t('Find in document')}</strong>
+        <strong>{query ? t('{count} matches', { count: countTextMatches(state?.doc ?? editor.state.doc, query) }) : t('Find in document')}</strong>
         <input aria-label={t('Find text')} required placeholder={t('Find')} value={query} onChange={(event) => setQuery(event.target.value)} />
         <input aria-label={t('Replacement text')} placeholder={t('Replace with')} value={replacement} onChange={(event) => setReplacement(event.target.value)} />
         <button type="submit">{t('Find next')}</button>

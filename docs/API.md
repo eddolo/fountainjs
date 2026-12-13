@@ -1887,6 +1887,16 @@ DOM controls, and extension guidance.
 
 `findText(document, query, options?)` returns model ranges even when a match crosses marked text fragments. `selectNextMatch()` wraps through matches, and `replaceAllText()` changes all matches in one undoable transaction.
 
+**Development source after 0.5.0-beta.9**
+
+For a paged results panel, call `countTextMatches(document, query, options?)` for the total. Pass a fourth argument to `findText` to collect only the ranges you need. The offset counts occurrences in reading order, including text inside inline direction spans. Both numbers must be nonnegative safe integers. A zero limit or an offset beyond the last match returns an empty list.
+
+```ts
+const options = { wholeWord: true }
+const total = countTextMatches(editor.state.doc, 'river', options)
+const secondPage = findText(editor.state.doc, 'river', options, { offset: 10, limit: 10 })
+```
+
 ## Plugins
 
 A `Plugin` can own immutable state, contribute a `DecorationSet`, intercept `keydown`, `beforeinput`, text input, copy, cut, paste, drop, and click events, filter a transaction before it changes state, and append a follow-up transaction after a state update. It can also receive editor create/destroy lifecycle callbacks. `filterTransaction(transaction, state)` returns `false` to refuse the original or an appended transaction; character limits use this public boundary. Dispatch reaches a guarded fixed point, then subscribers receive the final state and one transaction composed from the original plus every accepted follow-up map. Returning `true` from an input hook tells the DOM view that the extension handled the event. Use `PluginKey.get(editor.state)` to read plugin state. `historyPlugin` and `markdownShortcutsPlugin` are included.
