@@ -6,6 +6,17 @@ import { applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
 export class CheckpointDecoder extends UpdateDecoderV1 {
   private readonly slots = new Array<{ offset: number; length: number; value: string } | undefined>(256);
 
+  override readKey(): string { return this.readString(); }
+
+  override readAny(): unknown {
+    // lib0's V1 string tag precedes the same var-length UTF-8 payload.
+    // Leave all compound values and other primitive tags to the stock decoder.
+    const decoder = this.restDecoder;
+    if (decoder.arr[decoder.pos] !== 119) return super.readAny();
+    decoder.pos++;
+    return this.readString();
+  }
+
   override readString(): string {
     const decoder = this.restDecoder;
     const bytes = decoder.arr, start = decoder.pos, length = bytes[start];

@@ -135,6 +135,31 @@ alone. This diagnostic depends on Yjs decoder internals and covers one plain
 document shape. This run preceded adoption for isolated checkpoint replay. The matched
 comparison below stops earlier, at mount.
 
+### Reusing V1 format keys and string values
+
+The private checkpoint decoder also caches formatting keys and top-level
+string values. Compound values still use the Yjs decoder. The cache remains
+bounded to 256 slots and scoped to one owned buffer.
+
+In Chromium 151.0.7922.34, a local variant of the mounted string-cache
+diagnostic compared the decoder at `6764f79a` with this revision. For each
+pair, pass the previous and current CheckpointDecoder to Y.applyUpdateV2
+on identical updates in separate fresh pages. Each run used 5,000 paragraphs,
+two warm-up pairs and ten measured pairs, alternating order. The second
+run started with the opposite decoder. Each version reproduced the exact
+input bytes, rendered all paragraphs and accepted a first edit. The first
+pair of each run also checked concurrent edits and author-local undo.
+
+| Snapshot SHA-256 prefix | Median apply, previous → current | Median through layout, previous → current |
+| --- | ---: | ---: |
+| b956f1c3a624 | 113.65 → 107.65 ms | 208.65 → 200.80 ms |
+| 9a8b2141a7ab | 114.45 → 109.95 ms | 207.65 → 205.20 ms |
+
+Update application was faster in 18 of 20 measured pairs. These timings
+isolate the decoder and editor path. They exclude checkpoint verification
+and network transfers. Ordinary provider updates still use their own decoder.
+The direct Tiptap comparison below remains a separate measurement.
+
 ### Verified V1 checkpoint replay
 
 Large retained checkpoints (64 KiB and above) now use the short-string

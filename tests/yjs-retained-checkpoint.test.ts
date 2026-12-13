@@ -443,6 +443,23 @@ it('replays colliding short strings, Unicode and multibyte lengths exactly as st
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('replays V1 primitive strings, rich-text keys and mixed values without changing update bytes', () => {
+  const writer = new Y.Doc(), restored = new Y.Doc();
+  try {
+    const strings = ['abcde', 'axcde', 'abcde', '日本語', '日本語', '', 'x'.repeat(127), 'x'.repeat(128)];
+    const values = [...strings, null, true, false, 119, -12.25, { label: 'abcde' },
+      ['日本語', 119], new Uint8Array([119, 3, 97, 98, 99])];
+    writer.getArray('data').push(values);
+    const text = writer.getText('marks');
+    strings.forEach((key, index) => text.insert(text.length, String(index), { [key]: index + 1 }));
+    const update = wire(writer);
+    Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    expect(restored.getArray('data').toArray()).toEqual(values);
+    expect(restored.getText('marks').toDelta()).toEqual(text.toDelta());
+    expect(wire(restored)).toEqual(update);
+  } finally { writer.destroy(); restored.destroy(); }
+});
+
 it('checks large V1 archives against the stock wire and keeps their input isolated', async () => {
   const pair = fixture();
   try {
