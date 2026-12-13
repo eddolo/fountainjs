@@ -1,13 +1,14 @@
 import { ZipPassThrough } from 'fflate';
+import { maxCoverBytes, maxEPUBBytes } from './project';
 import { recoverImportedTitles } from './import-manuscript';
 import { openProjectFile } from './project-file';
 import { versions, type VersionKey } from './version-store';
 import type { Draft } from './library';
 
-// Both Studio formats use stored ZIP32 entries. Only version backups use data
+// Studio archives use stored ZIP32 entries. Only version backups use data
 // descriptors. Never inflate arbitrary archives or use their paths on disk.
 function requireArchive(ok: unknown): asserts ok {
-  if (!ok) throw Error('Choose a Book Studio backup or Markdown ZIP. For other archives, extract the files first.');
+  if (!ok) throw Error('Choose a Book Studio backup or Markdown ZIP, or a Studio Kindle files ZIP. For other archives, extract the files first.');
 }
 
 export async function readStudioArchive(file: File, signal: AbortSignal) {
@@ -27,8 +28,8 @@ export async function readStudioArchive(file: File, signal: AbortSignal) {
     && start + length === file.size - 22 && length <= count * 65);
   const directory = await view(start, length);
   const flags = directory.getUint16(8, true);
-  const markdown = flags === 0;
-  requireArchive(markdown || flags === 8);
+  const stored = flags === 0;
+  requireArchive(stored || flags === 8);
   const entries = new Map<string, { offset: number; size: number; crc: number }>();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let cursor = 0, next = 0;
@@ -40,15 +41,23 @@ export async function readStudioArchive(file: File, signal: AbortSignal) {
       && directory.getUint32(cursor + 20, true) === size && !directory.getUint32(cursor + 30, true)
       && directory.getUint32(cursor + 42, true) === next && cursor + 46 + nameLength <= length);
     const name = decoder.decode(new Uint8Array(directory.buffer, cursor + 46, nameLength));
-    const allowed = markdown
-      ? /^(manuscript\.md|figure-[1-9]\d*\.(?:png|jpg|gif|webp))$/
+    const allowed = stored
+      ? /^(manuscript\.epub|cover\.(?:jpg|png)|manuscript\.md|figure-[1-9]\d*\.(?:png|jpg|gif|webp))$/
       : /^(current\.fbook|version-[0-9]{4,5}\.fbook|index\.json)$/;
     requireArchive(allowed.test(name) && !entries.has(name));
     entries.set(name, { offset: next, size, crc: directory.getUint32(cursor + 16, true) });
-    next += 30 + nameLength + size + (markdown ? 0 : 16);
+    next += 30 + nameLength + size + (stored ? 0 : 16);
     cursor += 46 + nameLength;
   }
   requireArchive(next === start && cursor === length);
+
+  const kindle = stored && entries.has('manuscript.epub');
+  const cover = entries.has('cover.jpg') ? 'cover.jpg' : 'cover.png';
+  if (kindle) {
+    requireArchive(count === 2 && entries.has(cover));
+    if (entries.get('manuscript.epub')!.size > maxEPUBBytes) throw Error('Choose an EPUB of 8 MiB or smaller.');
+    if (entries.get(cover)!.size > maxCoverBytes) throw Error('Choose a cover of 4 MiB or smaller.');
+  } else if (stored) requireArchive(!entries.has('cover.jpg') && !entries.has('cover.png'));
 
   async function read(name: string) {
     const entry = entries.get(name);
@@ -56,7 +65,7 @@ export async function readStudioArchive(file: File, signal: AbortSignal) {
     const { offset, size, crc } = entry;
     const header = await view(offset, 30 + name.length);
     requireArchive(header.getUint32(0, true) === 0x04034b50 && header.getUint32(6, true) === flags
-      && (!markdown || (header.getUint32(14, true) === crc && header.getUint32(18, true) === size
+      && (!stored || (header.getUint32(14, true) === crc && header.getUint32(18, true) === size
         && header.getUint32(22, true) === size))
       && header.getUint32(26, true) === name.length && decoder.decode(new Uint8Array(header.buffer, 30)) === name);
     const begin = offset + header.byteLength;
@@ -66,13 +75,28 @@ export async function readStudioArchive(file: File, signal: AbortSignal) {
       const chunk = await view(begin + pos, Math.min(1024 * 1024, size - pos));
       checksum.push(new Uint8Array(chunk.buffer), pos + chunk.byteLength === size);
     }
-    if ((checksum.crc >>> 0) !== crc) throw Error(markdown
-      ? 'The Markdown ZIP checksum failed for ' + name + '. Export a fresh copy.'
+    if ((checksum.crc >>> 0) !== crc) throw Error(stored
+      ? (kindle ? 'The Kindle ZIP checksum failed for ' : 'The Markdown ZIP checksum failed for ') + name + '. Export a fresh copy.'
       : 'The backup checksum failed for ' + name + '. Try another version.');
-    return new File([file.slice(begin, begin + size)], name, { type: markdown ? '' : 'application/json' });
+    return new File([file.slice(begin, begin + size)], name, { type: stored ? '' : 'application/json' });
   }
 
-  if (markdown) {
+  if (kindle) {
+    const manuscript = await read('manuscript.epub');
+    const artwork = await read(cover);
+    async function verifyCover(image?: string) {
+      const mime = cover === 'cover.jpg' ? 'image/jpeg' : 'image/png';
+      const data = image?.startsWith('data:' + mime + ';base64,') ? atob(image.slice(image.indexOf(',') + 1)) : '';
+      const bytes = new Uint8Array(await artwork.arrayBuffer());
+      signal.throwIfAborted();
+      if (!data || data.length !== bytes.length || !bytes.every((byte, i) => byte === data.charCodeAt(i))) {
+        throw Error('The separate cover differs from the EPUB cover. Extract the ZIP and open the EPUB separately to review both images.');
+      }
+    }
+    return { kind: 'kindle' as const, manuscript, verifyCover };
+  }
+
+  if (stored) {
     requireArchive(entries.has('manuscript.md'));
     const title = file.name.replace(/(?: - Markdown)?\.zip$/i, '') || 'Manuscript';
     const source = await read('manuscript.md');

@@ -210,6 +210,28 @@ it('bundles each embedded illustration once and reopens both occurrences from th
   expect(JSON.stringify(reopened.sections[0].body).match(/data:image\/png/g)).toHaveLength(2);
 });
 
+it('checks both Kindle files and refuses mixed packages or a conflicting store cover', async () => {
+  const epub = makeEPUB();
+  const cover = unzipSync(epub)[imagePath];
+  const entries = { 'manuscript.epub': epub, 'cover.png': cover };
+  const read = (data: Uint8Array) => readStudioArchive(new File([Uint8Array.from(data)], 'Files.zip'), new AbortController().signal);
+  const bytes = zipSync(entries, { level: 0 });
+  const result = await read(bytes);
+  if (result.kind !== 'kindle') throw Error('Wrong archive type');
+  expect(new Uint8Array(await result.manuscript.arrayBuffer())).toEqual(epub);
+  await result.verifyCover('data:image/png;base64,' + Buffer.from(cover).toString('base64'));
+  await expect(result.verifyCover('data:image/png;base64,AAAA')).rejects.toThrow('differs');
+  await expect(result.verifyCover(undefined)).rejects.toThrow('differs');
+  for (const [offset, name] of [[30 + 'manuscript.epub'.length, 'manuscript.epub'],
+    [60 + 'manuscript.epubcover.png'.length + epub.length, 'cover.png']] as const) {
+    const damaged = bytes.slice();
+    damaged[offset] ^= 1;
+    await expect(read(damaged)).rejects.toThrow('checksum failed for ' + name);
+  }
+  await expect(read(zipSync({ ...entries, 'manuscript.md': cover }, { level: 0 }))).rejects.toThrow('Studio');
+  await expect(read(zipSync({ 'manuscript.md': epub, 'cover.png': cover }, { level: 0 }))).rejects.toThrow('Studio');
+});
+
 it('recognizes illustrated manuscripts by contents and rejects damaged or mixed ZIPs', async () => {
   const entries = { 'manuscript.md': new TextEncoder().encode('![Map](figure-1.png)'), 'figure-1.png': unzipSync(makeEPUB())[imagePath] };
   const read = (data: Uint8Array) => readStudioArchive(new File([Uint8Array.from(data)], 'Journey.zip'), new AbortController().signal);

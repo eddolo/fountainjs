@@ -7637,6 +7637,43 @@ test('drops cover artwork and keeps the last valid image through EPUB export', a
   await expect(panel).not.toHaveAttribute('data-dragging', 'true');
 });
 
+test('drops a renamed Kindle ZIP into a separate manuscript without replacing later edits', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const body = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await title.fill('River atlas');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  await body.fill('Published observations.');
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600;
+    canvas.height = 900;
+    return canvas.toDataURL('image/jpeg');
+  });
+  await page.locator('.book-cover input[type=file]').setInputFiles({
+    name: 'cover.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(image.split(',')[1], 'base64'),
+  });
+  const thumbnail = page.getByRole('img', { name: 'Manuscript cover' });
+  await expect(thumbnail).toHaveAttribute('src', image);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Kindle files (ZIP)' }).click();
+  const bytes = await readFile(await (await pending).path());
+  await title.fill('Working draft');
+  await body.fill('Private changes.');
+  const transfer = await page.evaluateHandle(base64 => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], 'renamed.zip', { type: 'application/zip' }));
+    return data;
+  }, bytes.toString('base64'));
+  await page.getByRole('button', { name: /Drop or open manuscripts/ }).dispatchEvent('drop', { dataTransfer: transfer });
+  await expect(title).toHaveValue('River atlas');
+  await expect(body).toContainText('Published observations.');
+  await expect(thumbnail).toHaveAttribute('src', image);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await tabs.getByRole('button', { name: 'Working draft', exact: true }).click();
+  await expect(body).toContainText('Private changes.');
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

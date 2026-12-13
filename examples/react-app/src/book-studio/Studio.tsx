@@ -311,11 +311,15 @@ export function Studio() {
         try {
           let manuscript = file;
           let pictures = illustrations;
+          let verifyCover: ((image?: string) => Promise<void>) | undefined;
           if (/\.zip$/i.test(file.name)) {
             const { readStudioArchive } = await import('./read-version-archive');
             const archive = await readStudioArchive(file, signal);
             signal.throwIfAborted();
-            if (archive.kind === 'markdown') {
+            if (archive.kind === 'kindle') {
+              manuscript = archive.manuscript;
+              verifyCover = archive.verifyCover;
+            } else if (archive.kind === 'markdown') {
               manuscript = archive.manuscript;
               pictures = archive.illustrations;
             } else {
@@ -341,6 +345,7 @@ export function Studio() {
             }
           }
           const book = await importManuscript(manuscript, signal, pictures);
+          if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
           const id = stage({ db, draft: fresh(book) });
           firstImported ??= id;
@@ -1967,7 +1972,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-disabled={busy} onClick={event => void exportBook('kindle-files', event.currentTarget)}>
                 Download Kindle files (ZIP)
               </button>
-              <small>Unzip first. Upload the EPUB and store cover separately to KDP.{kindleBody && ' This EPUB skips the repeated cover.'}</small>
+              <small>Drop the ZIP here to reopen it. For KDP, unzip and upload the EPUB and cover separately.{kindleBody && ' This EPUB skips the repeated cover.'}</small>
             </>}
             {book.originalEPUB && <button aria-disabled={busy} onClick={event => void exportBook('original-layout', event.currentTarget)}>
               Export EPUB with original layout
