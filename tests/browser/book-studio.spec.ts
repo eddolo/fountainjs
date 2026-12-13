@@ -10024,6 +10024,43 @@ test('publishes distinct subheading links in generated chapter contents and rest
   await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('First survey');
 });
 
+test('recovers reading order without reverting newer manuscript text', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Crossing.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Departure\n\nMorning.\n\n# Arrival\n\nNight.'),
+  });
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const versions = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await versions();
+  await library.getByLabel('Version name').fill('First outline');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await button('Arrival').click();
+  await button('Move up').click();
+  const outline = page.locator('.section-link bdi');
+  await expect(outline).toHaveText(['Arrival', 'Departure']);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.fill('We reached shore at dusk.');
+  await versions();
+  await button('Compare').click();
+  await page.getByRole('checkbox', { name: /Restore saved reading order/ }).check();
+  await button('Open recovered copy (1)').click();
+  await expect(outline).toHaveText(['Departure', 'Arrival']);
+  await button('Arrival').click();
+  await expect(editor).toContainText('We reached shore at dusk.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(outline).toHaveText(['Departure', 'Arrival']);
+  await button('Arrival').click();
+  await expect(editor).toContainText('We reached shore at dusk.');
+});
+
 test('recovers a chapter in place and restores a separate contents setting from version comparison', async ({ page }) => {
   await page.goto('book-studio.html');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

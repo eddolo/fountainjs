@@ -118,10 +118,32 @@ export function contentsComparison(current: Book, saved: Book, selected: Readonl
   return { changes, contents: { title: selected.has(heading) ? before.title : after.title, entries } };
 }
 
+// Both lists are already grouped in reading order. Only permute slots
+// shared by the same group in both drafts. Keep split/merge participants
+// in place so restoring order alone cannot pull their text apart.
+export function savedSectionOrder(current: Book, saved: Book) {
+  const sections = inReadingOrder(current);
+  const related = recoveryGroups(current, saved);
+  const available = new Map(sections.filter(s => !s.titlePage && !related.has(s.id)).map(s => [s.id, s]));
+  const ordered = new Map<string, BookSection>();
+  for (const old of inReadingOrder(saved)) {
+    const now = available.get(old.id);
+    if (now && !old.titlePage && old.kind === now.kind) ordered.set(now.id, now);
+  }
+  const queue = ordered.values();
+  const result = sections.map(section => ordered.has(section.id) ? queue.next().value! : section);
+  return result.some((section, index) => section !== sections[index]) ? result : undefined;
+}
+
 export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>,
-  { cover = false, labels = new Set<string>() }: { cover?: boolean; labels?: ReadonlySet<string> } = {}): Book {
-  if (current.id !== saved.id || (!selected.size && !cover && !labels.size)) throw Error('Choose saved content from this manuscript.');
+  { cover = false, order = false, labels = new Set<string>() }: { cover?: boolean; order?: boolean; labels?: ReadonlySet<string> } = {}): Book {
+  if (current.id !== saved.id || (!selected.size && !cover && !labels.size && !order)) throw Error('Choose saved content from this manuscript.');
   const draft = { ...current, id: crypto.randomUUID(), publicationId: current.publicationId ?? current.id };
+  if (order) {
+    const sections = savedSectionOrder(current, saved);
+    if (!sections) throw Error('The shared sections are already in their saved order.');
+    draft.sections = sections;
+  }
   if (cover) {
     if (saved.coverImage === undefined) delete draft.coverImage;
     else draft.coverImage = saved.coverImage;
@@ -163,7 +185,7 @@ export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet
       pending[section.kind] = [];
     } else if (selected.has(section.id)) pending[section.kind].push(section);
   }
-  const sections = inReadingOrder(current).filter(section =>
+  const sections = inReadingOrder(draft).filter(section =>
     present.has(section.id) && (restore.get(section.id)?.kind ?? section.kind) === section.kind).flatMap(section => [
     ...(insertions.get(section.id) ?? []), restore.get(section.id) ?? section,
   ]);

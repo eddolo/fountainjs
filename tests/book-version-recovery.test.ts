@@ -1,7 +1,35 @@
 import { expect, it } from 'vitest';
 import { newBook, schema, section } from '../examples/react-app/src/book-studio/project';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
-import { contentsComparison, recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
+import { contentsComparison, recoverVersion, savedSectionOrder } from '../examples/react-app/src/book-studio/recover-version';
+
+it('recovers order across groups while keeping current wording, new sections and regrouped sections', () => {
+  const saved = newBook();
+  const [one] = saved.sections;
+  const two = section('chapter', 'Two'), three = section('chapter', 'Three');
+  const notes = section('back', 'Notes'), credits = section('back', 'Credits');
+  saved.sections.push(two, three, notes, credits);
+  const renamed = { ...one, title: 'New opening' };
+  const moved = { ...two, kind: 'back' as const };
+  const added = section('chapter', 'Interlude');
+  const current = { ...saved, sections: [three, added, renamed, credits, moved, notes] };
+  const copy = recoverVersion(current, saved, new Set(), { order: true });
+  expect(copy.sections).toEqual([renamed, added, three, notes, moved, credits]);
+  expect(savedSectionOrder(copy, saved)).toBeUndefined();
+  expect(current.sections).toEqual([three, added, renamed, credits, moved, notes]);
+  expect(recoverVersion(current, saved, new Set([one.id, two.id]), { order: true }).sections)
+    .toEqual([one, added, two, three, notes, credits]);
+});
+
+it('keeps a split chapter together when recovering other chapters in saved order', () => {
+  const saved = newBook();
+  const [first] = saved.sections;
+  const middle = section('chapter', 'Middle'), end = section('chapter', 'End');
+  saved.sections.push(middle, end);
+  const part = section('chapter', 'Part two');
+  const current = { ...saved, sections: [end, first, part, middle], chapterLinks: [[first.id, part.id]] as const };
+  expect(savedSectionOrder(current, saved)).toEqual([middle, first, part, end]);
+});
 
 it('restores a deleted appendix after new chapters and before its surviving back matter sibling', () => {
   const saved = newBook();

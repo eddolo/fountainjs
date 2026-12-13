@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
 import { contentsDestinations } from './book-contents';
-import { contentsComparison, recoverVersion, recoveryGroups } from './recover-version';
+import { contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
 import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
@@ -153,12 +153,15 @@ export function VersionComparison({ saved, current, label, close, open }: {
   saved: Book; current: Book; label: string; close: () => void; open?: (copy: Book) => void;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
+  const [restoreOrder, setRestoreOrder] = useState(false);
+  const canRecover = !!open;
+  const orderChanged = useMemo(() => canRecover && !!savedSectionOrder(current, saved), [current, saved, canRecover]);
   const [restoreCover, setRestoreCover] = useState(false);
   const coverChanged = saved.coverImage !== current.coverImage;
   const [labels, setLabels] = useState(new Set<string>());
   const contents = useMemo(() => current.contents === saved.contents ? undefined : contentsComparison(current, saved), [current, saved]);
   const destinations = useMemo(() => contents?.changes.length ? contentsDestinations(current.sections) : undefined, [contents, current.sections]);
-  const count = selected.size + Number(coverChanged && restoreCover) + labels.size;
+  const count = selected.size + Number(orderChanged && restoreOrder) + Number(coverChanged && restoreCover) + labels.size;
   const [problem, setProblem] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
@@ -203,8 +206,17 @@ export function VersionComparison({ saved, current, label, close, open }: {
       </label>)}
     </fieldset>}
     {!sections.length && <p>No section changes.</p>}
-    {open && (coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
+    {open && (orderChanged || coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
       <p>Restore selected items in a new copy. Everything else keeps your current edits.</p>
+      {orderChanged && <label className="recover-selection">
+        <input type="checkbox" checked={restoreOrder} onChange={event => {
+          setRestoreOrder(event.target.checked);
+          setProblem('');
+        }} />
+        <span>Restore saved reading order
+          <span className="contents-destination">Reorder sections within their groups. New, regrouped, split and merged sections stay in place.</span>
+        </span>
+      </label>}
       {coverChanged && <label className="recover-selection">
         <input type="checkbox" checked={restoreCover} onChange={event => {
           setRestoreCover(event.target.checked);
@@ -213,7 +225,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
         {saved.coverImage ? 'Restore saved cover' : 'Remove cover in the copy'}
       </label>}
       <button className="primary" disabled={!count} onClick={() => {
-        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover, labels })); }
+        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover, order: orderChanged && restoreOrder, labels })); }
         catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
       }}>Open recovered copy ({count})</button>
       {problem && <p role="alert">{problem}</p>}
