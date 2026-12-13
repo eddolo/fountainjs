@@ -291,6 +291,82 @@ export function sparseExperiment(core, Y) {
       for (const stream of edits.keys()) if (parts.has(stream)) scan(stream);
     }
 
+    const bookmark = Symbol('sparse selection');
+    let nativeBackward;
+    function capture(transaction) {
+      if (transaction.origin === origin || !ids.length) return;
+      const { doc: current, selection: model } = ctx.editor.state;
+      const selection =
+        nativeBackward?.document === current && nativeBackward.range.textSelection?.eq(model)
+          ? nativeBackward.range
+          : model;
+      const range = selection.kind === 'range' ? selection.textSelection : selection;
+      if (range?.kind !== 'text') return;
+      function pin(path, index, end) {
+        // An erased marked leaf can remain as an empty caret in the editor
+        // until sync. Y.Text already coalesced its adjacent runs.
+        const block = ctx.editor.state.doc.child(path[0]);
+        const fragments = leaves(ids[path[0]]).flatMap(runs);
+        let k = path[1];
+        if (fragments.length !== block.childCount) {
+          for (let j = 0; j < k; j++) index += block.child(j).text.length;
+          k = 0;
+          while (k + 1 < fragments.length && index > fragments[k].value.length)
+            index -= fragments[k++].value.length;
+        }
+        const { stream, offset, value } = fragments[k];
+        // At a mark boundary stay on the selected side of the boundary.
+        const assoc = index && (end || index === value.length) ? -1 : 0;
+        return Y.createRelativePositionFromTypeIndex(texts.get(stream), offset + index, assoc);
+      }
+      const start = pin(range.path, range.from, false);
+      transaction.meta.set(bookmark, {
+        start,
+        end: range.isCollapsed ? start : pin(range.endPath, range.to, true),
+        backward: selection.backward,
+        directed: selection.kind === 'range',
+      });
+    }
+    function restore(saved, next) {
+      if (!saved) return;
+      function find(pin) {
+        const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
+        if (!pos) return;
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i];
+          if (!groups.has(id) && texts.get(parts.get(id)?.stream ?? id) !== pos.type) continue;
+          const keys = leaves(id);
+          if (!keys.some((key) => texts.get(parts.get(key)?.stream ?? key) === pos.type)) continue;
+          const fragments = keys.flatMap(runs);
+          let match;
+          for (let k = 0; k < fragments.length; k++) {
+            const { stream, offset, value } = fragments[k];
+            if (texts.get(stream) !== pos.type || pos.index < offset || pos.index > offset + value.length)
+              continue;
+            match = { path: [i, k], index: pos.index - offset };
+            if (pin.assoc < 0 || match.index < value.length) break;
+          }
+          if (match) return match;
+        }
+      }
+      const a = find(saved.start),
+        b = saved.start === saved.end ? a : find(saved.end);
+      if (!a || !b) return;
+      if (saved.directed) {
+        const start = core.textPointToPosition(next, a.path, a.index);
+        const end = core.textPointToPosition(next, b.path, b.index);
+        return saved.backward
+          ? new core.RangeSelection(next, end, start)
+          : new core.RangeSelection(next, start, end);
+      }
+      const reversed =
+        a.path[0] > b.path[0] ||
+        (a.path[0] === b.path[0] && (a.path[1] > b.path[1] || (a.path[1] === b.path[1] && a.index > b.index)));
+      return reversed
+        ? core.Selection.range(b.path, b.index, a.path, a.index)
+        : core.Selection.range(a.path, a.index, b.path, b.index);
+    }
+
     function read(transaction) {
       if (transaction?.origin === origin) return;
       ids = order();
@@ -310,7 +386,10 @@ export function sparseExperiment(core, Y) {
       // a local caret without creating a shared paragraph on each read.
       if (!content.length) content.push({ type: 'paragraph', content: [{ type: 'text', text: '' }] });
       const next = ctx.editor.state.schema.nodeFromJSON({ type: 'doc', content });
-      if (!next.eq(ctx.editor.state.doc) && !ctx.applyRemoteDocument(next)) throw Error('Projection rejected');
+      const selection = restore(transaction?.meta.get(bookmark), next);
+      const changed = !next.eq(ctx.editor.state.doc) || (selection && !selection.eq(ctx.editor.state.selection));
+      if (changed) nativeBackward = undefined;
+      if (changed && !ctx.applyRemoteDocument(next, { selection })) throw Error('Projection rejected');
     }
 
     return {
@@ -336,8 +415,13 @@ export function sparseExperiment(core, Y) {
         history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
           if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
         });
+        doc.on('beforeTransaction', capture);
         doc.on('afterTransaction', read);
         ctx.setStatus('connected');
+      },
+      onLocalSelection(document, range) {
+        // The editor may store ordered endpoints while the view retains direction.
+        nativeBackward = range.backward ? { document, range } : undefined;
       },
       onLocalUpdate({ before, document, transaction }) {
         const [step] = transaction.steps;
@@ -458,6 +542,7 @@ export function sparseExperiment(core, Y) {
       canUndo: () => history.canUndo(),
       canRedo: () => history.canRedo(),
       destroy() {
+        doc.off('beforeTransaction', capture);
         doc.off('afterTransaction', read);
         history?.destroy();
       },

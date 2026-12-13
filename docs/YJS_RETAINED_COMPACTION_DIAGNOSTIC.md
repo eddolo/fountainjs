@@ -805,3 +805,22 @@ Deletion, undo and reopening agreed in both delivery orders.
 151, Firefox 153 and WebKit 26.5. Replacing text in two paragraphs retained
 overlapping bold and italic styling and a peer's concurrent typing through
 undo and redo. The published collaboration format remains unchanged.
+
+### Following the local selection during remote edits
+
+Before the repair, typing a hyphen after a peer inserted `deep ` yielded
+`dee-p wooters!` instead of `deep woo-ters!`. The prototype now captures
+Yjs relative positions before incoming transactions and resolves them
+against the updated paragraph order and formatting runs. It uses the
+view's selection direction when the model stores ordered endpoints.
+
+With core `58945482`, Chromium 151, Firefox 153 and WebKit 26.5 preserved
+the typing position and extended a backward selection from its original
+end with Shift+Left after another insertion. The disconnected replica
+checks cover moves, prefix insertion, split and undo in both delivery
+orders, including two moves whose combined visible text is unchanged.
+
+A single direct swap of identical paragraphs still compares equal in
+the core and emits no document change to the adapter. If the selected
+stream disappears, the normal editor fallback applies. These checks do
+not establish structural selection or remote presence support.

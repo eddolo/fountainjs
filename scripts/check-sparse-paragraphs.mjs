@@ -88,6 +88,33 @@ const marked = (editor) =>
   editor.getJSON().content[1].content.map((leaf) => [leaf.text, ...(leaf.marks ?? []).map((m) => m.type)]);
 for (const reverse of [false, true]) {
   pair(reverse, (left, right, sync) => {
+    insert(left, 1, 'A');
+    sync(['A', 'A', 'B', 'C']);
+    caret(right, 0, 1);
+    // Two real moves with a different intermediate order. The combined
+    // update has identical paragraph text but swaps the two A identities.
+    assert.ok(core.moveBlock(left, 0, 2));
+    assert.ok(core.moveBlock(left, 2, 1));
+    sync(['A', 'A', 'B', 'C']);
+    assert.ok(right.state.selection.eq(core.Selection.cursor([1, 0], 1)));
+  });
+  pair(reverse, (left, right, sync) => {
+    caret(right, 1, 1);
+    assert.ok(core.moveBlock(left, 1, 2));
+    sync(['A', 'C', 'B']);
+    assert.ok(right.state.selection.eq(core.Selection.cursor([2, 0], 1)));
+    left.dispatch(left.createTransaction().insertText([2, 0], 0, 'word'));
+    sync(['A', 'C', 'wordB']);
+    assert.ok(right.state.selection.eq(core.Selection.cursor([2, 0], 5)));
+    caret(left, 2, 2);
+    assert.ok(core.splitBlock(left));
+    sync(['A', 'C', 'wo', 'rdB']);
+    assert.ok(right.state.selection.eq(core.Selection.cursor([3, 0], 3)));
+    undo(left);
+    sync(['A', 'C', 'wordB']);
+    assert.ok(right.state.selection.eq(core.Selection.cursor([2, 0], 5)));
+  });
+  pair(reverse, (left, right, sync) => {
     insert(left, 1, 'rain rain');
     mark(left, [0, 1, 0, 3], 'strong');
     sync();
@@ -395,5 +422,5 @@ for (const reverse of [false, true]) {
   });
 }
 console.log(
-  'Passed Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
+  'Passed caret mapping, Replace All, rich formatting, concurrent split, join, insertion, deletion, typing, move, undo, redo and reopen checks in both sync orders.'
 );

@@ -158,11 +158,29 @@ for (const engine of [chromium, firefox, webkit]) {
     await history('a', true);
     await sync(['wooters!', 'fooll']);
     await styles('fool', 'ooll');
+    await caret('b', 0, 3);
+    await page.evaluate(() => {
+      const { editor } = window.rooms.a;
+      editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'deep '));
+    });
+    await sync(['deep wooters!', 'fooll']);
+    await page.keyboard.type('-');
+    await sync(['deep woo-ters!', 'fooll']);
+    await caret('b', 0, 9);
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await page.evaluate(() => {
+      const { editor } = window.rooms.a;
+      editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'very '));
+    });
+    await sync(['very deep woo-ters!', 'fooll']);
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'woo-');
+    await page.keyboard.press('Shift+ArrowLeft');
+    assert.equal(await page.evaluate(() => getSelection().toString()), ' woo-');
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
       browser.version(),
-      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, undo and redo'
+      'passed nested Enter, Backspace, peer typing, overlapping bold and italic, Replace All, caret and backward selection, undo and redo'
     );
   } finally {
     await browser.close();
