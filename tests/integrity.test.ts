@@ -5,6 +5,7 @@ import { CoreExtension, composeExtensions } from '../src/extensions';
 import { TypographyExtension } from '../src/extensions/typography';
 import {
   applySelectionSanitization,
+  inspectSelectionIntegrity,
   inspectTextIntegrity,
   previewSelectionSanitization,
   previewTextSanitization,
@@ -64,6 +65,51 @@ describe('text integrity inspection', () => {
     ]);
     expect(preview.after.invisibleCharacters.some((finding) => finding.kind === 'bidi-control')).toBe(true);
     expect(preview.policy.bidiControls).toBeUndefined();
+  });
+
+  it('preserves formatting, partial endpoints and the selected result in one cleanup', () => {
+    const kit = composeExtensions([CoreExtension]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: '\u200bA\u200b' },
+        { type: 'text', text: 'B\u00a0', marks: [{ type: 'strong' }] },
+        { type: 'text', text: 'C\u200bD\u200b', marks: [{ type: 'em' }] },
+      ] },
+    ] } });
+    const select = (end: number) => editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 1, [0, end], 3)));
+    select(2);
+    expect(inspectSelectionIntegrity(editor)?.text).toBe('A\u200bB\u00a0C\u200bD');
+    const preview = previewSelectionSanitization(editor, { zeroWidthSpace: 'remove', noBreakSpace: 'space' })!;
+    expect(preview.result).toBe('AB CD');
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 1, [0, 1], 2)));
+    expect(applySelectionSanitization(editor, preview)).toBe(false);
+    select(2);
+    expect(applySelectionSanitization(editor, preview)).toBe(true);
+    expect(editor.state.doc.child(0).content.map(n => [n.text, n.marks[0]?.type.name])).toEqual([
+      ['\u200bA', undefined], ['B ', 'strong'], ['CD\u200b', 'em'],
+    ]);
+    expect(inspectSelectionIntegrity(editor)?.text).toBe(preview.result);
+    editor.destroy();
+  });
+
+  it('refuses cross-style composition and skips no embedded content', () => {
+    const kit = composeExtensions([CoreExtension]);
+    const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'e' }, { type: 'text', text: '\u0301', marks: [{ type: 'strong' }] },
+        { type: 'hard_break' }, { type: 'text', text: 'B' },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'C' }] },
+    ] } });
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 1)));
+    expect(inspectSelectionIntegrity(editor)?.text).toBe('e\u0301');
+    expect(previewSelectionSanitization(editor, { normalization: 'NFC' })).toBeNull();
+    for (const end of [[0, 3], [1, 0]]) {
+      editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 0, end, 1)));
+      expect(inspectSelectionIntegrity(editor)).toBeNull();
+      expect(previewSelectionSanitization(editor, {})).toBeNull();
+    }
+    editor.destroy();
   });
 
   it('guards explicit selection sanitation against stale content', () => {

@@ -32,6 +32,15 @@ interface CleanupChoices {
   normalizeNfc: boolean;
 }
 
+const cleanupLabels = [
+  ['zeroWidth', 'Remove zero-width characters and BOM'],
+  ['bidi', 'Remove bidi controls'],
+  ['noBreakSpace', 'Replace NBSP with space'],
+  ['softHyphen', 'Remove soft hyphens'],
+  ['controls', 'Remove controls and replace invalid surrogates'],
+  ['normalizeNfc', 'Normalize to NFC'],
+] as const;
+
 const INITIAL_CHOICES: CleanupChoices = {
   zeroWidth: false,
   bidi: false,
@@ -97,7 +106,7 @@ export function FountainIntegrityInspector({
   const display = editor ? getIntegrityDisplayState(editor) : undefined;
 
   if (!editor || !state || !display) return null;
-  const selected = state.selection.isSingleText && !state.selection.isCollapsed;
+  const selected = !state.selection.isCollapsed;
   const updateChoice = (key: keyof CleanupChoices, checked: boolean) => {
     setChoices((current) => ({ ...current, [key]: checked }));
     setPreview(null);
@@ -106,7 +115,7 @@ export function FountainIntegrityInspector({
   const buildPreview = () => {
     const next = previewSelectionSanitization(editor, cleanupPolicy(choices));
     setPreview(next);
-    setMessage(next ? (next.changed ? `${next.edits.length} explicit change${next.edits.length === 1 ? '' : 's'} ready to review.` : 'Those choices do not change this selection.') : 'Select text inside one text block first.');
+    setMessage(next ? (next.changed ? `${next.edits.length} explicit change${next.edits.length === 1 ? '' : 's'} ready to review.` : 'Those choices do not change this selection.') : 'Cleanup crosses a formatting boundary. Select a smaller range or change your cleanup choices.');
   };
   const applyPreview = () => {
     if (!preview) return;
@@ -158,12 +167,9 @@ export function FountainIntegrityInspector({
         <fieldset className="fountain-integrity__cleanup">
           <legend>Choose cleanup operations</legend>
           <p>Nothing is removed automatically. Preview the exact result before applying it.</p>
-          <label><input type="checkbox" checked={choices.zeroWidth} onChange={(event) => updateChoice('zeroWidth', event.currentTarget.checked)} /> Remove zero-width characters and BOM</label>
-          <label><input type="checkbox" checked={choices.bidi} onChange={(event) => updateChoice('bidi', event.currentTarget.checked)} /> Remove bidi controls</label>
-          <label><input type="checkbox" checked={choices.noBreakSpace} onChange={(event) => updateChoice('noBreakSpace', event.currentTarget.checked)} /> Replace NBSP with space</label>
-          <label><input type="checkbox" checked={choices.softHyphen} onChange={(event) => updateChoice('softHyphen', event.currentTarget.checked)} /> Remove soft hyphens</label>
-          <label><input type="checkbox" checked={choices.controls} onChange={(event) => updateChoice('controls', event.currentTarget.checked)} /> Remove controls and replace invalid surrogates</label>
-          <label><input type="checkbox" checked={choices.normalizeNfc} onChange={(event) => updateChoice('normalizeNfc', event.currentTarget.checked)} /> Normalize to NFC</label>
+          {cleanupLabels.map(([key, label]) => <label key={key}>
+            <input type="checkbox" checked={choices[key]} onChange={event => updateChoice(key, event.currentTarget.checked)} /> {label}
+          </label>)}
           <button type="button" onClick={buildPreview}>Preview cleanup</button>
         </fieldset>
 

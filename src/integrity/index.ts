@@ -2,7 +2,7 @@ import {
   Selection,
   type Editor,
 } from '../core';
-import { getNodeAtPath } from '../core/transaction/path';
+import { comparePaths, getNodeAtPath } from '../core/transaction/path';
 
 export type InvisibleCharacterKind =
   | 'space'
@@ -127,6 +127,8 @@ export interface TextSanitizationPreview {
 }
 
 export interface SelectionSanitizationPreview extends TextSanitizationPreview {
+  /** Present when the selection ends in a different formatted text run. */
+  readonly endPath?: readonly number[];
   readonly path: readonly number[];
   readonly from: number;
   readonly to: number;
@@ -139,32 +141,36 @@ interface CharacterDescriptor {
   readonly severity: IntegritySeverity;
 }
 
+function character(kind: InvisibleCharacterKind, name: string, marker: string, severity: IntegritySeverity = 'warning'): CharacterDescriptor {
+  return { kind, name, marker, severity };
+}
+
 const CHARACTER_DESCRIPTORS: Readonly<Record<number, CharacterDescriptor>> = Object.freeze({
-  0x0009: { kind: 'tab', name: 'CHARACTER TABULATION', marker: '→', severity: 'informational' },
-  0x000a: { kind: 'line-feed', name: 'LINE FEED', marker: '↵', severity: 'informational' },
-  0x000d: { kind: 'carriage-return', name: 'CARRIAGE RETURN', marker: '␍', severity: 'warning' },
-  0x0020: { kind: 'space', name: 'SPACE', marker: '·', severity: 'informational' },
-  0x00a0: { kind: 'no-break-space', name: 'NO-BREAK SPACE', marker: '⍽', severity: 'warning' },
-  0x00ad: { kind: 'soft-hyphen', name: 'SOFT HYPHEN', marker: 'SHY', severity: 'warning' },
-  0x034f: { kind: 'combining-grapheme-joiner', name: 'COMBINING GRAPHEME JOINER', marker: 'CGJ', severity: 'warning' },
-  0x061c: { kind: 'bidi-control', name: 'ARABIC LETTER MARK', marker: 'ALM', severity: 'warning' },
-  0x180e: { kind: 'zero-width-space', name: 'MONGOLIAN VOWEL SEPARATOR', marker: 'MVS', severity: 'warning' },
-  0x200b: { kind: 'zero-width-space', name: 'ZERO WIDTH SPACE', marker: 'ZWSP', severity: 'warning' },
-  0x200c: { kind: 'zero-width-non-joiner', name: 'ZERO WIDTH NON-JOINER', marker: 'ZWNJ', severity: 'warning' },
-  0x200d: { kind: 'zero-width-joiner', name: 'ZERO WIDTH JOINER', marker: 'ZWJ', severity: 'warning' },
-  0x200e: { kind: 'bidi-control', name: 'LEFT-TO-RIGHT MARK', marker: 'LRM', severity: 'warning' },
-  0x200f: { kind: 'bidi-control', name: 'RIGHT-TO-LEFT MARK', marker: 'RLM', severity: 'warning' },
-  0x202a: { kind: 'bidi-control', name: 'LEFT-TO-RIGHT EMBEDDING', marker: 'LRE', severity: 'warning' },
-  0x202b: { kind: 'bidi-control', name: 'RIGHT-TO-LEFT EMBEDDING', marker: 'RLE', severity: 'warning' },
-  0x202c: { kind: 'bidi-control', name: 'POP DIRECTIONAL FORMATTING', marker: 'PDF', severity: 'warning' },
-  0x202d: { kind: 'bidi-control', name: 'LEFT-TO-RIGHT OVERRIDE', marker: 'LRO', severity: 'warning' },
-  0x202e: { kind: 'bidi-control', name: 'RIGHT-TO-LEFT OVERRIDE', marker: 'RLO', severity: 'warning' },
-  0x2060: { kind: 'word-joiner', name: 'WORD JOINER', marker: 'WJ', severity: 'warning' },
-  0x2066: { kind: 'bidi-control', name: 'LEFT-TO-RIGHT ISOLATE', marker: 'LRI', severity: 'warning' },
-  0x2067: { kind: 'bidi-control', name: 'RIGHT-TO-LEFT ISOLATE', marker: 'RLI', severity: 'warning' },
-  0x2068: { kind: 'bidi-control', name: 'FIRST STRONG ISOLATE', marker: 'FSI', severity: 'warning' },
-  0x2069: { kind: 'bidi-control', name: 'POP DIRECTIONAL ISOLATE', marker: 'PDI', severity: 'warning' },
-  0xfeff: { kind: 'byte-order-mark', name: 'ZERO WIDTH NO-BREAK SPACE / BYTE ORDER MARK', marker: 'BOM', severity: 'warning' },
+  0x0009: character('tab', 'CHARACTER TABULATION', '→', 'informational'),
+  0x000a: character('line-feed', 'LINE FEED', '↵', 'informational'),
+  0x000d: character('carriage-return', 'CARRIAGE RETURN', '␍'),
+  0x0020: character('space', 'SPACE', '·', 'informational'),
+  0x00a0: character('no-break-space', 'NO-BREAK SPACE', '⍽'),
+  0x00ad: character('soft-hyphen', 'SOFT HYPHEN', 'SHY'),
+  0x034f: character('combining-grapheme-joiner', 'COMBINING GRAPHEME JOINER', 'CGJ'),
+  0x061c: character('bidi-control', 'ARABIC LETTER MARK', 'ALM'),
+  0x180e: character('zero-width-space', 'MONGOLIAN VOWEL SEPARATOR', 'MVS'),
+  0x200b: character('zero-width-space', 'ZERO WIDTH SPACE', 'ZWSP'),
+  0x200c: character('zero-width-non-joiner', 'ZERO WIDTH NON-JOINER', 'ZWNJ'),
+  0x200d: character('zero-width-joiner', 'ZERO WIDTH JOINER', 'ZWJ'),
+  0x200e: character('bidi-control', 'LEFT-TO-RIGHT MARK', 'LRM'),
+  0x200f: character('bidi-control', 'RIGHT-TO-LEFT MARK', 'RLM'),
+  0x202a: character('bidi-control', 'LEFT-TO-RIGHT EMBEDDING', 'LRE'),
+  0x202b: character('bidi-control', 'RIGHT-TO-LEFT EMBEDDING', 'RLE'),
+  0x202c: character('bidi-control', 'POP DIRECTIONAL FORMATTING', 'PDF'),
+  0x202d: character('bidi-control', 'LEFT-TO-RIGHT OVERRIDE', 'LRO'),
+  0x202e: character('bidi-control', 'RIGHT-TO-LEFT OVERRIDE', 'RLO'),
+  0x2060: character('word-joiner', 'WORD JOINER', 'WJ'),
+  0x2066: character('bidi-control', 'LEFT-TO-RIGHT ISOLATE', 'LRI'),
+  0x2067: character('bidi-control', 'RIGHT-TO-LEFT ISOLATE', 'RLI'),
+  0x2068: character('bidi-control', 'FIRST STRONG ISOLATE', 'FSI'),
+  0x2069: character('bidi-control', 'POP DIRECTIONAL ISOLATE', 'PDI'),
+  0xfeff: character('byte-order-mark', 'ZERO WIDTH NO-BREAK SPACE / BYTE ORDER MARK', 'BOM'),
 });
 
 const MAXIMUM_INPUT_LENGTH = 5_000_000;
@@ -387,6 +393,14 @@ export function previewTextSanitization(text: string, supplied: TextSanitization
   if (!supplied || typeof supplied !== 'object') throw new TypeError('Sanitization requires an explicit policy object.');
   const policy = policySnapshot(supplied);
   const edits: TextSanitizationEdit[] = [];
+  const result = clean(text, policy, edits);
+  return Object.freeze({
+    source: text, result, changed: result !== text, policy, edits: Object.freeze(edits),
+    before: inspectTextIntegrity(text), after: inspectTextIntegrity(result),
+  });
+}
+
+function clean(text: string, policy: TextSanitizationPolicy, edits?: TextSanitizationEdit[]): string {
   let result = '';
   for (let index = 0; index < text.length;) {
     const isCRLF = text.charCodeAt(index) === 0x0d && text.charCodeAt(index + 1) === 0x0a;
@@ -402,7 +416,7 @@ export function previewTextSanitization(text: string, supplied: TextSanitization
     const after = replacement ?? character;
     result += after;
     if (after !== character && descriptor) {
-      edits.push(Object.freeze({
+      edits?.push(Object.freeze({
         kind: descriptor.kind,
         from: index,
         to: index + character.length,
@@ -416,7 +430,7 @@ export function previewTextSanitization(text: string, supplied: TextSanitization
   if (policy.normalization) {
     const normalized = result.normalize(policy.normalization);
     if (normalized !== result) {
-      edits.push(Object.freeze({
+      edits?.push(Object.freeze({
         kind: 'normalization',
         from: 0,
         to: text.length,
@@ -427,15 +441,7 @@ export function previewTextSanitization(text: string, supplied: TextSanitization
       result = normalized;
     }
   }
-  return Object.freeze({
-    source: text,
-    result,
-    changed: result !== text,
-    policy,
-    edits: Object.freeze(edits),
-    before: inspectTextIntegrity(text),
-    after: inspectTextIntegrity(result),
-  });
+  return result;
 }
 
 /** Convenience alias; returns a preview/result and never mutates its input. */
@@ -443,44 +449,66 @@ export function sanitizeText(text: string, policy: TextSanitizationPolicy): Text
   return previewTextSanitization(text, policy);
 }
 
-/** Inspects one exact single-text selection without reading a DOM selection. */
-export function inspectSelectionIntegrity(editor: Editor): TextIntegrityReport | null {
-  const { selection, doc } = editor.state;
-  if (!selection.isSingleText) return null;
-  const node = getNodeAtPath(doc, selection.path);
-  if (!node.isText) return null;
-  return inspectTextIntegrity((node.text ?? '').slice(selection.from, selection.to));
+// Only inspect adjacent text siblings. Walking the selected parent avoids a
+// full document traversal and never silently skips an atom or a hard break.
+function selectedRuns({ state: { selection, doc } }: Editor) {
+  if (selection.kind !== 'text') return;
+  const { path, endPath, from, to } = selection;
+  const parent = path.slice(0, -1);
+  if (comparePaths(parent, endPath.slice(0, -1))) return;
+  const block = getNodeAtPath(doc, parent);
+  const runs = [], first = path.at(-1)!, last = endPath.at(-1)!;
+  for (let i = first; i <= last; i++) {
+    const node = block.child(i);
+    if (!node.isText) return;
+    const text = node.text ?? '';
+    const start = i === first ? from : 0;
+    const end = i === last ? to : text.length;
+    runs.push({ path: [...parent, i], start, end, text: text.slice(start, end) });
+  }
+  return runs;
 }
 
-/** Previews sanitization for one exact single-text selection. */
+export function inspectSelectionIntegrity(editor: Editor): TextIntegrityReport | null {
+  const runs = selectedRuns(editor);
+  return runs ? inspectTextIntegrity(runs.map(run => run.text).join('')) : null;
+}
+
+// Only apply a transformation across formatting if cleaning each run gives
+// exactly the same characters as cleaning the whole selection.
+function results(texts: string[], preview: TextSanitizationPreview) {
+  const parts = texts.length === 1 ? [preview.result] : texts.map(text => clean(text, preview.policy));
+  return parts.join('') === preview.result ? parts : null;
+}
+
 export function previewSelectionSanitization(
   editor: Editor,
   policy: TextSanitizationPolicy,
 ): SelectionSanitizationPreview | null {
-  const { selection, doc } = editor.state;
-  if (!selection.isSingleText || selection.isCollapsed) return null;
-  const node = getNodeAtPath(doc, selection.path);
-  if (!node.isText) return null;
-  const source = (node.text ?? '').slice(selection.from, selection.to);
-  return Object.freeze({
-    ...previewTextSanitization(source, policy),
-    path: Object.freeze([...selection.path]),
-    from: selection.from,
-    to: selection.to,
-  });
+  const { selection } = editor.state;
+  const texts = selectedRuns(editor)?.map(run => run.text);
+  if (!texts || selection.isCollapsed) return null;
+  const preview = previewTextSanitization(texts.join(''), policy);
+  if (!results(texts, preview)) return null;
+  const { path, from, to, endPath } = selection;
+  return Object.freeze({ ...preview, path, from, to, ...(!selection.isSingleText && { endPath }) });
 }
 
 /** Applies an unchanged preview target; stale selection/content fails closed. */
 export function applySelectionSanitization(editor: Editor, preview: SelectionSanitizationPreview): boolean {
-  const { selection, doc } = editor.state;
-  if (!preview.changed || !selection.isSingleText
-    || selection.from !== preview.from || selection.to !== preview.to
-    || selection.path.length !== preview.path.length
-    || selection.path.some((value, index) => preview.path[index] !== value)) return false;
-  const node = getNodeAtPath(doc, preview.path);
-  if (!node.isText || (node.text ?? '').slice(preview.from, preview.to) !== preview.source) return false;
-  const transaction = editor.state.createTransaction()
-    .replaceText(preview.path, preview.from, preview.to, preview.result)
-    .setSelection(new Selection(preview.path, preview.from, preview.from + preview.result.length));
-  return editor.dispatch(transaction);
+  const { selection } = editor.state;
+  if (!preview.changed || selection.from !== preview.from || selection.to !== preview.to
+    || comparePaths(selection.path, preview.path) || comparePaths(selection.endPath, preview.endPath ?? preview.path)) return false;
+  const runs = selectedRuns(editor);
+  if (!runs) return false;
+  const texts = runs.map(run => run.text);
+  if (texts.join('') !== preview.source) return false;
+  const parts = results(texts, preview);
+  if (!parts) return false;
+  const transaction = editor.state.createTransaction();
+  runs.forEach(({ path, start, end, text }, i) => {
+    if (parts[i] !== text) transaction.replaceText(path, start, end, parts[i]);
+  });
+  return editor.dispatch(transaction.setSelection(Selection.range(selection.path, selection.from,
+    selection.endPath, runs.at(-1)!.start + parts.at(-1)!.length)));
 }

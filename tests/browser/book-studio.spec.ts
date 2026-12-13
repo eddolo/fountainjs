@@ -9573,6 +9573,44 @@ test('navigates the quick guide on desktop and mobile without changing the draft
   await expect(writer).toHaveText('Arrival at the lighthouse.');
 });
 
+test('reviews a backward selection across EPUB styles and undoes cleanup together', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'mixed.epub', makeEPUB({
+    extraMarkup: '<p>Read A\u200b<strong>B\u00a0</strong><em>C\u200bD</em> today.</p>',
+  }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = writer.locator('p').filter({ hasText: 'Read A' });
+  const original = 'Read A\u200bB\u00a0C\u200bD today.';
+  await expect(line).toHaveText(original);
+  await line.click();
+  await line.evaluate(p => {
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    const start = walker.nextNode()!;
+    const end = p.querySelector('em')!.firstChild!;
+    getSelection()!.setBaseAndExtent(end, 3, start, 5);
+  });
+  // Firefox converts NBSP to a space in Selection.toString(). Read the selected nodes.
+  await expect.poll(() => page.evaluate(() => getSelection()?.getRangeAt(0).cloneContents().textContent)).toBe('A\u200bB\u00a0C\u200bD');
+  await page.getByRole('button', { name: 'Inspect text', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Inspect manuscript text' });
+  await expect(dialog).toContainText('ZERO WIDTH SPACE');
+  await dialog.getByLabel('Remove zero-width characters and BOM').check();
+  await dialog.getByLabel('Replace NBSP with space').check();
+  await dialog.getByRole('button', { name: 'Preview cleanup' }).click();
+  const preview = dialog.getByRole('region', { name: 'Cleanup preview' });
+  await expect(preview.locator(':scope > div > pre').first()).toContainText('U+00A0');
+  await expect(preview.locator(':scope > div > pre').last()).toHaveText('AB·CD');
+  await dialog.screenshot({ path: info.outputPath('mixed-cleanup.png') });
+  await dialog.getByRole('button', { name: 'Apply reviewed cleanup' }).click();
+  await dialog.getByRole('button', { name: 'Back to writing' }).click();
+  await expect(writer).toBeFocused();
+  await expect(line).toHaveText('Read AB CD today.');
+  await expect(line.locator('strong')).toHaveJSProperty('textContent', 'B ');
+  await expect(line.locator('em')).toHaveText('CD');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(line).toHaveJSProperty('textContent', original);
+});
+
 test('inspects imported hidden characters and undoes reviewed manuscript cleanup', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const raw = 'Part\u200bOne', original = 'Read ' + raw + ' today.';

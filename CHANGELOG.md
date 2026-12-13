@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect and clean adjacent formatted text runs in one selection. The optional `SelectionSanitizationPreview.endPath` identifies the last run. Cleanup preserves marks and refuses changes that would compose characters across styles.
+- Include optional `publishers` and `rights` arrays in imported EPUB metadata. Book Studio can edit these entries and contributor credits.
+
 - Preserve a fresh text range inside a selected NodeView when a host restores focus after a toolbar command. This protects the figure during a caption correction.
 - Guide authors to edit formatted captions beneath images in the React toolbar and add the corresponding Hebrew toolbar message.
 - Preserve image titles, plain figure captions, selected illustration replacements and separate library covers in Book Studio original-layout EPUB exports. Keep earlier image files in the archive.

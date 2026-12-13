@@ -87,7 +87,7 @@ already-decoded bytes, or make rich clipboard HTML byte-exact.
 ## Preview-first selection cleanup
 
 `previewSelectionSanitization(editor, policy)` accepts only a non-collapsed
-selection inside one text node. Its preview stores the path, offsets, exact
+selection in one text node or across adjacent text siblings. Its preview stores the starting path, optional `endPath`, offsets, exact
 source, result, before/after reports, and every edit. The policy may separately
 remove zero-width categories, BOM, bidi controls, soft hyphens, controls, or
 combining joiners; replace NBSP/tabs/invalid surrogates; normalize line endings;
@@ -97,6 +97,13 @@ and apply an explicit Unicode normalization form.
 selection, path, offsets, and source text still match the preview. An accepted
 cleanup is one ordinary transaction and can be undone. FountainJS never enables
 a sanitizer category automatically.
+
+The inspector reads the selected string as a whole, so offsets count from the
+start of the selection across marks. Cleanup preserves each run’s marks and
+attributes. It returns no preview if cleaning runs independently would produce
+a different string, for example when NFC would compose an italic accent with
+a plain letter. Hard breaks, embedded objects and changes of parent also
+require separate selections.
 
 React applications may import the optional reference inspector from
 `fountainjs-editor/react/integrity`. `FountainIntegrityInspector` shows raw
