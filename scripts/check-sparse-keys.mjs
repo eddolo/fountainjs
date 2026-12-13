@@ -490,6 +490,32 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
         await history('a');
         await phrase('', false);
+        await page.locator('#a bdi').click();
+        await page.evaluate(() => {
+          const { editor } = window.rooms.a;
+          editor.dispatch(editor.createTransaction().setSelection(window.fixture.core.Selection.cursor([2, 1, 0], 2)));
+        });
+        await page.keyboard.press('Enter');
+        await sync(['123', 'שלום', 'Next', 'See של', 'ום now']);
+        await pasteItalic([[3, 0, 0], 0], [[3, 0, 0], 2]);
+        await page.evaluate(() => {
+          const { editor } = window.rooms.b;
+          editor.dispatch(editor.createTransaction().insertText([3, 0, 0], 2, '!'));
+        });
+        const splitPaste = async pasted => {
+          const tail = pasted ? 'אב!' : 'ום!';
+          await sync(['123', 'שלום', 'Next', 'See של', tail + ' now']);
+          for (const id of ['a', 'b']) {
+            const spans = page.locator('#' + id + ' bdi[dir="rtl"]');
+            assert.deepEqual(await spans.allTextContents(), ['של', tail]);
+            assert.deepEqual(await spans.last().locator('em').allTextContents(), pasted ? ['אב'] : []);
+          }
+        };
+        await splitPaste(true);
+        await history('a');
+        await splitPaste(false);
+        await history('a', true);
+        await splitPaste(true);
         console.log(engine.name(), 'passed paragraph split, backspace and undo inside RTL text');
       }
       assert.deepEqual(errors, []);

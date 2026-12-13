@@ -1751,9 +1751,26 @@ in the second half, undo, redo and reopening in both delivery orders.
 HTML paste replaced XY with italic Hebrew text. Both editors rendered
 the two original RTL spans separately and undo restored XY.
 
-Nested inline objects, selections crossing an isolation boundary and
-replacing a whole split isolate remain unsupported in the experiment. The separate
-`--selection-paste` test covers ordinary paragraph selections.
+### Replacing all text inside one half of a split RTL phrase
+
+Both adapters support replacing the text inside either half after Enter.
+The wrapper stays in place. With the caret range inside the second half,
+one author pasted italic Hebrew text while another appended punctuation.
+Both editors showed two RTL spans. Undo restored the original letters
+and redo restored the italic text. The other author's punctuation stayed
+outside the italic run throughout.
+
+Run `node scripts/check-sparse-keys.mjs dist --direction` with and without
+`--sparse`. Both runs passed on Chromium 151, Firefox 153 and WebKit 26.5
+using a synthetic clipboard event. Run `node scripts/check-sparse-paragraphs.mjs dist`
+with and without `--retained-paste` for both halves, both delivery orders
+and reopening. Those checks also cover formatted paste between rejoined
+fragments on both adapters.
+
+Replacing the wrapper itself, selecting across an isolation boundary and
+nesting inline objects inside an isolate remain unsupported in the private
+experiment. These checks do not qualify migration of live room history,
+relative anchors or pending updates.
 
 ### Punctuation at the end of a pasted selection
 

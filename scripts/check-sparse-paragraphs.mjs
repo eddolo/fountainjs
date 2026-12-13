@@ -456,7 +456,6 @@ for (const reverse of [false, true]) {
       sync(['See של' + text.slice(0, at) + 'B' + text.slice(at) + 'ום! now', 'Tail']);
     }, directionalSeed);
   }
-  if (publicPaste) continue;
   for (const selected of [false, true]) {
     pair(reverse, (left, right, sync) => {
       const place = (path, at) => left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(path, at)));
@@ -488,6 +487,34 @@ for (const reverse of [false, true]) {
       check(true);
     }, directionalSeed);
   }
+  for (const second of [false, true]) {
+    pair(reverse, (left, right, sync) => {
+      const first = [0, 1, 0], last = [1, 0, 0];
+      left.dispatch(left.createTransaction().setSelection(core.Selection.cursor(first, 2)));
+      assert.ok(core.splitBlock(left));
+      sync(['See של', 'ום now', 'Tail']);
+      const selected = second ? last : first;
+      left.dispatch(left.createTransaction().setSelection(core.Selection.range(selected, 0, selected, 2)));
+      const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'ABC', marks: [{ type: 'em' }] },
+      ] }] });
+      assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+      right.dispatch(right.createTransaction().insertText(selected, 2, '!'));
+      const check = pasted => {
+        const expected = (pasted ? 'ABC' : second ? 'ום' : 'של') + '!';
+        sync([second ? 'See של' : 'See ' + expected, second ? expected + ' now' : 'ום now', 'Tail']);
+        const span = left.state.doc.child(selected[0]).child(selected[1]);
+        assert.equal(span.attrs.dir, 'rtl');
+        assert.equal(span.child(0).marks[0]?.type.name, pasted ? 'em' : undefined);
+      };
+      check(true);
+      undo(left);
+      check(false);
+      redo(left);
+      check(true);
+    }, directionalSeed);
+  }
+  if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
       editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor(path, 0)));
