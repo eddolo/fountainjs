@@ -1342,7 +1342,8 @@ for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images in
     await (await chooser).setFiles({ name: 'levels.png', mimeType: 'image/png', buffer: image });
     await expect(review).toHaveCount(0);
     await expect(page.locator('.sheet img[alt="' + label + '"]')).toHaveJSProperty('naturalWidth', 320);
-    await expect(page.getByLabel('Image URL', { exact: true })).toHaveValue(/^data:image\/png;base64,/);
+    await expect(page.locator('.sheet img[alt="' + label + '"]')).toHaveAttribute('src', 'data:image/png;base64,' + image.toString('base64'));
+    await expect(page.getByLabel('Replacement URL (optional)')).toHaveValue('');
   }
   await page.getByRole('button', { name: 'Save image', exact: true }).click();
   await expect(page.locator('.sheet img[data-fountain-inline-image]')).toHaveAttribute('style', /height:\s*1em/);
@@ -2354,11 +2355,16 @@ test('a direct upload starts without the previous illustration settings', async 
     await page.getByRole('button', { name: 'Upload image', exact: true }).click();
     await (await chooser).setFiles({ name, mimeType: 'image/png', buffer: Buffer.from(unzipSync(makeEPUB())[imagePath]!) });
   };
+  const original = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   await upload('First.png');
   await expect(editor.locator('img')).toHaveCount(1);
   const form = page.locator('form.is-image');
   await expect(form.getByRole('button', { name: 'Save image' })).toBeVisible();
   await expect(form.getByLabel('Alternative text')).toHaveValue('First');
+  const replacement = form.getByLabel('Replacement URL (optional)');
+  await expect(replacement).toHaveValue('');
+  await replacement.fill('/other.png');
+  await replacement.clear();
   await form.getByLabel('Image caption').fill('First plate');
   await form.screenshot({ path: info.outputPath('first-plate.png') });
   await form.getByRole('button', { name: 'Save image' }).click();
@@ -2379,6 +2385,7 @@ test('a direct upload starts without the previous illustration settings', async 
   await expect(page.locator('.save-state')).toHaveText('Saved locally');
   await page.reload();
   await expect(editor.locator('img')).toHaveCount(2);
+  await expect(editor.locator('img').first()).toHaveAttribute('src', original);
   await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).first()).toHaveValue('First plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).last()).toHaveValue('');

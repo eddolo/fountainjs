@@ -146,6 +146,8 @@ const messages = {
   'Highlight text': 'סימון טקסט',
   'Highlight text and choose colour': 'סימון טקסט ובחירת צבע',
   'History and search': 'היסטוריה וחיפוש',
+  'Replacement URL (optional)': 'כתובת חלופית (לא חובה)',
+  'Keep embedded image': 'שמירת התמונה המוטמעת',
   'Image URL': 'כתובת התמונה',
   'Image alignment': 'יישור התמונה',
   'Edit the formatted caption directly beneath the image.': 'ערכו את הכיתוב המעוצב ישירות מתחת לתמונה.',

@@ -6286,6 +6286,10 @@ test('applies the complete text-style suite through the public React toolbar', a
 test('uses the public React image workflow for metadata, alignment, and replacement', async ({ page }) => {
   await page.goto('/');
   const dataURL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  // Keep both responsive candidates available so the renderer does not fall back to src.
+  await page.route('https://cdn.example.com/*.png', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  }));
   const insertButton = page.getByRole('button', { name: 'Insert image from URL' });
   await insertButton.focus();
   await insertButton.press('Enter');
@@ -6316,6 +6320,8 @@ test('uses the public React image workflow for metadata, alignment, and replacem
   await imageForm.getByLabel('Image alignment').selectOption('right');
   await imageForm.getByRole('button', { name: 'Save image' }).click();
   await expect(figure).toHaveAttribute('data-align', 'right');
+  await expect(figure.locator('img')).toHaveAttribute('src', dataURL);
+  await expect(figure.locator('img')).toHaveAttribute('srcset', /small.png/);
   await expect(figure.getByRole('textbox', { name: 'Image caption' })).toHaveValue('Edited from the public React controls');
 
   await page.locator('input[type="file"][accept="image/*"]').setInputFiles({
@@ -6329,6 +6335,9 @@ test('uses the public React image workflow for metadata, alignment, and replacem
   await expect(figure).toHaveAttribute('data-align', 'right');
   await expect(figure).toHaveCSS('width', '420px');
   await expect(figure.getByRole('textbox', { name: 'Image caption' })).toHaveValue('Edited from the public React controls');
+  await imageForm.getByLabel('Replacement URL (optional)').fill('/print-fixtures/field-illustration.png');
+  await imageForm.getByRole('button', { name: 'Save image' }).click();
+  await expect(figure.locator('img')).toHaveAttribute('src', '/print-fixtures/field-illustration.png');
 });
 
 test('opens and cancels public configuration panels with keyboard focus and exact document retention', async ({ page }, info) => {

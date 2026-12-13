@@ -274,12 +274,15 @@ export function FountainToolbar({
   const activeImage = editor ? getActiveImage(editor) : null;
   const imageNode = activeImage?.node;
   const inlineImage = activeImage?.inline;
+  const imageSource = String(imageNode?.attrs.src ?? '');
+  const embedded = /^data:image\//i.test(imageSource);
+  const imageURLLabel = t(embedded ? 'Replacement URL (optional)' : 'Image URL');
   // File replacement leaves the panel open. A later Save must use the new
   // source, including when the author selects another image in the meantime.
   useEffect(() => {
     if (panel !== 'image') return;
     const attrs = imageNode?.attrs;
-    setURL(String(attrs?.src ?? ''));
+    setURL(embedded ? '' : imageSource);
     setAlt(String(attrs?.alt ?? ''));
     setImageTitle(String(attrs?.title ?? ''));
     setCaption(String(attrs?.caption ?? ''));
@@ -289,7 +292,7 @@ export function FountainToolbar({
     setImagePlacement(inlineImage ? 'inline' : 'block');
     setImageSrcset(String(attrs?.srcset ?? ''));
     setImageSizes(String(attrs?.sizes ?? ''));
-  }, [panel, imageNode, inlineImage]);
+  }, [panel, imageNode, inlineImage, embedded, imageSource]);
   const activeMedia = editor ? getActiveMedia(editor) : null;
   const mediaNode = activeMedia?.node;
   const mediaType = activeMedia?.kind;
@@ -379,9 +382,10 @@ export function FountainToolbar({
 
   const submitImage = (event: FormEvent) => {
     event.preventDefault();
-    const replacing = activeImage && url.trim() !== imageNode?.attrs.src;
+    const src = embedded && !url.trim() ? imageSource : url;
+    const replacing = activeImage && src.trim() !== imageSource;
     const attrs = {
-      src: url,
+      src,
       alt,
       title: imageTitle,
       caption,
@@ -877,7 +881,11 @@ export function FountainToolbar({
           <option value="block">{t('Block image')}</option>
           <option value="inline">{t('Inline with text')}</option>
         </select>}
-        <label>{t('Image URL')} <input aria-label={t('Image URL')} required inputMode="url" placeholder={t('https://example.com/image.jpg')} value={url} onChange={(event) => setURL(event.target.value)} /></label>
+        <label>{imageURLLabel}
+          <input aria-label={imageURLLabel} required={!embedded} inputMode="url"
+            placeholder={t(embedded ? 'Keep embedded image' : 'https://example.com/image.jpg')}
+            value={url} onChange={(event) => setURL(event.target.value)} />
+        </label>
         <label>{t('Alternative text')} <input aria-label={t('Alternative text')} placeholder={t('Describe the image')} value={alt} onChange={(event) => setAlt(event.target.value)} /></label>
         <label>{t('Title (optional)')} <input aria-label={t('Image title')} placeholder={t('Title (optional)')} value={imageTitle} onChange={(event) => setImageTitle(event.target.value)} /></label>
         {!activeImage?.inline && imagePlacement === 'block' && (imageNode?.childCount
