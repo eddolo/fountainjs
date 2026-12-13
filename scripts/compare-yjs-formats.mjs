@@ -2,6 +2,7 @@
 // Append --sparse for the private paragraph prototype instead of XML.
 // --chapters adds a centered heading every 100 blocks and bold every tenth block.
 // --formatted seeds every paragraph with bold text.
+// --trusted-v1 compares stock V1 with the public trusted loader using identical bytes.
 // --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
@@ -29,16 +30,18 @@ const snapshot = (data) => {
 };
 const decode = v2 ? Y.decodeUpdateV2 : Y.decodeUpdate;
 const sparse = process.argv.includes('--sparse');
+const trusted = process.argv.includes('--trusted-v1');
+if (trusted && (sparse || v2)) throw Error('Use --trusted-v1 with retained V1 rooms only');
 const chapters = process.argv.includes('--chapters');
 const formatted = process.argv.includes('--formatted');
 const fixture = process.argv.find((arg) => arg.startsWith('--tiptap='))?.slice('--tiptap='.length);
-if (fixture && (!sparse || formatted || chapters))
-  throw Error('Three-way comparison requires --sparse with plain paragraphs');
+if (fixture && (!(sparse || trusted) || formatted || chapters))
+  throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
-const control = sparse ? 'sparse' : 'xml';
+const control = trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
 const formats = {
   retained: await load('yjs'),
-  [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy'),
+  ...(!trusted && { [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy') }),
 };
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const size = 5000;
@@ -142,6 +145,11 @@ for (const [name, adapter] of Object.entries(formats)) {
       console.error(name, 'failed concurrent move preservation', trial);
   }
 }
+if (trusted) {
+  snapshots.trusted = snapshots.retained;
+  const { bytes, items, hash } = results.retained;
+  results.trusted = { bytes, items, hash, runs: [] };
+}
 const entry = resolve(dist, 'compare-formats.mjs');
 const bundle = await build({
   configFile: false,
@@ -237,10 +245,15 @@ try {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
-          const start = performance.now(),
+          const adapter = window.probe[name === 'trusted' ? 'retained' : name];
+          const start = performance.now();
+          let doc;
+          if (name === 'trusted') doc = adapter.openTrustedYjsSnapshotV1(data);
+          else {
             doc = new Y.Doc();
-          const applySnapshot = v2 ? Y.applyUpdateV2 : Y.applyUpdate;
-          applySnapshot(doc, data);
+            const applySnapshot = v2 ? Y.applyUpdateV2 : Y.applyUpdate;
+            applySnapshot(doc, data);
+          }
           const applied = performance.now();
           if (name === 'tiptap') {
             const editor = window.probe.tip(host, doc);
@@ -263,7 +276,7 @@ try {
             doc.destroy();
             return { apply: applied - start, modelAndMount: end - applied, total: end - start };
           }
-          const editor = open(window.probe[name], doc, 'reader');
+          const editor = open(adapter, doc, 'reader');
           const ready = performance.now();
           const view = new core.EditorView(host, editor);
           const end = performance.now();
@@ -294,6 +307,11 @@ try {
             }
           };
           check('');
+          if (name === 'trusted') {
+            const encoded = Y.encodeStateAsUpdate(doc);
+            if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
+              throw Error('Trusted open changed snapshot contents');
+          }
           editor.dispatch(
             editor.createTransaction().insertText([size - 1, 0], ('Paragraph ' + (size - 1)).length, '!')
           );
@@ -310,7 +328,7 @@ try {
               if (roundTrip.length !== data.length || !roundTrip.every((byte, i) => byte === data[i]))
                 throw Error('V2 snapshot differs from the peer encoding');
             }
-            const peer = open(window.probe[name], remote, 'peer');
+            const peer = open(adapter, remote, 'peer');
             const exchange = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
             if (!core.moveBlock(peer, size - 1, 0)) throw Error('Peer move failed');
             const verify = (index, suffix) => {
@@ -361,7 +379,7 @@ try {
             }
             const restored = new Y.Doc();
             Y.applyUpdate(restored, Y.encodeStateAsUpdate(doc));
-            const reopened = open(window.probe[name], restored, 'reopened');
+            const reopened = open(adapter, restored, 'reopened');
             if (JSON.stringify(reopened.getJSON()) !== JSON.stringify(editor.getJSON()))
               throw Error('Saved room mismatch');
             reopened.destroy();
@@ -374,7 +392,7 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start };
         },
-        { name, size, formatted, chapters, v2, checkSync: sparse && pair === 0 }
+        { name, size, formatted, chapters, v2, checkSync: (sparse || trusted) && pair === 0 }
       );
       results[name].runs.push(timing);
       clearTimeout(timer);

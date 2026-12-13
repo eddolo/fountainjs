@@ -287,6 +287,44 @@ These are local verified joins, separate from the raw update comparison below.
 
 ## Opening a shared document
 
+### Trusted V1 and stock loading on the same build
+
+For a 5,000-paragraph room on library build `b3b9050e`, the public
+`openTrustedYjsSnapshotV1` path reduced median time through DOM mount by
+15.7% against stock loading. It took 2.97 times as long as Tiptap 2.27.3.
+
+| Adapter | V1 bytes | Apply (ms) | Create and mount (ms) | Total (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS retained, stock V1 | 3,618,345 | 114.65 | 64.20 | 179.35 |
+| FountainJS retained, trusted V1 | 3,618,345 | 88.20 | 62.65 | 151.15 |
+| Tiptap 2.27.3 | 260,589 | 18.05 | 32.85 | 50.90 |
+
+Both FountainJS paths opened the same 90,010 Yjs structures. The helper
+includes copying the input and beat stock loading in nine of ten measured
+pairs. Applying the snapshot accounts for about 70 ms of the 100 ms
+remaining gap. Each column is a separate median after two warmups in
+Chromium 151.0.7922.34 with Yjs 13.6.32. Each adapter opened in a fresh page,
+checked every paragraph in the model and DOM and edited the last one.
+The timer excludes fetching, admission, forced layout, paint and typing.
+
+Both retained paths also checked concurrent moves, independent undo and
+redo and reopening in the first pair. The trusted path re-encoded the
+snapshot byte for byte after timing. Both room hashes match the earlier
+comparison below. Use the [trusted loader](COLLABORATION.md#opening-a-large-room-from-a-cached-snapshot)
+only for complete, trusted snapshots.
+
+[Raw timings and hashes](yjs-opening-b3b9050e.json) ·
+[Reproduction](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots)
+
+For a [second 5,000-block fixture](yjs-opening-b3b9050e-chapters.json) with
+centered headings and bold text, the same build took 164.50 ms with the
+trusted loader and 198.90 ms with stock loading. Reproduce with
+`node scripts/compare-yjs-formats.mjs dist --trusted-v1 --chapters`.
+This checks the model and rendered formatting on both FountainJS paths.
+There is no Tiptap measurement for this fixture.
+
+### Earlier comparison including the private format
+
 On December 13, 2026, the public retained adapter in `83847a0f` took
 179.10 ms to open 5,000 plain paragraphs through DOM mount, about 3.5 times
 Tiptap's 51.40 ms. Applying the retained update alone took 115.95 ms.

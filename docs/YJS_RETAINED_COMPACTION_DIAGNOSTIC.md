@@ -1060,6 +1060,10 @@ After building FountainJS, use a separate fixture directory with
 in its node_modules. From the FountainJS repository run
 
 ```sh
+# Compare stock retained, the public trusted V1 loader and Tiptap
+node scripts/compare-yjs-formats.mjs dist --trusted-v1 --tiptap=path/to/fixture
+
+# Compare stock retained, the private experiment and Tiptap
 node scripts/compare-yjs-formats.mjs dist --sparse --tiptap=path/to/fixture
 ```
 
@@ -1913,6 +1917,10 @@ build FountainJS with `pnpm build`. Install `@tiptap/core`, `@tiptap/pm`,
 `yjs` at 13.6.32 in a separate fixture directory. Run
 
 ```sh
+# Compare stock retained, the public trusted V1 loader and Tiptap
+node scripts/compare-yjs-formats.mjs dist --trusted-v1 --tiptap=path/to/fixture
+
+# Compare stock retained, the private experiment and Tiptap
 node scripts/compare-yjs-formats.mjs dist --sparse --tiptap=path/to/fixture
 ```
 
