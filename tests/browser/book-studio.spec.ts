@@ -1072,6 +1072,7 @@ test('keeps bilingual contents links aligned with their chapters across EPUB rev
 test('authors section language and direction without changing the rest of the book', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await page.getByLabel('Book title', { exact: true }).fill('Water survey');
   await page.getByLabel('Section title').fill('Observations');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   await editor.click();
@@ -1115,7 +1116,7 @@ test('authors section language and direction without changing the rest of the bo
   await (await save).saveAs(file);
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
-    .getByRole('button', { name: 'Untitled manuscript', exact: true })).toHaveCount(2);
+    .getByRole('button', { name: 'Water survey', exact: true })).toHaveCount(2);
   await sections.getByRole('button', { name: title, exact: true }).click();
   await expect(editor).toHaveCSS('direction', 'rtl');
   await expect(editor).toContainText('قياسات المياه');
@@ -1136,6 +1137,20 @@ test('authors section language and direction without changing the rest of the bo
   const runs = strFromU8(parts['word/document.xml']!).match(/<w:r>[\s\S]*?<\/w:r>/gu)!;
   expect(runs.find(run => run.includes('قياسات المياه'))).toContain('w:bidi="ar"');
   expect(runs.find(run => run.includes('Morning readings'))).not.toContain('<w:lang');
+  const links = strFromU8(parts['word/document.xml']!).match(/<w:p>[\s\S]*?<\/w:p>/gu)!
+    .filter(paragraph => paragraph.includes('<w:hyperlink'));
+  const arabic = links.find(link => link.includes(title));
+  expect(arabic).toContain('<w:bidi');
+  expect(arabic).toContain('w:bidi="ar"');
+  expect(links.find(link => link.includes('Observations'))).not.toContain('<w:bidi');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const entries = frame.locator('[data-fountain-page] .book-contents-entry');
+  await expect(entries.filter({ hasText: title })).toHaveAttribute('lang', 'ar');
+  await expect(entries.filter({ hasText: title })).toHaveCSS('direction', 'rtl');
+  await expect(entries.filter({ hasText: 'Observations' })).toHaveCSS('direction', 'ltr');
+  await frame.locator('[data-fountain-page="2"]').screenshot({ path: info.outputPath('bilingual-print.png') });
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
   const reopened = importDOCX(bytes, bookStudioSchema).document;
   expect(reopened.content.find(node => node.textContent.includes('قياسات المياه'))?.attrs.dir).toBe('rtl');
   expect(reopened.content.find(node => node.textContent.includes('Morning readings'))?.attrs.dir).toBeUndefined();
@@ -1154,7 +1169,9 @@ test('authors section language and direction without changing the rest of the bo
   await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en');
   await expect(editor).toHaveCSS('direction', 'ltr');
   await page.getByLabel('Open book project file').setInputFiles(wordFile);
-  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('bilingual');
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Water survey', exact: true })).toHaveCount(3);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Water survey');
   await sections.getByRole('button', { name: title, exact: true }).click();
   await expect(page.locator('.sheet')).toHaveAttribute('lang', 'ar');
   await expect(editor).toContainText('قياسات المياه');
@@ -4659,6 +4676,7 @@ test('preserves margins in a compact single-chapter EPUB without logical CSS', a
 test('exports paragraph margins for older readers from a new manuscript', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await page.getByLabel('Book title', { exact: true }).fill('Water survey');
   await page.getByLabel('Section title').fill('Observations');
   await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).click();
   await page.keyboard.insertText('Morning readings.');

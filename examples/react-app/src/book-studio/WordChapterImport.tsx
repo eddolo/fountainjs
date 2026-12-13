@@ -7,7 +7,7 @@ interface WordChapter {
   firstChapter?: number;
   defaultLanguage?: string;
   mixedChapter: boolean;
-  mixedSections: boolean;
+  mixedSections: Set<BookSection>;
   chapter: BookSection;
   byHeading: BookSection[];
   changes: string[];
@@ -15,7 +15,7 @@ interface WordChapter {
 }
 
 export function wordImportNotes(result: WordChapter, split: boolean) {
-  return (split ? result.mixedSections : result.mixedChapter)
+  return (split ? result.byHeading.some(part => result.mixedSections.has(part)) : result.mixedChapter)
     ? [...result.changes, 'Some chapters have mixed or invalid Word proofing languages. Check Language and direction for those chapters.']
     : result.changes;
 }
@@ -62,7 +62,7 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
     part.language = tag;
     return false;
   };
-  const mixedSections = byHeading.map(assignLanguage).some(Boolean);
+  const mixedSections = new Set(byHeading.filter(assignLanguage));
   return {
     source: includeSource ? source : undefined,
     firstChapter,

@@ -88,11 +88,16 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
       entry(item.label, destination, depth), ...item.children.flatMap(child => nested(child, depth + 1)),
     ];
   };
+  const sources = new Map<NodeJSON, typeof chapters[number]>();
   const entries = authored
     ? authored.completeEntries.flatMap(item => nested(item, 0))
-    : chapters.flatMap((chapter, index) => chapter.omitFromContents ? [] :
-      [entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0)]);
-  return { title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
+    : chapters.flatMap((chapter, index) => {
+      if (chapter.omitFromContents) return [];
+      const label = entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0);
+      sources.set(label, chapter);
+      return [label];
+    });
+  return { sources, title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
 }
 
 function pagedParts(book: Book, outline = parts(book), authored = bookContents(book), positions?: Map<NodeJSON, number>) {
@@ -130,7 +135,9 @@ export function bookPrintFlow(book: Book) {
     for (const node of section.content) flow.push({
       node, kind: section === title ? 'title' : section === cover ? 'cover' : section === contents ? 'contents' : undefined,
       edit: section.id && positions.has(node) ? { section: section.id, boundary: positions.get(node)! } : undefined,
-      section: node === firstContent ? section.id : undefined, lang: section.language, dir: section.direction,
+      section: node === firstContent ? section.id : undefined,
+      lang: contents.sources.get(node)?.language ?? section.language,
+      dir: contents.sources.get(node)?.direction ?? section.direction,
     });
   }
   for (const node of stories) flow.push({ node });
@@ -168,7 +175,7 @@ function wordDirection(node: NodeJSON, inherited: 'ltr' | 'rtl'): NodeJSON {
 }
 
 function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
-  const { title, cover, sections, stories } = pagedParts(book, outline, authored);
+  const { title, cover, contents, sections, stories } = pagedParts(book, outline, authored);
   const originalTitle = originalTitlePage(book);
   const paper = bookPrintSetup(book).word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
@@ -200,16 +207,16 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
       content.push(first);
     }
     content.push(...rest);
-    if (section.direction === 'ltr' || section.direction === 'rtl') {
-      for (let index = sectionIds.length; index < content.length; index++) {
-        content[index] = wordDirection(content[index], section.direction);
-      }
-    }
     // Index the emitted Word body, including generated headings and page breaks.
     // Synthetic cover, contents and detached stories have no editable section.
     while (sectionIds.length < content.length) {
+      const index = sectionIds.length;
+      const source = contents.sources.get(content[index]) ?? section;
+      if (source.direction === 'ltr' || source.direction === 'rtl') {
+        content[index] = wordDirection(content[index], source.direction);
+      }
       sectionIds.push(section.id);
-      languages.push(section.language);
+      languages.push(source.language);
     }
   }
   const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });

@@ -291,7 +291,6 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
       book.language = result.defaultLanguage;
       for (const part of book.sections) if (part.language === book.language) delete part.language;
     }
-    notes = wordImportNotes(result, result.byHeading.length > 0);
     if (result.byHeading.length >= 3 || (result.firstChapter && result.firstChapter > 0)) {
       const { restoreWordFrontMatter } = await import('./word-front-matter');
       restoreWordFrontMatter(book, result.firstChapter, notes);
@@ -300,6 +299,8 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
         restoreWordDetails(book, result.source, notes);
       }
     }
+    // A regenerated contents list can mix languages without any chapter doing so.
+    notes.unshift(...wordImportNotes(result, result.byHeading.length > 0));
     const paper = result.chapter.body.attrs?.pageSettings;
     if (isWordPaperSettings(paper)) book.wordPaper = paper;
     else if (paper) notes.push('Studio uses its standard A4 setup because this Word file has incomplete or unsupported page dimensions or margins.');
