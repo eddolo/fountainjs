@@ -293,6 +293,13 @@ opposite build orders. Chromium, Firefox, and WebKit verified mounted editing,
 sync, undo and redo after opening the same saved room. The headless admission
 timings compare two Fountain builds. [Fixture and build fingerprints](../artifacts/remote-typing-comparison-20261118/replay/README.md#sorting-only-application-attributes-during-room-opening).
 
+On `6a943a22`, opening a 5,000-paragraph collaborative room through
+mount took 271–317 ms in FountainJS and 65–72 ms in Tiptap 2.27.3 across
+two Chromium run orders. Applying the snapshot alone took 151–176 ms
+versus 26 ms. Editor construction and mounting also remain slower.
+The [matched comparison](../artifacts/remote-typing-comparison-20261118/replay/README.md#matched-mounted-opening-on-6a943a22)
+includes both native snapshots, the received edits and verification commands.
+
 On `f55b9d9e`, reopening the same saved 5,000-paragraph rooms used for
 `b4e10577` took 269-284 ms in FountainJS and 67-73 ms in Tiptap 2.27.3
 across two Chromium run orders. In FountainJS, applying the initial Yjs

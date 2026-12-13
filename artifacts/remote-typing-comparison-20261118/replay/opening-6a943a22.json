@@ -1,0 +1,163 @@
+{
+  "variant": "6a943a2203c1cf938f7873925a7a11e056db9e10",
+  "codec": "v1",
+  "browser": "151.0.7922.34",
+  "bundles": [
+    {
+      "file": "assets/index-FL2s9p6w.js",
+      "sha256": "d0db7ffb4c44926fe447cd432a1b0ee0afdd068f43d17b778c322405e5a77657"
+    }
+  ],
+  "word": "abcdefghijklmnopqrstuvwx",
+  "warmupPerTrial": 3,
+  "results": [
+    {
+      "size": 5000,
+      "engine": "fountain",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "a8d62c1a377a37baf2ee843e3def2fbeca152ebab1c6d09eb31c48c464a60662",
+          "wireHash": "e9051e27310eaec584c2f7f33fde0f467d382fa1d103b9ea3120a1082bec838d",
+          "jsonHash": "51f641ea27f5561c6eb0034013ffd52fcbac0fe0610c6a80118c0b0a9cf61e7e",
+          "seedBytes": 3608345
+        },
+        {
+          "index": 4999,
+          "seedHash": "8eec4f5469dec57bb90c1e1e7993fe8a1ddaa3bc04fb763a73bee5ebd5faf9fd",
+          "wireHash": "a70b5f386682517aaefb345abd94d21c8ed6f1aba803d611380e6de3cd452ed7",
+          "jsonHash": "556acf2c20a5f559880a24737f9084593a3c0d54ba3c78f5c498029f7194823b",
+          "seedBytes": 3683348
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 175.55,
+          "editorMs": 133.8,
+          "modelMs": 88.65,
+          "viewMs": 45.1,
+          "totalMs": 316.75,
+          "remoteEditMs": 3.55,
+          "openingSamples": [
+            [
+              175.5,
+              121.69999998807907
+            ],
+            [
+              175.60000002384186,
+              137.39999997615814
+            ],
+            [
+              174.59999999403954,
+              145.90000000596046
+            ],
+            [
+              192.40000000596046,
+              130.19999998807907
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 150.65,
+          "editorMs": 120.7,
+          "modelMs": 80.8,
+          "viewMs": 39.75,
+          "totalMs": 271.35,
+          "remoteEditMs": 4,
+          "openingSamples": [
+            [
+              142.7000000178814,
+              113.89999997615814
+            ],
+            [
+              130.80000001192093,
+              87.09999999403954
+            ],
+            [
+              212.2000000178814,
+              135.59999999403954
+            ],
+            [
+              158.60000002384186,
+              127.5
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "size": 5000,
+      "engine": "tiptap",
+      "inputs": [
+        {
+          "index": 0,
+          "seedHash": "cac2ef23b628e6ca3d88c30db91e2df66f96980e96566538e9a4d97ee7ffef00",
+          "wireHash": "348c275586a92734cbe32c6f3d0f5d7fe5f525584a1c0058d98b8543d6c97382",
+          "jsonHash": "69eab8cca63fb4fda16f038f30c90b5589b334347bf4210912f9005ab6c32be2",
+          "seedBytes": 275589
+        },
+        {
+          "index": 4999,
+          "seedHash": "017e07a1b2b7cc24441a301a00b97ab5c27a3322142322d07f086a6781142d20",
+          "wireHash": "61a7f4d1a89e8f0f2bdee24bd6c03151f6fab1e6517034375161645155072f0c",
+          "jsonHash": "f0364d8409d1c20612be2a9f486da0b0f104ed12ecd032ba2eaa88e04fe5420d",
+          "seedBytes": 275589
+        }
+      ],
+      "runs": [
+        {
+          "first": "fountain",
+          "seedMs": 25.95,
+          "editorMs": 39.5,
+          "totalMs": 64.85,
+          "remoteEditMs": 2,
+          "openingSamples": [
+            [
+              22.69999998807907,
+              40.400000005960464
+            ],
+            [
+              38.29999998211861,
+              60.70000001788139
+            ],
+            [
+              23.899999976158142,
+              36.80000001192093
+            ],
+            [
+              28,
+              38.599999994039536
+            ]
+          ]
+        },
+        {
+          "first": "tiptap",
+          "seedMs": 26,
+          "editorMs": 45.7,
+          "totalMs": 71.7,
+          "remoteEditMs": 1.7,
+          "openingSamples": [
+            [
+              24.5,
+              48.5
+            ],
+            [
+              27.5,
+              42.900000005960464
+            ],
+            [
+              19.69999998807907,
+              36.80000001192093
+            ],
+            [
+              38.099999994039536,
+              61.5
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

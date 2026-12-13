@@ -187,6 +187,49 @@ node artifacts/remote-typing-comparison-20261118/replay/virtual-opening/run.mjs 
 
 Use `firefox` or `webkit` for the corresponding native smoke test.
 
+### Matched mounted opening on `6a943a22`
+
+This run used Chromium 151.0.7922.34, FountainJS
+`6a943a2203c1cf938f7873925a7a11e056db9e10`, Tiptap 2.27.3 and Yjs 13.6.32.
+The first run created separate native V1 rooms for typing at the first
+and last paragraphs. The second reversed editor order and used the exact
+same snapshots and 24 keyboard updates for each room.
+
+| First engine | Receiver | Apply snapshot | Create and mount editor | Total opening | Remote character |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fountain | Fountain | 175.55 ms | 133.80 ms | 316.75 ms | 3.55 ms |
+| Fountain | Tiptap | 25.95 ms | 39.50 ms | 64.85 ms | 2.00 ms |
+| Tiptap | Fountain | 150.65 ms | 120.70 ms | 271.35 ms | 4.00 ms |
+| Tiptap | Tiptap | 26.00 ms | 45.70 ms | 71.70 ms | 1.70 ms |
+
+Each opening column reports its own median across four mounted receivers
+per row. Remote character medians exclude three warm-up edits per receiver.
+The timers exclude network and paint. All 40 receivers matched the writer's
+document and state vector. All 16 mounted receivers also checked each edit
+in the DOM. Even after excluding snapshot application, creating and mounting
+the editor took longer in FountainJS in both orders.
+
+Each Fountain snapshot had 90,010 Yjs items, including 45,000 in the node
+registry and 25,000 in text streams. Each Tiptap snapshot had 15,000.
+These counts identify where the records live. They do not measure the
+individual cost of each record or show which can safely be removed.
+
+[Paired summary](opening-6a943a22.json) and [inputs and raw reports](opening-6a943a22.zip).
+Run the following in this directory. The second command recomputes the
+medians and checks the workloads. The third checks the snapshot, update
+and document hashes, counts the records and replays the edits through Yjs
+to verify each final state vector.
+
+```sh
+python -m zipfile -e opening-6a943a22.zip saved-6a94
+node paired-opening.mjs saved-6a94/fountain/report.json saved-6a94/tiptap/report.json opening-6a943a22.json
+node verify-opening-inputs.mjs opening-6a943a22.json saved-6a94/captures
+```
+
+To repeat the browser run, use the isolated workspace procedure below
+with `saved-6a94/captures`, the revision above and the matching build
+directory. Run both orders against those captures.
+
 ### Matched mounted opening on `188e55b3`
 
 Chromium 151.0.7922.34, FountainJS `188e55b35ba6f9b20240cc4b33b905673193bf34`,
