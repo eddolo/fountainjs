@@ -49,12 +49,12 @@ export function openJournal(path, { project, seed }, readOnly = false) {
           row.identity !== lease.identity || row.format !== lease.format) throw Error('Stale room writer');
       return row;
     }
-    function commit(previous, format, wire, initial = []) {
+    function commit(previous, format, wire, registrations = previous?.anchors ?? []) {
       checkBytes(wire);
       const bytes = Uint8Array.from(wire);
       const transfer = previous && previous.format !== format;
       const { identity, model, anchors, positions } = project(format, bytes,
-        previous?.anchors ?? initial, transfer ? previous.positions : undefined);
+        registrations, transfer ? previous.positions : undefined);
       if (!previous && positions.some(point => !point.range)) throw Error('Invalid initial anchor');
       if (transfer && !isDeepStrictEqual(previous.positions, positions))
         throw Error('Transfer changed anchor positions');
@@ -76,6 +76,22 @@ export function openJournal(path, { project, seed }, readOnly = false) {
         const prior = current(lease);
         const format = prior.format === 'retained' ? 'compact' : 'retained';
         return commit(prior, format, seed(format, structuredClone(prior.model)));
+      },
+      // A host saves one accepted comment operation against the same
+      // generation as the editor. Never replace unrelated discussions.
+      saveThread(lease, thread) {
+        const prior = current(lease);
+        const registrations = [...prior.anchors];
+        const index = registrations.findIndex(entry => entry.id === thread.id);
+        const previous = registrations[index];
+        if (previous && (!previous.thread || thread.revision !== previous.thread.revision + 1 ||
+            thread.anchor.relativeRange !== previous.token))
+          throw Error('Conflicting thread update');
+        if (!previous && thread.revision !== 1) throw Error('Missing thread history');
+        registrations[index < 0 ? registrations.length : index] = {
+          id: thread.id, token: thread.anchor.relativeRange, thread,
+        };
+        return commit(prior, prior.format, prior.wire, registrations);
       },
       update(lease, getDelta) {
         const prior = current(lease);

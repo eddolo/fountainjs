@@ -14,7 +14,7 @@ function connected(editor) {
   assert.equal(state.status, 'connected', state.error?.message);
   return editor.getJSON();
 }
-function open(adapter, { content, bytes, expectedIdentity } = {}) {
+function open(adapter, { content, bytes, expectedIdentity, extensions = [] } = {}) {
   const document = new Y.Doc();
   resources.push(document);
   if (bytes) {
@@ -34,6 +34,7 @@ function open(adapter, { content, bytes, expectedIdentity } = {}) {
       user: { id, name: id, color: '#345678' },
       captureTimeout: 0,
     }),
+    ...extensions,
   ]);
   const editor = core.createEditor({ schema: kit.schema, plugins: kit.plugins, ...(content && { content }) });
   resources.push(editor);
@@ -206,6 +207,16 @@ function verifyRecovery() {
   assert.deepEqual(save(copy), remote);
 }
 async function verifyJournal(snapshot, before, readPath) {
+  const comments = await load('comments');
+  function review(format, bytes, threads, name) {
+    const store = new comments.InMemoryCommentsStore(threads);
+    const extension = comments.createCommentsExtension({
+      user: { id: name, name }, adapter: () => store.createAdapter(),
+    });
+    const { editor } = open(adapter(format), { bytes, extensions: [extension] });
+    assert.equal(comments.getCommentsState(editor).status, 'connected');
+    return editor;
+  }
   const { openJournal } = await import('./sparse-room-journal.mjs');
   const { mkdtempSync, rmSync, rmdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -226,15 +237,26 @@ async function verifyJournal(snapshot, before, readPath) {
         const binding = core.getCollaborationAdapter(editor);
         const doc = editor.state.doc;
         if (transfer) {
-          anchors = transfer.map(({ id, range }) => {
+          anchors = transfer.map(({ id, range }, index) => {
             if (!range) throw Error('Cannot transfer detached anchor');
-            return { id, token: binding.captureRelativeRange(doc, range.from, range.to) };
+            const { thread } = anchors[index];
+            if (!thread) return { id, token: binding.captureRelativeRange(doc, range.from, range.to) };
+            if (range.from === range.to && thread.anchor.quote) throw Error('Cannot transfer erased discussion');
+            const selection = new core.RangeSelection(doc, range.from, range.to).textSelection;
+            if (!selection) throw Error('Cannot transfer non-text discussion');
+            const anchor = comments.createCommentAnchor(editor, 'inline', selection);
+            return { id, token: anchor.relativeRange, thread: { ...thread, anchor } };
           });
         }
         const ids = new Set();
-        const positions = anchors.map(({ id, token }) => {
+        const positions = anchors.map(({ id, token, thread }) => {
           if (!id || typeof id !== 'string' || ids.has(id) || typeof token !== 'string')
             throw Error('Invalid anchor registration');
+          if (thread !== undefined) {
+            if (thread.id !== id || thread.anchor.type !== 'inline' || thread.anchor.relativeRange !== token)
+              throw Error('Mismatched thread registration');
+            assert.deepEqual(new comments.InMemoryCommentsStore([thread]).snapshot[0], thread);
+          }
           ids.add(id);
           const range = binding.resolveRelativeRange(doc, token);
           if (range === undefined) throw Error('Foreign anchor');
@@ -251,11 +273,29 @@ async function verifyJournal(snapshot, before, readPath) {
       finally { for (const resource of resources.splice(start).reverse()) resource.destroy(); }
     },
   };
+  function readDiscussion(row, name) {
+    const threads = row.anchors.flatMap(entry => entry.thread ? [entry.thread] : []);
+    const editor = review(row.format, row.wire, threads, name);
+    const [thread] = comments.getCommentsState(editor).threads;
+    const { from, to } = row.positions.find(entry => entry.id === thread.id).range;
+    assert.equal(thread.anchor.status, 'attached');
+    assert.equal(thread.anchor.quote, 'pening');
+    assert.equal(thread.anchor.from, from);
+    assert.equal(thread.anchor.to, to);
+    assert.ok(comments.selectCommentThread(editor, thread.id));
+    const { selection, doc } = editor.state;
+    assert.equal(core.textPointToPosition(doc, selection.path, selection.from), from);
+    assert.equal(core.textPointToPosition(doc, selection.endPath, selection.to), to);
+    const { anchor, ...discussion } = thread;
+    return { editor, discussion };
+  }
   if (readPath) {
     const reader = openJournal(readPath, codec, true);
     try {
-      const { generation, identity, model, positions } = reader.read();
-      process.stdout.write(JSON.stringify({ generation, identity, model, positions }));
+      const row = reader.read();
+      const { generation, identity, model, positions } = row;
+      const { discussion } = readDiscussion(row, 'Reader');
+      process.stdout.write(JSON.stringify({ generation, identity, model, positions, discussion }));
     } finally { reader.close(); }
     return;
   }
@@ -263,10 +303,10 @@ async function verifyJournal(snapshot, before, readPath) {
   const { DatabaseSync } = await import('node:sqlite');
   const dir = mkdtempSync(resolve(tmpdir(), 'fountain-room-'));
   const path = resolve(dir, 'trial.sqlite');
-  function checkRestart({ generation, identity }, model, positions) {
+  function checkRestart({ generation, identity }, model, positions, { anchor, ...discussion }) {
     const result = execFileSync(process.execPath, [process.argv[1], process.argv[2], '--sqlite-reader', path],
       { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-    assert.deepEqual(JSON.parse(result), { generation, identity, model, positions });
+    assert.deepEqual(JSON.parse(result), { generation, identity, model, positions, discussion });
   }
   let store, other;
   try {
@@ -293,6 +333,13 @@ async function verifyJournal(snapshot, before, readPath) {
     }));
     assert.throws(() => store.initialize(snapshot, [...anchors, anchors[0]]), /Invalid anchor registration/);
     assert.throws(() => store.initialize(snapshot, [{ id: 'x', token: 'other:[]' }]), /Foreign anchor/);
+    const author = review('retained', snapshot, [], 'Ada');
+    const opening = await comments.createCommentThread(author, {
+      threadId: 'opening', content: 'Keep this phrase?', data: { chapter: 3 },
+      selection: core.Selection.range([0, 0], 2, [0, 0], 8),
+    });
+    assert.equal(opening.anchor.quote, 'pening');
+    anchors[0] = { id: opening.id, token: opening.anchor.relativeRange, thread: opening };
     const initial = store.initialize(snapshot, anchors);
     assert.deepEqual(store.read().positions, expected(before));
     assert.deepEqual(store.read().model, before);
@@ -300,7 +347,7 @@ async function verifyJournal(snapshot, before, readPath) {
     assert.equal(compact.format, 'compact');
     store.close();
     store = undefined;
-    checkRestart(compact, before, expected(before));
+    checkRestart(compact, before, expected(before), opening);
     store = openJournal(path, codec);
     other = openJournal(path, codec);
     const untouched = () => assert.fail('Stale writer payload was accessed');
@@ -340,14 +387,25 @@ async function verifyJournal(snapshot, before, readPath) {
     }), /Stale room writer/);
     assert.deepEqual(other.read().model, first);
     assert.throws(() => other.update(compact, untouched), /Stale room writer/);
-    const latest = other.update(winner, () => delta(b));
+    const edited = other.update(winner, () => delta(b));
     const merged = structuredClone(first);
     merged.content[7] = second.content[7];
     assert.deepEqual(store.read().model, merged);
     const bad = open(sparse, { bytes: basis.wire });
     bad.document.getMap('experiment:blocks').set('/root', '{');
+    assert.deepEqual(store.read().anchors, basis.anchors);
+    const reviewer = readDiscussion(store.read(), 'Grace').editor;
+    const reply = await comments.addComment(reviewer, opening.id, { content: 'Yes, keep it.' });
+    assert.equal(reply.comments.length, 2);
+    assert.equal(reply.comments[1].author.name, 'Grace');
+    assert.throws(() => store.saveThread(winner, reply), /Stale room writer/);
+    const replied = store.saveThread(edited, reply);
+    assert.throws(() => other.saveThread(replied, reply), /Conflicting thread update/);
+    const resolved = await comments.setCommentThreadResolved(reviewer, opening.id, true);
+    assert.equal(resolved.resolvedBy.name, 'Grace');
+    const latest = other.saveThread(replied, resolved);
     const stable = store.read();
-    assert.deepEqual(stable.anchors, basis.anchors);
+    assert.deepEqual(stable.anchors.slice(1), basis.anchors.slice(1));
     assert.deepEqual(stable.positions, expected(merged));
     assert.throws(() => store.update(latest, () => delta(bad)), /JSON/i);
     assert.deepEqual(store.read(), stable);
@@ -359,7 +417,7 @@ async function verifyJournal(snapshot, before, readPath) {
     other = undefined;
     store.close();
     store = undefined;
-    checkRestart(rollback, merged, expected(merged));
+    checkRestart(rollback, merged, expected(merged), resolved);
     store = openJournal(path, codec);
     assert.deepEqual(store.read().model, merged);
     assert.deepEqual(store.read(initial.revision).wire, snapshot);
@@ -368,19 +426,25 @@ async function verifyJournal(snapshot, before, readPath) {
     assert.deepEqual(store.read(latest.revision), stable);
     const restored = open(retained, { bytes: store.read().wire });
     const post = type(restored, 0, '+');
-    store.update(rollback, () => save(restored));
+    const continued = store.update(rollback, () => save(restored));
     assert.deepEqual(store.read().model, post);
     assert.deepEqual(store.read().positions, expected(post));
+    const reopened = readDiscussion(store.read(), 'Ada').editor;
+    const active = await comments.setCommentThreadResolved(reopened, opening.id, false);
+    assert.equal(active.resolved, false);
+    assert.deepEqual(active.comments, resolved.comments);
+    const resumed = store.saveThread(continued, active);
+    checkRestart(resumed, post, expected(post), active);
     const corrupt = new DatabaseSync(path);
     try {
       corrupt.prepare("UPDATE trial_snapshots SET anchors='[]' WHERE revision=?").run(initial.revision);
       assert.throws(() => store.read(initial.revision), /corrupt room snapshot/);
-      corrupt.prepare('UPDATE trial_snapshots SET wire=? WHERE revision=?').run(snapshot, rollback.revision + 1);
+      corrupt.prepare('UPDATE trial_snapshots SET wire=? WHERE revision=?').run(snapshot, resumed.revision);
       assert.throws(() => store.read(), /corrupt room snapshot/);
       assert.throws(() => store.update(rollback, untouched), /corrupt room snapshot/);
       assert.deepEqual(store.read(rollback.revision).model, merged);
     } finally { corrupt.close(); }
-    console.log('SQLite relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
+    console.log('SQLite comment replies, resolution, relative anchors, writer fencing, concurrent retry, fresh process reopen, rollback, archived bytes, continued editing and corruption rejection passed.');
   } finally {
     other?.close();
     store?.close();

@@ -1321,8 +1321,23 @@ Deleting the heading detaches its range and prevents transfer. Undo restores
 the range and allows transfer. Duplicate IDs, foreign tokens and corruption
 of the anchor list are rejected.
 
-The host supplies trusted writer bindings and the initial range list.
-This does not discover or migrate comment threads or arbitrary shared maps.
+The journal accepts explicitly registered inline comment threads from
+the FountainJS comments plugin. A reply or resolution uses the same
+generation check as a document edit and must advance the thread revision
+by one. The two-author test creates a discussion, transfers it, edits
+the document, replies and resolves it, then rolls back and reopens the
+discussion. Fresh reader processes compare authors, messages, metadata,
+resolution and revision and select the original phrase in the editor.
+
+Run `node scripts/check-sparse-keys.mjs dist --discussion` and repeat with
+`--sparse`. Chromium, Firefox and WebKit select a word suffix with the
+keyboard and check both editors' rendered highlights and reply counts
+through peer edits, undo and redo. The browsers share an in-memory
+comments store. SQLite recovery is a separate Node check.
+
+The host supplies trusted writer bindings, accepted comment operations
+and the initial range list. The trial does not discover external stores,
+migrate block or document discussions, or translate arbitrary shared maps.
 Format changes reset CRDT identities and undo history. The trial does not
 rebase offline writes across formats, manage archival retention or
 establish distributed deployment safety.

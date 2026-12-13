@@ -7,6 +7,8 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const discussion = process.argv.includes('--discussion');
+const reviewImport = discussion ? "import * as comments from './comments.js';export {comments};" : '';
 const rejoin = process.argv.includes('--rejoin');
 const emptyPaste = process.argv.includes('--empty-paste');
 const quotePaste = process.argv.includes('--quote-paste');
@@ -29,11 +31,11 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
-          return "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
+        if (id === entry && (retainedMove || ((discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+          return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
-            "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
+            reviewImport + "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
             sparseExperiment.toString() +
             ')(core,Y);'
           );
@@ -63,6 +65,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.evaluate(
       ({ duplicate, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
+        const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
         function destination() {
           if (imagePaste) return [{ type: 'paragraph', content: [
@@ -94,6 +97,9 @@ for (const engine of [chromium, firefox, webkit]) {
               captureTimeout: 0,
               user: { id, name: id, color: '#7048e8' },
             }),
+            ...(reviews ? [window.fixture.comments.createCommentsExtension({
+              user: { id, name: id }, adapter: () => reviews.createAdapter(),
+            })] : []),
           ]);
           const editor = core.createEditor({
             schema: kit.schema,
@@ -177,6 +183,50 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (discussion) {
+      await caret('a', 0, 5);
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+      assert.equal(await page.evaluate(() => getSelection().toString()), 'fall');
+      const token = await page.evaluate(async () => {
+        const thread = await window.fixture.comments.createCommentThread(window.rooms.a.editor, {
+          content: 'Check this word', threadId: 'word',
+        });
+        return thread.anchor.relativeRange;
+      });
+      assert.ok(token);
+      async function checkDiscussion(text, replies) {
+        await sync([text]);
+        for (const id of ['a', 'b']) {
+          const mark = page.locator('#' + id + ' [data-fountain-comment-thread="word"]');
+          assert.equal(await mark.textContent({ timeout: 2500 }), 'fall');
+          const thread = await page.evaluate(id =>
+            window.fixture.comments.getCommentsState(window.rooms[id].editor).threads[0], id);
+          assert.equal(thread.anchor.relativeRange, token);
+          assert.equal(thread.anchor.quote, 'fall');
+          assert.equal(thread.comments.length, replies);
+        }
+      }
+      await checkDiscussion('waterfall', 1);
+      await caret('b', 0, 0);
+      await page.keyboard.type('A ');
+      await checkDiscussion('A waterfall', 1);
+      await page.evaluate(() => window.fixture.comments.addComment(window.rooms.b.editor, 'word', {
+        content: 'Confirmed',
+      }));
+      await checkDiscussion('A waterfall', 2);
+      // captureTimeout is zero, so each typed character has its own undo.
+      await history('b');
+      await checkDiscussion('Awaterfall', 2);
+      await history('b');
+      await checkDiscussion('waterfall', 2);
+      await history('b', true);
+      await checkDiscussion('Awaterfall', 2);
+      await history('b', true);
+      await checkDiscussion('A waterfall', 2);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'preserved discussion highlights and replies through peer edit, undo and redo');
+      continue;
     }
     if (rejoin) {
       await caret('a', 0, 0);
