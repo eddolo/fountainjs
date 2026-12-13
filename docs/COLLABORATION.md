@@ -331,6 +331,39 @@ granular configuration cannot promise field-level concurrency. See
 [STRUCTURED_ATTRIBUTES.md](STRUCTURED_ATTRIBUTES.md) for commands, rollout,
 limits, headless use, and the complete conflict matrix.
 
+### Sharing paragraph settings
+
+Suppose one author sets 12 pt of space after a paragraph while another
+chooses **Keep lines together**. Both edits change the same `layout`
+attribute. The default adapter converges on one author's object, so either
+setting can disappear. For independent settings, configure every peer with
+the same definition before editing.
+
+```ts
+import { defineStructuredAttribute } from 'fountainjs-editor/structured-attributes'
+import { createYjsCollaborationExtension } from 'fountainjs-editor/yjs'
+
+const paragraphLayout = defineStructuredAttribute({
+  nodeType: 'paragraph', attribute: 'layout', root: 'object',
+})
+const collaboration = createYjsCollaborationExtension({
+  document: ydoc, user,
+  structuredAttributes: { definitions: [paragraphLayout] },
+})
+```
+
+Give each paragraph a unique, stable `nodeId` and initialize its layout
+with `{ unit: 'pt' }` on creation. Include those fields in the initial
+content of joining editors too. This example covers independent fields
+in an existing object. Coordinate interdependent changes such as switching
+between first-line and hanging indents. Merging those keys separately can
+produce a combination the paragraph schema rejects.
+
+After building, compare `node scripts/check-sparse-keys.mjs dist --layout`
+with `node scripts/check-sparse-keys.mjs dist --structured-layout`. The
+first reports which settings survived the default conflict. The second
+requires both settings and checks each author's undo alongside peer typing.
+
 ## Presence and relative selections
 
 When awareness is present, the adapter publishes only the configured user and

@@ -1536,3 +1536,25 @@ Document changes, store updates and awareness notifications without a
 client delta invalidate the cached positions. Equivalent normalized peer
 lists no longer dispatch another editor transaction. The measured gain
 applies to cursor updates in an open room. Cold opening remains separate.
+
+### Paragraph layout in the private experiment
+
+The compact trial previously rejected paragraphs and headings with layout
+attributes. It now stores only populated groups in a separate Y.Map. Line
+height, its unit and rule travel together. First-line and hanging indents
+share a register, as do spacing values and their contextual rules. Concurrent
+changes within a group choose a single winner. Independent groups merge.
+Plain paragraphs add no layout records. Older experimental clients reject
+the new root, so use matching builds in isolated test rooms.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` for both delivery orders,
+multi-paragraph edits, reset, peer typing, undo, redo, conflicts and reopen.
+`node scripts/check-sparse-migration.mjs dist --sqlite` includes a heading
+with spacing, keep-with-next and a forced page break in the handoff fixture.
+
+With the same seeded paragraph, `node scripts/check-sparse-keys.mjs dist --layout --sparse`
+and the [public structured-attribute configuration](COLLABORATION.md#sharing-paragraph-settings)
+both preserved concurrent spacing and keep-lines-together edits, peer text
+and independent undo in Chromium 151, Firefox 153 and WebKit 26.5. The public
+default kept only one layout edit. These are correctness checks. The earlier
+opening timings predate this change.

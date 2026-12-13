@@ -14,6 +14,9 @@ const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
 const metadata = process.argv.includes('--metadata');
+const structuredLayout = process.argv.includes('--structured-layout');
+const layoutCheck = structuredLayout || process.argv.includes('--layout');
+if (structuredLayout && process.argv.includes('--sparse')) throw Error('Structured attributes require the public adapter');
 const burst = process.argv.includes('--burst');
 const awarenessFixture = process.argv.find(arg => arg.startsWith('--awareness='))?.slice('--awareness='.length);
 if (peers && (!awarenessFixture || burst)) throw Error('--peers requires --awareness=<fixture> without --burst');
@@ -51,8 +54,9 @@ const bundle = await build({
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
-          return reviewImport + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
+        if (id === entry && (retainedMove || ((layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+          return reviewImport + (structuredLayout ? "export {defineStructuredAttribute} from './structured-attributes.js';" : '')
+            + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
             reviewImport + "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
@@ -87,8 +91,9 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
+        const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
         function destination() {
@@ -120,6 +125,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
             adapter.createYjsCollaborationExtension({
               document,
+              ...(layout && { structuredAttributes: { definitions: [layout] } }),
               captureTimeout: 0,
               awareness, ...(burst ? {} : { presenceThrottleMs: 0 }),
               user: { id, name: id, color: '#7048e8' },
@@ -131,7 +137,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           const editor = core.createEditor({
             schema: kit.schema,
             plugins: kit.plugins,
-            ...(seed
+            ...(seed || layoutCheck
               ? {
                   content: {
                     type: 'doc',
@@ -157,6 +163,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                         ]
                       : (duplicate ? ['same', 'same'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
+                          ...(layoutCheck && { attrs: { nodeId: 'opening', layout: { unit: 'pt' } } }),
                           content: [{ type: 'text', text }],
                         })),
                   },
@@ -196,7 +203,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, layoutCheck, peers, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -221,6 +228,47 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (layoutCheck) {
+      await caret('b', 0, 5);
+      await page.keyboard.type('s');
+      await page.evaluate(() => {
+        const { a, b } = window.rooms;
+        for (const [room, settings] of [[a, { spacingAfter: 12 }], [b, { keepLinesTogether: true }]]) {
+          const { editor } = room;
+          editor.dispatch(editor.createTransaction().setNodeAttrs([0], {
+            ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...settings },
+          }));
+        }
+      });
+      const check = async (spacing, together) => {
+        await sync(['watersfall']);
+        for (const id of ['a', 'b']) {
+          const style = await page.locator('#' + id + ' p').evaluate(el => [el.style.marginBlockEnd, el.style.breakInside]);
+          assert.deepEqual(style, [spacing ? '12pt' : '', together ? 'avoid' : '']);
+        }
+      };
+      if (!structuredLayout && !process.argv.includes('--sparse')) {
+        await sync(['watersfall']);
+        const layout = await page.evaluate(() => window.rooms.a.editor.state.doc.child(0).attrs.layout);
+        if (!layout || (layout.spacingAfter !== 12 && layout.keepLinesTogether !== true))
+          throw Error('Both layout edits were lost');
+        const spacing = layout.spacingAfter === 12, together = layout.keepLinesTogether === true;
+        await check(spacing, together);
+        assert.deepEqual(errors, []);
+        console.log(engine.name(), browser.version(), 'default layout conflict', { spacing, together });
+        continue;
+      }
+      await check(true, true);
+      await history('a');
+      await check(false, true);
+      await history('a', true);
+      await check(true, true);
+      await history('b');
+      await check(true, false);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed paragraph spacing, pagination, peer typing and independent undo');
+      continue;
     }
     if (metadata) {
       await caret('b', 0, 5);

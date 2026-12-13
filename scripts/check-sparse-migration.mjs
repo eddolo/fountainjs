@@ -66,7 +66,8 @@ const source = {
     para('intro', 'Opening'),
     {
       type: 'heading',
-      attrs: { nodeId: 'title', level: 2, align: 'center' },
+      attrs: { nodeId: 'title', level: 2, align: 'center',
+        layout: { unit: 'pt', spacingAfter: 4, keepWithNext: true, pageBreakBefore: true } },
       content: [{ type: 'text', text: 'Results', marks: [{ type: 'strong' }] }],
     },
     {

@@ -326,6 +326,40 @@ for (const reverse of [false, true]) {
     }, [wrapper, block('Tail')]);
   }
   if (publicPaste) continue;
+  pair(reverse, (left, right, sync) => {
+    const spacing = { unit: 'pt', innerSpacing: 'both', spacingBefore: 4, spacingAfter: 4 };
+    const paging = { unit: 'pt', keepLinesTogether: true };
+    const apply = (editor, layout) => {
+      const tr = editor.createTransaction();
+      for (const index of [0, 1]) tr.setNodeAttrs([index], { ...editor.state.doc.child(index).attrs, layout });
+      assert.ok(editor.dispatch(tr));
+    };
+    const check = (expected) => {
+      sync();
+      for (const i of [0, 1]) assert.deepEqual(left.getJSON().content[i].attrs?.layout, expected);
+    };
+    apply(left, spacing);
+    apply(right, paging);
+    check({ ...spacing, ...paging });
+    undo(left);
+    check(paging);
+    redo(left);
+    check({ ...spacing, ...paging });
+    apply(left, undefined);
+    type(right, 1);
+    check(undefined);
+    undo(left);
+    check({ ...spacing, ...paging });
+    assert.equal(left.state.doc.child(1).textContent, 'B!');
+    const exact = { unit: 'pt', lineHeight: 18, lineHeightUnit: 'pt', lineHeightRule: 'exact', firstLineIndent: 5 };
+    const normal = { unit: 'pt', lineHeightRule: 'normal', hangingIndent: 7 };
+    apply(left, exact);
+    apply(right, normal);
+    sync();
+    for (const { attrs: { layout } } of left.getJSON().content.slice(0, 2)) {
+      assert.deepEqual(layout, layout.lineHeight ? exact : normal);
+    }
+  });
   for (const offset of [0, 2, 4])
     pair(
       reverse,

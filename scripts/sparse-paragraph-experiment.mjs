@@ -18,6 +18,7 @@ export function sparseExperiment(core, Y) {
             'experiment:removed',
             'experiment:empty',
             'experiment:blocks',
+            'experiment:layouts',
             'experiment:containers',
             'experiment:root-fields',
           ].includes(key)
@@ -60,6 +61,7 @@ export function sparseExperiment(core, Y) {
     const removed = doc.getArray('experiment:removed');
     const empty = doc.getMap('experiment:empty');
     const blocks = doc.getMap('experiment:blocks');
+    const layouts = doc.getMap('experiment:layouts');
     const containers = doc.getMap('experiment:containers');
     // Keep the original seed intact. A separate shared root makes older
     // experimental readers reject edited snapshots instead of showing stale fields.
@@ -350,6 +352,40 @@ export function sparseExperiment(core, Y) {
       }
       return node;
     }
+    // Keep dependent fields in a single register so two valid paragraph
+    // settings cannot merge into an invalid line height or indent.
+    const layoutGroups = [
+      ['unit'], ['lineHeight', 'lineHeightUnit', 'lineHeightRule'],
+      ['firstLineIndent', 'hangingIndent'],
+      ['spacingBefore', 'spacingAfter', 'innerSpacing', 'spacingGroup', 'contextualSpacing'],
+      ['indentStart'], ['indentEnd'], ['keepWithNext'], ['keepLinesTogether'], ['pageBreakBefore'],
+      ['fontFamily'], ['fontSize'], ['background'], ['borders'],
+    ];
+    function writeLayout(id, next, prior) {
+      for (const keys of layoutGroups) {
+        const encode = layout => JSON.stringify(keys.map(key => layout?.[key]));
+        const value = encode(next);
+        if (value === encode(prior)) continue;
+        const key = id + '/' + keys[0];
+        if (keys.every(name => next?.[name] === undefined)) layouts.delete(key);
+        else layouts.set(key, value);
+      }
+    }
+    function readLayout(id) {
+      let layout;
+      for (const keys of layoutGroups) {
+        const raw = layouts.get(id + '/' + keys[0]);
+        if (raw === undefined) continue;
+        const values = JSON.parse(raw);
+        if (!Array.isArray(values) || values.length !== keys.length) throw Error('Invalid paragraph layout');
+        // A concurrent field edit can survive another author's layout reset.
+        layout ??= { unit: 'pt' };
+        keys.forEach((key, i) => {
+          if (values[i] !== null) layout[key] = values[i];
+        });
+      }
+      return layout;
+    }
     function writeBlock(id, block, prior) {
       if (equation(block)) {
         writeMath(id + '/math', block, prior);
@@ -383,6 +419,7 @@ export function sparseExperiment(core, Y) {
       }
       const a = block.attrs,
         b = prior?.attrs ?? { align: 'left' };
+      if (a.layout !== b.layout) writeLayout(id, a.layout, b.layout);
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
       if (a.level !== b.level) blocks.set(id + '/level', a.level ?? null);
       if (a.dir !== b.dir) blocks.set(id + '/dir', a.dir ?? null);
@@ -407,6 +444,8 @@ export function sparseExperiment(core, Y) {
         dir = blocks.get(id + '/dir');
       const align = blocks.get(id + '/align');
       const attrs = {};
+      const layout = layouts.size && readLayout(id);
+      if (layout) attrs.layout = layout;
       const nodeId = blocks.get(id + '/nodeId');
       if (nodeId != null) attrs.nodeId = nodeId;
       if (level != null) attrs.level = level;
@@ -432,7 +471,7 @@ export function sparseExperiment(core, Y) {
           Object.keys(node.attrs).every(
             (key) =>
               (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
-              ['align', 'alignExplicit', 'dir'].includes(key) ||
+              ['align', 'alignExplicit', 'dir', 'layout'].includes(key) ||
               (key === 'level' && node.type.name === 'heading')
           ))) &&
       node.content.every(
@@ -1103,7 +1142,7 @@ export function sparseExperiment(core, Y) {
     }
     function read(transaction) {
       ids = order();
-      const styled = blocks.size > 0;
+      const styled = blocks.size > 0 || layouts.size > 0;
       const content = ids.map((id) => {
         const stream = streamOf(id);
         if (!groups.has(id) && !parts.has(id) && stream?._hasFormatting === false && stream.length) {
@@ -1289,7 +1328,7 @@ export function sparseExperiment(core, Y) {
           // Insertion is one atomic update. Undo hides its new paragraphs while
           // retaining their streams and anchors for remote edits and redo.
           history = new Y.UndoManager(
-            [texts, moves, shown, removed, empty, blocks, containers, rootFields, ...crossStreams.values()],
+            [texts, moves, shown, removed, empty, blocks, layouts, containers, rootFields, ...crossStreams.values()],
             {
               trackedOrigins: new Set([origin]),
               captureTimeout: 0,
@@ -1302,7 +1341,7 @@ export function sparseExperiment(core, Y) {
                   // A fill paste writes into the original stream too. Only
                   // newly allocated siblings should keep their data on undo.
                   (fillTarget && (item.parent === fillTarget.text ||
-                    (item.parent === blocks && item.parentSub.startsWith(fillTarget.id + '/')))) ||
+                    ((item.parent === blocks || item.parent === layouts) && item.parentSub.startsWith(fillTarget.id + '/')))) ||
                   item.parent === containers ||
                   (item.parent instanceof Y.Text &&
                     item.content instanceof Y.ContentEmbed &&
