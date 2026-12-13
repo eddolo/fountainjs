@@ -16,6 +16,11 @@ export interface DocumentBoundaryPoint {
 
 export type DocumentPoint = DocumentTextPoint | DocumentBoundaryPoint;
 
+// Store one relative offset per visited group of siblings. Nodes are immutable,
+// so moved subtrees can reuse offsets without retaining a previous document.
+const stride = 64;
+const offsets = new WeakMap<Node, number[]>();
+
 /** Resolve a structural position without projecting an atom/gap onto nearby text.
  * Non-root nodes own opening/closing units. Opaque/leaf node interiors are not
  * editable endpoints; their before/after boundaries are valid. */
@@ -35,7 +40,27 @@ export function resolveDocumentPoint(doc: Node, position: number, association: -
       return last?.isText ? text([...path, parent.childCount - 1], last.nodeSize) : boundary(path, parent.childCount);
     }
     let before = contentStart;
-    for (let index = 0; index < parent.childCount; index += 1) {
+    let start = 0;
+    let checkpoints: number[] | undefined;
+    if (parent.childCount > stride && position > contentStart) {
+      checkpoints = offsets.get(parent);
+      if (!checkpoints) {
+        checkpoints = [0];
+        offsets.set(parent, checkpoints);
+      }
+      // Start strictly before the target. At equal offsets, the preceding
+      // child and empty text runs determine which side owns the endpoint.
+      let low = 0, high = checkpoints.length;
+      while (low + 1 < high) {
+        const mid = (low + high) >>> 1;
+        if (checkpoints[mid] < position - contentStart) low = mid;
+        else high = mid;
+      }
+      start = low * stride;
+      before += checkpoints[low];
+    }
+    for (let index = start; index < parent.childCount; index += 1) {
+      if (checkpoints && index === checkpoints.length * stride) checkpoints.push(before - contentStart);
       const child = parent.child(index), after = before + child.nodeSize;
       if (position === before) {
         const previous = parent.content[index - 1];

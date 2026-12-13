@@ -34,6 +34,28 @@ it.each([-1, 17, .5, NaN, Infinity])('rejects invalid document position %s', pos
   expect(() => new RangeSelection(doc, 0, position)).toThrow(RangeError);
 });
 
+it('resolves wide containers backwards across empty runs and moved subtree boundaries', () => {
+  const leaves = Array.from({ length: 200 }, (_, i) => schema.text(i >= 64 && i < 130 ? '' : 'ab'));
+  const paragraph = schema.node('paragraph', {}, leaves);
+  const first = schema.node('doc', {}, [paragraph]);
+  const moved = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('x')]), paragraph]);
+  for (const [document, index, start] of [[first, 0, 1], [moved, 1, 4]] as const) {
+    expect(resolveDocumentPoint(document, start + 267)).toMatchObject({ path: [index, 199], offset: 1 });
+    expect(resolveDocumentPoint(document, start + 128, -1)).toMatchObject({ path: [index, 63], offset: 2 });
+    expect(resolveDocumentPoint(document, start + 128, 1)).toMatchObject({ path: [index, 64], offset: 0 });
+    expect(resolveDocumentPoint(document, start + 129)).toMatchObject({ path: [index, 130], offset: 1 });
+  }
+});
+
+it('keeps wide document offsets local to each edited snapshot', () => {
+  const original = schema.nodeFromJSON({ type: 'doc', content: Array.from({ length: 200 }, () => p('a')) });
+  expect(resolveDocumentPoint(original, 598)).toMatchObject({ path: [199, 0], offset: 0 });
+  const edited = original.copy([schema.nodeFromJSON(p('abc')), ...original.content.slice(1)]);
+  expect(resolveDocumentPoint(edited, 600)).toMatchObject({ path: [199, 0], offset: 0 });
+  expect(resolveDocumentPoint(edited, 386)).toMatchObject({ kind: 'boundary', index: 128 });
+  expect(resolveDocumentPoint(original, 384)).toMatchObject({ kind: 'boundary', index: 128 });
+});
+
 it('keeps mixed range direction independently of its ordered text projection', () => {
   const forward = new RangeSelection(doc, 2, 6), backward = new RangeSelection(doc, 6, 2);
   expect(forward.structuralFrom).toBe(2);
