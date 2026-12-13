@@ -897,9 +897,13 @@ export function sparseExperiment(core, Y) {
         nativeBackward?.document === current && nativeBackward.range.textSelection?.eq(model)
           ? nativeBackward.range
           : model;
+      const saved = pinRange(current, selection);
+      if (saved) transaction.meta.set(bookmark, saved);
+    }
+    function pinRange(current, selection) {
       const range = selection.kind === 'range' ? selection.textSelection : selection;
       if (range?.kind !== 'text') return;
-      const frame = containers.size ? layout(ctx.editor.state.doc) : ctx.editor.state.doc;
+      const frame = containers.size ? layout(current) : current;
       function pin(raw, index, end) {
         const path = flatPath(frame, raw);
         // An erased marked leaf can remain as an empty caret in the editor
@@ -919,12 +923,12 @@ export function sparseExperiment(core, Y) {
         return Y.createRelativePositionFromTypeIndex(streamOf(stream), offset + index, assoc);
       }
       const start = pin(range.path, range.from, false);
-      transaction.meta.set(bookmark, {
+      return {
         start,
         end: range.isCollapsed ? start : pin(range.endPath, range.to, true),
         backward: selection.backward,
         directed: selection.kind === 'range',
-      });
+      };
     }
     function restore(saved, next) {
       if (!saved) return;
@@ -1075,6 +1079,23 @@ export function sparseExperiment(core, Y) {
         doc.on('beforeTransaction', capture);
         doc.on('afterTransaction', receive);
         ctx.setStatus('connected');
+      },
+      captureRelativeRange(document, from, to) {
+        if (!ctx || failure || !identity || from > to) return;
+        try {
+          const saved = pinRange(document, new core.RangeSelection(document, from, to));
+          if (saved) return identity + ':' + JSON.stringify([saved.start, saved.end].map(Y.relativePositionToJSON));
+        } catch { return undefined; }
+      },
+      resolveRelativeRange(document, token) {
+        if (!ctx || failure || !identity || !token.startsWith(identity + ':')) return;
+        try {
+          const data = JSON.parse(token.slice(identity.length + 1));
+          if (!Array.isArray(data) || data.length !== 2) return null;
+          const [start, end] = data.map(Y.createRelativePositionFromJSON);
+          const range = restore({ start, end, directed: true }, document);
+          return range && !range.backward ? { from: range.anchor, to: range.head } : null;
+        } catch { return null; }
       },
       onLocalSelection(document, range) {
         // The editor may store ordered endpoints while the view retains direction.

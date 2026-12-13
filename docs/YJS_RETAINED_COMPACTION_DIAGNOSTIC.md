@@ -1312,9 +1312,19 @@ The original retained bytes and last compact snapshot remain readable.
 Empty seed data, an unclaimed auxiliary map, stale writers from both prior
 rooms and a deliberately corrupted latest row are rejected.
 
-This is an isolated document-only trial. The host supplies trusted writer
-bindings. Format changes reset CRDT identities and undo history. The trial
-does not translate relative anchors, rebase offline writes across formats,
-manage archival retention or establish distributed deployment safety.
+The trial also stores host-registered relative text ranges under the same
+checksum. Ordinary edits retain their tokens. A format change resolves each
+range in the source room, captures a new token in the destination and checks
+the document and every endpoint before committing. The test covers four
+ranges including a marked heading and a link spanning an inline image.
+Deleting the heading detaches its range and prevents transfer. Undo restores
+the range and allows transfer. Duplicate IDs, foreign tokens and corruption
+of the anchor list are rejected.
+
+The host supplies trusted writer bindings and the initial range list.
+This does not discover or migrate comment threads or arbitrary shared maps.
+Format changes reset CRDT identities and undo history. The trial does not
+rebase offline writes across formats, manage archival retention or
+establish distributed deployment safety.
 Each revision costs a full snapshot. Keep application rooms on the public
 retained adapter.

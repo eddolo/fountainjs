@@ -10,8 +10,8 @@ function checkBytes(bytes) {
   if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > maximum)
     throw Error('Invalid snapshot size');
 }
-function digest({ revision, generation, format, identity, wire }) {
-  return createHash('sha256').update(JSON.stringify([revision, generation, format, identity])).update(wire).digest('hex');
+function digest({ revision, generation, format, identity, wire, anchors }) {
+  return createHash('sha256').update(JSON.stringify([revision, generation, format, identity, anchors])).update(wire).digest('hex');
 }
 
 export function openJournal(path, { project, seed }, readOnly = false) {
@@ -25,6 +25,7 @@ export function openJournal(path, { project, seed }, readOnly = false) {
         format TEXT NOT NULL CHECK(format IN ('retained','compact')),
         identity TEXT NOT NULL,
         wire BLOB NOT NULL CHECK(length(wire) BETWEEN 1 AND 67108864),
+        anchors TEXT NOT NULL,
         digest TEXT NOT NULL
       ) STRICT;`);
     const latest = db.prepare('SELECT * FROM trial_snapshots ORDER BY revision DESC LIMIT 1');
@@ -33,13 +34,14 @@ export function openJournal(path, { project, seed }, readOnly = false) {
     // One conditional INSERT archives the prior state and activates the next.
     // No write lock is held while the editor validates a disposable copy.
     const append = db.prepare(`INSERT INTO trial_snapshots
-      SELECT ?,?,?,?,?,? WHERE (SELECT generation FROM trial_snapshots ORDER BY revision DESC LIMIT 1) IS ?`);
+      SELECT ?,?,?,?,?,?,? WHERE (SELECT generation FROM trial_snapshots ORDER BY revision DESC LIMIT 1) IS ?`);
     function read(revision) {
       const row = revision === undefined ? latest.get() : archived.get(revision);
       if (!row || digest(row) !== row.digest) throw Error('Missing or corrupt room snapshot');
-      const { identity, model } = project(row.format, row.wire);
+      const anchors = JSON.parse(row.anchors);
+      const { identity, model, positions } = project(row.format, row.wire, anchors);
       if (identity !== row.identity) throw Error('Stored room identity mismatch');
-      return { ...row, model };
+      return { ...row, model, anchors, positions };
     }
     function current(lease) {
       const row = read();
@@ -47,24 +49,29 @@ export function openJournal(path, { project, seed }, readOnly = false) {
           row.identity !== lease.identity || row.format !== lease.format) throw Error('Stale room writer');
       return row;
     }
-    function commit(previous, format, wire) {
+    function commit(previous, format, wire, initial = []) {
       checkBytes(wire);
       const bytes = Uint8Array.from(wire);
-      const { identity, model } = project(format, bytes);
+      const transfer = previous && previous.format !== format;
+      const { identity, model, anchors, positions } = project(format, bytes,
+        previous?.anchors ?? initial, transfer ? previous.positions : undefined);
+      if (!previous && positions.some(point => !point.range)) throw Error('Invalid initial anchor');
+      if (transfer && !isDeepStrictEqual(previous.positions, positions))
+        throw Error('Transfer changed anchor positions');
       if (previous && previous.format === format && previous.identity !== identity)
         throw Error('Update changed room identity');
-      if (previous && previous.format !== format && !isDeepStrictEqual(previous.model, model))
+      if (transfer && !isDeepStrictEqual(previous.model, model))
         throw Error('Transfer changed document content');
       const revision = (previous?.revision ?? 0) + 1;
       const generation = randomUUID();
-      const next = { revision, generation, format, identity, wire: bytes };
-      if (!append.run(revision, generation, format, identity, bytes, digest(next), previous?.generation ?? null).changes)
+      const next = { revision, generation, format, identity, wire: bytes, anchors: JSON.stringify(anchors) };
+      if (!append.run(revision, generation, format, identity, bytes, next.anchors, digest(next), previous?.generation ?? null).changes)
         throw Error('Stale room writer');
       return { revision, generation, format, identity };
     }
     return {
       read,
-      initialize: wire => commit(undefined, 'retained', wire),
+      initialize: (wire, anchors) => commit(undefined, 'retained', wire, anchors),
       transfer(lease) {
         const prior = current(lease);
         const format = prior.format === 'retained' ? 'compact' : 'retained';
