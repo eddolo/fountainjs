@@ -2053,6 +2053,14 @@ that have responsive variants. Replacing a file or changing `src` with
 or replacement fails the task. Without a handler, `FileReader` creates a
 size-limited data URL and honors cancellation.
 
+By default, both image and asset uploads preserve the current selection.
+Pass `shouldSelectInserted: () => true` to select a newly inserted file in
+the same transaction. This applies only when the document and selection
+have stayed unchanged since the upload started. The React toolbar uses
+this option while the corresponding form stays open, so authors can edit
+the new item's description immediately. Replacements keep the current
+selection. Cancelling from the final progress notification prevents insertion.
+
 Paste and drop use the same task path and emit bubbling
 `fountain-image-upload` events whose detail contains `{ snapshot, task }`.
 Upload state is deliberately absent from document JSON. Hosts own file storage,

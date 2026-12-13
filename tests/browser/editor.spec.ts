@@ -8267,6 +8267,11 @@ test('uses the public React media workflow for native playback, provider-gated e
   await expect(page.getByRole('status').filter({ hasText: /Uploading voice\.mp3|voice\.mp3 inserted/ })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'voice.mp3 inserted' })).toBeVisible();
   await expect(editor.locator('.fountain-media--audio')).toHaveCount(2);
+  await expect(page.getByLabel('Media title')).toHaveValue('voice');
+  await page.getByLabel('Media caption').fill('Second recording');
+  await page.getByRole('button', { name: 'Save media' }).click();
+  await expect(editor.locator('.fountain-media--audio')).toHaveCount(2);
+  await expect(editor.locator('.fountain-media--audio figcaption')).toHaveText(['New recording', 'Second recording']);
 });
 
 test('streams an optional AI proposal outside the document until review is ready', async ({ page }) => {

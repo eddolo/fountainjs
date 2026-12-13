@@ -121,6 +121,54 @@ describe('production image editing', () => {
     view.destroy();
   });
 
+  it('respects cancellation from the final progress notification before insertion', async () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    const before = editor.state;
+    const task = startImageUpload(editor, new File(['new'], 'new.png', { type: 'image/png' }), {
+      upload: async () => '/new.png',
+      shouldSelectInserted: () => true,
+      onStatusChange: (event, pending) => {
+        if (event.status === 'uploading' && event.progress === 1) pending.cancel();
+      },
+    });
+    try {
+      await expect(task.completion).rejects.toMatchObject({ name: 'AbortError' });
+      expect(task.snapshot.status).toBe('cancelled');
+      expect(editor.state).toBe(before);
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it.each(['block', 'inline'] as const)('selects a new %s image on request in the insertion transaction', async placement => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertText(editor, 'Plate');
+    const task = startImageUpload(editor, new File(['x'], 'plate.png'), {
+      upload: async () => '/plate.png', placement, shouldSelectInserted: () => true,
+    });
+    try {
+      await expect(task.completion).resolves.toBe(true);
+      const image = getActiveImage(editor);
+      expect(image?.inline).toBe(placement === 'inline');
+      expect(image?.node.attrs.src).toBe('/plate.png');
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it.each(['closed', 'moved', 'typed', 'default'])('preserves the text cursor when an upload finishes (%s)', async reason => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertText(editor, 'Plate');
+    const task = startImageUpload(editor, new File(['x'], 'plate.png'), {
+      upload: async () => '/plate.png',
+      shouldSelectInserted: reason === 'default' ? undefined : () => reason !== 'closed',
+    });
+    try {
+      if (reason === 'moved') editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], 1)));
+      if (reason === 'typed') insertText(editor, ' notes');
+      const cursor = editor.state.selection;
+      await expect(task.completion).resolves.toBe(true);
+      expect(editor.state.selection.eq(cursor)).toBe(true);
+      expect(editor.state.doc.child(1).attrs.src).toBe('/plate.png');
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
   it('maps an asynchronous upload destination through edits and reports progress', async () => {
     let appendOnce = true;
     const append = new Plugin({

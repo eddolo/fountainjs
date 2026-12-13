@@ -319,6 +319,37 @@ describe('first-party production media extension', () => {
     expect(states.at(-1)).toBe('succeeded:1');
   });
 
+  it('respects cancellation from the final progress notification before insertion', async () => {
+    const editor = createEditor({ schema: StarterKit.schema });
+    const before = editor.state;
+    const task = startAssetUpload(editor, new File(['new'], 'new.mp3', { type: 'audio/mpeg' }), {
+      upload: async () => '/new.mp3',
+      shouldSelectInserted: () => true,
+      onStatusChange: (event, pending) => {
+        if (event.status === 'uploading' && event.progress === 1) pending.cancel();
+      },
+    });
+    try {
+      await expect(task.completion).rejects.toMatchObject({ name: 'AbortError' });
+      expect(task.snapshot.status).toBe('cancelled');
+      expect(editor.state).toBe(before);
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
+  it.each([true, false])('selects an uploaded recording only while the author stays put (typing = %s)', async typing => {
+    const editor = createEditor({ schema: StarterKit.schema });
+    const task = startAssetUpload(editor, new File(['x'], 'song.mp3', { type: 'audio/mpeg' }), {
+      upload: async () => '/song.mp3', shouldSelectInserted: () => true,
+    });
+    try {
+      if (typing) insertText(editor, 'Keep writing');
+      const cursor = editor.state.selection;
+      await expect(task.completion).resolves.toBe(true);
+      expect(editor.state.selection.eq(cursor)).toBe(typing);
+      expect(getActiveMedia(editor)?.kind).toBe(typing ? undefined : 'audio');
+    } finally { task.cancel(); editor.destroy(); }
+  });
+
   it('keeps live video metadata during replacement and drops stale playback resources', async () => {
     const editor = createEditor({ schema: StarterKit.schema });
     insertVideo(editor, { src: '/old.mp4', poster: '/old.png', title: 'Interview', width: '420px', muted: true,

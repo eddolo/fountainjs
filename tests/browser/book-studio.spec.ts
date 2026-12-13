@@ -2347,7 +2347,7 @@ test('explains a rejected illustration and preserves the rest of the manuscript'
   await expect(editor).toBeFocused();
 });
 
-test('a direct upload starts without the previous illustration settings', async ({ page }) => {
+test('a direct upload starts without the previous illustration settings', async ({ page }, info) => {
   const editor = await openIllustrationChapter(page);
   const upload = async (name: string) => {
     const chooser = page.waitForEvent('filechooser');
@@ -2357,7 +2357,13 @@ test('a direct upload starts without the previous illustration settings', async 
   await upload('First.png');
   await expect(editor.locator('img')).toHaveCount(1);
   const form = page.locator('form.is-image');
-  await form.getByRole('button', { name: 'Close' }).click();
+  await expect(form.getByRole('button', { name: 'Save image' })).toBeVisible();
+  await expect(form.getByLabel('Alternative text')).toHaveValue('First');
+  await form.getByLabel('Image caption').fill('First plate');
+  await form.screenshot({ path: info.outputPath('first-plate.png') });
+  await form.getByRole('button', { name: 'Save image' }).click();
+  await expect(editor.locator('img')).toHaveCount(1);
+  await expect(editor.getByRole('textbox', { name: 'Image caption' })).toHaveValue('First plate');
   await editor.locator('img').click();
   await page.getByRole('button', { name: 'Edit selected image', exact: true }).click();
   await form.getByLabel('Alternative text').fill('Original artwork');
@@ -2367,7 +2373,15 @@ test('a direct upload starts without the previous illustration settings', async 
   await upload('Second.png');
   await expect(editor.locator('img')).toHaveCount(2);
   await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second');
-  await expect(editor).not.toContainText('First caption');
+  await expect(form.getByLabel('Image caption')).toHaveValue('');
+  await form.getByLabel('Alternative text').fill('Second plate');
+  await form.getByRole('button', { name: 'Save image' }).click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(editor.locator('img')).toHaveCount(2);
+  await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second plate');
+  await expect(editor.getByRole('textbox', { name: 'Image caption' }).first()).toHaveValue('First plate');
+  await expect(editor.getByRole('textbox', { name: 'Image caption' }).last()).toHaveValue('');
 });
 
 test('reviews individual blank image descriptions across chapters and publishes the repaired EPUB', async ({ page }, info) => {

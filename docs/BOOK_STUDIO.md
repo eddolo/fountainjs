@@ -81,7 +81,7 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 In **Write**, drop image files onto a paragraph to place them after it. Studio embeds the images in the manuscript in the order received from the browser. You can also paste image files or choose **Upload image**. Each embedded file can be up to 8 MiB. If a file fails during a drop or paste, earlier images stay in place. Retry the failed file and any files that followed it.
 
-Select an illustration and choose **Edit selected image** to revise its alternative text, caption or alignment. **Replace selected image** changes that illustration. To add a separate image, click in the manuscript text first. Check the descriptions before exporting, since a filename alone may tell readers very little.
+After **Upload image** finishes, enter alternative text and a caption in the open form and choose **Save image**. If you kept typing or closed the form during the upload, select the illustration and choose **Edit selected image** to revise its alternative text, caption or alignment. **Replace selected image** changes that illustration. To add a separate image, click in the manuscript text first. Check the descriptions before exporting, since a filename alone may tell readers very little.
 
 ## Link to another chapter
 

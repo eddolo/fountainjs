@@ -177,6 +177,7 @@ export function FountainToolbar({
   const fileInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
+  const uploadPanel = useRef<'image' | 'media' | null>(null);
   const panelTrigger = useRef<HTMLButtonElement | null>(null);
   const panelId = useId();
   const languageListId = useId();
@@ -196,12 +197,14 @@ export function FountainToolbar({
   };
   const panelProps = (name: ToolbarPanel) => ({ id: `${panelId}-${name}`, 'aria-label': t(panelLabels[name]) });
   const closePanel = () => {
+    uploadPanel.current = null;
     setPanel(null);
     const trigger = panelTrigger.current;
     if (trigger?.isConnected && !trigger.disabled) trigger.focus();
     else wrapper.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
   };
   useEffect(() => {
+    if (panel !== uploadPanel.current) uploadPanel.current = null;
     if (!panel) return;
     const form = wrapper.current?.querySelector<HTMLFormElement>(`form[id="${panelId}-${panel}"]`);
     form?.querySelector<HTMLElement>(':is(input:not([type="hidden"]),select,textarea,button):not(:disabled)')?.focus();
@@ -444,7 +447,9 @@ export function FountainToolbar({
       const changes = panel !== 'image' ? {} : activeImage ? Object.fromEntries(
         Object.entries(fields).filter(([key, value]) => value !== activeImage.node.attrs[key]),
       ) : { ...fields, alt: alt || undefined };
+      uploadPanel.current = 'image';
       const task = startImageUpload(editor, file, {
+        shouldSelectInserted: () => uploadPanel.current === 'image',
         ...changes,
         upload: imageUpload,
         replacePath: activeImage?.path,
@@ -558,7 +563,9 @@ export function FountainToolbar({
         muted: mediaMuted,
         preload: mediaPreload,
       } : undefined;
+      uploadPanel.current = 'media';
       const task = startAssetUpload(editor, file, {
+        shouldSelectInserted: () => uploadPanel.current === 'media',
         upload: assetUpload,
         replacePath: activeMedia && activeMedia.kind !== 'embed' ? activeMedia.path : undefined,
         attributes: activeMedia && panel === 'media' && draft

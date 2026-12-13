@@ -3,6 +3,7 @@ import {
   getActiveImage,
   insertInlineImage,
   nodeRangeAtPath,
+  NodeSelection,
   Selection,
   SelectionBookmark,
   setImageAttributes,
@@ -69,6 +70,8 @@ export interface InsertImageFileOptions {
   placement?: ImageUploadPlacement;
   /** Replaces a live block or inline image instead of inserting another node. */
   replacePath?: readonly number[];
+  /** Select a new upload only if editing has not moved on and the host still wants it. */
+  shouldSelectInserted?: () => boolean;
   signal?: AbortSignal;
   onStatusChange?: (snapshot: ImageUploadSnapshot, task: ImageUploadTask) => void;
 }
@@ -158,9 +161,9 @@ function findImageAtRange(doc: Node, target: Extract<UploadTarget, { kind: 'repl
   return result;
 }
 
-function insertAtTarget(editor: Editor, target: UploadTarget, attrs: ImageAttributes): boolean {
+function insertAtTarget(editor: Editor, target: UploadTarget, attrs: ImageAttributes, select: boolean): boolean {
   if (!editor.editable) return false;
-  if (target.kind === 'inline') return insertInlineImage(editor, attrs, target.bookmark.resolve(editor.state.doc), false);
+  if (target.kind === 'inline') return insertInlineImage(editor, attrs, target.bookmark.resolve(editor.state.doc), select);
   if (target.kind === 'replace') {
     const path = findImageAtRange(editor.state.doc, target);
     if (!path) throw new Error('The image being replaced no longer exists.');
@@ -171,6 +174,7 @@ function insertAtTarget(editor: Editor, target: UploadTarget, attrs: ImageAttrib
   if (!image) return false;
   const index = topLevelIndexAtPosition(editor.state.doc, target.position);
   const transaction = editor.state.createTransaction().replace(index, index, [image]);
+  if (select) transaction.setSelection(new NodeSelection(transaction.doc, [index]));
   editor.state.schema.validate(transaction.doc);
   return editor.dispatch(transaction);
 }
@@ -210,6 +214,7 @@ export class ImageUploadTask {
   readonly id = `image-upload-${nextUploadId++}`;
   private readonly listeners = new Set<(snapshot: ImageUploadSnapshot) => void>();
   private target: UploadTarget;
+  private selectionCurrent = true;
   private unsubscribe: () => void;
   private controller?: AbortController;
   private currentRun: Promise<boolean>;
@@ -218,7 +223,10 @@ export class ImageUploadTask {
   constructor(private readonly editor: Editor, private readonly file: File, private readonly options: InsertImageFileOptions = {}) {
     this.target = captureTarget(editor, options);
     this.state = Object.freeze({ id: this.id, fileName: file.name, status: 'uploading', progress: 0, attempt: 1 });
-    this.unsubscribe = editor.subscribe((_state, transaction) => { this.target = mapTarget(this.target, transaction); });
+    this.unsubscribe = editor.subscribe((_state, transaction) => {
+      if (transaction.docChanged || !transaction.selection.eq(transaction.originalSelection)) this.selectionCurrent = false;
+      this.target = mapTarget(this.target, transaction);
+    });
     try { options.onStatusChange?.(this.state, this); }
     catch { /* A host observer cannot corrupt upload state. */ }
     this.currentRun = this.execute();
@@ -274,7 +282,12 @@ export class ImageUploadTask {
         : await imageFileToDataURL(this.file, this.options.maxInlineBytes, this.controller.signal);
       if (this.controller.signal.aborted) throw abortError();
       reportProgress(1);
-      if (!insertAtTarget(this.editor, this.target, uploadAttributes(this.file, this.options, result, this.target.kind === 'replace'))) {
+      const attrs = uploadAttributes(this.file, this.options, result, this.target.kind === 'replace');
+      const select = !this.controller.signal.aborted && this.target.kind !== 'replace'
+        && this.options.shouldSelectInserted?.() === true && this.selectionCurrent;
+      // Both progress and selection callbacks can synchronously cancel the task.
+      if (this.controller.signal.aborted) throw abortError();
+      if (!insertAtTarget(this.editor, this.target, attrs, select)) {
         throw new Error('The uploaded image could not be inserted into this document.');
       }
       this.update({ status: 'succeeded', progress: 1, error: undefined });
@@ -338,6 +351,8 @@ export interface InsertAssetFileOptions {
   attributes?: Partial<AudioAttributes | VideoAttributes | FileAttachmentAttributes>;
   /** Replaces a live audio, video, or file node instead of inserting another one. */
   replacePath?: readonly number[];
+  /** Select a new upload only if editing has not moved on and the host still wants it. */
+  shouldSelectInserted?: () => boolean;
   signal?: AbortSignal;
   onStatusChange?: (snapshot: AssetUploadSnapshot, task: AssetUploadTask) => void;
 }
@@ -446,6 +461,7 @@ function insertAssetAtTarget(
   target: AssetUploadTarget,
   kind: AssetUploadKind,
   attrs: MediaAttributes,
+  select: boolean,
 ): boolean {
   if (!editor.editable) return false;
   if (target.kind === 'replace') {
@@ -460,6 +476,7 @@ function insertAssetAtTarget(
   if (!media) return false;
   const index = topLevelIndexAtPosition(editor.state.doc, target.position);
   const transaction = editor.state.createTransaction().replace(index, index, [media]);
+  if (select) transaction.setSelection(new NodeSelection(transaction.doc, [index]));
   editor.state.schema.validate(transaction.doc);
   return editor.dispatch(transaction);
 }
@@ -470,6 +487,7 @@ export class AssetUploadTask {
   readonly kind: AssetUploadKind;
   private readonly listeners = new Set<(snapshot: AssetUploadSnapshot) => void>();
   private target: AssetUploadTarget;
+  private selectionCurrent = true;
   private unsubscribe: () => void;
   private controller?: AbortController;
   private currentRun: Promise<boolean>;
@@ -483,7 +501,10 @@ export class AssetUploadTask {
     }
     this.target = captureAssetTarget(editor, options, this.kind);
     this.state = Object.freeze({ id: this.id, fileName: file.name, kind: this.kind, status: 'uploading', progress: 0, attempt: 1 });
-    this.unsubscribe = editor.subscribe((_state, transaction) => { this.target = mapAssetTarget(this.target, transaction); });
+    this.unsubscribe = editor.subscribe((_state, transaction) => {
+      if (transaction.docChanged || !transaction.selection.eq(transaction.originalSelection)) this.selectionCurrent = false;
+      this.target = mapAssetTarget(this.target, transaction);
+    });
     try { options.onStatusChange?.(this.state, this); }
     catch { /* A host observer cannot corrupt upload state. */ }
     this.currentRun = this.execute();
@@ -542,12 +563,12 @@ export class AssetUploadTask {
       });
       if (this.controller.signal.aborted) throw assetAbortError();
       reportProgress(1);
-      if (!insertAssetAtTarget(
-        this.editor,
-        this.target,
-        this.kind,
-        assetAttributes(this.file, this.kind, this.options, result, this.target.kind === 'replace'),
-      )) throw new Error('The uploaded asset could not be inserted into this document.');
+      const attrs = assetAttributes(this.file, this.kind, this.options, result, this.target.kind === 'replace');
+      const select = !this.controller.signal.aborted && this.target.kind !== 'replace'
+        && this.options.shouldSelectInserted?.() === true && this.selectionCurrent;
+      // Both progress and selection callbacks can synchronously cancel the task.
+      if (this.controller.signal.aborted) throw assetAbortError();
+      if (!insertAssetAtTarget(this.editor, this.target, this.kind, attrs, select)) throw new Error('The uploaded asset could not be inserted into this document.');
       this.update({ status: 'succeeded', progress: 1, error: undefined });
       this.cleanup();
       return true;
