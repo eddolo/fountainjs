@@ -700,7 +700,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   border-bottom: 1px solid #d4c8a9;
   padding: 12px clamp(16px, 3vw, 48px);
 }
-.notice button {
+.notice button:not(.notice-section) {
   float: right;
 }
 .manuscript-import-errors { display: flex; justify-content: space-between; align-items: start; gap: 12px; }

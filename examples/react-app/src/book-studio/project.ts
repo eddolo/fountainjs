@@ -40,6 +40,12 @@ export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | unde
   return visit(body);
 }
 
+export class PublicationSectionError extends Error {
+  constructor(readonly sectionId: string, title: string, reason: string) {
+    super('“' + (title.trim() || 'Untitled section') + '” — ' + reason);
+  }
+}
+
 export class PublicationTextError extends Error {
   constructor(readonly section: BookSection, readonly target: CharacterTarget) {
     super('EPUB cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');

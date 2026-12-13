@@ -313,6 +313,19 @@ it('limits the fallback scan when many edits have no matching XHTML paragraphs',
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Too many edits lack matching source paragraphs');
 });
 
+it('identifies an ambiguous edit by section ID after the author reorders chapters', async () => {
+  const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
+  const book = await project(makeEPUB({ extraMarkup: passage.repeat(2),
+    contents: '<nav epub:type="toc"><ol><li><a href="Text/observations.xhtml">Observations</a></li>' +
+      '<li><a href="Text/method.xhtml">Sampling method</a></li></ol></nav>' }));
+  const chapter = book.sections[0];
+  chapter.body.content!.find(node => node.content?.[0]?.text === line)!.content![0].text = edited;
+  book.sections.reverse();
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toMatchObject({
+    sectionId: chapter.id, message: expect.stringContaining('could not be matched uniquely'),
+  });
+});
+
 it('keeps an ambiguous text correction in the draft without choosing a duplicate source location', async () => {
   const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
   const book = await project(makeEPUB({ extraMarkup: passage.repeat(2) }));

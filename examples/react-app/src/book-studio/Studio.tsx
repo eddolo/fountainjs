@@ -21,6 +21,7 @@ import {
   newBook,
   PublicationFieldError,
   PublicationTextError,
+  PublicationSectionError,
   recordImport,
   schema,
   section,
@@ -560,7 +561,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
-  const [notice, setNotice] = useState(session.error ?? session.versionNotice ?? '');
+  const [notice, setNotice] = useState<string | PublicationSectionError>(session.error ?? session.versionNotice ?? '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const [recoverySource, setRecoverySource] = useState<DraftListing>();
   const libraryRead = useRef<symbol | null>(null);
@@ -674,6 +675,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           return !section.omitFromContents && section.contentsLabel === previous.contentsLabel ? error : undefined;
         return section.title === previous.title ? error : undefined;
       });
+      setNotice(message => message instanceof PublicationSectionError ? '' : message);
       setPrepared(null);
       setManuscriptCheck(undefined);
       save(next);
@@ -1225,6 +1227,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else if (e instanceof ContentsLabelError && editLabels.current &&
         (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
         editLabels.current(e);
+      } else if (e instanceof PublicationSectionError) {
+        setNotice(e);
       } else if (e instanceof PublicationTextError) {
         setNotice(e.message);
         if (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body)) {
@@ -1307,7 +1311,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       </div>}
       {notice && (
         <div className="notice" role="status">
-          {notice}{' '}
+          {typeof notice === 'string' ? notice : notice.message}{' '}
+          {notice instanceof PublicationSectionError && book.sections.some(section => section.id === notice.sectionId) &&
+            <button className="notice-section" onClick={() => {
+              go(notice.sectionId, true);
+              setJump({ section: notice.sectionId, boundary: 0 });
+              setNotice('');
+            }}>View section</button>}
           <button onClick={() => setNotice('')} aria-label="Dismiss message">
             ×
           </button>

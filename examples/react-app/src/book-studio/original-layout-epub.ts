@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -2256,6 +2256,13 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     }
     return index;
   });
+  if (sections.length > source.state.sections.length) {
+    const added = !legacy && sections.find(section => section.importedSectionIndex === undefined);
+    const reason = 'Use Export EPUB to include new sections. Original-layout export edits the existing reading files.';
+    if (added) throw new PublicationSectionError(added.id, added.title, reason);
+    throw Error(reason);
+  }
+  if (sections.length < source.state.sections.length) throw Error('Use Export EPUB to remove sections from the original book.');
   const moved = order.some((position, index) => position !== index);
   const sectionFiles = order.map(index => index === undefined ? '' : source.sectionPaths[index]);
   const editable = new Set(source.sectionPaths);
@@ -2269,7 +2276,15 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   let nextFile = 0;
   const paths = moved ? readingOrder.map(path => editable.has(path) ? sectionFiles[nextFile++] : path) : readingOrder;
   const originalOrder = current.sections.slice();
-  if (moved) order.forEach((position, index) => { originalOrder[position!] = current.sections[index]; });
+  const originalSections = sections.slice();
+  if (moved) order.forEach((position, index) => {
+    originalSections[position!] = sections[index];
+    originalOrder[position!] = current.sections[index];
+  });
+  const failure = (index: number, reason: string) => {
+    const section = originalSections[index];
+    return new PublicationSectionError(section.id, section.title, reason);
+  };
   if (!moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
   const detailEdits = new Map<EPUBBookDetail, string>();
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
@@ -2346,11 +2361,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
         capture(removals, local.removals), capture(styles, local.styles), capture(boundaries, local.boundaries),
       ];
       const withoutBlanks = planBlankRemovals(original, updated, blankRemovals);
-      if (!collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries)) return false;
+      if (!collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries))
+        throw failure(index, 'These edits cannot be applied safely to the original layout. Use Export EPUB to rebuild the book from your draft.');
       for (const captureChanges of collectChanges) captureChanges();
       if (plan.edits.size || Object.values(local).some(items => items.length)) byPath.set(path, local);
       return true;
-    })) throw Error('Original-layout export supports text corrections, bold, italic, underline, strikethrough, subscript, superscript, external web and email links, standalone page breaks, heading level changes and additions, paragraph additions, removals, splits and joins at uniquely matched locations, paragraph alignment and spacing, and book details. Use Export EPUB for other changes.');
+    })) throw Error('Use Export EPUB to include these changes to the book structure or settings.');
 
   const archive = unpackOriginalEPUB(bytes);
   if (archive['META-INF/signatures.xml']) throw Error('Editing this EPUB would invalidate its package signature.');
@@ -2389,7 +2405,16 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const sourceLinks: ExternalLink[] = [];
   for (const [path, local] of byPath) {
     const xhtml = decoder.decode(archive[path]);
-    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing, desired.get(path)?.direction);
+    let result: ReturnType<typeof findPatches>;
+    try {
+      result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing, desired.get(path)?.direction);
+    } catch (error) {
+      // A single XHTML file can span multiple outline entries. Never guess
+      // which one contains an ambiguous match.
+      const index = source.sectionPaths.indexOf(path);
+      if (!(error instanceof Error) || index < 0 || index !== source.sectionPaths.lastIndexOf(path)) throw error;
+      throw failure(index, error.message + (error.message.includes('Export EPUB') ? '' : ' Use Export EPUB to rebuild the book from your draft.'));
+    }
     sourceLinks.push(...result.sourceLinks);
     const pieces: string[] = [];
     let limit = Infinity;

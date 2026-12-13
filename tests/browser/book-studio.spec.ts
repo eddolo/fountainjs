@@ -303,7 +303,10 @@ test('saves a text edit and added emphasis alongside book details in the origina
   // Adding a whole reading file still needs a rebuilt EPUB.
   await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
   await originalLayout.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Original-layout export supports text corrections' })).toBeVisible();
+  const blocked = page.getByRole('status').filter({ hasText: 'Use Export EPUB to include new sections' });
+  await expect(blocked).toBeVisible();
+  await blocked.getByRole('button', { name: 'View section' }).click();
+  await expect(manuscript).toBeFocused();
   await expect(page.getByRole('button', { name: 'Export EPUB ↓', exact: true })).toBeEnabled();
 
   await picker.setInputFiles(extended);
@@ -316,6 +319,26 @@ test('saves a text edit and added emphasis alongside book details in the origina
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   await expect(preview.getByText('Review <twice>.', { exact: true })).toBeVisible();
   await expect(preview.locator('strong em, em strong').filter({ hasText: /^rising$/ })).toBeVisible();
+});
+
+test('locates an ambiguous EPUB edit from another chapter without losing the correction', async ({ page }) => {
+  const passage = '<p>Collect one sample.</p><p>Check the reading.</p><p>Log the result.</p>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'repeated.epub', makeEPUB({ extraMarkup: passage.repeat(2) }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Check the reading.', { exact: true }).first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Revised.');
+  const sections = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await sections.getByRole('button', { name: 'Method', exact: true }).click();
+  await expect(editor.getByRole('heading', { name: 'Sampling method' })).toBeVisible();
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  const blocked = page.getByRole('status').filter({ hasText: 'could not be matched uniquely' });
+  await expect(blocked).toContainText('Observations');
+  await blocked.getByRole('button', { name: 'View section' }).click();
+  await expect(editor).toBeFocused();
+  await expect(editor.getByText('Check the reading. Revised.', { exact: true })).toBeVisible();
+  await expect(editor.getByText('Check the reading.', { exact: true })).toHaveCount(1);
 });
 
 test('promotes an imported paragraph to a centered heading and reopens its original layout', async ({ page }, info) => {
