@@ -48,6 +48,7 @@ import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
+import { manuscriptInputs, type ManuscriptInput } from './markdown-images';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '../pdf-workspace/file-handoff';
 
@@ -181,7 +182,7 @@ export function Studio() {
   const importPicker = useRef<HTMLInputElement>(null);
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
-  const intake = useRef<{ controller: AbortController; files: File[] } | null>(null);
+  const intake = useRef<{ controller: AbortController; files: ManuscriptInput[] } | null>(null);
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [backup, setBackup] = useState<{
@@ -260,8 +261,9 @@ export function Studio() {
     });
     return true;
   };
-  const startupFiles = useRef<File[]>([]);
-  const openFiles = async (files: File[]) => {
+  const startupFiles = useRef<ManuscriptInput[]>([]);
+  const openFiles = (files: File[]) => openInputs(manuscriptInputs(files));
+  const openInputs = async (files: ManuscriptInput[]) => {
     if (!files.length) return;
     if (!activeManuscript?.session) {
       startupFiles.current.push(...files);
@@ -286,7 +288,7 @@ export function Studio() {
     const report = (name: string, problem: string) => setImportErrors(previous =>
       [...previous, 'Could not open ' + name + '. ' + problem]);
     try {
-      for (const [position, file] of job.files.entries()) {
+      for (const [position, { file, illustrations }] of job.files.entries()) {
         if (signal.aborted) break;
         if (isPDFName(file.name)) {
           if (file.size > pdfFileLimit) report(file.name, pdfFileLimitMessage);
@@ -325,7 +327,7 @@ export function Studio() {
             }
             manuscript = await archive.read(selected);
           }
-          const book = await importManuscript(manuscript, signal);
+          const book = await importManuscript(manuscript, signal, illustrations);
           signal.throwIfAborted();
           const id = stage({ db, draft: fresh(book) });
           firstImported ??= id;
@@ -344,7 +346,7 @@ export function Studio() {
   };
   useLayoutEffect(() => {
     if (activeManuscript?.session && startupFiles.current.length) {
-      void openFiles(startupFiles.current.splice(0));
+      void openInputs(startupFiles.current.splice(0));
     }
   }, [activeManuscript?.session]);
   useLayoutEffect(() => {
@@ -445,7 +447,7 @@ export function Studio() {
         <button type="button" onClick={() => backup.choose('history')}>Restore with version history ({backup.count})</button>
       </div>}
     </dialog>}
-    <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf'}
+    <input hidden type="file" multiple accept={manuscriptFiles + ',.pdf,application/pdf,.png,.jpg,.jpeg'}
       ref={importPicker} aria-label="Open book project file" onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
@@ -1366,7 +1368,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 dropFiles(Array.from(event.dataTransfer.files));
               }}>
               <strong>Drop or open manuscripts or PDFs</strong>
-              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown, TXT or PDF</small>
+              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown with PNG or JPEG images, TXT or PDF</small>
             </button>
             {!!book.importReports?.length && <details className="import-notes"><summary>Import notes</summary>
               <ul>{book.importReports.map(({ filename, notes }, index) => <li key={filename + ':' + index}>

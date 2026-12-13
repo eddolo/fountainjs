@@ -4439,6 +4439,39 @@ test('publish and reopen a long book with every chapter and contents link in ord
   await expect(body).not.toContainText('Private edit');
 });
 
+test('drops Markdown with local artwork, reopens the saved draft and exports the actual image', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const png = unzipSync(makeEPUB())[imagePath];
+  const transfer = await page.evaluateHandle(bytes => {
+    const batch = new DataTransfer();
+    batch.items.add(new File([Uint8Array.from(bytes)], 'Water chart.png', { type: 'image/png' }));
+    batch.items.add(new File(['# Measurements\n\n![Water levels](figures/Water%20chart.png)'], 'Rivers.md'));
+    return batch;
+  }, [...png]);
+  await page.locator('.manuscript-drop').dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const chart = editor.getByRole('img', { name: 'Water levels' });
+  await expect(chart).toBeVisible();
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('River team');
+  await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(chart).toBeVisible();
+  await expect.poll(() => chart.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
+  await chart.screenshot({ path: info.outputPath('markdown-illustration.png') });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const bytes = await readFile(await (await pending).path());
+  const files = unzipSync(bytes);
+  const picture = Object.keys(files).find(path => path.endsWith('.png'));
+  expect(picture).toBeTruthy();
+  expect(Buffer.from(files[picture!])).toEqual(Buffer.from(png));
+  await chooseEPUB(page, 'Rivers.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Rivers' })).toHaveCount(2);
+  await expect(chart).toBeVisible();
+});
+
 test('keeps Markdown subheading links working after editing and reopening an EPUB', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

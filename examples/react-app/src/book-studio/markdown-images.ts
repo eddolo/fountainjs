@@ -1,0 +1,94 @@
+import type { NodeJSON } from 'fountainjs-editor';
+import { rasterDataURL, rasterType } from '../../../../src/core/raster-type';
+import { maxCoverBytes } from './project';
+
+export type ManuscriptInput = { file: File; illustrations?: File[] };
+const markdown = /\.(?:md|markdown)$/i;
+const image = /\.(?:png|jpe?g)$/i;
+
+// Group before queuing. A second file selection must never supply images to
+// a manuscript waiting for the Library or an earlier import to finish.
+export function manuscriptInputs(files: File[]): ManuscriptInput[] {
+  const books = files.filter(file => markdown.test(file.name));
+  const images = files.filter(file => image.test(file.name));
+  if (!images.length || books.length !== 1) return files.map(file => ({ file }));
+  return files.filter(file => !image.test(file.name)).map(file =>
+    file === books[0] ? { file, illustrations: images } : { file });
+}
+
+function localPath(source: string) {
+  if (!source || /^(?:[a-z][a-z\d+.-]*:|[/\\#?])/i.test(source)) return;
+  try {
+    const path = decodeURIComponent(source.split(/[?#]/, 1)[0]).replace(/^(\.\/)+/, '');
+    if (!path || /[\\:\u0000-\u001f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return;
+    return path;
+  } catch { return; }
+}
+
+export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: Set<string>, signal: AbortSignal) {
+  const supplied = new Map<string, File[]>();
+  for (const file of files) {
+    const matches = supplied.get(file.name) ?? [];
+    matches.push(file);
+    supplied.set(file.name, matches);
+  }
+  // File pickers flatten directories. Refuse to use one selected file for
+  // two distinct source paths even when their last components match.
+  const references = new Map<string, { paths: Set<string>; nodes: NodeJSON[] }>();
+  const visit = (node: NodeJSON) => {
+    if ((node.type === 'image_super' || node.type === 'inline_image') && typeof node.attrs?.src === 'string') {
+      const path = localPath(node.attrs.src);
+      if (path) {
+        const name = path.slice(path.lastIndexOf('/') + 1);
+        const group = references.get(name) ?? { paths: new Set<string>(), nodes: [] as NodeJSON[] };
+        group.paths.add(path);
+        group.nodes.push(node);
+        references.set(name, group);
+      }
+    }
+    node.content?.forEach(visit);
+  };
+  visit(body);
+  // Project JSON stores the bytes once per occurrence, including repeats.
+  let remaining = 16 * 1024 * 1024;
+  for (const [name, { paths, nodes }] of references) {
+    signal.throwIfAborted();
+    const matches = supplied.get(name);
+    if (!matches) {
+      notes.add('Missing local illustration “' + name + '”. Open the Markdown and its images together or replace the image in Write.');
+      continue;
+    }
+    if (matches.length !== 1 || paths.size !== 1) {
+      notes.add('Multiple images or paths use “' + name + '”. Choose distinct filenames or replace each image in Write.');
+      continue;
+    }
+    const file = matches[0];
+    if (file.size > maxCoverBytes || file.size * nodes.length > remaining) {
+      notes.add('Skipped “' + name + '”. Markdown illustrations allow 4 MiB per file and 16 MiB total including repeats.');
+      continue;
+    }
+    let bytes: Uint8Array;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); }
+    catch { notes.add('Could not read “' + name + '”. Replace the image in Write.'); continue; }
+    signal.throwIfAborted();
+    const type = rasterType(bytes);
+    if (type !== 'image/png' && type !== 'image/jpeg') {
+      notes.add('“' + name + '” is not a recognized PNG or JPEG. Replace the image in Write.');
+      continue;
+    }
+    const src = rasterDataURL(bytes, type);
+    if (typeof Image !== 'undefined') {
+      const preview = new Image();
+      preview.src = src;
+      try { await preview.decode(); }
+      catch { notes.add('Could not display “' + name + '”. Replace the damaged image in Write.'); continue; }
+      finally { preview.removeAttribute('src'); }
+      signal.throwIfAborted();
+    }
+    remaining -= file.size * nodes.length;
+    for (const node of nodes) node.attrs = { ...node.attrs, src };
+  }
+  for (const name of supplied.keys()) {
+    if (!references.has(name)) notes.add('Unused illustration “' + name + '”. No matching local Markdown image was found.');
+  }
+}

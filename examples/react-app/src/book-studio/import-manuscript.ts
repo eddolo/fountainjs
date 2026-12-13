@@ -1,5 +1,6 @@
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
 import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { embedMarkdownImages } from './markdown-images';
 import { chapterDestinations } from './chapter-links';
 import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
@@ -259,7 +260,7 @@ function bindMarkdownHeadings(book: Book, document: Node) {
   }
 }
 
-export async function importManuscript(file: File, signal: AbortSignal): Promise<Book> {
+export async function importManuscript(file: File, signal: AbortSignal, illustrations: File[] = []): Promise<Book> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const book = newBook();
   book.title = file.name.replace(/\.[^.]+$/, '') || book.title;
@@ -289,6 +290,7 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
       const document = MarkdownImporter.parse(text, schema);
       const body = document.toJSON();
       const changes = new Set<string>();
+      await embedMarkdownImages(body, illustrations, changes, signal);
       const chapters = chaptersByHeading(document, body, book.title, 'Markdown', changes);
       if (chapters.length) {
         // Keep opening prose without inserting a second copy of the book title.
@@ -298,6 +300,8 @@ export async function importManuscript(file: File, signal: AbortSignal): Promise
       bindMarkdownHeadings(book, document);
       notes = [...changes];
     }
+  } else if (['png', 'jpg', 'jpeg'].includes(extension ?? '')) {
+    throw Error('Select exactly one Markdown manuscript together with its images, or drop images directly into the writing area.');
   } else throw Error('Choose an EPUB, Word (.docx), Book Studio (.fbook), Markdown or plain text file.');
   signal.throwIfAborted();
   return recordImport(book, { filename: file.name, notes });

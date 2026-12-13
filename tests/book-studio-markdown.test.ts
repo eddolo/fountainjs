@@ -3,6 +3,8 @@ import { publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { chapterDestinations, missingChapterLinks } from '../examples/react-app/src/book-studio/chapter-links';
+import { manuscriptInputs } from '../examples/react-app/src/book-studio/markdown-images';
+import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 import { importManuscript } from '../examples/react-app/src/book-studio/import-manuscript';
 import { schema, readBook, usesBodyHeading } from '../examples/react-app/src/book-studio/project';
 
@@ -88,4 +90,43 @@ it('links sections in a manuscript without chapters and leaves unreferenced head
   const blocks = book.sections[0].body.content!;
   expect(blocks[1].content![0].type).toBe('html_anchor');
   expect(blocks[2].content).toEqual([{ type: 'text', text: 'More' }]);
+});
+
+it('embeds a selected local Markdown image in block and inline positions without touching remote links', async () => {
+  const png = Uint8Array.from(unzipSync(makeEPUB())[imagePath]);
+  const map = new File([png], 'My map.png');
+  const file = new File(['![Atlas](./art/My%20map.png)\n\nSee ![Inset](art/My%20map.png)\n\n![Online](https://example.org/My%20map.png)'], 'Maps.md');
+  const [input] = manuscriptInputs([map, file]);
+  const book = await importManuscript(input.file, new AbortController().signal, input.illustrations);
+  const blocks = book.sections[0].body.content!;
+  const src = 'data:image/png;base64,' + Buffer.from(png).toString('base64');
+  expect(blocks[0].attrs).toMatchObject({ src, alt: 'Atlas' });
+  expect(blocks[1].content![1].attrs).toMatchObject({ src, alt: 'Inset' });
+  expect(blocks[2].attrs?.src).toBe('https://example.org/My%20map.png');
+  expect(book.importReports).toBeUndefined();
+});
+
+it('avoids guessing ambiguous local images, rejects disguised files and isolates separate selections', async () => {
+  const png = new File([Uint8Array.from(unzipSync(makeEPUB())[imagePath])], 'map.png');
+  const bad = new File(['<svg/>'], 'bad.jpg', { type: 'image/jpeg' });
+  const file = new File(['![A](a/map.png)\n\n![B](b/map.png)\n\n![C](bad.jpg)\n\n![D](none.png)'], 'Maps.md');
+  const book = await importManuscript(file, new AbortController().signal, [png, bad]);
+  expect(book.sections[0].body.content!.map(node => node.attrs?.src)).toEqual(['a/map.png', 'b/map.png', 'bad.jpg', 'none.png']);
+  expect(book.importReports?.[0].notes).toEqual([
+    expect.stringContaining('Multiple images'), expect.stringContaining('recognized PNG'), expect.stringContaining('Missing local'),
+  ]);
+  expect(manuscriptInputs([file])[0].illustrations).toBeUndefined();
+  expect(manuscriptInputs([file, new File([''], 'Other.md'), png])).toHaveLength(3);
+});
+
+it('never reads unmatched or duplicate image files and limits the cost of repeated artwork', async () => {
+  const book = new File(['![A](map.png)\n\n' + '![B](large.png)\n\n'.repeat(5)], 'Maps.md');
+  const large = new File([new Uint8Array(4 * 1024 * 1024)], 'large.png');
+  const map = new File(['unused'], 'map.png');
+  const extra = new File(['extra'], 'other.png');
+  for (const image of [large, map, extra]) image.arrayBuffer = async () => { throw Error('Unexpected read'); };
+  const result = await importManuscript(book, new AbortController().signal, [large, map, map, extra]);
+  expect(result.importReports?.[0].notes).toEqual([
+    expect.stringContaining('Multiple images'), expect.stringContaining('16 MiB'), expect.stringContaining('Unused illustration'),
+  ]);
 });
