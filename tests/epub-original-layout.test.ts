@@ -246,6 +246,25 @@ it('proofreads hundreds of paragraphs while preserving per-file matches, entitie
   }
 });
 
+it.each([0, 1, 2])('edits only occurrence %i across repeated directional XHTML runs', async index => {
+  const passage = '<p>Badge<bdi dir="rtl"><strong>Badge</strong></bdi>Badge</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.some(child => child.type === 'inline_direction'))!;
+  const runs = paragraph.content!;
+  const target = index === 1 ? runs[1].content![0] : runs[index];
+  expect(target.text).toBe('Badge');
+  target.text = 'Label';
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const output = unzipSync(bytes);
+  const original = unzipSync(source);
+  let position = 0;
+  expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(original[firstChapter]!).replace(passage,
+    passage.replace(/Badge/g, () => position++ === index ? 'Label' : 'Badge')));
+  expect(output[secondChapter]).toEqual(original[secondChapter]);
+  expect((await project(bytes)).sections[0].body).toEqual(book.sections[0].body);
+});
+
 it('corrects identical passages independently in two original reading files', async () => {
   const passage = '<p>Collect one sample.</p><p>' + line + '</p><p>Log the result.</p>';
   const source = makeEPUB({ extraMarkup: passage, extraMethodMarkup: passage });

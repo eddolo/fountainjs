@@ -1542,6 +1542,41 @@ test('opens book search from a writing selection and resumes at the matched chap
   await expect(body).toContainText('Measure again.');
 });
 
+test('edits one repeated label inside an RTL phrase and reopens the original EPUB layout', async ({ page, context }, info) => {
+  const passage = '<p id="labels">First <strong>Badge</strong> <bdi dir="rtl">שלום <strong>Badge</strong> עולם</bdi> last <strong>Badge</strong>.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'labels.epub', source);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer.locator('bdi strong')).toHaveText('Badge');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const input = page.getByLabel('Search manuscript', { exact: true });
+  await input.fill('Badge');
+  await input.press('Enter');
+  await page.keyboard.press('F3');
+  await expect.poll(() => page.evaluate(() => getSelection()?.anchorNode?.parentElement?.closest('bdi')?.dir)).toBe('rtl');
+  await page.keyboard.insertText('Label');
+  await expect(writer.locator('bdi strong')).toHaveText('Label');
+  const download = page.waitForEvent('download', { timeout: 6000 });
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const path = info.outputPath('edited-labels.epub');
+  await (await download).saveAs(path);
+  const archive = unzipSync(await readFile(path));
+  expect(strFromU8(archive[firstChapter]!)).toBe(strFromU8(unzipSync(source)[firstChapter]!)
+    .replace('שלום <strong>Badge', 'שלום <strong>Label'));
+  const proof = await context.newPage();
+  try {
+    await openEPUBChapter(proof, archive);
+    await expect(proof.locator('#labels bdi')).toHaveCSS('direction', 'rtl');
+    await expect(proof.locator('#labels strong')).toHaveText(['Badge', 'Label', 'Badge']);
+    await proof.locator('#labels').screenshot({ path: info.outputPath('edited-labels.png') });
+  } finally { await proof.close(); }
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(writer.locator('bdi[dir="rtl"] strong')).toHaveText('Label');
+});
+
 test('reviews mixed-direction matches in reading order with surrounding prose', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'labels.epub', makeEPUB({

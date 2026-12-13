@@ -387,6 +387,7 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number,
 function collect(
   before: NodeJSON, after: NodeJSON, edits: RangeEdit[], styles: ParagraphStyleEdit[],
   removals: ParagraphRemoval[], boundaries: ParagraphBoundary[], previous?: BlockGroup, next?: BlockGroup,
+  paragraphStart = 0,
 ): boolean {
   const quote = before.type === 'blockquote' && after.type === 'blockquote';
   const planned = quote ? planParagraphBoundaries(before, after, boundaries) : before;
@@ -400,9 +401,9 @@ function collect(
     styles.push(change);
   }
   const oldGroups = childGroups(oldChildren), newGroups = childGroups(newChildren);
-  const passage = modelParagraph(before);
+  const passage = modelParagraph(before, true);
   const firstEdit = edits.length;
-  let textOffset = 0;
+  let textOffset = paragraphStart;
   const matched = oldGroups.length === newGroups.length && oldGroups.every((group, index) => {
     const updated = newGroups[index];
     if (Array.isArray(group)) {
@@ -413,8 +414,12 @@ function collect(
       edits.push(...changes);
       return true;
     }
+    const isolate = group.type === 'inline_direction';
+    const start = isolate ? textOffset : 0;
     if (group.type === 'hard_break') textOffset++;
-    return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries, oldGroups[index - 1], oldGroups[index + 1]);
+    if (isolate) textOffset += inlineText(group, true)?.length ?? 0;
+    return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries,
+      oldGroups[index - 1], oldGroups[index + 1], start);
   });
   if (matched && before.type === 'footnote_definition') {
     for (const edit of edits.slice(firstEdit)) edit.inFootnote = true;
@@ -442,13 +447,28 @@ function paragraphKey(tag: string, text: string) {
   return visible ? tag + '\0' + visible : undefined;
 }
 
-function modelParagraph(node: NodeJSON | undefined) {
+// Source offsets count visible characters through <bdi> wrappers. Only
+// text edits can use this projection. Structural edits retain stricter rules.
+function inlineText(node: NodeJSON, includeDirections: boolean): string | undefined {
+  let text = '';
+  for (const child of node.content ?? []) {
+    if (child.type === 'text') text += child.text ?? '';
+    else if (child.type === 'hard_break') text += ' ';
+    else if (includeDirections && child.type === 'inline_direction') {
+      const nested = inlineText(child, true);
+      if (nested === undefined) return;
+      text += nested;
+    } else if (child.type !== 'html_anchor') return;
+  }
+  return text;
+}
+
+function modelParagraph(node: NodeJSON | undefined, includeDirections = false) {
   if (!node || node.type !== 'paragraph' && node.type !== 'heading') return;
   const tag = node.type === 'paragraph' ? 'p' : 'h' + node.attrs?.level;
   if (!paragraphTag.test(tag)) return;
-  const children = node.content ?? [];
-  if (children.some(child => !['text', 'hard_break', 'html_anchor'].includes(child.type))) return;
-  const text = children.map(child => child.type === 'hard_break' ? ' ' : child.text ?? '').join('');
+  const text = inlineText(node, includeDirections);
+  if (text === undefined) return;
   const key = paragraphKey(tag, text);
   if (key) return { key, text };
 }
