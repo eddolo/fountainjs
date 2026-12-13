@@ -13,6 +13,17 @@ const p = (text: string, layout = before) => schema.node('paragraph', { layout }
 const doc = (...nodes: ReturnType<typeof p>[]) => schema.node('doc', {}, nodes);
 
 describe('portable contextual paragraph spacing', () => {
+  it('adds inside space to the neighbouring edge while ordinary margins collapse', () => {
+    const padded = { unit: 'pt', spacingBefore: 12, spacingAfter: 12, innerSpacing: 'both' } as const;
+    const outside = { ...padded, innerSpacing: undefined };
+    expect(resolveParagraphGap(padded, padded)).toBe(24);
+    expect(resolveParagraphGap(padded, outside)).toBe(24);
+    expect(resolveParagraphGap(outside, outside)).toBe(12);
+    expect(isParagraphLayout({ ...padded, spacingAfter: undefined })).toBe(false);
+    expect(isParagraphLayout({ ...padded, innerSpacing: 'unknown' })).toBe(false);
+    expect(isParagraphLayout({ ...padded, spacingGroup: 'body' })).toBe(false);
+  });
+
   it.each([
     [before, after, 2], [before, { ...after, contextualSpacing: true }, 0],
     [{ ...before, contextualSpacing: false }, after, 12],

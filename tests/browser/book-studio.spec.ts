@@ -5456,12 +5456,19 @@ test('paginates uniformly styled EPUB paragraphs with their imported font metric
     name: 'styled-metrics.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(input),
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const line = writer.locator('p').filter({ hasText: 'An opening line from the source.' });
+  await expect(line).toHaveCSS('padding-top', '16px');
+  await expect(line).toHaveCSS('padding-bottom', '16px');
+  await expect(line).toHaveCSS('margin-bottom', '0px');
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();
   await page.getByLabel('Paper size').selectOption('a5');
   await expect(page.getByRole('status').filter({ hasText: 'pages · A5' })).toBeVisible();
   const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
   const paragraphs = frame.locator('[data-fountain-page] p');
   const uniform = paragraphs.filter({ hasText: 'An opening line from the source.' });
+  await expect(uniform).toHaveCSS('padding-top', '16px');
+  await expect(uniform).toHaveCSS('padding-bottom', '16px');
   await expect(uniform).toHaveCSS('font-family', 'Arial');
   expect(await uniform.evaluate(element => parseFloat(getComputedStyle(element).lineHeight))).toBeCloseTo(16.867, 2);
   const mixed = paragraphs.filter({ hasText: 'A line with larger type within it.' });

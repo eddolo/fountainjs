@@ -23,6 +23,8 @@ export interface ParagraphLayout {
   readonly fontSize?: number;
   readonly spacingBefore?: number;
   readonly spacingAfter?: number;
+  /** Space inside the paragraph box adds to neighbouring space instead of collapsing. */
+  readonly innerSpacing?: 'before' | 'after' | 'both';
   /** Opaque spacing identity, independent of appearance or style ancestry.
    * Participating paragraphs own before/after spacing (omission means zero).
    */
@@ -44,7 +46,7 @@ export interface ParagraphLayout {
 
 const LENGTH_KEYS = ['spacingBefore', 'spacingAfter', 'indentStart', 'indentEnd', 'firstLineIndent', 'hangingIndent'] as const;
 const BOOLEAN_KEYS = ['keepWithNext', 'keepLinesTogether', 'pageBreakBefore', 'contextualSpacing'] as const;
-const KEYS = new Set(['unit', ...LENGTH_KEYS, ...BOOLEAN_KEYS, 'spacingGroup', 'fontFamily', 'fontSize', 'lineHeight', 'lineHeightUnit', 'lineHeightRule', 'background', 'borders']);
+const KEYS = new Set(['unit', ...LENGTH_KEYS, ...BOOLEAN_KEYS, 'innerSpacing', 'spacingGroup', 'fontFamily', 'fontSize', 'lineHeight', 'lineHeightUnit', 'lineHeightRule', 'background', 'borders']);
 
 function finiteLength(value: unknown, signed = false): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100_000 && (signed || value >= 0);
@@ -67,6 +69,11 @@ export function isParagraphLayout(value: unknown): value is ParagraphLayout {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const layout = value as Record<string, unknown>;
   if (layout.unit !== 'pt' || Object.keys(layout).some(key => !KEYS.has(key))) return false;
+  if (layout.innerSpacing !== undefined) {
+    const edge = layout.innerSpacing;
+    if (edge !== 'both' && edge !== 'before' && edge !== 'after' || layout.spacingGroup !== undefined) return false;
+    if (edge !== 'after' && layout.spacingBefore === undefined || edge !== 'before' && layout.spacingAfter === undefined) return false;
+  }
   if (layout.spacingGroup !== undefined && (typeof layout.spacingGroup !== 'string' || !layout.spacingGroup.length || layout.spacingGroup.length > 1024 || /[\u0000-\u001f\u007f-\u009f\uD800-\uDFFF\uFFFE\uFFFF]/u.test(layout.spacingGroup))) return false;
   if (layout.contextualSpacing !== undefined && layout.spacingGroup === undefined) return false;
   if (layout.fontFamily !== undefined && (typeof layout.fontFamily !== 'string' || normalizeFontFamily(layout.fontFamily) !== layout.fontFamily)) return false;
@@ -114,8 +121,10 @@ export function paragraphLayoutDOMAttributes(value: unknown): Attributes {
   const styles: string[] = [];
   if (value.fontFamily !== undefined) styles.push(`font-family:${fontFamilyCSS(value.fontFamily)}`);
   if (value.fontSize !== undefined) styles.push(`font-size:${points(value.fontSize)}`);
-  if (value.spacingBefore !== undefined) styles.push(`margin-block-start:${points(value.spacingBefore)}`);
-  if (value.spacingAfter !== undefined) styles.push(`margin-block-end:${points(value.spacingAfter)}`);
+  if (value.spacingBefore !== undefined) styles.push(value.innerSpacing === 'both' || value.innerSpacing === 'before'
+    ? `margin-block-start:0pt;padding-top:${points(value.spacingBefore)}` : `margin-block-start:${points(value.spacingBefore)}`);
+  if (value.spacingAfter !== undefined) styles.push(value.innerSpacing === 'both' || value.innerSpacing === 'after'
+    ? `margin-block-end:0pt;padding-bottom:${points(value.spacingAfter)}` : `margin-block-end:${points(value.spacingAfter)}`);
   if (value.lineHeight !== undefined) styles.push(`line-height:${value.lineHeightUnit === 'multiple' ? Number(value.lineHeight.toFixed(6)) : points(value.lineHeight)}`);
   else if (value.lineHeightRule === 'normal') styles.push('line-height:normal');
   if (value.indentStart !== undefined) styles.push(`margin-inline-start:${points(value.indentStart)}`);
@@ -134,7 +143,11 @@ export function paragraphLayoutDOMAttributes(value: unknown): Attributes {
     const border = value.borders?.[side];
     if (!border) continue;
     styles.push(`border-${side}:${points(border.width)} solid ${border.color}`);
-    if (border.space) styles.push(`padding-${side}:${points(border.space)}`);
+    if (border.space) {
+      const inner = side === 'top' && value.innerSpacing && value.innerSpacing !== 'after' ? value.spacingBefore
+        : side === 'bottom' && value.innerSpacing && value.innerSpacing !== 'before' ? value.spacingAfter : 0;
+      styles.push(`padding-${side}:${points(border.space + (inner ?? 0))}`);
+    }
   }
   return {
     'data-fountain-paragraph-layout': JSON.stringify(value),

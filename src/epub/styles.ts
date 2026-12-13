@@ -173,8 +173,9 @@ function matchesScope(selector: Compound[], ancestors: readonly MatchElement[]) 
 function paragraphLayout(value: (name: string) => string | undefined, scope: InheritedLayout, rtl: boolean) {
   const avoid = (name: string) => /^avoid(?:-page)?$/i.test(value(name) ?? '');
   const scalar = scope.lineHeight;
-  const before = points(value('padding-top')) ?? points(value('top'));
-  const after = points(value('padding-bottom')) ?? points(value('bottom'));
+  const top = points(value('padding-top')), bottom = points(value('padding-bottom'));
+  const before = top ?? points(value('top')), after = bottom ?? points(value('bottom'));
+  const insideBefore = top !== undefined && top >= 0, insideAfter = bottom !== undefined && bottom >= 0;
   const start = points(value(rtl ? 'right' : 'left'));
   const end = points(value(rtl ? 'left' : 'right'));
   const indent = points(scope.indent);
@@ -185,6 +186,7 @@ function paragraphLayout(value: (name: string) => string | undefined, scope: Inh
     keepLinesTogether: avoid('break-inside') || undefined,
     spacingBefore: before !== undefined && before >= 0 ? before : undefined,
     spacingAfter: after !== undefined && after >= 0 ? after : undefined,
+    innerSpacing: insideBefore ? insideAfter ? 'both' : 'before' : insideAfter ? 'after' : undefined,
     indentStart: start,
     indentEnd: end,
     ...(indent !== undefined && (indent < 0 ? { hangingIndent: -indent } : { firstLineIndent: indent })),

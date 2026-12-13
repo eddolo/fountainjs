@@ -944,10 +944,11 @@ it('writes alignment and spacing only to the repeated separator identified by it
   const book = await project(source);
   const blocks = book.sections[0].body.content!;
   const separator = blocks.findLast(node => node.content?.[0]?.text === '—')!;
-  separator.attrs = { ...separator.attrs, align: 'right', layout: { unit: 'pt', spacingBefore: 7.5, spacingAfter: 7.5, lineHeightRule: 'normal' } };
+  expect(separator.attrs?.layout).toMatchObject({ innerSpacing: 'before' });
+  separator.attrs = { ...separator.attrs, align: 'right', layout: { ...separator.attrs!.layout as object, spacingBefore: 7.5, spacingAfter: 7.5, lineHeightRule: 'normal' } };
   const input = unzipSync(source), output = unzipSync(await exportOriginalLayoutEPUB(book));
   const editedDash = dash.replace('12pt!important"',
-    '12pt!important;padding-top:7.5pt!important;padding-bottom:7.5pt!important;line-height:normal!important;text-align:right!important"');
+    '12pt!important;padding-top:7.5pt!important;margin-bottom:7.5pt!important;margin-block-end:7.5pt!important;line-height:normal!important;text-align:right!important"');
   expect(strFromU8(output[firstChapter]!)).toBe(strFromU8(input[firstChapter]!).replace(dash + last, editedDash + last));
   for (const path of Object.keys(input)) {
     if (path !== firstChapter) expect(output[path], path).toEqual(input[path]);
@@ -991,6 +992,20 @@ it('lets an author release a publisher keep rule and keep a different passage in
   expect(find(reopened, 'Verse one.').attrs?.layout).toMatchObject({ keepLinesTogether: true });
 });
 
+it('keeps the original padding on an older project saved with numeric spacing only', async () => {
+  const input = makeEPUB({ extraMarkup: '<p style="padding-top:6pt;padding-bottom:12pt">Old verse.</p>' });
+  const book = await project(input);
+  const verse = book.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Old verse.')!;
+  verse.attrs = { ...verse.attrs, layout: { unit: 'pt', spacingBefore: 6, spacingAfter: 12 } };
+  expect(await exportOriginalLayoutEPUB(book)).toEqual(input);
+  verse.attrs = { ...verse.attrs, layout: { unit: 'pt', spacingBefore: 9, spacingAfter: 12 } };
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)[firstChapter]!)).toContain('padding-bottom:12pt;padding-top:9pt!important');
+  const updated = await project(output);
+  expect(updated.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Old verse.')?.attrs?.layout)
+    .toMatchObject({ spacingBefore: 9, spacingAfter: 12, innerSpacing: 'both' });
+});
+
 it('edits mixed margin and padding from linked CSS without changing other verses', async () => {
   const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse">Morning tide.</p><p class="verse">Evening tide.</p>' }));
   files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
@@ -1001,7 +1016,8 @@ it('edits mixed margin and padding from linked CSS without changing other verses
   const book = await project(zipSync(files, { level: 0 }));
   const verse = book.sections[0].body.content!.find(block => block.content?.[0]?.text === 'Morning tide.')!;
   expect(verse.attrs?.layout).toMatchObject({ spacingBefore: 9, spacingAfter: 12 });
-  verse.attrs = { ...verse.attrs, layout: { unit: 'pt', spacingBefore: 0, spacingAfter: 6 } };
+  expect(verse.attrs?.layout).toMatchObject({ innerSpacing: 'after' });
+  verse.attrs = { ...verse.attrs, layout: { ...verse.attrs!.layout as object, spacingBefore: 0, spacingAfter: 6 } };
   const updated = await exportOriginalLayoutEPUB(book);
   const output = unzipSync(updated);
   expect(output['OEBPS/verse.css']).toEqual(files['OEBPS/verse.css']);

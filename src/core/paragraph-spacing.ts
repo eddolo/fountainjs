@@ -18,6 +18,8 @@ export function resolveParagraphGap(previous?: ParagraphLayout, next?: Paragraph
     throw new TypeError('Invalid paragraph spacing layout.');
   }
   const after = previous?.spacingAfter ?? 0, before = next?.spacingBefore ?? 0;
+  if (previous?.innerSpacing === 'both' || previous?.innerSpacing === 'after'
+    || next?.innerSpacing === 'both' || next?.innerSpacing === 'before') return after + before;
   const same = previous?.spacingGroup !== undefined && previous.spacingGroup === next?.spacingGroup;
   return Math.max(0, Math.max(after, before) - (same && previous?.contextualSpacing ? after : 0)
     - (same && next?.contextualSpacing ? before : 0));

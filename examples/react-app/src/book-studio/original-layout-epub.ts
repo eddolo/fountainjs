@@ -891,6 +891,8 @@ function paragraphStylePatches(path: string, source: string, node: HTML.Element,
     const inline = attrs?.['data-fountain-paragraph-layout']
       ? node.attrs.find(attr => attr.name === 'style')?.value ?? '' : '';
     css = css.replace(/padding-(top|bottom):([^;]+)/g, (rule, edge, value) => {
+      const inner = edit.layout?.innerSpacing;
+      if (inner === 'both' || inner === (edge === 'top' ? 'before' : 'after')) return rule;
       const logical = edge === 'top' ? 'margin-block-start' : 'margin-block-end';
       if (!studioRoot && !margins?.has(edge) && !inline.includes(logical + ':')) return rule;
       const reset = inline.includes('padding-' + edge + ':') ? 'padding-' + edge + ':0!important;' : '';
@@ -1859,7 +1861,7 @@ function chapterEdits() {
 function findPatches(
   path: string, source: string, { edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
   targetAllowed: boolean, plan: IllustrationPlan, resources: Map<string, string>, archive: Record<string, Uint8Array>,
-  stylesheets: ReadonlySet<string | undefined> | undefined, sectionDirection?: string,
+  stylesheets: ReadonlySet<string | undefined> | undefined, legacySpacing: boolean, sectionDirection?: string,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
@@ -1991,7 +1993,7 @@ function findPatches(
     });
     visitEPUBStyles(body, sources, (element, rules) => {
       if (!spacingTargets.has(element)) return;
-      const edges = ['top', 'bottom'].filter(edge => rules.has(edge) && !rules.has('padding-' + edge));
+      const edges = ['top', 'bottom'].filter(edge => (!legacySpacing || rules.has(edge)) && !rules.has('padding-' + edge));
       if (edges.length) margins.set(element, new Set(edges));
     });
   }
@@ -2139,10 +2141,24 @@ function byDestination(state: ReturnType<typeof snapshot>) {
 export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
+  // Earlier Studio projects recorded the numbers without distinguishing
+  // inner space. Compare those projects using their original representation.
+  const hasInner = (node: NodeJSON): boolean => !!(node.attrs?.layout as ParagraphLayout | undefined)?.innerSpacing
+    || !!node.content?.some(hasInner);
+  const legacySpacing = !book.sections.some(section => hasInner(section.body));
+  function projectLegacySpacing(node: NodeJSON) {
+    const layout = node.attrs?.layout as ParagraphLayout | undefined;
+    if (layout?.innerSpacing) {
+      const { innerSpacing, ...previous } = layout;
+      node.attrs = { ...node.attrs, layout: previous };
+    }
+    node.content?.forEach(projectLegacySpacing);
+  }
   const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
     const { chapters, packagePath, sectionPaths, inferredCover, generatedContents } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    if (legacySpacing) copy.sections.forEach(section => projectLegacySpacing(section.body));
     return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover, generatedContents,
       openings: inReadingOrder(copy).map(openingBookmarks) };
   };
@@ -2303,7 +2319,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const sourceLinks: ExternalLink[] = [];
   for (const [path, local] of byPath) {
     const xhtml = decoder.decode(archive[path]);
-    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, desired.get(path)?.direction);
+    const result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing, desired.get(path)?.direction);
     sourceLinks.push(...result.sourceLinks);
     const pieces: string[] = [];
     let limit = Infinity;
