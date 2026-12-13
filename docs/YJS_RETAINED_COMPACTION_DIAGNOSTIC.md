@@ -664,3 +664,41 @@ reduced fresh 5,000-paragraph rooms from 90,010 to 80,010 Yjs items.
 Median opening through mount measured 238.9 ms for the control and
 229.4 ms for the experiment. The sample ranges overlap. The two formats
 reject one another, so existing rooms retain their original representation.
+
+### Stable paragraph IDs with separate move history
+
+A private prototype in [the format comparison](../scripts/compare-yjs-formats.mjs)
+keeps one Y.Text per seeded paragraph, addressed by stable ID. A single
+Y.Array insertion records initial order. Moves append a pair of IDs naming
+the paragraph and its new following sibling, or null for the end. Replaying
+the moves in shared order leaves the actual text in place. Author undo
+operates on the move and text histories separately.
+
+Run `pnpm build` followed by `node scripts/compare-yjs-formats.mjs --sparse`.
+The script uses synthetic data and never connects to a provider. With
+FountainJS library `58945482`, Yjs 13.6.32 and Chromium 151.0.7922.34,
+ten alternating measured pairs after two warm-ups gave these medians for
+5,000 plain paragraphs. Each column has its own median. The prototype
+opened faster in all ten pairs. The timer excludes fetching bytes, layout,
+paint and the editing checks.
+
+| Adapter | V1 bytes | Items | Apply | Model | Mount | Through mount |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default retained | 3,618,345 | 90,010 | 161.65 ms | 79.65 ms | 36.05 ms | 281.55 ms |
+| Plain paragraph experiment | 255,435 | 10,001 | 23.50 ms | 30.75 ms | 35.20 ms | 91.45 ms |
+
+[Raw samples and snapshot hashes](../artifacts/remote-typing-comparison-20261118/replay/sparse-paragraphs.json).
+Each page checked all paragraphs before and after editing the last one.
+In the first pair an offline peer moved that paragraph to the beginning.
+After exchange the mounted DOM showed the edited paragraph at the top.
+Each author's undo and redo preserved the other's work. Both editors
+agreed after each exchange and a fresh replica reopened the final document.
+A separate Node check exercised both delivery orders on four paragraphs.
+
+This experiment handles only one initial writer, plain text steps and
+single top-level moves in a fixed set of paragraphs. It rebuilds the
+projection on remote updates and replays the whole move log. It cannot
+replace the retained adapter. Rich formatting, insertion and deletion of
+blocks, split and join semantics, relative anchors, long histories and
+protocol migration remain unresolved. Existing rooms and published
+entry points are unchanged. This comparison does not measure Tiptap.
