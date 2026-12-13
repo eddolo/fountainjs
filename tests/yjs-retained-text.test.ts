@@ -71,6 +71,12 @@ it('still validates the style reference and owner of an exact compact stream', (
   const style = text._start?.right?.content;
   try {
     expect(style).toBeInstanceOf(Y.ContentFormat);
+    const reference = (style as Y.ContentFormat).value;
+    if (!Array.isArray(reference)) throw new Error('Expected a style reference');
+    const incomplete = reference.slice();
+    delete incomplete[1];
+    (style as Y.ContentFormat).value = incomplete;
+    expect(() => store.project('first')).toThrow('Invalid retained format provenance');
     (style as Y.ContentFormat).value = [1, 2, -1];
     expect(() => store.project('first')).toThrow('Invalid retained format provenance');
     const owners = document.getMap('seed:owners');

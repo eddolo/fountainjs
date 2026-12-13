@@ -100,7 +100,12 @@ function partitionId(marker: unknown): string {
 }
 
 function styleReference(value: unknown): asserts value is readonly [number, number, number] {
-  if (!Array.isArray(value) || value.length !== 3 || value.some(entry => !Number.isSafeInteger(entry) || entry < 0)) throw new Error('Invalid retained format provenance.');
+  if (!Array.isArray(value) || value.length !== 3) throw new Error('Invalid retained format provenance.');
+  // The client ID and both clocks are required. Array.some skips missing slots.
+  for (let index = 0; index < 3; index++) {
+    const entry = value[index];
+    if (!Number.isSafeInteger(entry) || entry < 0) throw new Error('Invalid retained format provenance.');
+  }
 }
 
 function attributes(value: unknown, remove = false): Record<string, string | null> {
@@ -208,7 +213,7 @@ export class RetainedTextStore {
     // Only accept the exact canonical plain style. Escapes, additional
     // marks and older field orders still go through full JSON validation.
     const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
-    const result = Object.freeze(validId(leaf) && encoded === plainPrefix + leaf + plainSuffix
+    const result = Object.freeze(validId(leaf) && encoded.startsWith(plainPrefix) && encoded.endsWith(plainSuffix)
       ? { [LEAF]: leaf, [ORDER]: '[]' }
       : orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
     this.decodedStyles.set(key, { encoded, value: result }); return result;
