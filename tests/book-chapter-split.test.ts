@@ -41,6 +41,15 @@ it('carries paragraph formatting and language across a split without cloning the
   expect(next.importedSectionIndex).toBeUndefined();
 });
 
+it('maps the last edit across a cut in a marked run and the following bookmarked heading', () => {
+  const { first, next, movePlace } = draft(Selection.cursor([0, 0], 5));
+  const original = { section: first.id, path: [0, 0], offset: 2 };
+  expect(movePlace(original)).toEqual(original);
+  expect(movePlace({ ...original, offset: 5 })).toEqual({ section: next.id, path: [0, 0], offset: 0 });
+  expect(movePlace({ ...original, offset: 7 })).toEqual({ section: next.id, path: [0, 0], offset: 2 });
+  expect(movePlace({ ...original, path: [1, 1] })).toEqual({ section: next.id, path: [1, 1], offset: 2 });
+});
+
 it('moves an opening bookmark with its heading and makes the heading the title', () => {
   const { first, next } = draft(Selection.cursor([1, 1], 0));
   expect(first.body.content).toHaveLength(1);

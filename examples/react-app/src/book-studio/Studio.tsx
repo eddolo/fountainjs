@@ -1080,20 +1080,20 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setMoveStatus('Moved “' + (moved.title || 'Untitled section') + '” to position ' + (group.indexOf(moved) + 1) + ' of ' + group.length + '.');
   };
   const dragProps = useSectionDrag(move);
-  const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection; chapterLinks?: Book['chapterLinks'] }>();
-  const [merge, setMerge] = useState<ReturnType<typeof mergeChapters>['recovery']>();
+  const [split, setSplit] = useState<{ source: BookSection; first: BookSection; next: BookSection; place?: WritingPlace; chapterLinks?: Book['chapterLinks'] }>();
+  const [merge, setMerge] = useState<ReturnType<typeof mergeChapters>['recovery'] & { place?: WritingPlace }>();
   const mergeDialog = useRef<HTMLDialogElement>(null);
   const mergeLabel = useId();
   const previousChapter = active.kind === 'chapter' ? peers[peers.indexOf(active) - 1] : undefined;
   const combine = (keepTitle: boolean) => {
     const latest = current.current;
     try {
-      const { result, boundary, recovery } = mergeChapters(latest, active.id, keepTitle);
+      const { result, boundary, recovery, movePlace } = mergeChapters(latest, active.id, keepTitle);
       editors.current.get(recovery.first.id)?.destroy();
       editors.current.delete(recovery.first.id);
       setSplit(undefined);
-      setMerge(recovery);
-      change(result);
+      setMerge({ ...recovery, place: lastEdit.current });
+      change(result, movePlace(lastEdit.current));
       go(recovery.first.id, true);
       setJump({ section: recovery.first.id, boundary });
     } catch (error) {
@@ -1107,7 +1107,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     sections.splice(sections.indexOf(merge.merged), 1, merge.first, merge.second);
     editors.current.delete(merge.first.id);
     setMerge(undefined);
-    change({ ...latest, sections, chapterLinks: merge.chapterLinks, ...(merge.contents && { contents: merge.contents }) });
+    change({ ...latest, sections, chapterLinks: merge.chapterLinks, ...(merge.contents && { contents: merge.contents }) },
+      lastEdit.current?.section === merge.merged.id ? merge.place : undefined);
     go(merge.second.id, true);
     setReviewTarget(merge.second.id);
   };
@@ -1123,14 +1124,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       const titles = new Set(sections.map(item => item.title));
       let number = peers.indexOf(active) + 2;
       while (titles.has('Chapter ' + number)) number++;
-      const { first, next } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
+      const { first, next, movePlace } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
       sections.splice(index, 1, first, next);
       // The cached editor contains both halves. Its history must never put
       // the moved text back into the first chapter after the split.
       editors.current.delete(source.id);
-      setSplit({ source, first, next, chapterLinks: latest.chapterLinks });
+      setSplit({ source, first, next, place: lastEdit.current, chapterLinks: latest.chapterLinks });
       setMerge(undefined);
-      change({ ...latest, sections, chapterLinks: [...(latest.chapterLinks ?? []), [first.id, next.id]] });
+      change({ ...latest, sections, chapterLinks: [...(latest.chapterLinks ?? []), [first.id, next.id]] }, movePlace(lastEdit.current));
       go(next.id, true);
       setReviewTarget(next.id);
     } catch (error) {
@@ -1146,7 +1147,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     editors.current.get(split.first.id)?.destroy();
     editors.current.delete(split.first.id);
     setSplit(undefined);
-    change({ ...latest, sections, chapterLinks: split.chapterLinks });
+    change({ ...latest, sections, chapterLinks: split.chapterLinks },
+      lastEdit.current?.section === split.first.id || lastEdit.current?.section === split.next.id ? split.place : undefined);
     go(split.source.id, true);
     setReviewTarget(split.source.id);
   };

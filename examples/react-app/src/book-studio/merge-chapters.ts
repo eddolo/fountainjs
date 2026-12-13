@@ -1,3 +1,5 @@
+import type { NodeJSON } from 'fountainjs-editor';
+import type { WritingPlace } from './library';
 import { chapterDestinations, withBookmark } from './chapter-links';
 import { linkedContents } from './book-contents';
 import { distinctPublicationFootnotes } from './publication-footnotes';
@@ -40,5 +42,23 @@ export function mergeChapters(book: Book, id: string, keepTitle: boolean) {
   const contents = linkedContents({ ...book, sections: [second] });
   const result: Book = { ...book, sections, chapterLinks: [...(book.chapterLinks ?? []), [first.id, second.id]] };
   if (contents) result.contents = contents;
-  return { result, boundary, recovery: { first, second, merged, contents: book.contents, chapterLinks: book.chapterLinks } };
+  function movePlace(place?: WritingPlace): WritingPlace | undefined {
+    if (!place || place.section !== second.id) return place;
+    // Note renumbering keeps paths intact. Title and bookmark insertion
+    // can shift several levels but preserve the appended text leaf itself.
+    let leaf: NodeJSON | undefined = appended.body;
+    for (const index of place.path) leaf = leaf?.content?.[index];
+    if (leaf?.type !== 'text') return;
+    const path: number[] = [];
+    function find(nodes: readonly NodeJSON[], start = 0): boolean {
+      for (let i = start; i < nodes.length; i++) {
+        path.push(i);
+        if (nodes[i] === leaf || (nodes[i].content && find(nodes[i].content!))) return true;
+        path.pop();
+      }
+      return false;
+    }
+    if (find(body.content, boundary)) return { ...place, section: first.id, path };
+  }
+  return { result, boundary, movePlace, recovery: { first, second, merged, contents: book.contents, chapterLinks: book.chapterLinks } };
 }

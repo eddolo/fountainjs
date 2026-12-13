@@ -1,4 +1,5 @@
 import type { Editor, NodeJSON } from 'fountainjs-editor';
+import type { WritingPlace } from './library';
 import { schema, section, type BookSection } from './project';
 
 /** Partition one chapter without publishing a half-completed editor transaction. */
@@ -61,5 +62,20 @@ export function splitChapter(source: BookSection, state: Editor['state'], fallba
   if (source.language) next.language = source.language;
   if (source.direction) next.direction = source.direction;
   next.body = body(after);
-  return { first: { ...source, body: body(before) }, next };
+  function movePlace(place?: WritingPlace): WritingPlace | undefined {
+    if (!place || place.section !== source.id) return place;
+    const [blockIndex, child, ...rest] = place.path;
+    const firstMoved = blocks.length - after.length;
+    if (blockIndex < firstMoved) return place;
+    // A split inside a paragraph creates two blocks from one. Only the
+    // right fragment loses preceding inline runs and part of the cut run.
+    if (blockIndex === firstMoved && before.length > firstMoved) {
+      if (child < run || (child === run && place.offset < offset)) return place;
+      if (child === run && offset === text.length) return place;
+      const shift = run + Number(offset === text.length);
+      return { section: next.id, path: [0, child - shift, ...rest], offset: place.offset - (child === run ? offset : 0) };
+    }
+    return { ...place, section: next.id, path: [blockIndex - firstMoved, ...place.path.slice(1)] };
+  }
+  return { first: { ...source, body: body(before) }, next, movePlace };
 }

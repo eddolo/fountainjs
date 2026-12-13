@@ -31,6 +31,18 @@ it('keeps repaired openings distinct from deleted, stale and unresolved links th
   expect(result.sections[0].body.content?.find(node => node.type === 'heading')?.content?.[0].attrs?.id).toBe(target);
 });
 
+it.each([true, false])('tracks the edited leaf past a bookmark and optional title (%s)', keep => {
+  const book = newBook(), first = book.sections[0], second = section('chapter', 'Last');
+  second.contentsBookmark = 'epub-bookmark-18';
+  second.body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Echo' }, { type: 'text', text: 'Echo', marks: [{ type: 'strong' }] },
+  ] }] };
+  book.sections.push(second);
+  const { boundary, movePlace } = mergeChapters(book, second.id, keep);
+  const place = { section: second.id, path: [0, 1], offset: 3 };
+  expect(movePlace(place)).toEqual({ section: first.id, path: [boundary + Number(keep), keep ? 1 : 2], offset: 3 });
+});
+
 function withNote(title: string, id: string) {
   const item = section('chapter', title);
   item.body = schema.node('doc', {}, [

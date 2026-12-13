@@ -3433,6 +3433,53 @@ test('starts a chapter from a styled paragraph and keeps its nested contents lin
   await expect(editor).toContainText('At dusk.');
 });
 
+test('resumes the same passage across chapter splits, merges, undo and reload', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'River.md', mimeType: 'text/markdown', buffer: Buffer.from('# Journey\n\nForestRiver'),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await editor.locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('bank');
+  const split = async () => {
+    await editor.locator('p').click();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+    await button('Split chapter at cursor').click();
+    await expect(editor.locator('p')).toHaveText('Riverbank');
+  };
+  const resume = async (offset: number) => {
+    await button('Last edit').click();
+    await expect(editor).toBeFocused();
+    await expect.poll(() => editor.evaluate(element => {
+      const selection = element.ownerDocument.getSelection();
+      return [selection?.anchorNode?.textContent, selection?.anchorOffset];
+    })).toEqual([offset === 9 ? 'Riverbank' : 'ForestRiverbank', offset]);
+  };
+  await split();
+  await resume(9);
+  await button('Undo split').click();
+  await resume(15);
+  await split();
+  const merge = async () => {
+    await button('Merge with previous chapter').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Merge chapters' }).click();
+    await expect(editor.locator('p')).toHaveText(['Forest', 'Riverbank']);
+  };
+  await merge();
+  await resume(9);
+  await button('Undo merge').click();
+  await resume(9);
+  await merge();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await resume(9);
+  await page.keyboard.insertText(' at dusk');
+  await expect(editor.locator('p')).toHaveText(['Forest', 'Riverbank at dusk']);
+});
+
 test('splits a formatted chapter at the caret, restores it, and keeps both halves after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {
