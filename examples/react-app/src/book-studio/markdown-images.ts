@@ -4,6 +4,7 @@ import { rasterDataURL, rasterType } from '../../../../src/core/raster-type';
 import { maxCoverBytes, type Book } from './project';
 
 export type ManuscriptInput = { file: File; illustrations?: File[] };
+export const markdownImageBudget = 16 * 1024 * 1024;
 const markdown = /\.(?:md|markdown)$/i;
 const image = /\.(?:png|jpe?g)$/i;
 
@@ -62,7 +63,7 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
   };
   bodies.forEach(visit);
   // Project JSON stores the bytes once per occurrence, including repeats.
-  let remaining = 16 * 1024 * 1024;
+  let remaining = markdownImageBudget;
   for (const [name, { paths, nodes }] of references) {
     signal.throwIfAborted();
     const matches = supplied.get(name);

@@ -4,7 +4,8 @@ import { decodeBase64 } from '../../../../src/core/base64';
 import { rasterType } from '../../../../src/core/raster-type';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { parts } from './publication';
-import { schema, type Book } from './project';
+import { markdownImageBudget } from './markdown-images';
+import { schema, maxCoverBytes, type Book } from './project';
 import { isRunningTemplate } from './page-numbering';
 import { simpleTitle, slug } from './markdown-headings';
 
@@ -62,6 +63,7 @@ export function exportMarkdownBook(book: Book) {
   const images = new Map<string, string>();
   const files: Record<string, Uint8Array> = {};
   let sequence = 0;
+  let illustrationBytes = 0;
   function project(node: NodeJSON, index: number): NodeJSON {
     let attrs = node.attrs;
     if (node.type === 'image_super' || node.type === 'inline_image') {
@@ -80,6 +82,12 @@ export function exportMarkdownBook(book: Book) {
           files[name] = bytes;
         }
         if (!/\.(png|jpg)$/.test(name)) warn('Studio can only reconnect PNG and JPEG files on Markdown import.', index);
+        else {
+          // Each reference becomes an embedded copy in a reopened project.
+          illustrationBytes += files[name].length;
+          if (files[name].length > maxCoverBytes || illustrationBytes > markdownImageBudget)
+            warn('The ZIP includes the images, but reopening in Studio can skip illustrations above 4 MiB each or 16 MiB total including repeats.', index);
+        }
         attrs = { ...attrs, src: name };
       } else if (!/^https?:/i.test(src)) warn('Local image references need their original files alongside the Markdown.', index);
     }

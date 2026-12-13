@@ -1,5 +1,6 @@
 import { exportMarkdownBook } from '../examples/react-app/src/book-studio/markdown-publication';
-import { strFromU8, unzipSync } from 'fflate';
+import { readStudioArchive } from '../examples/react-app/src/book-studio/read-version-archive';
+import { strFromU8, unzipSync, zipSync } from 'fflate';
 import { publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
@@ -188,4 +189,29 @@ it('bundles each embedded illustration once and reopens both occurrences from th
   const reopened = await importManuscript(new File([text], 'Atlas.md'), new AbortController().signal,
     [new File([Uint8Array.from(files['figure-1.png'])], 'figure-1.png')]);
   expect(JSON.stringify(reopened.sections[0].body).match(/data:image\/png/g)).toHaveLength(2);
+});
+
+it('recognizes illustrated manuscripts by contents and rejects damaged or mixed ZIPs', async () => {
+  const entries = { 'manuscript.md': new TextEncoder().encode('![Map](figure-1.png)'), 'figure-1.png': unzipSync(makeEPUB())[imagePath] };
+  const read = (data: Uint8Array) => readStudioArchive(new File([Uint8Array.from(data)], 'Journey.zip'), new AbortController().signal);
+  const bytes = zipSync(entries, { level: 0 });
+  const result = await read(bytes);
+  if (result.kind !== 'markdown') throw Error('Wrong archive type');
+  expect(result.manuscript.name).toBe('Journey.md');
+  expect(result.illustrations.map(file => file.name)).toEqual(['figure-1.png']);
+  bytes[30 + 'manuscript.md'.length] ^= 1;
+  await expect(read(bytes)).rejects.toThrow('checksum failed for manuscript.md');
+  await expect(read(zipSync({ ...entries, 'index.json': new Uint8Array() }, { level: 0 }))).rejects.toThrow('Studio backup or Markdown ZIP');
+  await expect(read(zipSync(entries, { level: 6 }))).rejects.toThrow('Studio backup or Markdown ZIP');
+});
+
+it('warns before downloading artwork that exceeds the Studio reimport limit', async () => {
+  const book = await open('# Map\n\n![Level](chart.png)');
+  const picture = book.sections[0].body.content![1];
+  const png = Buffer.alloc(4 * 1024 * 1024 + 1);
+  png.set(unzipSync(makeEPUB())[imagePath]);
+  picture.attrs = { ...picture.attrs, src: 'data:image/png;base64,' + png.toString('base64') };
+  const { blob, warnings } = exportMarkdownBook(book);
+  expect(warnings).toContainEqual(expect.stringContaining('reopening in Studio can skip illustrations'));
+  expect(unzipSync(new Uint8Array(await blob.arrayBuffer()))['figure-1.png'].length).toBe(png.length);
 });

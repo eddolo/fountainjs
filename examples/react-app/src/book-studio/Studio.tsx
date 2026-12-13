@@ -304,31 +304,37 @@ export function Studio() {
         setOpening({ name: file.name, position: position + 1, count: job.files.length });
         try {
           let manuscript = file;
+          let pictures = illustrations;
           if (/\.zip$/i.test(file.name)) {
-            const { readVersionArchive } = await import('./read-version-archive');
-            const archive = await readVersionArchive(file, signal);
+            const { readStudioArchive } = await import('./read-version-archive');
+            const archive = await readStudioArchive(file, signal);
             signal.throwIfAborted();
-            const selected = await new Promise<string | undefined>(resolve => {
-              const cancel = () => choose();
-              const choose = (name?: string) => {
-                signal.removeEventListener('abort', cancel);
-                setBackup(undefined);
-                resolve(name);
-              };
-              signal.addEventListener('abort', cancel);
-              setBackup({ name: file.name, choices: archive.choices, current: archive.current, count: archive.count, choose });
-            });
-            if (!selected) continue;
-            if (selected === 'history' && db) {
-              const draft = await archive.restore(db, position => setOpening(previous =>
-                previous && { ...previous, name: file.name + ' · Restoring version ' + position + ' of ' + archive.count }));
-              const id = stage({ db, draft, versionNotice: 'Restored a separate manuscript with its saved versions.' });
-              firstImported ??= id;
-              continue;
+            if (archive.kind === 'markdown') {
+              manuscript = archive.manuscript;
+              pictures = archive.illustrations;
+            } else {
+              const selected = await new Promise<string | undefined>(resolve => {
+                const cancel = () => choose();
+                const choose = (name?: string) => {
+                  signal.removeEventListener('abort', cancel);
+                  setBackup(undefined);
+                  resolve(name);
+                };
+                signal.addEventListener('abort', cancel);
+                setBackup({ name: file.name, choices: archive.choices, current: archive.current, count: archive.count, choose });
+              });
+              if (!selected) continue;
+              if (selected === 'history' && db) {
+                const draft = await archive.restore(db, position => setOpening(previous =>
+                  previous && { ...previous, name: file.name + ' · Restoring version ' + position + ' of ' + archive.count }));
+                const id = stage({ db, draft, versionNotice: 'Restored a separate manuscript with its saved versions.' });
+                firstImported ??= id;
+                continue;
+              }
+              manuscript = await archive.read(selected);
             }
-            manuscript = await archive.read(selected);
           }
-          const book = await importManuscript(manuscript, signal, illustrations);
+          const book = await importManuscript(manuscript, signal, pictures);
           signal.throwIfAborted();
           const id = stage({ db, draft: fresh(book) });
           firstImported ??= id;
@@ -1773,7 +1779,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button aria-disabled={busy} onClick={event => void exportBook('md', event.currentTarget)}>
               Export Markdown
             </button>
-            <small>Manuscript only. Embedded images come with the text in a ZIP. Keep your project for book settings and cover art.</small>
+            <small>Books with images download as a ZIP. Drop it into Studio to reopen the manuscript. Keep your project for book settings and cover art.</small>
             <a href="https://kdp.amazon.com/en_US/help/topic/G202131170" target="_blank" rel="noreferrer">
               Check in Kindle Previewer ↗
             </a>

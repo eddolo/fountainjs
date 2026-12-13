@@ -4514,6 +4514,42 @@ test('attaches missing illustrations after writing and undoes the batch across c
   await expect(editor.getByText('Draft.', { exact: true })).toBeVisible();
 });
 
+test('drops the exported Markdown ZIP into a new tab without replacing the edited draft', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const png = unzipSync(makeEPUB())[imagePath];
+  await page.getByLabel('Open book project file').setInputFiles([
+    { name: 'River.md', mimeType: 'text/markdown', buffer: Buffer.from('# Estuary\n\nBefore sunset.\n\n![Levels](chart.png)') },
+    { name: 'chart.png', mimeType: 'image/png', buffer: Buffer.from(png) },
+  ]);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const image = editor.getByRole('img', { name: 'Levels' });
+  await expect(image).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Markdown', exact: true }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('River - Markdown.zip');
+  const bytes = await readFile(await download.path());
+  await editor.getByText('Before sunset.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Private revision.');
+  await expect(editor).toContainText('Private revision.');
+  const transfer = await page.evaluateHandle(({ data, name }) => {
+    const batch = new DataTransfer();
+    batch.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name));
+    return batch;
+  }, { data: bytes.toString('base64'), name: download.suggestedFilename() });
+  await page.locator('.manuscript-drop').dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'River', exact: true });
+  await expect(tabs).toHaveCount(2);
+  await expect(editor).toContainText('Before sunset.');
+  await expect(editor).not.toContainText('Private revision.');
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
+  await editor.screenshot({ path: info.outputPath('reopened-markdown-archive.png') });
+  await tabs.first().click();
+  await expect(editor).toContainText('Private revision.');
+});
+
 test('drops Markdown with local artwork, reopens the saved draft and exports the actual image', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const png = unzipSync(makeEPUB())[imagePath];

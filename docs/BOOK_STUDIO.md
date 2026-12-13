@@ -192,7 +192,7 @@ For Markdown manuscripts, start each chapter with a top-level heading such as `#
 
 Choose **Export Markdown** to take the current manuscript into a text editor. Studio writes fresh Markdown in reading order and updates links to unique, simple headings after renames. Review any conversion warnings before downloading. Keep the project for exact formatting, separate cover art, publishing metadata and page settings.
 
-Books with embedded illustrations download as a ZIP. Extract it first and keep the images beside `manuscript.md`. To reopen the illustrated manuscript in Studio, select the extracted Markdown and PNG or JPEG files together. Web images stay linked.
+Books with embedded illustrations download as a ZIP. Drop the downloaded ZIP straight into Studio to open a separate manuscript with its PNG and JPEG illustrations. For editing elsewhere, extract the ZIP and keep the images beside `manuscript.md`. If you change the extracted files, select the Markdown and images together to reopen them. Web images stay linked.
 
 To include illustrations, select **one Markdown manuscript and its PNG or JPEG files together** in the file picker or drop them as a group. For `![Water levels](figures/Water%20chart.png)`, include `Water chart.png`. Studio matches the exact filename, including capitalization, and keeps the image and alternative text in the draft. Each image can be up to 4 MiB. The total limit is 16 MiB, counting each occurrence. If two folders use the same filename, rename the files and update the references first. Check **Import notes** for missing, unreadable, ambiguous or unused files. Files from later drops are kept separate.
 
