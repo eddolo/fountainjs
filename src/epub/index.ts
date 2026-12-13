@@ -35,7 +35,7 @@ export interface EPUBImportIssue {
 
 export interface EPUBImportResult {
   readonly document: Node;
-  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; description?: string }>;
+  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; creators?: readonly string[]; description?: string }>;
   readonly packagePath: string;
   readonly chapters: readonly string[];
   /** Original supported raster cover, including covers outside the reading order. */
@@ -291,10 +291,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   const spine = packageNode && children(packageNode, OPF, 'spine')[0];
   if (!packageNode || !manifest || !spine) throw new Error('EPUB package must have a manifest and spine.');
   const metadata = children(packageNode, OPF, 'metadata')[0];
-  const meta = (name: string, id?: string) => metadata && children(metadata, DC, name)
-    .find(element => !id || element.attrs.id === id)?.children.filter((part): part is string => typeof part === 'string')
-    .join('').trim() || undefined;
-  if (metadata && children(metadata, OPF, 'meta').some(element =>
+  const properties = metadata ? children(metadata, OPF, 'meta') : [];
+  const meta = (name: string, id?: string) => metadata ? children(metadata, DC, name)
+    .filter(element => !id || element.attrs.id === id)
+    .map(element => element.children.filter(part => typeof part === 'string').join('').trim()) : [];
+  if (properties.some(element =>
     element.attrs.property === 'rendition:layout'
       && element.children.some(value => typeof value === 'string' && value.trim() === 'pre-paginated'))) {
     throw new Error('Fixed-layout EPUB requires a dedicated reader.');
@@ -308,10 +309,10 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     issues.push(Object.freeze({ code, message, sourcePart }));
   };
   report('epub-reflow-projection', 'Editing follows the linear spine. Full styles and fixed layout remain in the EPUB.', packagePath);
-  if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Only the first publication rendition was imported.', packagePath);
+  if (packagePaths.length > 1) report('epub-other-rendition-omitted', 'Imported only the first rendition.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
   let contentsPath: string | undefined;
-  let coverId = metadata && children(metadata, OPF, 'meta').find(el => el.attrs.name === 'cover')?.attrs.content;
+  let coverId = properties.find(el => el.attrs.name === 'cover')?.attrs.content;
   for (const item of children(manifest, OPF, 'item')) {
     const id = item.attrs.id;
     if (!id || items.has(id)) throw new Error('EPUB has an invalid or duplicate manifest id.');
@@ -327,7 +328,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   if (refs.length > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the reading-order entry limit.');
   for (const ref of refs) {
     if (ref.attrs.linear === 'no') {
-      report('epub-nonlinear-part-omitted', 'A non-linear spine entry remains in the original archive.', packagePath);
+      report('epub-nonlinear-part-omitted', 'Non-linear entry kept in source EPUB only.', packagePath);
       continue;
     }
     if (ref.attrs.properties?.split(/\s+/).includes('rendition:layout-pre-paginated')) {
@@ -335,7 +336,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     }
     const item = items.get(ref.attrs.idref ?? '');
     if (!item?.path || item.mime !== 'application/xhtml+xml') {
-      report('epub-chapter-omitted', 'An unreadable or non-XHTML spine entry was omitted.', packagePath);
+      report('epub-chapter-omitted', 'Skipped unreadable or non-XHTML entry.', packagePath);
       continue;
     }
     chapters.push(item.path);
@@ -372,7 +373,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   if (legacyNCX) {
     const ncx = items.get(spine.attrs.toc!);
     if (ncx?.mime === 'application/x-dtbncx+xml') contentsPath = ncx.path;
-    if (!contentsPath) report('epub-contents-omitted', 'The EPUB spine did not identify a readable NCX contents file.', packagePath);
+    if (!contentsPath) report('epub-contents-omitted', 'No readable NCX in the spine.', packagePath);
   }
   let authoredContents: ReturnType<typeof readSourceContents>;
   if (contentsPath) {
@@ -387,8 +388,8 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         }
       } catch { /* Keep the readable spine when the optional contents are malformed or oversized. */ }
     }
-    if (!authoredContents?.entries.length) report('epub-contents-omitted', 'The authored EPUB contents could not be imported.', contentsPath);
-    else if (authoredContents.omitted) report('epub-contents-entry-omitted', 'An invalid contents entry was omitted.', contentsPath);
+    if (!authoredContents?.entries.length) report('epub-contents-omitted', 'Could not import the contents list.', contentsPath);
+    else if (authoredContents.omitted) report('epub-contents-entry-omitted', 'Skipped invalid contents entry.', contentsPath);
   }
   const navigation = supportsNavigation
     ? collectEPUBNavigation(chapters, readBody, partPath, contentsPath && authoredContents ? { path: contentsPath, hrefs: authoredContents.hrefs } : undefined)
@@ -459,12 +460,13 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     : projected.flatMap(chapter => chapter.nodes);
   const epubContents = navigation && contentsPath && authoredContents?.entries.length
     ? bindEPUBContents(authoredContents, href => navigation.contentsTarget(contentsPath!, href),
-      () => report('epub-contents-target-omitted', 'Kept a contents label without its unavailable destination.', contentsPath))
+      () => report('epub-contents-target-omitted', 'Kept contents label without its missing link.', contentsPath))
     : undefined;
   const document = schema.topNodeType.create(epubContents ? { epubContents } : {}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
-  const creator = meta('creator');
-  const description = meta('description');
+  const creators = meta('creator');
+  const creator = creators[0];
+  const description = meta('description')[0];
   let coverImage: string | undefined;
   if (coverId) {
     const path = items.get(coverId)?.path;
@@ -482,8 +484,8 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   }
   return Object.freeze({
     ...(coverImage && { coverImage }),
-    document, metadata: Object.freeze({ title: meta('title'), language: meta('language'), identifier: meta('identifier', packageNode.attrs['unique-identifier']),
-      ...(creator && { creator }), ...(description && { description }) }),
+    document, metadata: Object.freeze({ title: meta('title')[0] || undefined, language: meta('language')[0] || undefined, identifier: meta('identifier', packageNode.attrs['unique-identifier'])[0] || undefined,
+      ...(creator && { creator }), ...(creators.length > 1 && { creators: Object.freeze(creators) }), ...(description && { description }) }),
     packagePath, chapters: Object.freeze(chapters), issues: Object.freeze(issues),
   });
 }

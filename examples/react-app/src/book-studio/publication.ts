@@ -11,7 +11,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
-import { PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { additionalAuthors, bookByline, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 const textBlock = (type: string, text: string): NodeJSON => ({
   type,
@@ -28,7 +28,7 @@ export function parts(book: Book, positions?: Map<NodeJSON, number>): Array<Pick
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
   return [
-    ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', book.author)] }] : []),
+    ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', bookByline(book))] }] : []),
     ...distinctPublicationFootnotes(inReadingOrder(book)).map(s => {
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
@@ -397,7 +397,7 @@ export function previewHTML(book: Book) {
     );
   const original = originalTitlePage(book);
   const cover = separateCover(book, original);
-  const title = original ? sectionHTML.shift()! : '<header><h1>' + escape(book.title) + '</h1><p>' + escape(book.author) + '</p></header>';
+  const title = original ? sectionHTML.shift()! : '<header><h1>' + escape(book.title) + '</h1><p>' + escape(bookByline(book)) + '</p></header>';
   return (
     '<!DOCTYPE html><html lang="' +
     escape(book.language) +
@@ -601,7 +601,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       blockProofingLanguages: languages,
       romanFrontMatterBlocks,
       title: book.title,
-      creator: book.author,
+      creator: bookByline(book),
       description: book.description,
     });
     for (const section of sections) {
@@ -684,6 +684,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const metadata = opf.getElementsByTagName('metadata')[0];
   for (const [tag, value] of [
     ['creator', book.author],
+    ...additionalAuthors(book).map(name => ['creator', name]),
     ['description', book.description],
   ]) {
     if (!value.trim()) continue;

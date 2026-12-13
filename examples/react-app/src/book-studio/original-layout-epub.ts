@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -105,9 +105,9 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope,
-    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, description, language, ...settings } = book;
+    importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, description, language, ...settings } = book;
   return {
-    settings, coverImage, details: { title, creator: author, description, language },
+    settings, coverImage, authors: additionalAuthors(book), details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) => {
       // Hidden labels are draft settings saved only in the project file.
       // Compare the public contents, leaving the manuscript itself intact.
@@ -2304,6 +2304,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     return new PublicationSectionError(section.id, section.title, reason);
   };
   if (!moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
+  const authorEdits = new Map<number, string>();
+  if (current.authors.length !== source.state.authors.length)
+    throw Error('Use Export EPUB to add or remove authors. Original layout keeps each existing creator and its linked metadata.');
+  current.authors.forEach((name, index) => {
+    if (name !== source.state.authors[index]) authorEdits.set(index + 1, escapeText(name));
+  });
   const detailEdits = new Map<EPUBBookDetail, string>();
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
     const value = current.details[name];
@@ -2404,15 +2410,15 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  if (resources.size || coverChanged || detailEdits.size || writesLinks || sectionChanges.size) {
+  if (resources.size || coverChanged || authorEdits.size || detailEdits.size || writesLinks || sectionChanges.size) {
     const { replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     if (writesLinks || sectionChanges.size) modern = isEPUB3Package(opf);
     if (writesLinks) targetAllowed = modern;
-    if (detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits);
+    if (authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits);
     if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);
     if (resources.size) opf = addPackageIllustrations(opf, archive, packagePath, resources);
-    if (detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
+    if (authorEdits.size || detailEdits.size || coverChanged || resources.size) archive[packagePath] = strToU8(opf);
     if (!targetAllowed) {
       for (const addition of additions) addition.markup = addition.markup.replace(/<a [^>]*>/gu, opening => {
         if (opening.includes(' target="_self"')) throw Error('This EPUB package does not support changing the link opening mode.');

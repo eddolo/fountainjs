@@ -14,7 +14,7 @@ export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {
   constructor(
-    readonly field: 'title' | 'author' | 'language' | 'description' | 'section' | 'contentsLabel',
+    readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'section' | 'contentsLabel',
     message: string,
     readonly sectionId?: string,
     readonly characterIndex?: number,
@@ -74,6 +74,7 @@ export function validateEPUBDetails(book: Book) {
       'EPUB cannot store U+' + code + ' in the ' + label + '. Replace or delete the selected character.',
       section?.id, match.index);
   }
+  if (book.additionalAuthors) check('additionalAuthors', book.additionalAuthors, 'additional authors');
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
     if (section.titlePage) continue;
@@ -184,6 +185,7 @@ export interface Book {
   id: string;
   title: string;
   author: string;
+  additionalAuthors?: string;
   publicationId?: string;
   language: string;
   description: string;
@@ -306,6 +308,14 @@ export function section(kind: BookSection['kind'], title: string): BookSection {
     body: blankBody(),
   };
 }
+export function additionalAuthors(book: Pick<Book, 'additionalAuthors'>): string[] {
+  return book.additionalAuthors?.split(/\r\n?|\n/).map(name => name.trim()).filter(Boolean) ?? [];
+}
+
+export function bookByline(book: Pick<Book, 'author' | 'additionalAuthors'>): string {
+  return [book.author, ...additionalAuthors(book)].filter(Boolean).join(', ');
+}
+
 export function newBook(): Book {
   return {
     format: 'fountain-book',
@@ -330,6 +340,7 @@ export function readBook(input: unknown): Book {
   if (!book || book.format !== 'fountain-book' || book.version !== 1)
     throw Error('Choose a Book Studio project saved as .fbook.');
   if (
+    (book.additionalAuthors !== undefined && typeof book.additionalAuthors !== 'string') ||
     ![book.id, book.title, book.author, book.language, book.description].every(
       (value) => typeof value === 'string'
     ) ||

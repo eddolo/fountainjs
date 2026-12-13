@@ -1,6 +1,6 @@
 import { slug, simpleTitle } from './markdown-headings';
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookByline, bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { embedMarkdownImages } from './markdown-images';
 import { chapterDestinations } from './chapter-links';
 import { chaptersByHeading } from './chapters-by-heading';
@@ -129,6 +129,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   const { title, creator, description, language, identifier } = result.metadata;
   book.title = title || book.title;
   book.author = creator ?? '';
+  book.additionalAuthors = (result.metadata.creators ?? []).slice(1)
+    .map(name => name.replace(/[\r\n]+/gu, ' ')).join('\n');
   book.language = language || book.language;
   book.description = description ?? '';
   const notes = new Set(result.issues.map(issue => issue.message));
@@ -142,7 +144,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   const defaultFrontMatter = chapters.slice(0, 2).every(({ attrs }) => !attrs.direction
     && (!attrs.language || String(attrs.language).toLowerCase() === defaultLanguage));
   const front = defaultFrontMatter
-    ? await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, creator)
+    ? await generatedFrontMatter(bytes, result.chapters, chapters.map(n => String(n.attrs.title)), title, bookByline(book))
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
@@ -202,7 +204,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
 
 export async function recoverImportedTitles(book: Book): Promise<Book> {
   const source = book.originalEPUB;
-  if (!source || !book.contents || book.sections.some(section => section.importedTitle !== undefined)) return book;
+  const recoverLinks = book.contents && !book.sections.some(section => section.importedTitle !== undefined);
+  if (!source || (!recoverLinks && book.additionalAuthors !== undefined)) return book;
   const original = newBook();
   try {
     await readEPUB(new File([originalEPUBBytes(source)], source.name, { type: 'application/epub+zip' }), original, false);
@@ -211,7 +214,10 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
     // even if its old source can no longer be parsed or loaded offline.
     return book;
   }
-  return restoreTitleLinks(book, original);
+  // Older projects did not store the secondary creators. An explicit empty
+  // field in a newer draft means the author deliberately removed the names.
+  const draft = book.additionalAuthors === undefined ? { ...book, additionalAuthors: original.additionalAuthors } : book;
+  return recoverLinks ? restoreTitleLinks(draft, original) : draft;
 }
 
 // Markdown has no universal heading ID scheme. Only bind simple titles

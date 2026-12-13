@@ -1,5 +1,5 @@
 import type { NodeJSON } from 'fountainjs-editor';
-import type { Book, BookPageNumbering } from './project';
+import { bookByline, type Book, type BookPageNumbering } from './project';
 
 export function isRunningTemplate(node: NodeJSON) {
   return node.type === 'page_header' || node.type === 'page_footer';
@@ -19,7 +19,7 @@ export function withRunningHeaders(templates: NodeJSON[], book: Book): NodeJSON[
   if (!settings || templates.some(node => node.type === 'page_header')) return templates;
   const header = (variant: 'default' | 'even' | 'first'): NodeJSON => {
     const source = variant === 'even' ? settings.even : settings.odd;
-    const text = variant === 'first' || source === 'none' ? '' : book[source].trim();
+    const text = variant === 'first' || source === 'none' ? '' : (source === 'author' ? bookByline(book) : book.title).trim();
     return {
       type: 'page_header', attrs: { variant }, content: [{
         type: 'paragraph', attrs: { align: 'center', alignExplicit: true },

@@ -17,6 +17,7 @@ import {
   downloadOriginalEPUB,
   bookExtensions,
   filename,
+  bookByline,
   hasEmptyStarter,
   inReadingOrder,
   newBook,
@@ -993,7 +994,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setJump({ section: section.id, footnote: id });
     return true;
   };
-  const field = (key: 'title' | 'author' | 'description' | 'language', value: string) =>
+  const field = (key: 'title' | 'author' | 'additionalAuthors' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
   const changePaper = (printSize?: BookPrintSize, customPaper: CustomBookPaper | undefined = current.current.customPaper) =>
     change({ ...current.current, printSize, customPaper });
@@ -1424,7 +1425,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               ❦
             </div>
             <h1>{book.title || 'Untitled manuscript'}</h1>
-            <p className="byline">{book.author || 'Author manuscript'}</p>
+            <p className="byline">{bookByline(book) || 'Author manuscript'}</p>
             <button
               type="button"
               className="outline-toggle"
@@ -1613,6 +1614,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <input {...invalidField('author')} value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
             {fieldMessage('author')}
+            <label>
+              Additional authors
+              <textarea rows={2} placeholder="One name per line" {...invalidField('additionalAuthors')}
+                value={book.additionalAuthors ?? ''} onChange={e => field('additionalAuthors', e.target.value)} />
+            </label>
+            {fieldMessage('additionalAuthors')}
             {wordPage && <>
               <p>Word title page “{wordPage.title}” by {wordPage.author}
                 differs from Book details. Choose which version to keep. Matching running headers follow your choice.</p>

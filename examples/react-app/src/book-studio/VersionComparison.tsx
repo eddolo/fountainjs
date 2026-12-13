@@ -158,7 +158,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
   const [expanded, setExpanded] = useState<string>();
   useEffect(() => { dialog.current?.showModal(); }, []);
   const sections = useMemo(() => sectionChanges(saved, current), [saved, current]);
-  const fields = (['title', 'author', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
+  const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
     ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering', 'runningHeaders'] as const)
@@ -170,7 +170,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
       <button onClick={() => dialog.current?.close()}>Close comparison</button></div>
     <p><del>{open ? 'Saved version' : 'Saved in this browser'}</del>{' '}
       <ins>{open ? 'Current draft' : 'Unsaved edits in this tab'}</ins></p>
-    {fields.map(key => <p key={key}><strong>{key[0].toUpperCase() + key.slice(1)}</strong>{' '}
+    {fields.map(key => <p key={key}><strong>{key === 'additionalAuthors' ? 'Additional authors' : key[0].toUpperCase() + key.slice(1)}</strong>{' '}
       <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
     {coverChanged && <div className="artwork-comparison">
       <Artwork source={saved.coverImage} label="Saved cover" />

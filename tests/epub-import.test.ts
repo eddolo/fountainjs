@@ -6,6 +6,15 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('keeps ordered EPUB creator names alongside the primary creator', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const { metadata } = importEPUB(makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator>' +
+      '<dc:contributor>Layout team</dc:contributor><dc:creator>J &amp; K</dc:creator><dc:creator>李</dc:creator>' }), schema);
+    expect(metadata.creator).toBe('Lin, A.');
+    expect(metadata.creators).toEqual(['Lin, A.', 'J & K', '李']);
+    expect(Object.isFrozen(metadata.creators)).toBe(true);
+  });
+
   it('reports NUL in the affected chapter instead of silently joining adjacent text', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const chapter = (title: string, text: string) => schema.node('epub_chapter', { title }, [

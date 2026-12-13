@@ -3804,6 +3804,47 @@ test('syncs Word title page and matching running headers on request', async ({ p
   await expect(sheets.last()).toContainText('Check the tide before leaving.');
 });
 
+test('keeps separate EPUB authors through original layout and rebuilt publication', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = makeEPUB({ layout: '<dc:creator>Lin, A.</dc:creator><dc:creator id="second">Kai</dc:creator>' +
+    '<meta refines="#second" property="role" scheme="marc:relators">aut</meta><dc:creator>李</dc:creator>' });
+  await chooseEPUB(page, 'credits.epub', source);
+  const authors = page.getByRole('textbox', { name: 'Additional authors', exact: true });
+  await expect(authors).toHaveValue('Kai\n李');
+  const project = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const old = JSON.parse(await readFile(await (await project).path(), 'utf8'));
+  delete old.additionalAuthors;
+  old.title = 'Older project';
+  await authors.fill('Other tab');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'older.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(old)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Older project');
+  await expect(authors).toHaveValue('Kai\n李');
+  await page.getByLabel('Book title', { exact: true }).fill('Creek discharge field report');
+  await authors.fill('Kai & Jo\n李');
+  const save = async (name: string, file: string) => {
+    const pending = page.waitForEvent('download', { timeout: 8000 });
+    await page.getByRole('button', { name, exact: true }).click();
+    const path = info.outputPath(file);
+    await (await pending).saveAs(path);
+    return unzipSync(await readFile(path));
+  };
+  const original = await save('Export EPUB with original layout', 'original.epub');
+  expect(strFromU8(original['OEBPS/book.opf'])).toBe(strFromU8(unzipSync(source)['OEBPS/book.opf']).replace('>Kai<', '>Kai &amp; Jo<'));
+  const rebuilt = await save('Export EPUB ↓', 'rebuilt.epub');
+  const names = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .getElementsByTagNameNS('http://purl.org/dc/elements/1.1/', 'creator'), element => element.textContent),
+    strFromU8(rebuilt['EPUB/package.opf']));
+  expect(names).toEqual(['Lin, A.', 'Kai & Jo', '李']);
+  expect(strFromU8(rebuilt['EPUB/chapter-1.xhtml'])).toContain('Lin, A., Kai &amp; Jo, 李');
+  await authors.fill('Other tab');
+  await page.getByLabel('Open book project file').setInputFiles(info.outputPath('rebuilt.epub'));
+  await expect(authors).toHaveValue('Kai & Jo\n李');
+  await expect(page.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('Lin, A.');
+});
+
 test('carries publishing details from a reopened Word manuscript into EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const open = page.getByLabel('Open book project file');

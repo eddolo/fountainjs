@@ -12,6 +12,7 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
   const parser = new SaxesParser({ xmlns: true });
   const stack: Pick<ElementSpan, 'tag' | 'start' | 'inner'>[] = [];
   const fields = new Map<string, ElementSpan>();
+  const creators: ElementSpan[] = [];
   let metadata: ElementSpan | undefined;
   let manifest: ElementSpan | undefined;
   const items: ElementSpan[] = [], spine: ElementSpan[] = [];
@@ -68,10 +69,13 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
     if (metadata) return;
     if (stack.length === 1 && tag.uri === opf && tag.local === 'metadata') metadata = span;
     if (stack.length === 2 && stack[1].tag.uri === opf && stack[1].tag.local === 'metadata'
-      && tag.uri === dc && !fields.has(tag.local)) fields.set(tag.local, span);
+      && tag.uri === dc) {
+      if (tag.local === 'creator') creators.push(span);
+      if (!fields.has(tag.local)) fields.set(tag.local, span);
+    }
   });
   parser.write(source).close();
-  return { metadata, fields, version, manifest, covers, legacy, ids, names, attributes, items, spine };
+  return { metadata, fields, creators, version, manifest, covers, legacy, ids, names, attributes, items, spine };
 }
 
 export function packageStylesheets(source: string, packagePath: string) {
@@ -86,13 +90,15 @@ export function isEPUB3Package(source: string): boolean {
 
 /** Preserve the OPF's namespace prefixes, attributes and unrelated entries.
  * Values supplied by the caller are already XML-escaped. */
-export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUBBookDetail, string>): string {
-  const { metadata, fields } = metadataSpans(source);
+export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUBBookDetail, string>,
+  authorEdits: ReadonlyMap<number, string> = new Map()): string {
+  const { metadata, fields, creators } = metadataSpans(source);
   if (!metadata || metadata.tag.isSelfClosing) throw Error('The original EPUB has no editable metadata section.');
   const patches: { from: number; to: number; text: string }[] = [];
   const additions: string[] = [];
-  for (const [name, value] of changes) {
-    const field = fields.get(name);
+  for (const [key, value] of [...changes, ...authorEdits]) {
+    const name = typeof key === 'number' ? 'creator' : key;
+    const field = typeof key === 'number' ? creators[key] : fields.get(key);
     if (!field) {
       if (value) additions.push(`<dc:${name} xmlns:dc="${dc}">${value}</dc:${name}>`);
       continue;
@@ -113,8 +119,14 @@ export function replaceEPUBBookDetails(source: string, changes: ReadonlyMap<EPUB
     }
   }
   if (additions.length) patches.push({ from: metadata.close, to: metadata.close, text: additions.join('') });
-  return patches.sort((a, b) => b.from - a.from).reduce((xml, patch) =>
-    xml.slice(0, patch.from) + patch.text + xml.slice(patch.to), source);
+  let cursor = 0;
+  const parts: string[] = [];
+  for (const patch of patches.sort((a, b) => a.from - b.from)) {
+    parts.push(source.slice(cursor, patch.from), patch.text);
+    cursor = patch.to;
+  }
+  parts.push(source.slice(cursor));
+  return parts.join('');
 }
 
 function resourceWriter(

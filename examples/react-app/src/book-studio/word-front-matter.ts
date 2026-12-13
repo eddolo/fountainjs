@@ -112,7 +112,7 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
 // reversible update only for the simple title/byline layout we recognize.
 export function wordTitleUpdate(book: Book, direction: 'to-page' | 'from-page' = 'to-page') {
   const page = book.sections.find(part => part.titlePage);
-  if (!book.wordPaper || !page?.titleFromHeading) return;
+  if (book.additionalAuthors?.trim() || !book.wordPaper || !page?.titleFromHeading) return;
   const blocks = page.body.content ?? [];
   if (blocks.length !== 2 && !(blocks.length === 3 && blocks[2].type === 'page_break')) return;
   function plain(block: NodeJSON) {
