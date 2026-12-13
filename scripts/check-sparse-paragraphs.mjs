@@ -97,6 +97,13 @@ for (const reverse of [false, true]) {
     assert.ok(core.moveBlock(left, 2, 1));
     sync(['A', 'A', 'B', 'C']);
     assert.ok(right.state.selection.eq(core.Selection.cursor([1, 0], 1)));
+    assert.ok(core.moveBlock(left, 1, 0));
+    type(right, 1);
+    sync(['A!', 'A', 'B', 'C']);
+    undo(left);
+    sync(['A', 'A!', 'B', 'C']);
+    redo(left);
+    sync(['A!', 'A', 'B', 'C']);
   });
   pair(reverse, (left, right, sync) => {
     caret(right, 1, 1);

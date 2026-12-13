@@ -820,7 +820,20 @@ end with Shift+Left after another insertion. The disconnected replica
 checks cover moves, prefix insertion, split and undo in both delivery
 orders, including two moves whose combined visible text is unchanged.
 
-A single direct swap of identical paragraphs still compares equal in
-the core and emits no document change to the adapter. If the selected
-stream disappears, the normal editor fallback applies. These checks do
-not establish structural selection or remote presence support.
+If the selected stream disappears, the normal editor fallback applies.
+These checks do not establish structural selection or remote presence support.
+
+### Identical paragraph moves
+
+The direct swap uncovered a shared core defect. Value equality previously
+discarded the move before either adapter saw it. Explicit validated moves
+now preserve identity changes even when the JSON is unchanged. Ordinary
+equal replacements still use the existing no-op rule.
+
+The retained adapter regression in `tests/yjs-retained-adapter.test.ts`
+covers typing before and after sync, both exchange orders and the mover's
+undo and redo. Run `node scripts/check-sparse-keys.mjs dist --retained-move`
+after building to check the public adapter in Chromium, Firefox and WebKit.
+The receiving editor has focus at delivery. A separate programmatic command
+on another mounted editor can itself change browser focus before delivery.
+The isolated adapter checks also cover a direct swap with concurrent typing.

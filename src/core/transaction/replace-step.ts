@@ -23,3 +23,6 @@ export class ReplaceStep extends Step {
     return new StepMap([start, end - start, insertedSize]);
   }
 }
+
+/** A validated move can reorder retained identities even when sibling values match. */
+export class MoveNodeStep extends ReplaceStep {}

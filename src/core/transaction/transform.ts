@@ -3,7 +3,7 @@ import { AddMarkStep } from './add-mark-step';
 import { AddMarkRangeStep, RemoveMarkRangeStep } from './mark-range-step';
 import { InsertTextStep } from './insert-text-step';
 import { RemoveMarkStep } from './remove-mark-step';
-import { ReplaceStep } from './replace-step';
+import { MoveNodeStep, ReplaceStep } from './replace-step';
 import { ReplaceDocumentStep } from './replace-document-step';
 import { ReplaceNodeStep } from './replace-node-step';
 import { ReplaceTextStep } from './replace-text-step';
@@ -24,12 +24,14 @@ export class Transform {
     this.doc = doc;
   }
 
-  get docChanged(): boolean { return this.steps.length > 0 && !this.doc.eq(this.originalDoc); }
+  get docChanged(): boolean {
+    return this.steps.length > 0 && (!this.doc.eq(this.originalDoc) || this.steps.some(step => step instanceof MoveNodeStep));
+  }
 
   step(step: Step): this {
     const before = this.doc;
     const next = step.apply(before);
-    if (!next.eq(before)) {
+    if (step instanceof MoveNodeStep || !next.eq(before)) {
       const map = step.getMap(before);
       const maps = step.getMaps?.(before);
       this.doc = next;

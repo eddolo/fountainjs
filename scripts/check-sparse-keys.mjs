@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
+// --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
+const retainedMove = process.argv.includes('--retained-move');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const bundle = await build({
   configFile: false,
@@ -16,6 +18,8 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
+        if (id === entry && retainedMove)
+          return "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
             "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
@@ -41,12 +45,16 @@ for (const engine of [chromium, firefox, webkit]) {
       '<main style="display:flex;gap:40px"><article id="a"></article><article id="b"></article></main>'
     );
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
-    await page.evaluate(() => {
+    await page.evaluate((duplicate) => {
       const { core, Y, adapter } = window.fixture;
       function open(document, id, seed) {
         const kit = core.composeExtensions([
           ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
-          adapter.createYjsCollaborationExtension({ document }),
+          adapter.createYjsCollaborationExtension({
+            document,
+            captureTimeout: 0,
+            user: { id, name: id, color: '#7048e8' },
+          }),
         ]);
         const editor = core.createEditor({
           schema: kit.schema,
@@ -55,11 +63,16 @@ for (const engine of [chromium, firefox, webkit]) {
             ? {
                 content: {
                   type: 'doc',
-                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'waterfall' }] }],
+                  content: (duplicate ? ['same', 'same'] : ['waterfall']).map((text) => ({
+                    type: 'paragraph',
+                    content: [{ type: 'text', text }],
+                  })),
                 },
               }
             : {}),
         });
+        const state = core.getCollaborationState(editor);
+        if (state?.status !== 'connected') throw Error(state?.error?.message ?? 'Editor failed to connect');
         const view = new core.EditorView(window.document.getElementById(id), editor);
         return { document, editor, view };
       }
@@ -79,7 +92,7 @@ for (const engine of [chromium, firefox, webkit]) {
         if (JSON.stringify(a.editor.getJSON()) !== JSON.stringify(b.editor.getJSON()))
           throw Error('Editor mismatch');
       };
-    });
+    }, retainedMove);
     async function sync(expected) {
       await page.evaluate(() => window.sync());
       for (const id of ['a', 'b'])
@@ -103,6 +116,21 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (retainedMove) {
+      assert.ok(await page.evaluate(() => window.fixture.core.moveBlock(window.rooms.a.editor, 0, 1)));
+      await caret('b', 0, 4);
+      await sync(['same', 'same']);
+      assert.ok(await page.evaluate(() => document.querySelector('#b').contains(document.activeElement)));
+      await page.keyboard.type('!');
+      await sync(['same', 'same!']);
+      await history('a');
+      await sync(['same!', 'same']);
+      await history('a', true);
+      await sync(['same', 'same!']);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed identical paragraph move, peer typing, undo and redo');
+      continue;
     }
     await caret('a', 0, 2);
     await page.keyboard.press('Enter');

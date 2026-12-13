@@ -3,6 +3,7 @@ import { isTextDirection } from './text-direction';
 import { insertNode } from './commands';
 import { AllSelection, CellSelection, GapSelection, NodeSelection, RangeSelection, Selection } from './selection';
 import { blockSelectionRange, selectedBlockPaths } from './block-range';
+import { MoveNodeStep } from './transaction/replace-step';
 import { RestructureChildrenStep } from './transaction/restructure-children-step';
 import { nodeRangeAtPath } from './transaction/mapping';
 import { Node, type Attributes } from './schema';
@@ -392,7 +393,7 @@ export function moveNode(editor: Editor, move: NodeMove): boolean {
   const resolved = resolveNodeMove(editor, move);
   if (!resolved) return false;
   const transaction = editor.state.createTransaction()
-    .replace(0, editor.state.doc.childCount, resolved.document.content);
+    .step(new MoveNodeStep(0, editor.state.doc.childCount, resolved.document.content));
   const leaf = getTextLeaves(resolved.node)[0];
   if (leaf) transaction.setSelection(Selection.cursor([...resolved.path, ...leaf.path], 0));
   else transaction.setSelection(new NodeSelection(transaction.doc, resolved.path));

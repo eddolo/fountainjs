@@ -433,6 +433,30 @@ for (const reverse of [false, true]) it('reflects observer metadata without undo
   } finally { pair.destroy(); }
 });
 
+for (const reverse of [false, true]) it.each([false, true])(`follows a move between identical paragraphs during peer typing (concurrent: %s, reverse: ${reverse})`, concurrent => {
+  const pair = peers({ type: 'doc', content: ['same', 'same'].map(text => ({
+    type: 'paragraph', content: [{ type: 'text', text }],
+  })) });
+  try {
+    pair.right.dispatch(pair.right.createTransaction().setSelection(Selection.cursor([0, 0], 4)));
+    expect(moveBlock(pair.left, 0, 1)).toBe(true);
+    if (!concurrent) pair.sync(reverse);
+    expect(insertText(pair.right, '!')).toBe(true);
+    const check = (expected: string[]) => {
+      pair.sync(reverse);
+      for (const editor of [pair.left, pair.right]) {
+        expect(editor.state.doc.content.map(node => node.textContent)).toEqual(expected);
+        expect(getCollaborationState(editor)?.status).toBe('connected');
+      }
+    };
+    check(['same', 'same!']);
+    expect(undoCollaboration(pair.left)).toBe(true);
+    check(['same!', 'same']);
+    expect(redoCollaboration(pair.left)).toBe(true);
+    check(['same', 'same!']);
+  } finally { pair.destroy(); }
+});
+
 for (const reverse of [false, true]) it.each([false, true])(`retains a reordered sibling list, peer typing and author history (concurrent: %s, reverse exchange: ${reverse})`, concurrent => {
   const content: NodeJSON = { ...source, content: [...['Alpha','Beta','Gamma','Delta'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })), source.content![1]] };
   const pair = peers(content);
