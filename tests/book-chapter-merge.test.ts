@@ -7,6 +7,20 @@ import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapt
 import { newBook, section, schema } from '../examples/react-app/src/book-studio/project';
 import { chapterFootnotes } from '../examples/react-app/src/book-studio/publication-footnotes';
 
+it('offers only unique EPUB heading bookmarks distinct from section openings', () => {
+  const book = newBook();
+  const heading = (id: string) => schema.node('heading', { level: 2 }, [
+    schema.node('html_anchor', { id }), schema.text('Details'),
+  ]);
+  book.sections[0].body = schema.node('doc', {}, [
+    heading('epub-bookmark-1'), heading('epub-bookmark-2'), heading('epub-bookmark-2'),
+    heading('custom-3'), heading('epub-bookmark-4'),
+  ]).toJSON();
+  expect(contentsChoices(book).map(choice => [choice.id, choice.heading])).toEqual([
+    ['epub-bookmark-1', false], ['epub-bookmark-4', true],
+  ]);
+});
+
 it('keeps repaired openings distinct from deleted, stale and unresolved links through recovery and merge', () => {
   const book = newBook();
   const first = book.sections[0], second = section('chapter', 'Winter'), deleted = section('chapter', 'Summer');

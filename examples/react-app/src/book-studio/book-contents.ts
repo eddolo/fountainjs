@@ -1,20 +1,25 @@
-import { reservedChapterLinks } from './chapter-links';
+import { contentsLinkInventory } from './chapter-links';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
-import { inReadingOrder, validateEPUBDetails, type Book, type BookSection } from './project';
+import { inReadingOrder, schema, validateEPUBDetails, type Book, type BookSection } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
   readonly sectionIndex?: number;
   readonly children: readonly BookContentsEntry[];
 }
 
-export function contentsDestinations(sections: readonly BookSection[]) {
+export function contentsDestinations(sections: readonly BookSection[], showHeadings = false) {
   const titles = new Map<string, string>();
   for (const section of sections) {
-    const visit = (node: NodeJSON) => {
-      if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') titles.set(node.attrs.id, section.title);
-      node.content?.forEach(visit);
+    const visit = (node: NodeJSON, label = section.title) => {
+      if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') titles.set(node.attrs.id, label);
+      if (showHeadings && node.type === 'heading' && node !== section.body.content?.[0]
+          && node.content?.some(child => child.type === 'html_anchor')) {
+        const heading = schema.nodeFromJSON(node).textContent.trim();
+        if (heading) label = section.title + ' / ' + heading;
+      }
+      node.content?.forEach(child => visit(child, label));
     };
     if (section.contentsBookmark) titles.set(section.contentsBookmark, section.title);
     visit(section.body);
@@ -25,21 +30,24 @@ export function contentsDestinations(sections: readonly BookSection[]) {
 // Allocate only for the dialog. Persist selected openings on Save, leaving
 // imported fragments and unresolved links reserved, even across deletion.
 export function contentsChoices(book: Book, deleted?: BookSection) {
-  const used = reservedChapterLinks(deleted ? { ...book, sections: [...book.sections, deleted] } : book);
+  const { used, duplicates, headings, existing: owners } = contentsLinkInventory(book, deleted);
   const reserve = (entry: EPUBContentsEntry) => {
     if (entry.target) used.add(entry.target);
     entry.children.forEach(reserve);
   };
   book.contents?.entries.forEach(reserve);
   let next = 999999;
-  return inReadingOrder(book).flatMap((section, index) => {
-    const existing = openingBookmarks(section).find(key => /^epub-bookmark-[1-9]\d{0,5}$/u.test(key));
-    if (section.titlePage && !existing) return [];
+  const openings = inReadingOrder(book).flatMap((section, index) => {
+    const existing = openingBookmarks(section).find(key => !duplicates.has(key) && /^epub-bookmark-[1-9]\d{0,5}$/u.test(key));
+    if (!existing && (section.titlePage || section.contentsBookmark)) return [];
     while (next && used.has('epub-bookmark-' + next)) next--;
     if (!existing && !next) return [];
     const id = existing ?? 'epub-bookmark-' + next--;
-    return [{ id, section: section.id, label: (index + 1) + '. ' + (section.title || 'Untitled') }];
+    return [{ id, section: section.id, heading: false, label: (index + 1) + '. ' + (section.title || 'Untitled') }];
   });
+  const starts = new Set(openings.map(choice => choice.id));
+  return openings.concat([...headings].flatMap(([id, { label }]) => starts.has(id) ? [] :
+    [{ id, section: owners.get(id)!.id, heading: true, label }]));
 }
 
 export function missingContentsLinks(book: Book, removing?: string) {

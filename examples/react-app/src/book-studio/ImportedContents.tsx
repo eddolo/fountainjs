@@ -69,8 +69,10 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
     if (error.offset !== undefined) field?.setSelectionRange(error.offset, error.offset + 1);
   }, [view, error]);
   const invalid = (key: string) => error?.key === key ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
-  const destinations = useMemo(() => view ? contentsDestinations(book.sections) : new Map<string, string>(), [view, book.sections]);
+  const destinations = useMemo(() => view ? contentsDestinations(book.sections, true) : new Map<string, string>(), [view, book.sections]);
   const choices = useMemo(() => view && (redirect.size || hasMissing(view.entries, destinations)) ? contentsChoices(book, deleted) : [], [book, deleted, destinations, view, redirect.size]);
+  const sectionChoices = choices.filter(choice => !choice.heading);
+  const headings = choices.filter(choice => choice.heading);
   const fields = (entries: readonly EPUBContentsEntry[], prefix: string) => (
     <ol>{entries.map((entry, index) => {
       const key = prefix + (index + 1);
@@ -82,7 +84,7 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
         </label>
         {discard.has(key) && <span className="contents-destination">{entry.target ? 'Entry will be removed.' : 'Empty group will be removed.'}</span>}
         {resolved && <button type="button" className="change-destination" aria-expanded={redirect.has(key)}
-          aria-label={(redirect.has(key) ? 'Cancel destination change for link ' : 'Change destination for link ') + key}
+          aria-label={(redirect.has(key) ? 'Cancel destination change for entry ' : 'Change destination for entry ') + key}
           onClick={() => {
             const next = new Set(redirect);
             if (next.has(key)) next.delete(key);
@@ -97,15 +99,20 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
             setUnlink(next);
           }}>
             <option value="">{resolved ? 'Keep current destination' : 'Keep unresolved'}</option>
-            {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+            {!!sectionChoices.length && <optgroup label="Section openings">
+              {sectionChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+            </optgroup>}
+            {!!headings.length && <optgroup label="Bookmarked headings">
+              {headings.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+            </optgroup>}
             {!resolved && <option value="remove">Remove this link</option>}
           </select>
           <span className="contents-destination">{resolved
-            ? 'Choose a section opening. The link label stays the same unless you edit it.'
+            ? 'Choose a section opening or bookmarked heading. The link label stays the same unless you edit it.'
             : unlink.has(key)
             ? discard.has(key) ? '' : 'The label stays as a group for its nested links.'
             : choices.length
-            ? 'Choose a chapter, remove this link or restore the section.'
+            ? 'Choose a destination, remove this link or restore the section.'
             : 'No chapter openings remain. Restore the missing section.'}</span>
         </label>}
         {!!entry.children.length && fields(entry.children, key + '.')}
@@ -153,7 +160,7 @@ export function ImportedContents({ book, apply, editLabels, deleted }: {
             // Keep automatic chapter renames linked until their label is edited.
             const target = (form.elements.namedItem('destination-' + key) as HTMLSelectElement | null)?.value;
             const choice = target && choices.find(option => option.id === target);
-            if (choice && !destinations.has(choice.id)) openings.set(choice.section, choice.id);
+            if (choice && !choice.heading && !destinations.has(choice.id)) openings.set(choice.section, choice.id);
             const label = saved(key, visible[index].label, entry.label);
             const children = update(entry.children, visible[index].children, key + '.');
             if (unlink.has(key)) return [{ label, children }];

@@ -164,18 +164,10 @@ export function chapterDestinations(book: Book, referencedOnly: boolean) {
   return sectionTargets(book, referencedOnly, linkInventory(book));
 }
 
-export function chapterLinkChoices(book: Book, activeId: string, target: string, deleted?: BookSection) {
-  const inventory = linkInventory(book);
-  const destinations = sectionTargets(book, false, inventory);
-  const currentSection = inventory.existing.get(target);
-  const self = destinations.get(activeId) === target;
-  destinations.delete(activeId);
+const epubBookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
+
+function bookmarkedHeadings(book: Book, duplicates: Set<string>, target: string, epubOnly = false) {
   const headings = new Map<string, { title: string; label: string }>();
-  const reserved = new Set([...inventory.references, ...inventory.existing.keys()]);
-  // Restoring a section must not create duplicate anchors or retarget its unresolved links.
-  if (deleted) {
-    for (const id of reservedChapterLinks({ ...book, sections: [deleted] })) reserved.add(id);
-  }
   for (const [index, section] of inReadingOrder(book).entries()) {
     if (section.titlePage) continue;
     let number = 0;
@@ -188,7 +180,7 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
       for (const child of block.content ?? []) {
         if (child.type !== 'html_anchor' || child.content?.length) break;
         const id = child.attrs?.id;
-        if (typeof id !== 'string' || !/^[A-Za-z_][\w.:-]*$/u.test(id) || inventory.duplicates.has(id)) continue;
+        if (typeof id !== 'string' || !/^[A-Za-z_][\w.:-]*$/u.test(id) || duplicates.has(id) || (epubOnly && !epubBookmark.test(id))) continue;
         bookmark ??= id;
         if (id === target) {
           bookmark = id;
@@ -199,6 +191,28 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
       const title = schema.nodeFromJSON(block).textContent.trim();
       if (title) headings.set(bookmark, { title, label: (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled') });
     }
+  }
+  return headings;
+}
+
+export function contentsLinkInventory(book: Book, deleted?: BookSection) {
+  const { existing, references, duplicates } = linkInventory(book);
+  const used = new Set([...references, ...existing.keys()]);
+  if (deleted) for (const id of reservedChapterLinks({ ...book, sections: [deleted] })) used.add(id);
+  return { used, duplicates, headings: bookmarkedHeadings(book, duplicates, '', true), existing };
+}
+
+export function chapterLinkChoices(book: Book, activeId: string, target: string, deleted?: BookSection) {
+  const inventory = linkInventory(book);
+  const destinations = sectionTargets(book, false, inventory);
+  const currentSection = inventory.existing.get(target);
+  const self = destinations.get(activeId) === target;
+  destinations.delete(activeId);
+  const headings = bookmarkedHeadings(book, inventory.duplicates, target);
+  const reserved = new Set([...inventory.references, ...inventory.existing.keys()]);
+  // Restoring a section must not create duplicate anchors or retarget its unresolved links.
+  if (deleted) {
+    for (const id of reservedChapterLinks({ ...book, sections: [deleted] })) reserved.add(id);
   }
   // Never turn a broken contents entry into a link to an unrelated heading.
   const reserve = (entries: NonNullable<Book['contents']>['entries']) => {

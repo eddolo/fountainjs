@@ -9385,6 +9385,48 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   ).toBe(true);
 });
 
+test('redirects imported contents to a bookmarked heading inside the same chapter', async ({ page }, info) => {
+  const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/observations.xhtml">Notes</a></li>' +
+    '<li><a href="Text/method.xhtml">Method</a><ol><li><a href="Text/method.xhtml">Appendix</a></li></ol></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>',
+    extraMarkup: '<p><a href="method.xhtml#details">See appendix</a></p>',
+    extraMethodMarkup: '<h2 id="details">Gauge calibration</h2><p>Use the low setting.</p>' }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Edit contents labels').click();
+  await button('Change destination for entry 2.1').click();
+  const select = page.getByLabel('New destination for link 2.1');
+  const option = select.locator('optgroup[label="Bookmarked headings"] option').filter({ hasText: 'Gauge calibration' });
+  const target = await option.getAttribute('value', { timeout: 3000 });
+  await select.selectOption(target!);
+  await button('Save labels').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Edit contents labels').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  await expect(dialog.getByLabel(/Link 2\.1.*Method \/ Gauge calibration/)).toHaveValue('Appendix');
+  await dialog.screenshot({ path: info.outputPath('saved-heading.png') });
+  await button('Cancel').click();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const link = preview.getByRole('link', { name: 'Appendix', exact: true });
+  await link.click();
+  await expect(preview.getByRole('heading', { name: 'Gauge calibration' })).toBeInViewport();
+  const pending = page.waitForEvent('download');
+  await button('Export EPUB \u2193').click();
+  const file = info.outputPath('heading.epub');
+  await (await pending).saveAs(file);
+  const files = unzipSync(await readFile(file));
+  const hrefs = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .querySelectorAll('nav#toc a'), node => node.getAttribute('href')!), strFromU8(files['EPUB/nav.xhtml']));
+  const [chapter, id] = hrefs[2].split('#');
+  expect(chapter).toBe(hrefs[1].split('#')[0]);
+  expect(hrefs[1]).not.toBe(hrefs[2]);
+  expect(id).toBe(target);
+  expect(await page.evaluate(({ xml, id }) => new DOMParser().parseFromString(xml, 'application/xml')
+    .getElementById(id)?.closest('h2')?.textContent, { xml: strFromU8(files['EPUB/' + chapter]), id })).toBe('Gauge calibration');
+});
+
 test('redirects a working imported contents link without changing its label or sibling', async ({ page }, info) => {
   const toc = '<nav epub:type="toc"><h1>Contents</h1><ol><li><span>Field work</span><ol>' +
     '<li><a href="Text/observations.xhtml">Notes</a></li>' +
@@ -9395,10 +9437,10 @@ test('redirects a working imported contents link without changing its label or s
   await button('Edit contents labels').click();
   const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
   const destination = dialog.getByLabel('New destination for link 1.2');
-  await button('Change destination for link 1.2').click();
+  await button('Change destination for entry 1.2').click();
   await destination.selectOption({ label: '2. Method' });
-  await button('Cancel destination change for link 1.2').click();
-  await button('Change destination for link 1.2').click();
+  await button('Cancel destination change for entry 1.2').click();
+  await button('Change destination for entry 1.2').click();
   await expect(destination).toHaveValue('');
   await expect(destination).toBeFocused();
   await expect.poll(() => destination.evaluate(select => select.getBoundingClientRect().bottom <
