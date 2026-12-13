@@ -1874,6 +1874,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <div role="status">
                 {manuscriptCheck && <>
                   {manuscriptCheck.links > 0 && <p>{manuscriptCheck.links === 1 ? '1 missing link destination.' : manuscriptCheck.links + ' missing link destinations.'}</p>}
+                  {!!manuscriptCheck.duplicates.size && <p>
+                    Multiple destinations share a bookmark. {manuscriptCheck.headings.length
+                      ? <>Find the heading that needs a new bookmark and choose <b>Link to chapter</b>.</>
+                      : 'Review duplicate anchors in the source document.'} Check each affected link before publishing.
+                  </p>}
                   {manuscriptCheck.images > 0 && <p>
                     {manuscriptCheck.images === 1 ? '1 image has' : manuscriptCheck.images + ' images have'} no alternative text.
                     Leave it blank for decorative images.
@@ -1891,7 +1896,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     {' '}Choose Find image, then Edit selected image and Replace file.
                   </p>}
                   {!manuscriptCheck.pendingImages.size && !manuscriptCheck.brokenCover &&
-                    !manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
+                    !manuscriptCheck.duplicates.size && !manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
               {manuscriptCheck && (manuscriptCheck.localImages > 0 || manuscriptCheck.webImages > 0) && <AttachImages
@@ -1904,6 +1909,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return true;
                 }} />}
               {!!manuscriptCheck?.missingContents && repairContents}
+              {!!manuscriptCheck?.headings.length && <ul>
+                {manuscriptCheck.headings.map(({ section, path, title }) => (
+                  <li key={section + ':' + path.join('.')}>
+                    {book.sections.find(item => item.id === section)?.title || 'Untitled'}
+                    <button onClick={() => {
+                      go(section, true);
+                      setJump({ section, target: { kind: 'heading', path } });
+                    }}>Find heading · {title.slice(0, 80)}</button>
+                  </li>
+                ))}
+              </ul>}
               {!!manuscriptCheck?.sections.size && <ul>
                 {ordered.map((section, index) => {
                   const targets = manuscriptCheck.sections.get(section.id);

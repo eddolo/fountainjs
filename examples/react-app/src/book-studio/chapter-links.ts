@@ -126,6 +126,11 @@ export function reservedChapterLinks(book: Book) {
 // Run on request, never on each keystroke. Resolve forward references only
 // after collecting all explicit bookmarks and generated section destinations.
 export function missingChapterLinks(book: Book) {
+  return chapterLinkReview(book).missing;
+}
+
+export function chapterLinkReview(book: Book) {
+  const ambiguous = new Map<string, Set<string>>();
   const links = new Map<string, Set<string>>();
   const inventory = linkInventory(book, undefined, (section, href) => {
     const sources = links.get(section) ?? new Set<string>();
@@ -136,11 +141,16 @@ export function missingChapterLinks(book: Book) {
   for (const [section, sources] of links) {
     for (const href of sources) {
       const id = href.slice(1);
+      if (inventory.duplicates.has(id)) {
+        const affected = ambiguous.get(section) ?? new Set<string>();
+        affected.add(href);
+        ambiguous.set(section, affected);
+      }
       if (id && (generated.has(id) || inventory.existing.has(id))) sources.delete(href);
     }
     if (!sources.size) links.delete(section);
   }
-  return links;
+  return { missing: links, ambiguous, duplicates: inventory.duplicates };
 }
 
 export function hasIncomingLinks(book: Book, sectionId: string) {
@@ -203,10 +213,11 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
   const nextBookmark = number ? 'epub-bookmark-' + number : undefined;
   const selected = [...destinations.values()].includes(target) || headings.has(target) ? target : '';
   const hint = !target || (selected && !headings.has(target)) ? ''
+    : inventory.duplicates.has(target) ? 'Several bookmarks share this destination. Use Check links and images to locate them.'
     : currentSection ? 'This link points to a bookmark in “' + (currentSection.title || 'Untitled') + '”.'
     : self ? 'This link points to the start of this section.'
     : 'No matching chapter or bookmark was found for this link.';
-  return { destinations, selected, hint, headings, nextBookmark };
+  return { destinations, selected, hint, headings, nextBookmark, duplicates: inventory.duplicates };
 }
 
 function sectionTargets(book: Book, referencedOnly: boolean, { existing, references }: ReturnType<typeof linkInventory>) {

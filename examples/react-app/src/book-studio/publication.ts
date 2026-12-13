@@ -1,6 +1,6 @@
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
-import { chapterDestinations, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
+import { chapterDestinations, chapterLinkReview, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -413,13 +413,22 @@ function reservedDestinations(book: Book) {
 
 export function markMissingPreviewLinks(doc: Document | null) {
   if (!doc) return;
-  const names = new Set(Array.from(doc.querySelectorAll('a[name]'), link => link.getAttribute('name')));
+  const names = new Set<string>(), duplicates = new Set<string>();
+  for (const element of doc.querySelectorAll('[id], a[name]')) {
+    for (const name of new Set([element.id, element.matches('a') && element.getAttribute('name')])) {
+      if (!name) continue;
+      if (names.has(name)) duplicates.add(name);
+      names.add(name);
+    }
+  }
   for (const link of doc.querySelectorAll('a[href^="#"]')) {
     const id = fragmentId(link.getAttribute('href')!.slice(1));
-    if (!id || doc.getElementById(id) || names.has(id)) continue;
+    if (!id || (names.has(id) && !duplicates.has(id))) continue;
     link.removeAttribute('href');
     link.setAttribute('aria-disabled', 'true');
-    link.setAttribute('title', 'Missing destination. Use Check links and images to repair this reference.');
+    link.setAttribute('title', duplicates.has(id)
+      ? 'Multiple destinations. Use Check links and images to review this reference.'
+      : 'Missing destination. Use Check links and images to repair this reference.');
   }
 }
 
@@ -502,18 +511,28 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
   if (book.coverImage && !failed) pendingImages.add(book.coverImage);
   const brokenCover = !!book.coverImage && !!failed?.has(book.coverImage);
   let brokenImages = 0;
-  const sections = reviewSections(book, missingChapterLinks(book), 'link');
+  const { missing, ambiguous, duplicates } = chapterLinkReview(book);
+  const sections = reviewSections(book, missing, 'link');
+  const conflicts = duplicates.size ? reviewSections(book, ambiguous, 'link') : new Map<string, ReviewTarget[]>();
+  const headings: { section: string; path: number[]; title: string }[] = [];
   let links = 0;
   let images = 0;
   let localImages = 0, webImages = 0;
   for (const section of book.sections) {
     const targets = sections.get(section.id) ?? [];
     links += targets.length;
+    targets.push(...(conflicts.get(section.id) ?? []));
     // Count occurrences, including repeated uses of a single image. Descriptions
     // belong to the individual placement and may intentionally be empty.
     let ordinal = 0;
     const path: number[] = [];
     function visit(node: NodeJSON) {
+      if (duplicates.size && !section.titlePage && path.length === 1 && node.type === 'heading' &&
+          node.content?.some(child => child.type === 'html_anchor' && !child.content?.length &&
+            typeof child.attrs?.id === 'string' && duplicates.has(child.attrs.id))) {
+        const title = schema.nodeFromJSON(node).textContent.trim();
+        if (title) headings.push({ section: section.id, path: [...path], title });
+      }
       if (node.type === 'image_super' || node.type === 'inline_image') {
         ordinal++;
         const web = webImage(node);
@@ -538,7 +557,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     visit(section.body);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, links, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
+  return { sections, links, duplicates, headings, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {
@@ -661,6 +680,15 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     locations.set(message, ids);
   };
   const targets: ReviewLocations = new Map();
+  const { duplicates, ambiguous } = chapterLinkReview(book);
+  if (duplicates.size) {
+    const warning = 'Multiple destinations share a bookmark. Links may open the wrong passage. Use Check links and images before publishing.';
+    warnings.push(warning);
+    if (ambiguous.size) {
+      targets.set(warning, reviewSections(book, ambiguous, 'link'));
+      for (const id of ambiguous.keys()) locate(warning, id);
+    }
+  }
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds, languages, romanFrontMatterBlocks } = wordDocument(book, sections, authored);

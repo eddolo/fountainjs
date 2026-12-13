@@ -57,13 +57,20 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
     !book.sections.find(section => section.id === activeId)?.titlePage;
   const bookmarked = block?.content[0]?.type.name === 'html_anchor' &&
     draft?.choices.headings.has(String(block.content[0].attrs.id));
+  const duplicate = block?.content.findIndex(node => node.type.name === 'html_anchor' && !node.childCount &&
+    typeof node.attrs.id === 'string' && draft?.choices.duplicates.has(node.attrs.id)) ?? -1;
   function bookmarkHeading() {
     const id = draft?.choices.nextBookmark;
     if (!block || !path || !id || !caret || !restore() || !editor.editable) return;
-    const anchor = editor.state.schema.node('html_anchor', { id });
+    const content = [...block.content];
+    if (duplicate >= 0) {
+      const anchor = content[duplicate];
+      const attrs = anchor.attrs;
+      content[duplicate] = anchor.withAttrs({ ...attrs, id, name: attrs.name === attrs.id ? id : attrs.name });
+    } else content.unshift(editor.state.schema.node('html_anchor', { id }));
     const transaction = editor.state.createTransaction()
-      .step(new ReplaceNodeStep([path[0]], [block.copy([anchor, ...block.content])]))
-      .setSelection(Selection.cursor([path[0], path[1] + 1], caret.from));
+      .step(new ReplaceNodeStep([path[0]], [block.copy(content)]))
+      .setSelection(Selection.cursor([path[0], path[1] + Number(duplicate < 0)], caret.from));
     if (editor.dispatch(transaction)) dialog.current?.close();
     else setError('Could not bookmark this heading.');
   }
@@ -75,7 +82,10 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
       <h2 id={title}>Link to chapter</h2>
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
         {draft.choices.hint && <p>{draft.choices.hint}</p>}
-        {atHeading && (bookmarked ? <p>This heading is available as a link destination.</p> :
+        {atHeading && (duplicate >= 0 ? <>
+          <p>This bookmark is shared by multiple destinations. Existing links will keep pointing to the old bookmark. Review those links before publishing.</p>
+          <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkHeading}>Give this heading a new bookmark</button>
+        </> : bookmarked ? <p>This heading is available as a link destination.</p> :
           <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkHeading}>Bookmark this heading</button>)}
         {!draft.choices.destinations.size && !draft.choices.headings.size ? <p>No destinations yet. Bookmark a heading or add another section.</p>
           : <><p>{image ? 'Use the selected image as the chapter link.' : draft.state.selection.isCollapsed

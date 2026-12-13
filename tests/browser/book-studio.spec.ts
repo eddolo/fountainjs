@@ -10104,6 +10104,68 @@ test('inserts a chapter title at the caret and retargets it without rewriting th
   await expect(link).toHaveAttribute('href', first);
 });
 
+test('repairs duplicate heading bookmarks in an older project without guessing the intended link', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  for (const section of book.sections.slice(0, 2)) {
+    section.body = { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [
+      { type: 'html_anchor', attrs: { id: 'station' } }, { type: 'text', text: section.title + ' readings' },
+    ] }] };
+  }
+  book.sections[2].body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'See readings', marks: [{ type: 'link', attrs: { href: '#station' } }] },
+  ] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const check = button('Check links and images');
+  await expect(button('North')).toBeVisible();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const uncertain = preview.locator('section a').filter({ hasText: 'See readings' });
+  await expect(uncertain).toHaveAttribute('aria-disabled', 'true');
+  await expect(uncertain).not.toHaveAttribute('href');
+  for (const name of ['Export EPUB ↓', 'Export Word document']) {
+    await button(name).click();
+    const review = page.getByRole('group', { name: 'Review these export changes' });
+    await expect(review).toContainText('Links may open the wrong passage');
+    await review.getByRole('button', { name: 'Cancel export' }).click();
+  }
+  await check.click();
+  await expect(button('Find link · See readings')).toBeVisible();
+  await expect(button('Find heading · North readings')).toBeVisible();
+  await button('Find heading · Central readings').click();
+  await button('Link to chapter').click();
+  await button('Give this heading a new bookmark').click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const anchor = writer.locator('h2 a[id]');
+  await expect(anchor).toHaveCount(1);
+  const id = await anchor.getAttribute('id');
+  expect(id).not.toBe('station');
+  await button('Undo').click();
+  await expect(anchor).toHaveAttribute('id', 'station');
+  await button('Redo').click();
+  await expect(anchor).toHaveAttribute('id', id!);
+  await check.click();
+  await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
+  await button('South').click();
+  await expect(writer.locator('a[href]')).toHaveAttribute('href', '#station');
+  await writer.locator('a[href]').click();
+  await button('Link to chapter').click();
+  const destination = page.getByRole('dialog').getByLabel('Destination');
+  await expect(destination).toHaveValue('station');
+  await destination.selectOption(id!);
+  await button('Apply link').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  const download = page.waitForEvent('download');
+  await button('Export EPUB ↓').click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  expect(strFromU8(files['EPUB/chapter-4.xhtml'])).toContain('chapter-3.xhtml#' + id);
+  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain('id="' + id + '"');
+});
+
 test('keeps copied heading links independent in the same manuscript', async ({ page, browserName }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
