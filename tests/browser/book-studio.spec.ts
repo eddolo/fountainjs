@@ -5873,7 +5873,7 @@ test('keeps printed pages open while writing and refreshes them through undo', a
   await expect(first).toBeVisible();
 });
 
-test('retries an unavailable print illustration and restores it without changing the manuscript', async ({ page }) => {
+test('retries an unavailable print illustration and restores it without changing the manuscript', async ({ page }, info) => {
   const link = './print-fixtures/field-illustration.png';
   const image = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
   let ready = false;
@@ -5906,9 +5906,24 @@ test('retries an unavailable print illustration and restores it without changing
     await expect(page.getByRole('status').filter({ hasText: '1 image could not be loaded' })).toBeVisible();
     await expect(sheets.getByText('Image unavailable: Water level chart', { exact: true })).toBeVisible();
     await expect(print).toBeEnabled();
+    const root = frame.locator('html');
+    await root.evaluate(element => {
+      element.ownerDocument.defaultView!.print = () => { element.dataset.printCalls = String(Number(element.dataset.printCalls ?? 0) + 1); };
+    });
+    await print.press('Enter');
+    const review = page.getByRole('dialog', { name: 'Review before printing' });
+    await expect(review).toContainText('Water level chart');
+    await expect(review.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await review.screenshot({ path: info.outputPath('print-review.png') });
+    await page.keyboard.press('Escape');
+    await expect(print).toBeFocused();
+    await expect(root).not.toHaveAttribute('data-print-calls');
+    await print.click();
+    await review.getByRole('button', { name: 'Print anyway' }).click();
+    await expect(root).toHaveAttribute('data-print-calls', '1');
+    await print.click();
     ready = true;
-    await retry.focus();
-    await page.keyboard.press('Enter');
+    await review.getByRole('button', { name: 'Retry missing images' }).press('Enter');
     await expect(print).toBeDisabled();
     finishRequest();
     await expect(sheets.getByAltText('Water level chart', { exact: true })).toHaveJSProperty('naturalWidth', 320);
@@ -5916,6 +5931,9 @@ test('retries an unavailable print illustration and restores it without changing
     await expect(sheets.last()).toContainText('End of the field report.');
     await expect(retry).toHaveCount(0);
     await expect(print).toBeFocused();
+    await print.press('Enter');
+    await expect(root).toHaveAttribute('data-print-calls', '2');
+    await expect(review).toHaveCount(0);
   } finally {
     finishRequest();
   }
@@ -7459,6 +7477,37 @@ test('repairs imported contents with a newly written chapter without resetting u
   const chapter = strFromU8(files['EPUB/' + href!.split('#')[0]]!);
   expect(chapter).toContain('id="' + selected + '"');
   expect(chapter).toContain('Fresh snow.');
+});
+
+test('repairs an omitted contents link from print review before saving a PDF', async ({ page }) => {
+  const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">Site notes</a></li></ol></nav>';
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ contents: toc, layout: '<dc:creator>Field team</dc:creator>' }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue('Observations');
+  page.once('dialog', prompt => prompt.accept());
+  await button('Delete section').click();
+  await button('Page layout').click();
+  const print = button('Print / Save PDF');
+  await expect(print).toBeEnabled();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const root = frame.locator('html');
+  await root.evaluate(element => {
+    element.ownerDocument.defaultView!.print = () => { element.dataset.printed = 'true'; };
+  });
+  await print.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Review before printing' });
+  await expect(review).toContainText('Site notes');
+  await expect(root).not.toHaveAttribute('data-printed');
+  await review.getByRole('button', { name: 'Repair contents links' }).click();
+  const destination = page.getByLabel('New destination for link 1');
+  await expect(destination).toBeFocused();
+  await destination.selectOption({ label: '1. Method' });
+  await button('Save labels').click();
+  await expect(frame.locator('[data-fountain-page] a').filter({ hasText: 'Site notes' })).toBeVisible();
+  await expect(print).toBeEnabled();
+  await print.press('Enter');
+  await expect(root).toHaveAttribute('data-printed', 'true');
 });
 
 test('reviews and reconnects a missing nested contents link after deleting a chapter', async ({ page }, info) => {

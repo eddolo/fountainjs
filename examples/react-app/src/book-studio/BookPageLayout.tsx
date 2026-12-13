@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Editor, EditorState, EditorView, Selection, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
+import { missingContentsLinks } from './book-contents';
 import { bookPrintFlow } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
@@ -228,7 +229,8 @@ function manuscriptSelection(book: Book, block: HTMLElement, range: Range) {
   }
 }
 
-export function BookPageLayout({ book, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+export function BookPageLayout({ book, repairContents, editText, activeSection, changePaper, changeNumbering, changePrintScope, live = false }: {
+  repairContents: () => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
@@ -246,14 +248,14 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
   const [settledBook, setSettledBook] = useState(book);
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [result, setResult] = useState<{
-    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: number;
+    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: string[];
     paperback?: ReturnType<typeof paperbackMarginCheck>;
   }>();
   const layoutBook = live ? settledBook : book;
   const size = book.printSize ?? (book.wordPaper ? 'word' : 'a4');
   const shown = result?.owner === owner ? result : undefined;
   const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
-  const canRetry = shown?.book === book && shown.missingImages > 0;
+  const canRetry = shown?.book === book && shown.missingImages.length > 0;
   const [visibleText, setVisibleText] = useState<HTMLElement>();
   const [editNotice, setEditNotice] = useState('');
   useEffect(() => {
@@ -306,7 +308,7 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
     restoreRetryFocus.current = false;
     const focus = status.current?.ownerDocument.activeElement;
     if (focus !== status.current?.ownerDocument.body && focus !== retryButton.current) return;
-    const next = current.missingImages ? retryButton.current : current.canPrint ? printButton.current : status.current;
+    const next = current.missingImages.length ? retryButton.current : current.canPrint ? printButton.current : status.current;
     next?.focus({ preventScroll: true });
   }, [current]);
   useEffect(() => {
@@ -423,12 +425,12 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
         setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
-          canPrint, paperback, missingImages: unavailable.length });
+          canPrint, paperback, missingImages: unavailable.map(image => image.alt.trim() || 'Image without alternative text') });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
           lastJump.current = undefined;
-          setResult({ book: layoutBook, owner, attempt, pages: 0, canPrint: false, missingImages: 0,
+          setResult({ book: layoutBook, owner, attempt, pages: 0, canPrint: false, missingImages: [],
             notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
         }
       } finally {
@@ -442,6 +444,27 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
     };
   }, [layoutBook, owner, live, attempt]);
 
+  const review = useRef<HTMLDialogElement>(null);
+  const reviewTitle = useId();
+  const [pending, setPending] = useState<{ layout: NonNullable<typeof current>; links: string[] }>();
+  useLayoutEffect(() => {
+    if (!pending) return;
+    if (current !== pending.layout) {
+      review.current?.close();
+      setPending(undefined);
+    } else review.current?.showModal();
+  }, [current, pending]);
+  const retryImages = (restoreFocus: boolean) => {
+    restoreRetryFocus.current = restoreFocus;
+    setAttempt(previous => previous + 1);
+  };
+  const requestPrint = () => {
+    if (!current?.canPrint) return;
+    const links = missingContentsLinks(current.book);
+    if (!links.length && !current.missingImages.length) return frame.current?.contentWindow?.print();
+    printButton.current?.focus({ preventScroll: true });
+    setPending({ layout: current, links });
+  };
   const closeSettings = () => {
     setSettings(undefined);
     settings?.trigger.focus({ preventScroll: true });
@@ -469,12 +492,40 @@ export function BookPageLayout({ book, editText, activeSection, changePaper, cha
         <option value="page">Fit page</option>
         <option value="width">Fit width</option>
       </select></label>
-      <button ref={printButton} disabled={!current?.canPrint} onClick={() => frame.current?.contentWindow?.print()}>Print / Save PDF</button>
-      {canRetry && <button ref={retryButton} disabled={!current} onClick={event => {
-        restoreRetryFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
-        setAttempt(previous => previous + 1);
-      }}>Retry missing images</button>}
+      <button ref={printButton} disabled={!current?.canPrint} onClick={requestPrint}>Print / Save PDF</button>
+      {canRetry && <button ref={retryButton} disabled={!current} onClick={event =>
+        retryImages(event.currentTarget.ownerDocument.activeElement === event.currentTarget)}>Retry missing images</button>}
     </div>
+    <dialog className="paper-settings-dialog print-review" aria-labelledby={reviewTitle} ref={review}
+      onClose={() => setPending(undefined)}>
+      <h2 id={reviewTitle}>Review before printing</h2>
+      {pending && pending.layout === current && <>
+        {!!current.missingImages.length && <>
+          <p>These images did not load. The printed pages and PDF will show text in their place.</p>
+          <ul>{current.missingImages.map((alt, i) => <li key={i}><bdi>{alt}</bdi></li>)}</ul>
+        </>}
+        {!!pending.links.length && <>
+          <p>The printed contents will omit these links because their destinations are missing.</p>
+          <ul>{pending.links.map((label, i) => <li key={i}><bdi>{label}</bdi></li>)}</ul>
+        </>}
+        <div className="paragraph-spacing-actions">
+          <button onClick={() => review.current?.close()}>Cancel</button>
+          {!!current.missingImages.length && <button className="primary" onClick={() => {
+            review.current?.close();
+            retryButton.current?.focus({ preventScroll: true });
+            retryImages(true);
+          }}>Retry missing images</button>}
+          {!!pending.links.length && <button className="primary" onClick={() => {
+            review.current?.close();
+            repairContents();
+          }}>Repair contents links</button>}
+          <button onClick={() => {
+            review.current?.close();
+            frame.current?.contentWindow?.print();
+          }}>Print anyway</button>
+        </div>
+      </>}
+    </dialog>
     {settings?.kind === 'paper' && <CustomPaperDialog book={book} apply={custom => changePaper('custom', custom)} close={closeSettings} />}
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
     <div className="preview-note print-navigation">

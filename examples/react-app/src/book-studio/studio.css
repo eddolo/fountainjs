@@ -175,6 +175,8 @@ button:disabled,
   display: flex; align-items: center; gap: 6px; min-height: 36px; margin-block-start: 6px;
 }
 .paper-settings-note { color: var(--muted); font-size: 13px; margin: 0; }
+.print-review .paragraph-spacing-actions { flex-wrap: wrap; }
+.print-review ul { max-height: 20vh; overflow: auto; }
 .paper-settings-dialog [role='alert'] { color: #973920; }
 .paragraph-spacing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .paragraph-spacing-fields label { display: grid; font-size: 14px; }

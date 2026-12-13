@@ -1517,14 +1517,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </article>
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-                  <BookPageLayout live editText={goToText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+                  <BookPageLayout live editText={goToText} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                     changePrintScope={changePrintScope} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout editText={goToText} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
+              <BookPageLayout editText={goToText} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering}
                 changePrintScope={changePrintScope} />
             </Suspense>
           ) : mode === 'epub' ? (
