@@ -844,6 +844,70 @@ it('retains a gap inside a copied quote owner while a peer appends a block', () 
   } finally { pair.destroy(); }
 });
 
+it.each([false, true])('undoes restored formatting before an earlier edit (reverse %s)', reverse => {
+  const pair = peers({ type: 'doc', content: ['ABCD', 'Prior'].map(text => ({
+    type: 'paragraph', content: [{ type: 'text', text }],
+  })) }, [CoreExtension], {}, reverse ? [101, 202] : [202, 101]);
+  const { left, right } = pair;
+  const sync = (text: string, bold: boolean, prior = 'Prior!') => {
+    pair.sync(reverse);
+    const paragraph = left.state.doc.child(0);
+    expect(paragraph.textContent).toBe(text);
+    expect(paragraph.content.filter(node => node.marks.some(mark => mark.type.name === 'strong')).map(n => n.text)).toEqual(bold ? ['AB'] : []);
+    expect(left.state.doc.child(1).textContent).toBe(prior);
+  };
+  try {
+    right.dispatch(right.createTransaction().insertText([1, 0], 5, '!'));
+    right.dispatch(right.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 2)));
+    expect(setMark(right, 'strong')).toBe(true);
+    sync('ABCD', true);
+    left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 2)));
+    const paste = left.state.schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'NEW', marks: [{ type: 'em' }] },
+    ] }] });
+    expect(insertDocument(left, paste)).toBe(true);
+    sync('NEW', false);
+    expect(undoCollaboration(left)).toBe(true);
+    sync('ABCD', true);
+    expect(redoCollaboration(left)).toBe(true);
+    sync('NEW', false);
+    expect(undoCollaboration(left)).toBe(true);
+    sync('ABCD', true);
+    expect(undoCollaboration(right)).toBe(true);
+    sync('ABCD', false);
+    expect(redoCollaboration(right)).toBe(true);
+    sync('ABCD', true);
+    expect(undoCollaboration(right)).toBe(true);
+    sync('ABCD', false);
+    expect(undoCollaboration(right)).toBe(true);
+    sync('ABCD', false, 'Prior');
+  } finally { pair.destroy(); }
+});
+
+it('leaves identical text pasted by a different author alone on format undo', () => {
+  const pair = peers();
+  const { left, right } = pair;
+  try {
+    right.dispatch(right.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 2)));
+    expect(setMark(right, 'strong')).toBe(true);
+    pair.sync();
+    const copy = left.state.doc.child(0);
+    left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 3)));
+    // A direct paste of an identical slice is a no-op. Replace the text
+    // first so the second paste must allocate fresh character identities.
+    expect(insertText(left, 'Other')).toBe(true);
+    pair.sync();
+    expect(right.state.doc.child(0).textContent).toBe('Other');
+    left.dispatch(left.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 5)));
+    expect(insertDocument(left, left.state.schema.node('doc', {}, [copy]))).toBe(true);
+    pair.sync();
+    expect(right.state.doc.child(0).toJSON()).toEqual(copy.toJSON());
+    undoCollaboration(right);
+    pair.sync();
+    expect(left.state.doc.child(0).toJSON()).toEqual(copy.toJSON());
+  } finally { pair.destroy(); }
+});
+
 it.each([false, true])('skips redundant format history after a peer deletes the last authored character (reverse: %s)', reverse => {
   const pair = peers();
   const { left, right } = pair;

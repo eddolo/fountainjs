@@ -428,6 +428,14 @@ selection metadata restores the local text selection after undo/redo.
 `captureTimeout` defaults to 500 ms; call `closeCollaborationHistory` at a
 semantic boundary or configure the delay when creating the adapter.
 
+If a collaborator replaces a phrase and later undoes that replacement,
+the retained adapter can recover an earlier formatting action such as
+bolding the first half of the phrase. It checks the original formatting
+markers before undoing the change. Pasting a fresh copy with identical text
+does not transfer authorship. When the history entry mixes edits or the
+markers cannot be traced, Yjs may skip deleted changes and undo the next
+available action. See [recovery limits and browser checks](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#undoing-formatting-after-another-author-restores-the-phrase).
+
 For an application update that should be shared but excluded from author undo,
 set the history flag explicitly:
 

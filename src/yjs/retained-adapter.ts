@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { trackFormatHistory } from './format-history.mjs';
 import { EditorState, RangeSelection, ReplaceDocumentStep, isSafeURL, nodeRangeAtPath, selectionAtPosition, textPointToPosition, type AnySelection, type Node } from '../core';
 import { registerSharedDirectionIdentity } from '../core/shared-direction';
 import { createCollaborationExtension, type CollaborationAdapter, type CollaborationAdapterContext,
@@ -62,6 +63,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
   private context?: CollaborationAdapterContext;
   private store?: RetainedDocumentStore;
   private manager?: Y.UndoManager;
+  private restoreFormatHistory?: () => void;
   private historyPop?: { stack: Y.UndoManager['undoStack']; items: Y.UndoManager['undoStack'] };
   private roomId?: string;
   private roomConflict?: Error;
@@ -369,6 +371,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
             return true;
           },
         });
+        this.restoreFormatHistory = trackFormatHistory(Y, this.manager);
         this.manager.on('stack-item-added', this.historyItem); this.manager.on('stack-item-updated', this.historyItem);
       }
       this.options.document.on('afterTransaction', this.sharedChanged); this.awareness()?.on('change', this.awarenessChanged);
@@ -490,6 +493,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     const manager = this.sharedHistory();
     if (!manager) return false;
     while (this.manager === manager) {
+      this.restoreFormatHistory?.();
       const item = this.popHistory(manager, 'undo');
       if (!item) return false;
       if (!item.meta.has(REDUNDANT_UNDO)) return true;
@@ -521,7 +525,7 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     if (this.destroyed) return;
     this.destroyed = true;
     try { void this.disconnect()?.catch(() => undefined); }
-    finally { this.manager?.destroy(); this.store?.destroy(); this.manager = undefined; this.store = undefined; this.joinBaseline = undefined; }
+    finally { this.manager?.destroy(); this.store?.destroy(); this.manager = undefined; this.restoreFormatHistory = undefined; this.store = undefined; this.joinBaseline = undefined; }
   }
 }
 

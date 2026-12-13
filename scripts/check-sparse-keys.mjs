@@ -4,7 +4,7 @@ import { chromium, firefox, webkit } from '@playwright/test';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
+import { sparseSource } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
@@ -60,9 +60,7 @@ const bundle = await build({
             + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
-            reviewImport + "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=(" +
-            sparseExperiment.toString() +
-            ')(core,Y);'
+            reviewImport + "import * as core from './index.js';import * as Y from 'yjs';export {core,Y};export const adapter=" + sparseSource() + ';'
           );
       },
     },

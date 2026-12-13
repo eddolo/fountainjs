@@ -1705,17 +1705,30 @@ entire paste and prevents it from inheriting the replacement's bold mark.
 The Node tests also check reopening the Yjs snapshot and typing over the
 same selection. Structural selections keep the existing mapping path.
 
-**Open limitation with two authors' formatting history.** Run
-`node scripts/check-sparse-keys.mjs dist --direction --peer-format` and
-repeat with `--sparse` to reproduce. Writer B bolds the prefix. Writer A
-replaces the entire phrase, then undoes, redoes and undoes the paste.
-B can undo their punctuation. B's earlier bold operation no longer
-reliably undoes on the restored characters. In Chromium the retained
-adapter returned false when no earlier change remained. With a preceding
-insertion it undid that insertion and left the bold prefix in place.
-The compact experiment also left the prefix bold. These checks remain
-failing diagnostics. A fix needs to distinguish restored characters from
-unrelated text at the same offsets before applying prior formatting history.
+### Undoing formatting after another author restores the phrase
+
+Run `node scripts/check-sparse-keys.mjs dist --direction --peer-format`
+and repeat with `--sparse`. Writer B bolds the prefix. Writer A replaces
+the entire phrase, then undoes, redoes and undoes the paste. B undoes
+their punctuation and then the original bold. Both adapters passed in
+Chromium 151, Firefox 153 and WebKit 26.5. Previously the bold remained
+and Undo could skip to an earlier insertion. The retained adapter's Node
+tests also check both delivery orders, redo, a preceding insertion and
+an identical phrase pasted again as new content.
+
+Yjs restores formatting with new item IDs. Its local redo pointers do
+not travel with a remote update. Before undo, FountainJS can match a
+restored marker through its chain of right origins back to a deleted
+original. Every marker must match exactly once in the original text
+stream with the original key and value, including a run or leaf ID.
+The history entry then targets only those formatting items. No extra
+shared data is written.
+
+This recovery covers an isolated addition of up to 64 formatting markers
+with no deletions. The search is bounded to 8,192 item and origin visits.
+Mixed history entries, missing or ambiguous ancestry and larger searches
+keep native Yjs history behavior, which can still skip deleted operations.
+Text equality and screen position alone never transfer undo ownership.
 
 Nested inline objects, selections crossing an isolation boundary and
 replacing a whole split isolate remain unsupported in the experiment. The separate

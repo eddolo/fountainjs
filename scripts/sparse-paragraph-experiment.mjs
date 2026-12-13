@@ -1,6 +1,8 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
 // quotes, lists, block images and tables. Never attach to an application room.
-export function sparseExperiment(core, Y) {
+import { trackFormatHistory } from '../src/yjs/format-history.mjs';
+export const sparseSource = () => '(' + sparseExperiment.toString() + ')(core,Y,' + trackFormatHistory.toString() + ')';
+export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
   function adapter(doc, expectedIdentity, { awareness, user, awarenessField = 'fountain', presenceThrottleMs = 32 }) {
     if (!Number.isFinite(presenceThrottleMs) || presenceThrottleMs < 0 || presenceThrottleMs > 1000 ||
         typeof awarenessField !== 'string' || !/^[\w.-]{1,100}$/.test(awarenessField))
@@ -836,7 +838,7 @@ export function sparseExperiment(core, Y) {
       });
     }
 
-    let ids, history, ctx;
+    let ids, history, restoreFormatHistory, ctx;
 
     // The common unsplit case uses the original text directly. An embedded
     // boundary occupies one Y.Text unit and leaves peer character IDs intact.
@@ -1566,6 +1568,7 @@ export function sparseExperiment(core, Y) {
                   (item.parent === moves && item.content.getContent().some((entry) => entry[2] === 'split' || entry[2] === 'join'))),
             }
           );
+          restoreFormatHistory = trackHistory(Y, history);
           history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
             if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
             if (fillTarget) stackItem.meta.set(texts, fillTarget);
@@ -2165,6 +2168,7 @@ export function sparseExperiment(core, Y) {
         undoingInsertion = meta?.has(shown) === true;
         fillTarget = meta?.get(texts);
         try {
+          restoreFormatHistory();
           return !!history.undo();
         } finally {
           undoingInsertion = false;

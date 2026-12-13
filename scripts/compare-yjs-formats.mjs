@@ -4,7 +4,7 @@
 // --formatted seeds every paragraph with bold text.
 // --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
 // Synthetic rooms only. The XML control can lose concurrent edits.
-import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
+import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -156,7 +156,7 @@ const bundle = await build({
             "import * as core from './index.js'; export {core}; export * as Y from 'yjs'; export * as retained from './yjs.js'; export * as xml from './yjs-legacy.js'; export " +
             open.toString() +
             (sparse
-              ? ";import * as Y from 'yjs'; export const sparse = (" + sparseExperiment.toString() + ')(core,Y);'
+              ? ";import * as Y from 'yjs'; export const sparse = " + sparseSource() + ';'
               : '')
           );
       },
