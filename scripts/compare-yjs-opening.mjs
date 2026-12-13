@@ -15,11 +15,13 @@ const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
 const trusted = process.argv.includes('--trusted-v1');
+const phases = process.argv.includes('--apply-phases');
+if (phases && !trusted) throw Error('Use --apply-phases with --trusted-v1.');
 if (trusted && (cache || verified)) throw Error('Use --trusted-v1 separately from checkpoint or decoder comparisons.');
 const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare checkpoint replay.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -63,6 +65,18 @@ async function probe(path) {
     configFile: false, logLevel: 'error',
     plugins: [{
       name: 'opening-probe',
+      // Instrument only the in-memory diagnostic bundle. Both paths must use
+      // the same Yjs implementation. Fail closed if its boundaries change.
+      transform(code, id) {
+        if (!phases || !id.endsWith('/yjs/dist/yjs.mjs')) return;
+        const read = 'const ss = readClientsStructRefs(structDecoder, doc);';
+        const integrate = 'const restStructs = integrateStructs(transaction, store, ss);';
+        if (code.split(read).length !== 2 || code.split(integrate).length !== 2) {
+          throw Error('Yjs apply boundaries changed. Review the phase probe.');
+        }
+        return code.replace(read, 'globalThis.applyTrace.push(performance.now());' + read + 'globalThis.applyTrace.push(performance.now());')
+          .replace(integrate, integrate + 'globalThis.applyTrace.push(performance.now());');
+      },
       resolveId(id) { if (id === entry) return entry; },
       load(id) {
         if (id === entry) return "export * as Y from 'yjs'; export * as core from './index.js'; export * as extension from './yjs.js';"
@@ -90,7 +104,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: format === 'baseline' ? previous : code });
-    runs[format].push(await page.evaluate(async ({ format, size, mount, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -102,6 +116,7 @@ try {
       const bytes = async name => new Uint8Array(await (await fetch('/' + name)).arrayBuffer());
       const input = await bytes(format);
       let doc, editor, applied;
+      if (phases) globalThis.applyTrace = [];
       const start = performance.now();
       if (manifest) {
         const { room } = window.probe;
@@ -150,6 +165,16 @@ try {
       }
       const ready = performance.now();
       const timings = manifest ? { total: ready - start } : { apply: applied - start, model: ready - applied, total: ready - start };
+      if (phases) {
+        const [before, decoded, integrated] = globalThis.applyTrace;
+        if (globalThis.applyTrace.length !== 3 || !(start <= before && before <= decoded && decoded <= integrated && integrated <= applied)) {
+          throw Error('Expected one instrumented snapshot apply before editor creation.');
+        }
+        timings.setup = before - start;
+        timings.readStructs = decoded - before;
+        timings.integrate = integrated - decoded;
+        timings.finish = applied - integrated;
+      }
       let view;
       if (mount) {
         const host = document.querySelector('main');
@@ -202,7 +227,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: trusted || cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: trusted || cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -214,5 +239,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: verified || cache || trusted ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }

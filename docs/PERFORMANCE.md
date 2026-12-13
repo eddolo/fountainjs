@@ -463,6 +463,29 @@ trusted loader and 198.90 ms with stock loading. Reproduce with
 This checks the model and rendered formatting on both FountainJS paths.
 There is no Tiptap measurement for this fixture.
 
+### Where room opening spends time
+
+After building, run `node scripts/compare-yjs-opening.mjs dist --trusted-v1 --mount --apply-phases`.
+The probe inserts timestamps into the in-memory benchmark bundle only.
+It checks the Yjs read and integration boundaries and rejects an ambiguous trace.
+Omit `--apply-phases` for normal end-to-end comparisons.
+
+[Chromium run on 8889f9c0](yjs-apply-8889f9c0.json) with the same 5,000 paragraphs
+and 3,618,345 input bytes on each path. Each column reports the median in
+milliseconds from ten fresh pages after two warmups. Medians need not add up.
+
+| Loader | Setup | Read records | Integrate records | Finish apply | Editor creation | Mount view |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stock V1 | 0.70 | 117.50 | 33.20 | 3.50 | 70.50 | 21.25 |
+| Trusted V1 | 1.50 | 58.35 | 36.15 | 4.10 | 70.50 | 19.45 |
+
+Reading includes constructing Yjs objects. Integration includes the small interval
+between reading and integrating. Setup includes the trusted input copy where
+applicable. Finish includes delete handling and transaction cleanup. The four
+phases account for the entire apply interval in every sample. Editor creation
+and view mounting follow it. This run isolates costs within FountainJS and
+does not measure Tiptap. Compare timings within the same run.
+
 ### Earlier comparison including the private format
 
 On December 13, 2026, the public retained adapter in `83847a0f` took
