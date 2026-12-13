@@ -1,7 +1,7 @@
 import { exportMarkdownBook } from '../examples/react-app/src/book-studio/markdown-publication';
 import { readStudioArchive } from '../examples/react-app/src/book-studio/read-version-archive';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
-import { publication } from '../examples/react-app/src/book-studio/publication';
+import { checkLinksAndImages, publication } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { chapterDestinations, missingChapterLinks } from '../examples/react-app/src/book-studio/chapter-links';
@@ -214,4 +214,33 @@ it('warns before downloading artwork that exceeds the Studio reimport limit', as
   const { blob, warnings } = exportMarkdownBook(book);
   expect(warnings).toContainEqual(expect.stringContaining('reopening in Studio can skip illustrations'));
   expect(unzipSync(new Uint8Array(await blob.arrayBuffer()))['figure-1.png'].length).toBe(png.length);
+});
+
+it('only matches web illustrations by explicit request and keeps signed URLs out of review labels', async () => {
+  const url = 'https://media.example.org/art/Tide%20map.png?signature=private';
+  const book = await open('# Start\n\n![Map](' + url + ')\n\n# End\n\nSee ![Chart](' + url + ')');
+  const check = checkLinksAndImages(book);
+  expect(check.webImages).toBe(2);
+  expect(check.localImages).toBe(0);
+  expect(JSON.stringify([...check.sections])).not.toContain('signature');
+  const signal = new AbortController().signal;
+  const png = new File([Uint8Array.from(unzipSync(makeEPUB())[imagePath])], 'Tide map.png');
+  expect((await planLocalImages(book, [png], signal)).changes).toEqual([]);
+  const plan = await planLocalImages(book, [png], signal, true);
+  expect(plan.changes.map(change => change.count)).toEqual([1, 1]);
+  expect(JSON.stringify([...plan.pictures])).not.toContain('signature');
+  expect(checkLinksAndImages({ ...book, sections: plan.changes.map(change => change.after) }).webImages).toBe(0);
+  expect(checkLinksAndImages(book).webImages).toBe(2);
+});
+
+it('never assigns one illustration to distinct URLs or a conflicting local path', async () => {
+  const signal = new AbortController().signal;
+  const png = new File(['not read'], 'map.png');
+  png.arrayBuffer = async () => { throw Error('Ambiguous file must not be read'); };
+  for (const other of ['https://site.test/map.png?v=2', 'https://else.test/map.png', 'figures/map.png']) {
+    const book = await open('![One](https://site.test/map.png?v=1)\n\n![Two](' + other + ')');
+    const plan = await planLocalImages(book, [png], signal, true);
+    expect(plan.changes).toEqual([]);
+    expect(plan.notes).toEqual([expect.stringContaining('Multiple images or paths')]);
+  }
 });

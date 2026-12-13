@@ -33,12 +33,26 @@ function imageFile(node: NodeJSON) {
     return isFileReference(node.attrs.src) ? node.attrs.src : undefined;
 }
 
+// Keep signed query strings and credentials out of the report. Compare the
+// original destinations when checking ambiguity, never the display labels.
+export function webImage(node: NodeJSON) {
+  if (node.type !== 'image_super' && node.type !== 'inline_image') return;
+  const source = node.attrs?.src;
+  if (typeof source !== 'string' || !/^(?:https?:)?\/\//i.test(source.trim())) return;
+  try {
+    const url = new URL(source, 'https://studio.invalid');
+    const name = localPath(url.pathname.slice(url.pathname.lastIndexOf('/') + 1));
+    return { source, name: name && !name.includes('/') ? name : undefined,
+      label: url.host + '/' + url.pathname.slice(url.pathname.lastIndexOf('/') + 1) };
+  } catch { return; }
+}
+
 export function localImagePath(node: NodeJSON) {
   const file = imageFile(node);
   if (file) return localPath(file) ?? (node.attrs?.localIllustration === true ? file : undefined);
 }
 
-async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<string>, signal: AbortSignal, mode: 'import' | 'repair') {
+async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<string>, signal: AbortSignal, mode: 'import' | 'repair', includeWeb = false) {
   const resolved = new Map<NodeJSON, string>();
   const supplied = new Map<string, File[]>();
   for (const file of files) {
@@ -50,13 +64,19 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
   // two distinct source paths even when their last components match.
   const references = new Map<string, { paths: Set<string>; nodes: NodeJSON[] }>();
   const visit = (node: NodeJSON) => {
-    const file = imageFile(node);
+    const web = webImage(node);
+    if (web && !includeWeb) {
+      node.content?.forEach(visit);
+      return;
+    }
+    const file = web ? undefined : imageFile(node);
     const path = file && localPath(file);
     if (file && !path) notes.add('Replace “' + file + '” individually in Write. Its path cannot be matched automatically.');
-    if (path) {
-      const name = path.slice(path.lastIndexOf('/') + 1);
+    if (web && !web.name) notes.add('Replace the image from “' + web.label + '” individually in Write. Its URL has no usable filename.');
+    const name = web?.name ?? (path && path.slice(path.lastIndexOf('/') + 1));
+    if (name) {
       const group = references.get(name) ?? { paths: new Set<string>(), nodes: [] as NodeJSON[] };
-      group.paths.add(path);
+      group.paths.add(web ? 'url:' + web.source : 'file:' + path);
       group.nodes.push(node);
       references.set(name, group);
     }
@@ -111,7 +131,7 @@ async function resolveImages(bodies: NodeJSON[], files: File[], notes: Set<strin
     for (const node of nodes) resolved.set(node, src);
   }
   for (const name of supplied.keys()) {
-    if (!references.has(name)) notes.add('Unused illustration “' + name + '”. No matching local Markdown image was found.');
+    if (!references.has(name)) notes.add('Unused illustration “' + name + '”. No matching image was found.');
   }
   return resolved;
 }
@@ -128,9 +148,9 @@ export async function embedMarkdownImages(body: NodeJSON, files: File[], notes: 
   assign(body);
 }
 
-export async function planLocalImages(book: Book, files: File[], signal: AbortSignal) {
+export async function planLocalImages(book: Book, files: File[], signal: AbortSignal, includeWeb = false) {
   const notes = new Set<string>();
-  const resolved = await resolveImages(book.sections.map(section => section.body), files, notes, signal, 'repair');
+  const resolved = await resolveImages(book.sections.map(section => section.body), files, notes, signal, 'repair', includeWeb);
   const pictures = new Map<string, { src: string; count: number }>();
   const changes = book.sections.flatMap(before => {
     let count = 0;
@@ -138,7 +158,8 @@ export async function planLocalImages(book: Book, files: File[], signal: AbortSi
       const src = resolved.get(node);
       if (src) {
         count++;
-        const path = localImagePath(node)!;
+        const web = webImage(node);
+        const path = web ? 'Web image · ' + web.label : localImagePath(node)!;
         const picture = pictures.get(path) ?? { src, count: 0 };
         picture.count++;
         pictures.set(path, picture);

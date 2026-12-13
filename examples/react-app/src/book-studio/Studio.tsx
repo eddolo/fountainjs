@@ -1733,12 +1733,18 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     {manuscriptCheck.images === 1 ? '1 image has' : manuscriptCheck.images + ' images have'} no alternative text.
                     Leave it blank for decorative images.
                   </p>}
+                  {manuscriptCheck.webImages > 0 && <p>
+                    {manuscriptCheck.webImages === 1 ? '1 image loads' : manuscriptCheck.webImages + ' images load'} from the web.
+                    Attach local copies or the standard EPUB will show only the alternative text.
+                  </p>}
                   {manuscriptCheck.missingContents > 0 && <p>{manuscriptCheck.missingContents === 1
                     ? '1 missing contents link.' : manuscriptCheck.missingContents + ' missing contents links.'}</p>}
                   {!manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
-              {!!manuscriptCheck?.localImages && <AttachImages key={manuscriptCheck.localImages} book={book} count={manuscriptCheck.localImages}
+              {manuscriptCheck && (manuscriptCheck.localImages > 0 || manuscriptCheck.webImages > 0) && <AttachImages
+                key={manuscriptCheck.localImages + ':' + manuscriptCheck.webImages} book={book}
+                count={manuscriptCheck.localImages} webCount={manuscriptCheck.webImages}
                 apply={changes => {
                   if (!replaceSections(changes, undefined, undefined, true)) return false;
                   checkButton.current?.focus();
@@ -1752,7 +1758,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                   return targets && <li key={section.id}>
                     {index + 1}. {section.title || 'Untitled'}
                     {targets.map(target => (
-                      <button key={target.path.join('.')} onClick={() => {
+                      <button key={target.kind + ':' + target.path.join('.')} onClick={() => {
                         go(section.id, true);
                         setJump({ section: section.id, target });
                       }}>{target.kind === 'image' ? 'Find image ' + target.label : 'Find link · ' + target.label.slice(0, 80)}</button>
@@ -1809,7 +1815,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                               View section {index + 1} · {section.title || 'Untitled'}
                             </button>
                             {prepared.targets?.get(w)?.get(section.id)?.map(target => (
-                              <button key={target.path.join('.')} onClick={() => {
+                              <button key={target.kind + ':' + target.path.join('.')} onClick={() => {
                                 go(section.id, true);
                                 setJump({ section: section.id, target });
                               }}>

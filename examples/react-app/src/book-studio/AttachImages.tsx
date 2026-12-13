@@ -4,14 +4,16 @@ import { illustrationFiles, planLocalImages } from './markdown-images';
 
 type Plan = Awaited<ReturnType<typeof planLocalImages>>;
 
-export function AttachImages({ book, count, apply }: {
+export function AttachImages({ book, count, webCount, apply }: {
   book: Book;
   count: number;
+  webCount: number;
   apply: (changes: Plan['changes']) => boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController>(null);
+  const [includeWeb, setIncludeWeb] = useState(false);
   const [plan, setPlan] = useState<Plan>();
   const [message, setMessage] = useState('');
   useEffect(() => () => pending.current?.abort(), []);
@@ -23,23 +25,30 @@ export function AttachImages({ book, count, apply }: {
     setPlan(undefined);
     setMessage('Checking illustrations…');
     try {
-      const result = await planLocalImages(book, files, controller.signal);
+      const result = await planLocalImages(book, files, controller.signal, includeWeb);
       if (controller.signal.aborted) return;
       setPlan(result);
-      setMessage(result.changes.length ? 'Review the matching images before attaching them.' : 'No illustrations matched.');
+      setMessage(result.changes.length ? 'Check each preview and how often it appears.' : 'No illustrations matched.');
     } catch {
       if (!controller.signal.aborted) setMessage('Could not check those files. Choose the images again.');
     }
   };
   return <div>
-    <p>{count === 1 ? '1 image uses a local path.' : count + ' images use local paths.'} Select the matching PNG, JPEG, GIF or WebP files to include them in the book.</p>
+    {!!count && <p>{count === 1 ? '1 image uses a local path.' : count + ' images use local paths.'}</p>}
+    {!!webCount && <label className="match-web-images"><input type="checkbox" checked={includeWeb} onChange={event => {
+      pending.current?.abort();
+      setPlan(undefined);
+      setMessage('');
+      setIncludeWeb(event.target.checked);
+    }} /> Match web images by filename</label>}
+    {!plan && <p>Choose PNG, JPEG, GIF or WebP files with matching names.</p>}
     <input type="file" hidden multiple accept={illustrationFiles} ref={picker} aria-label="Local illustration files"
       onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
         void choose(files);
       }} />
-    <button ref={trigger} onClick={() => picker.current?.click()}>Choose local images</button>
+    <button ref={trigger} disabled={!count && !includeWeb} onClick={() => picker.current?.click()}>Choose local images</button>
     <div role="status">{message}</div>
     {plan && <>
       {[...plan.pictures].map(([path, picture]) => <div className="attachment-match" key={path}>

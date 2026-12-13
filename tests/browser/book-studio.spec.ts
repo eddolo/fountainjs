@@ -4516,6 +4516,64 @@ test('keeps unattached Markdown image paths off the network in Write, preview an
   expect(requested).toEqual([]);
 });
 
+test('reviews web artwork before EPUB export and attaches a local copy across chapters', async ({ page }, info) => {
+  const png = Buffer.from(unzipSync(makeEPUB())[imagePath]);
+  const url = 'https://art.example.org/map.png?token=private';
+  let requests = 0;
+  await page.route('https://art.example.org/**', route => {
+    requests++;
+    return route.fulfill({ body: png, contentType: 'image/png' });
+  });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Coast.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# River\n\n![Valley](' + url + ')\n\n# Lake\n\nSee ![Inlet](' + url + ') here.'),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const image = editor.getByRole('img', { name: 'Valley' });
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(320);
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('Field team');
+  const before = requests;
+  const check = page.getByRole('button', { name: 'Check links and images' });
+  await check.click();
+  const report = page.locator('.export-review').filter({ hasText: '2 images load from the web' });
+  await expect(report).toBeVisible();
+  await expect(report).not.toContainText('token');
+  await expect(report.getByRole('button', { name: /^Find image/ })).toHaveCount(2);
+  await expect(report.getByRole('button', { name: 'Choose local images' })).toBeDisabled();
+  const match = report.getByLabel('Match web images by filename');
+  await match.check();
+  const choose = () => report.getByLabel('Local illustration files').setInputFiles({
+    name: 'map.png', mimeType: 'image/png', buffer: png,
+  });
+  await choose();
+  await expect(report.locator('.attachment-match')).toContainText('art.example.org/map.png (2 uses)');
+  await report.screenshot({ path: info.outputPath('web-artwork.png') });
+  await expect(image).toHaveAttribute('src', url);
+  await match.uncheck();
+  await expect(report.locator('.attachment-match')).toHaveCount(0);
+  await match.check();
+  await choose();
+  await report.getByRole('button', { name: 'Attach matching images' }).click();
+  expect(requests).toBe(before);
+  await expect(image).toHaveAttribute('src', /^data:image\/png/);
+  await expect(check).toBeFocused();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓' }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const pictures = Object.keys(files).filter(path => path.endsWith('.png'));
+  expect(pictures).toHaveLength(1);
+  expect(Buffer.from(files[pictures[0]])).toEqual(png);
+  for (const [index, alt] of [[2, 'Valley'], [3, 'Inlet']] as const) {
+    const markup = strFromU8(files['EPUB/chapter-' + index + '.xhtml']);
+    expect(markup).toContain('alt="' + alt + '"');
+    expect(markup).not.toContain('art.example.org');
+  }
+  await page.getByRole('button', { name: 'Undo attached images' }).click();
+  await expect(image).toHaveAttribute('src', url);
+  await expect(report).toBeVisible();
+});
+
 test('attaches missing illustrations after writing and undoes the batch across chapters', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const png = Buffer.from(unzipSync(makeEPUB())[imagePath]);

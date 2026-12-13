@@ -1,5 +1,5 @@
 import { previewBlock } from './book-images';
-import { localImagePath } from './markdown-images';
+import { localImagePath, webImage } from './markdown-images';
 import { chapterDestinations, missingChapterLinks, reservedChapterLinks, withBookmark } from './chapter-links';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
@@ -413,7 +413,7 @@ export function checkLinksAndImages(book: Book) {
   const sections = reviewSections(book, missingChapterLinks(book), 'link');
   let links = 0;
   let images = 0;
-  let localImages = 0;
+  let localImages = 0, webImages = 0;
   for (const section of book.sections) {
     const targets = sections.get(section.id) ?? [];
     links += targets.length;
@@ -424,11 +424,14 @@ export function checkLinksAndImages(book: Book) {
     function visit(node: NodeJSON) {
       if (node.type === 'image_super' || node.type === 'inline_image') {
         ordinal++;
-        const local = localImagePath(node);
+        const web = webImage(node);
+        const local = web ? undefined : localImagePath(node);
+        if (web) webImages++;
         const blank = !String(node.attrs?.alt ?? '').trim();
         if (local) localImages++;
         if (blank) images++;
-        if (blank || local) targets.push({ kind: 'image', path: [...path], label: local ? ordinal + ' · ' + local : String(ordinal) });
+        const source = web?.label ?? local;
+        if (blank || source) targets.push({ kind: 'image', path: [...path], label: source ? ordinal + ' · ' + source : String(ordinal) });
       }
       node.content?.forEach((child, index) => {
         path.push(index);
@@ -439,7 +442,7 @@ export function checkLinksAndImages(book: Book) {
     visit(section.body);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, links, images, localImages, missingContents: missingContentsLinks(book).length };
+  return { sections, links, images, localImages, webImages, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {

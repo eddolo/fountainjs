@@ -119,7 +119,9 @@ Before publishing, choose **Publish manuscript → Check links and images**. Stu
 
 Choose **Find image** to select an illustration with blank alternative text, then **Edit selected image** to describe it. Image numbers count all illustrations in the section, including ones with descriptions. Reusing the same file in two places lets you describe it differently in each. Leave decorative images blank. The check is advisory and excludes the separate book cover.
 
-Editing the manuscript clears the report. Run the check again to verify your changes. This local check skips external URLs and does not replace the format-specific warnings shown during export.
+An image hosted on a website can appear in Write and still be missing from a standard EPUB. To include the artwork, turn on **Match web images by filename**, then **Choose local images**. Check each thumbnail and the number of uses before choosing **Attach matching images**. Studio embeds the file at every matching location and keeps each placement’s description and links. **Undo attached images** restores the previous references.
+
+The check reads web addresses without fetching them. It hides credentials and query strings in the report. Different addresses sharing one filename, responsive images with multiple sources and addresses without a usable filename require individual replacement in Write. Editing clears the report. Run the check again after a correction and review any format-specific warnings during export.
 
 The destination follows the section through renames and moves. When another section links to a section you are about to delete, the confirmation warns you before breaking those links. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
 

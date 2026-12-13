@@ -671,6 +671,11 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .export-review h3:focus { outline: 2px solid var(--pine); outline-offset: 3px; }
 .export-review h3 + p { margin-top: .25rem; }
 .export-review { overflow-wrap: anywhere; }
+.export-review .match-web-images {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 40px;
+  color: inherit; font-size: 14px; margin: 6px 0;
+}
+.match-web-images input[type="checkbox"] { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--pine); }
 .attachment-match { display: flex; gap: .6rem; align-items: center; margin-block: .75rem; }
 .attachment-match img { width: 4rem; height: 4rem; object-fit: contain; background: white; }
 .export-review ul { padding-inline-start: 1.2rem; }
