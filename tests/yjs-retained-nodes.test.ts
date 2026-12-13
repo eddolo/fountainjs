@@ -396,6 +396,27 @@ it('shares decoded attribute names without sharing values or bypassing metadata 
   } finally { doc.destroy(); }
 });
 
+it('isolates repeated projected fields and checks the exact encoded key and value', () => {
+  const doc = new Y.Doc();
+  const store = new RetainedNodeStore(doc, 'tree', factory('test'));
+  try {
+    const metadata = { items: ['item'] };
+    const values = [{ align: 'left' }, { align: 'left' }, { side: 'left' }, { side: 'right' },
+      { metadata }, { metadata }, { align: 'left', side: 'right' }];
+    store.seed(values.map((attrs, i) => ({ ...seedNode('p' + i), attrs })));
+    const projected = store.project().root.content.map(node => node.attrs!);
+    expect(projected).toEqual(values);
+    expect(projected[0]).not.toBe(projected[1]);
+    expect(projected[4].metadata).not.toBe(projected[5].metadata);
+    const record = doc.getMap<Y.Map<unknown>>('tree:nodes').get('p1')!;
+    const field = [...record.keys()].find(key => key.startsWith('attr:'))!;
+    record.set(field, 'left');
+    expect(() => store.project()).toThrow(SyntaxError);
+    record.set(field, JSON.stringify('right'));
+    expect(store.project().root.content[1].attrs).toEqual({ align: 'right' });
+  } finally { doc.destroy(); }
+});
+
 it('validates metadata on a complete tree and rejects an extra reserved record', () => {
   const doc = new Y.Doc();
   const store = new RetainedNodeStore(doc, 'tree', factory('test'));

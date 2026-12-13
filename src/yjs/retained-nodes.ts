@@ -95,6 +95,11 @@ function decode(value: unknown): unknown {
   const result: unknown = JSON.parse(value); encode(result); return result;
 }
 
+interface ProjectionFields {
+  names: Map<string, string>;
+  last?: { key: string; name: string; encoded: string; value: unknown };
+}
+
 /** Internal retained node pool used by the public collaboration adapter.
  * Tree placements are references; moving a node never deletes its metadata or
  * descendants. A single placement register picks one owner during concurrent moves. */
@@ -459,11 +464,11 @@ export class RetainedNodeStore {
     this.document.transact(() => record.set('deleted', true), this.origin);
   }
 
-  private projectRecord(nodeId: string, record: Y.Map<unknown>, names: Map<string, string>, content: RetainedNodeProjection[]): RetainedNodeProjection {
+  private projectRecord(nodeId: string, record: Y.Map<unknown>, fields: ProjectionFields, content: RetainedNodeProjection[]): RetainedNodeProjection {
     if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
     let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
     let attributeNames: string[] | undefined;
-    let firstAttribute: unknown;
+    let firstName: string | undefined, firstAttribute: unknown;
     record.forEach((value, name) => {
       if (name === 'type') { type = value; return; }
       if (name === 'children') return;
@@ -474,22 +479,31 @@ export class RetainedNodeStore {
       if (name === 'marks') { marks = value; return; }
       if (name === 'textLayout') { layout = value; hasLayout = true; return; }
       if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
-      if (!attributeNames) firstAttribute = value;
-      (attributeNames ??= []).push(name);
+      if (firstName === undefined) { firstName = name; firstAttribute = value; }
+      else (attributeNames ??= [firstName]).push(name);
     });
     if (typeof type !== 'string' || !type.length || !key(type)) throw new Error('Invalid retained node metadata.');
     // Y.Map key iteration can reflect each peer's arrival order. Metadata
     // projection needs one portable order for equality/fingerprint consumers.
     let attrs: Attributes | undefined;
-    if (attributeNames) {
+    if (firstName !== undefined) {
       attrs = Object.create(null) as Attributes;
-      for (const name of attributeNames.sort()) {
+      const { names, last } = fields;
+      if (!attributeNames && last && last.key === firstName && last.encoded === firstAttribute) {
+        attrs[last.name] = last.value;
+      } else for (const name of attributeNames ? attributeNames.sort() : [firstName]) {
         let field = names.get(name);
         if (field === undefined) {
           field = retainedKeyName(name.slice(5));
           if (names.size < 256) names.set(name, field);
         }
-        attrs[field] = decode(attributeNames.length === 1 ? firstAttribute : record.get(name));
+        const value = decode(attributeNames ? record.get(name) : firstAttribute);
+        attrs[field] = value;
+        // Adjacent blocks often have just the same alignment. Only scalar
+        // values may be shared, never mutable metadata or the attrs object.
+        if (!attributeNames && typeof firstAttribute === 'string' && typeof value !== 'object') {
+          fields.last = { key: name, name: field, encoded: firstAttribute, value };
+        }
       }
     }
     const decodedMarks = marks === undefined ? undefined : decode(marks);
@@ -505,7 +519,7 @@ export class RetainedNodeStore {
   project(): { readonly root: RetainedNodeProjection; readonly issues: readonly RetainedNodeIssue[] } {
     this.valid();
     const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>();
-    const names = new Map<string, string>();
+    const fields: ProjectionFields = { names: new Map() };
     let recovered: ReadonlyMap<string, Placement> | undefined;
     const placementFor = (nodeId: string) => recovered?.get(nodeId) ?? this.storedPlacement(nodeId);
     const visited = new Set<string>();
@@ -520,7 +534,7 @@ export class RetainedNodeStore {
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
       if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
       const content: RetainedNodeProjection[] = [];
-      const projection = this.projectRecord(nodeId, record, names, content);
+      const projection = this.projectRecord(nodeId, record, fields, content);
       const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
       // Projection is a synchronous read. Pool bounds were checked at entry;
       // validate every reference/record without rescanning global map sizes.
