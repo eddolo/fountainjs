@@ -4836,6 +4836,58 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   } finally { await rtlProof.close(); }
 });
 
+test('changes paragraph direction independently and preserves mixed selections', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'survey.epub', makeEPUB({ extraMarkup: '<p>المياه</p><p>Station 17</p>' }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const first = editor.locator('p').filter({ hasText: 'المياه' });
+  const second = editor.locator('p').filter({ hasText: 'Station 17' });
+  const settings = page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  const direction = dialog.getByLabel('Paragraph direction');
+  await first.click();
+  await settings.click();
+  await direction.selectOption('rtl');
+  await dialog.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(first).toHaveCSS('direction', 'rtl');
+  await expect(first).not.toHaveAttribute('data-fountain-paragraph-layout');
+  await expect(second).toHaveCSS('direction', 'ltr');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(first).toHaveCSS('direction', 'ltr');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(first).toHaveCSS('direction', 'rtl');
+  await first.evaluate(p => {
+    p.closest<HTMLElement>('[contenteditable]')?.focus();
+    const end = p.nextElementSibling!;
+    getSelection()!.setBaseAndExtent(end, end.childNodes.length, p, 0);
+  });
+  await settings.click();
+  await expect(direction).toHaveValue('mixed');
+  await dialog.getByLabel('Space after (pt)').fill('9');
+  await dialog.screenshot({ path: info.outputPath('mixed-direction.png') });
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  for (const p of [first, second]) await expect(p).toHaveCSS('margin-block-end', '12px');
+  await expect(first).toHaveCSS('direction', 'rtl');
+  await expect(second).toHaveCSS('direction', 'ltr');
+  await settings.click();
+  await direction.selectOption('');
+  await dialog.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(first).not.toHaveAttribute('dir');
+  await expect(first).toHaveCSS('margin-block-end', '12px');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(first).toHaveCSS('direction', 'rtl');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB ↓', exact: true }).click();
+  const file = info.outputPath('mixed.epub');
+  await (await download).saveAs(file);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(first).toHaveCSS('direction', 'rtl');
+  await expect(second).toHaveCSS('direction', 'ltr');
+});
+
 test('edits spacing on selected passages and keeps it in the original EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = makeEPUB({ extraMarkup: '<p>First quote.</p><p>—</p><p>Second quote.</p><p>—</p><p>Third quote.</p>' });
@@ -4868,9 +4920,13 @@ test('edits spacing on selected passages and keeps it in the original EPUB', asy
   await dialog.getByRole('button', { name: 'Apply spacing', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(writer).toBeFocused();
-  const check = async () => {
-    await expect(first).toHaveCSS('margin-block-start', '10px');
-    await expect(dash.first()).toHaveCSS('margin-block-end', '10px');
+  const check = async (reopened = false) => {
+    await expect(first).toHaveCSS(reopened ? 'padding-top' : 'margin-block-start', '10px');
+    await expect(dash.first()).toHaveCSS(reopened ? 'padding-bottom' : 'margin-block-end', '10px');
+    if (reopened) {
+      await expect(first).toHaveCSS('margin-block-start', '0px');
+      await expect(dash.first()).toHaveCSS('margin-block-end', '0px');
+    }
     await expect(dash.first()).toHaveCSS('line-height', 'normal');
     await expect(dash.last()).not.toHaveAttribute('data-fountain-paragraph-layout');
   };
@@ -4888,11 +4944,11 @@ test('edits spacing on selected passages and keeps it in the original EPUB', asy
   await (await pending).saveAs(path);
   await picker.setInputFiles(path);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
-  await check();
+  await check(true);
   await page.getByRole('button', { name: 'Book preview', exact: true }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
   const quote = preview.getByText('First quote.', { exact: true });
-  await expect(quote).toHaveCSS('margin-block-start', '10px');
+  await expect(quote).toHaveCSS('padding-top', '10px');
   await quote.scrollIntoViewIfNeeded();
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('edited-paragraph-spacing.png') });
 });

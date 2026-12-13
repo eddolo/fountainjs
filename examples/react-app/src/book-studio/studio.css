@@ -183,7 +183,8 @@ button:disabled,
 .paper-settings-dialog [role='alert'] { color: #973920; }
 .paragraph-spacing-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .paragraph-spacing-fields label { display: grid; font-size: 14px; }
-.paragraph-spacing-fields input { min-width: 0; }
+.paragraph-spacing-fields :is(input, select) { min-width: 0; }
+.paragraph-spacing-fields .paragraph-direction { grid-column: 1 / -1; }
 .paragraph-pagination { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
 .paragraph-pagination legend { padding: 0; font-size: 14px; font-weight: 650; }
 .paragraph-pagination label { display: flex; align-items: center; gap: 9px; min-height: 36px; cursor: pointer; font-size: 14px; }
@@ -650,7 +651,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 }
 .inspector input:where(:not([hidden])),
 .inspector textarea,
-.paragraph-spacing-fields input {
+.paragraph-spacing-fields :is(input, select) {
   display: block;
   width: 100%;
   background: #fffefa;

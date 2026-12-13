@@ -19,7 +19,8 @@ type SelectionSnapshot = { doc: Node; selection: AnySelection };
 export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focusEditor: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId(), instructions = useId();
-  const [draft, setDraft] = useState<SelectionSnapshot & { targets: ReturnType<typeof selectedParagraphs>; initial: SpacingFields; pagination: PageOptions }>();
+  const [draft, setDraft] = useState<SelectionSnapshot & { targets: ReturnType<typeof selectedParagraphs>; initial: SpacingFields; direction: string; pagination: PageOptions }>();
+  const [direction, setDirection] = useState('');
   const [pagination, setPagination] = useState<PageOptions>({});
   const applied = useRef<SelectionSnapshot | undefined>(undefined);
   const [values, setValues] = useState<SpacingFields>({ spacingBefore: '', spacingAfter: '', indentStart: '', indentEnd: '', firstLineIndent: '', lineHeight: '' });
@@ -41,11 +42,14 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
       const settings = targets.map(({ layout, node }) => layout?.[key] ?? (key === 'keepWithNext' && node.type.name === 'heading'));
       if (settings.every(value => value === settings[0])) pagination[key] = settings[0];
     }
+    const firstDir = targets[0]?.node.attrs.dir;
+    const direction = targets.every(({ node }) => node.attrs.dir === firstDir) ? String(firstDir ?? '') : 'mixed';
+    setDirection(direction);
     setPagination(pagination);
     setValues(initial);
     setError('');
     applied.current = undefined;
-    setDraft({ doc: state.doc, selection: state.selection, targets, initial, pagination });
+    setDraft({ doc: state.doc, selection: state.selection, targets, initial, direction, pagination });
   };
 
   useLayoutEffect(() => {
@@ -64,7 +68,9 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
       for (const [key] of pageOptions) {
         if (pagination[key] !== draft.pagination[key]) changes[key] = pagination[key];
       }
-      if (Object.keys(changes).length) {
+      const spacingChanged = Object.keys(changes).length > 0;
+      const directionChanged = direction !== draft.direction && direction !== 'mixed';
+      if (spacingChanged || directionChanged) {
         const transaction = state.createTransaction().setSelection(draft.selection);
         for (const { path, node, layout } of draft.targets) {
           const next = { unit: 'pt' as const, ...layout, ...changes };
@@ -74,14 +80,18 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
             delete next.lineHeight;
             delete next.lineHeightUnit;
           }
-          transaction.setNodeAttrs(path, { ...node.attrs, layout: next });
+          transaction.setNodeAttrs(path, {
+            ...node.attrs,
+            ...(spacingChanged && { layout: next }),
+            ...(directionChanged && { dir: direction || undefined, directionGroup: undefined }),
+          });
         }
-        if (!editor.dispatch(transaction)) throw Error('Could not apply paragraph spacing.');
+        if (!editor.dispatch(transaction)) throw Error('Could not apply paragraph settings.');
         applied.current = { doc: editor.state.doc, selection: editor.state.selection };
       }
       dialog.current?.close();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not apply paragraph spacing.');
+      setError(cause instanceof Error ? cause.message : 'Could not apply paragraph settings.');
     }
   };
 
@@ -108,6 +118,15 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
               placeholder={field === 'lineHeight' ? 'Normal, 1.5, or 18 pt' : 'Keep current'}
               onChange={event => setValues({ ...values, [field]: event.target.value })} />
           </label>)}
+          <label className="paragraph-direction">Paragraph direction
+            <select value={direction} onChange={event => setDirection(event.target.value)}>
+              {draft.direction === 'mixed' && <option value="mixed">Mixed — keep current directions</option>}
+              <option value="">Inherit from surrounding text</option>
+              <option value="ltr">Left to right</option>
+              <option value="rtl">Right to left</option>
+              <option value="auto">Automatic</option>
+            </select>
+          </label>
         </div>
         <fieldset className="paragraph-pagination">
           <legend>Page breaks</legend>
@@ -121,7 +140,7 @@ export function ParagraphSpacing({ editor, focusEditor }: { editor: Editor; focu
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button type="submit" className="primary">Apply spacing</button>
+          <button type="submit" className="primary">{direction === draft.direction ? 'Apply spacing' : 'Apply changes'}</button>
         </div>
       </form> : <>
         <p id={instructions}>Place the cursor in a paragraph or heading, or select several to format together.</p>
