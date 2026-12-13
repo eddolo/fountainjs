@@ -1,5 +1,5 @@
 import { unreadableImages } from './book-images';
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { composeExtensions, createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
@@ -43,6 +43,7 @@ import { SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
 import { hasSeparateTitle, mergeChapters } from './merge-chapters';
 import { ImportedContents } from './ImportedContents';
+import { SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -96,7 +97,7 @@ function CompareDrafts({ db, book }: { db: IDBDatabase; book: Book }) {
 }
 
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading' } | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -826,8 +827,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         } else if (jump.target.kind === 'heading') {
           // An empty heading has no leaf. A text position there would redirect
           // the correction to the following paragraph.
-          if (!editor.state.doc.content[0].childCount) selectNode(editor, [0]);
-          else selectText(editor, [0, 0], 0);
+          const path = jump.target.path ?? [0];
+          let heading = editor.state.doc;
+          for (const index of path) heading = heading.child(index);
+          let first: number[] | undefined;
+          heading.descendants((node, relative) => {
+            if (first) return false;
+            if (node.isText) first = [...path, ...relative];
+          });
+          if (first) selectText(editor, first, 0);
+          else selectNode(editor, path);
         } else if (jump.target.kind === 'print') {
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
@@ -1321,16 +1330,23 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     ordered
       .filter((s) => s.kind === kind)
       .map((s, i) => (
-        <button
-          className="section-link"
-          {...dragProps(s)}
-          key={s.id}
-          aria-current={active.id === s.id ? 'page' : undefined}
-          onClick={() => go(s.id)}
-        >
-          <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>
-          <bdi lang={s.title ? s.language : undefined} dir={s.direction}>{s.title || 'Untitled section'}</bdi>
-        </button>
+        <Fragment key={s.id}>
+          <button
+            className="section-link"
+            {...dragProps(s)}
+            aria-current={active.id === s.id ? 'page' : undefined}
+            onClick={() => go(s.id)}
+          >
+            <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>
+            <bdi lang={s.title ? s.language : undefined} dir={s.direction}>{s.title || 'Untitled section'}</bdi>
+          </button>
+          {mode === 'write' && active.id === s.id && editor && (
+            <SectionHeadings editor={editor} language={s.language || book.language} jump={path => {
+              go(s.id, true);
+              setJump({ section: s.id, target: { kind: 'heading', path } });
+            }} />
+          )}
+        </Fragment>
       ));
   return (
     <div className="studio-app">

@@ -4836,6 +4836,47 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   } finally { await rtlProof.close(); }
 });
 
+test('jumps to duplicate headings in the active manuscript section', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Field.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Field study\n\n## Results\n\n### Samples\n\n' +
+      'Water levels changed during the winter.\n\n'.repeat(55) + '## Results\n\nEnd.\n\n# Appendix\n\n## Tables'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const nav = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const results = writer.locator('h2');
+  await expect(results).toHaveCount(2);
+  const show = nav.getByText('Headings in this section', { exact: true });
+  await show.click();
+  const links = nav.getByRole('button', { name: 'H2 Results', exact: true });
+  await expect(links).toHaveCount(2);
+  await writer.locator('p').first().click();
+  await expect(nav.getByRole('button', { name: 'H3 Samples' })).toHaveAttribute('aria-current', 'location');
+  await links.last().press('Enter');
+  await expect(writer).toBeFocused();
+  await expect(results.last()).toBeInViewport();
+  await expect(links.last()).toHaveAttribute('aria-current', 'location');
+  await page.keyboard.insertText('Final ');
+  await expect(results.last()).toHaveText('Final Results');
+  await expect(results.first()).toHaveText('Results');
+  await expect(nav.getByRole('button', { name: 'H2 Final Results' })).toBeVisible();
+  await nav.screenshot({ path: info.outputPath('section-headings.png') });
+  await page.keyboard.press('Control+z');
+  await expect(links).toHaveCount(2);
+  await nav.getByRole('button', { name: 'Appendix', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 780 });
+  const toggle = page.getByRole('button', { name: 'Manuscript outline' });
+  await toggle.click();
+  await show.click();
+  await expect(links).toHaveCount(0);
+  await nav.getByRole('button', { name: 'H2 Tables' }).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText('Data ');
+  await expect(writer.locator('h2')).toHaveText('Data Tables');
+});
+
 test('changes paragraph direction independently and preserves mixed selections', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'survey.epub', makeEPUB({ extraMarkup: '<p>المياه</p><p>Station 17</p>' }));

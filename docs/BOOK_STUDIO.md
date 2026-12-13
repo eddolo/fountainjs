@@ -165,6 +165,10 @@ The check reads web addresses without fetching them. It hides credentials and qu
 
 The destination follows the section through renames and moves. When another section links to a section you are about to delete, the confirmation warns you before breaking those links. The words you linked stay as written. Follow the link in **Book preview** or **Page layout**. Use **Export EPUB** or **Export Word document** to publish newly added chapter links. Original-layout EPUB editing has a narrower set of supported changes.
 
+## Navigate a long chapter
+
+In **Write**, expand **Headings in this section** under the active chapter or front matter page in the manuscript outline. On a phone, first open **Manuscript outline**. Choose a heading or press Enter on it to move the cursor there. The list follows heading edits and marks the heading above the cursor. Repeated headings have separate destinations. This writing aid leaves the published table of contents unchanged.
+
 ## Find text across chapters
 
 ### Find hidden characters across a manuscript
