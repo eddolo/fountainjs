@@ -167,9 +167,9 @@ checks.
 separate post-tag measurements against Tiptap. Each shows an improvement over
 the preceding Fountain revision and a remaining large-document latency gap.
 
-**Large-room opening remains slower.** On development build `b3b9050e`,
-5,000 plain paragraphs opened through DOM mount in 151.15 ms with the
-optional trusted V1 loader, 179.35 ms with stock V1 and 50.90 ms with
+**Large-room opening remains slower.** On development build `bcc9a691`,
+5,000 plain paragraphs opened through DOM mount in 144.30 ms with the
+optional trusted V1 loader, 177.40 ms with stock V1 and 51.40 ms with
 Tiptap 2.27.3. These local Chromium medians measure startup separately
 from typing or hosted room admission. [Matched timings, scope and reproduction](PERFORMANCE.md#opening-a-shared-document).
 

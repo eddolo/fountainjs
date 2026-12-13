@@ -153,6 +153,18 @@ The first pair checked concurrent edits and author undo. Transport and
 admission are excluded. The existing matched Tiptap comparison uses stock
 V1 and ends at mount, so these numbers cannot be substituted into that table.
 
+### Reusing V1 string cache slots
+
+In a [paired browser run](yjs-decoder-reuse.json) against `7272fa85`,
+build `bcc9a691` reduced median snapshot application from 89.10 to 84.50 ms
+and time through layout from 178.75 to 174.55 ms. Eight of ten measured
+pairs applied sooner and nine reached layout sooner. The decoder now
+distinguishes frequently alternating owner and style map names in its cache,
+reuses slot objects and handles the literal JSON null reset directly.
+String hits still require a full byte comparison. The isolated run excludes
+the public loader's buffer copy. To reproduce, use the string-cache command
+below with `7272fa85` as the baseline.
+
 ### Repeated V1 layout keys and format values
 
 The trusted loader and isolated checkpoint replay also reuse short strings
@@ -304,19 +316,19 @@ These are local verified joins, separate from the raw update comparison below.
 
 ### Trusted V1 and stock loading on the same build
 
-For a 5,000-paragraph room on library build `b3b9050e`, the public
+For a 5,000-paragraph room on library build `bcc9a691`, the public
 `openTrustedYjsSnapshotV1` path reduced median time through DOM mount by
-15.7% against stock loading. It took 2.97 times as long as Tiptap 2.27.3.
+18.7% against stock loading. It took 2.81 times as long as Tiptap 2.27.3.
 
 | Adapter | V1 bytes | Apply (ms) | Create and mount (ms) | Total (ms) |
 | --- | ---: | ---: | ---: | ---: |
-| FountainJS retained, stock V1 | 3,618,345 | 114.65 | 64.20 | 179.35 |
-| FountainJS retained, trusted V1 | 3,618,345 | 88.20 | 62.65 | 151.15 |
-| Tiptap 2.27.3 | 260,589 | 18.05 | 32.85 | 50.90 |
+| FountainJS retained, stock V1 | 3,618,345 | 115.30 | 62.35 | 177.40 |
+| FountainJS retained, trusted V1 | 3,618,345 | 81.70 | 63.40 | 144.30 |
+| Tiptap 2.27.3 | 260,589 | 18.65 | 32.90 | 51.40 |
 
 Both FountainJS paths opened the same 90,010 Yjs structures. The helper
-includes copying the input and beat stock loading in nine of ten measured
-pairs. Applying the snapshot accounts for about 70 ms of the 100 ms
+includes copying the input and beat stock loading in all ten measured
+pairs. Applying the snapshot accounts for about 63 ms of the 93 ms
 remaining gap. Each column is a separate median after two warmups in
 Chromium 151.0.7922.34 with Yjs 13.6.32. Each adapter opened in a fresh page,
 checked every paragraph in the model and DOM and edited the last one.
@@ -328,11 +340,11 @@ snapshot byte for byte after timing. Both room hashes match the earlier
 comparison below. Use the [trusted loader](COLLABORATION.md#opening-a-large-room-from-a-cached-snapshot)
 only for complete, trusted snapshots.
 
-[Raw timings and hashes](yjs-opening-b3b9050e.json) ·
+[Raw timings and hashes](yjs-opening-bcc9a691.json) ·
 [Reproduction](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots)
 
 For a [second 5,000-block fixture](yjs-opening-b3b9050e-chapters.json) with
-centered headings and bold text, the same build took 164.50 ms with the
+centered headings and bold text, the earlier build `b3b9050e` took 164.50 ms with the
 trusted loader and 198.90 ms with stock loading. Reproduce with
 `node scripts/compare-yjs-formats.mjs dist --trusted-v1 --chapters`.
 This checks the model and rendered formatting on both FountainJS paths.
