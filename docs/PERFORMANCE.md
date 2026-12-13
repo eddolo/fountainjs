@@ -1,5 +1,26 @@
 # Performance and memory contract
 
+## Rendering a loaded collaborative document — 2026-12-13
+
+The view now skips text segmentation and widget lookups when there are no
+content decorations. Empty text runs retain the existing caret logic. A local
+Chromium 151.0.7922.34 comparison used the same loaded 5,000-paragraph document
+and fresh detached containers. It alternated the renderer from `d4cca927` with
+the new renderer for four warm-up pairs and 30 measured pairs. Median
+`renderDocument` time fell from 31.9 to 24.0 ms, with 28 faster pairs. Every
+render produced identical HTML. This measures DOM construction only, excluding
+style calculation, layout, paint and loading the collaboration state.
+
+Cold opening remains unresolved. Two runs each used ten measured pairs of
+fresh browser pages after two warm-ups, reversing the starting order between
+runs. Median total times from Yjs update application through EditorView
+construction were 309.35 / 392.5 ms and 326.85 / 337.1 ms (before / after).
+Even update application alone, which precedes rendering, varied between builds
+(173.55 / 214.05 ms and 183.95 / 194.7 ms). These results do not establish a
+cold-opening benefit. The checks compared all paragraphs, HTML, connection
+state and a last-paragraph edit using the retained tree diagnostic's V1 seed
+`1c5ba623b0f178fa2652c12499e551503844d85450e33b86710989d30816709b`.
+
 ## Verified room opening — 2026-12-12
 
 Run `pnpm build` and then `node scripts/compare-yjs-opening.mjs --verified`.

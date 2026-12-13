@@ -31,6 +31,28 @@ import {
 import { reconcileDocument, renderDocument } from '../src/view/dom-renderer';
 
 describe('EditorView', () => {
+  it('renders identical marks, links, paths and empty caret runs with absent and empty decorations', () => {
+    const link = { type: 'link', attrs: { href: '/chapter' } };
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [
+        { type: 'text', text: 'Read ' },
+        { type: 'text', text: 'the ', marks: [link] },
+        { type: 'text', text: 'chapter', marks: [link, { type: 'strong' }] },
+        { type: 'text', text: ' <&> ' },
+      ] },
+      { type: 'paragraph', content: [{ type: 'text', text: '', marks: [{ type: 'em' }] }] },
+    ] } });
+    const root = document.createElement('div'), control = document.createElement('div');
+    renderDocument(root, editor.state.doc);
+    renderDocument(control, editor.state.doc, { decorations: DecorationSet.empty });
+    expect(root.isEqualNode(control)).toBe(true);
+    expect(root.querySelector('a')?.textContent).toBe('the chapter');
+    expect(root.querySelector('strong')?.textContent).toBe('chapter');
+    expect(root.querySelector('p')?.textContent).toBe('Read the chapter <&> ');
+    expect(root.querySelector('em')).not.toBeNull();
+    editor.destroy();
+  });
+
   describe('Shift+Enter browser intent', () => {
     function setup(type = 'paragraph', plugins: Plugin[] = [], editable = true) {
       document.getSelection()?.removeAllRanges();

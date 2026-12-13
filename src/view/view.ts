@@ -475,7 +475,10 @@ export class EditorView {
       && document.child(0).type === this.editor.state.schema.nodes.paragraph
       && document.child(0).content.every(node => node.isText && !node.text));
     const mounted: MountedNodeView[] = [];
-    const context = { document, view: this, nodeViews: mounted, reusableNodeViews, decorations: contentDecorations, editability, snapshot };
+    const context = {
+      document, view: this, nodeViews: mounted, reusableNodeViews, editability, snapshot,
+      decorations: contentDecorations.decorations.length ? contentDecorations : undefined,
+    };
     const virtualPlan = this.virtualPlan(document);
     const virtualPlanKey = virtualPlan
       ? `${virtualPlan.totalHeight}:${virtualPlan.ranges.map(({ from, to }) => `${from}-${to}`).join(',')}`

@@ -174,6 +174,7 @@ function widgetsAt(position: number, context: DOMRenderContext): readonly Decora
 }
 
 function appendWidgets(target: globalThis.Node, position: number, context: DOMRenderContext): void {
+  if (!context.decorations) return;
   widgetsAt(position, context).forEach((decoration) => target.appendChild(renderWidget(decoration)));
 }
 
@@ -203,6 +204,12 @@ function renderText(node: Node, path: readonly number[], position: number, conte
   wrapper.dataset.fountainTextPath = path.join('.');
 
   const value = node.text ?? '';
+  // Without content decorations a nonempty run has just one segment.
+  // Empty runs still need the parent-aware caret placeholder below.
+  if (value && !context.decorations) {
+    wrapper.appendChild(renderMarks(node, document.createTextNode(value), sharedLink));
+    return wrapper;
+  }
   const end = position + value.length;
   const inline = context.decorations?.find(position, end, (decoration) => decoration.type === 'inline') ?? [];
   const widgets = ownsWidgets ? context.decorations?.find(position, end, (decoration) => (
