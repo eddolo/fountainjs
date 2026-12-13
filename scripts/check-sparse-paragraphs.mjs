@@ -374,6 +374,35 @@ for (const reverse of [false, true]) {
       redo(writer); sync(['A[new]D']);
     }, [block('A\ud83c\udf31BD')]);
   }
+  for (const swap of [false, true]) for (const search of [false, true]) {
+    // Only the first character of each match shares the opening style.
+    // A peer also inserts a separator exactly between adjacent matches.
+    pair(reverse, (left, right, sync) => {
+      const [writer, peer] = swap ? [right, left] : [left, right];
+      if (search) assert.equal(core.replaceAllText(writer, 'old', 'new'), 2);
+      else {
+        writer.dispatch(writer.createTransaction().setSelection(core.Selection.range([0, 0], 1, [0, 1], 2)));
+        assert.ok(core.insertText(writer, 'new'));
+      }
+      peer.dispatch(peer.createTransaction().insertText([0, 2], 2, ']'));
+      peer.dispatch(peer.createTransaction().insertText([0, 1], 2, '|'));
+      peer.dispatch(peer.createTransaction().insertText([0, 0], 1, '['));
+      const check = (changed) => {
+        sync([changed ? (search ? 'A[new|new]Z' : 'A[new|old]Z') : 'A[old|old]Z']);
+        const marked = mark => writer.state.doc.child(0).content
+          .filter(node => node.marks.some(item => item.type.name === mark)).map(node => node.text).join('');
+        assert.equal(marked('strong'), changed ? 'A[new' : 'A[o');
+        assert.equal(marked('em'), changed && search ? ']Z' : 'ld]Z');
+      };
+      check(true);
+      undo(writer); check(false);
+      redo(writer); check(true);
+    }, [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Ao', marks: [{ type: 'strong' }] },
+      { type: 'text', text: 'ldo' },
+      { type: 'text', text: 'ldZ', marks: [{ type: 'em' }] },
+    ] }]);
+  }
   const directionalSeed = [{ type: 'paragraph', content: [
     { type: 'text', text: 'See ' },
     { type: 'inline_direction', attrs: { dir: 'rtl' }, content: [{ type: 'text', text: 'שלום' }] },

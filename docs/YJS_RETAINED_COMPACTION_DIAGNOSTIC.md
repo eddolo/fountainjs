@@ -1787,6 +1787,24 @@ separately. Both adapters passed all twelve cases in Chromium 151,
 Firefox 153 and WebKit 26.5 with the clipboard methods described above.
 No existing room needs conversion.
 
+### Replacing a word across formatting boundaries
+
+When only the first letter of a selected word was bold, the compact
+adapter treated that letter as the entire insertion anchor. A peer's
+opening bracket could land after the replacement. The compact writer
+now groups contiguous pieces of one selection within the same Y.Text.
+Separate Replace All matches retain independent anchors, including when
+they touch. The public adapter already handled the case.
+
+The Node checks above verify that replacing both occurrences in
+`AoldoldZ` while a peer types brackets and a separator produces
+`A[new|new]Z`. They check bold and italic ranges, undo, redo and reopening
+in both delivery orders. For the keyboard case, run
+`node scripts/check-sparse-keys.mjs dist --marked-replace` and repeat
+with `--sparse`. Chromium 151, Firefox 153 and WebKit 26.5 selected
+across the bold boundary, replaced the word and preserved both brackets
+and the expected bold range through independent undo and redo.
+
 ### Retained identity checks on room opening
 
 The public adapter checks the ID length before scanning the alphabet.

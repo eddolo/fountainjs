@@ -40,6 +40,7 @@ const crossPaste = cellPaste || listPaste || quotePaste || process.argv.includes
 const imagePaste = process.argv.includes('--image-paste');
 const selectionPaste = imagePaste || crossPaste || process.argv.includes('--selection-paste');
 const multi = selectionPaste || emptyPaste || process.argv.includes('--block-paste');
+const markedReplace = process.argv.includes('--marked-replace');
 const prefixPaste = process.argv.includes('--prefix-paste');
 const suffixPaste = process.argv.includes('--suffix-paste');
 const edgePaste = prefixPaste || suffixPaste;
@@ -58,7 +59,7 @@ const bundle = await build({
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck || markedReplace) && !process.argv.includes('--sparse'))))
           return reviewImport + (structuredLayout ? "export {defineStructuredAttribute} from './structured-attributes.js';" : '')
             + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
@@ -93,7 +94,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
@@ -121,7 +122,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
         }
         function open(document, id, seed) {
-          if (direction) document.clientID = seed ? 202 : 101;
+          if (direction || markedReplace) document.clientID = seed ? 202 : 101;
           if (edgePaste) document.clientID = seed === prefixPaste ? 202 : 101;
           const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
           const kit = core.composeExtensions([
@@ -145,7 +146,10 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
               ? {
                   content: {
                     type: 'doc',
-                    content: direction ? [
+                    content: markedReplace ? [{ type: 'paragraph', content: [
+                      { type: 'text', text: 'Ao', marks: [{ type: 'strong' }] },
+                      { type: 'text', text: 'ldZ' },
+                    ] }] : direction ? [
                       { type: 'direction_scope', attrs: { dir: 'auto', directionGroup: 'opening', nodeId: 'scope' },
                         content: [paragraph('123'), paragraph('שלום')] },
                       { ...paragraph('Next'), attrs: { dir: 'auto', directionGroup: 'opening' } },
@@ -216,7 +220,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -241,6 +245,33 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (markedReplace) {
+      await caret('b', 0, 1);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+      assert.equal(await page.evaluate(() => window.getSelection().toString()), 'old');
+      await page.keyboard.insertText('new');
+      await caret('a', 0, 4);
+      await page.keyboard.type(']');
+      await caret('a', 0, 1);
+      await page.keyboard.type('[');
+      const check = async (text, bold) => {
+        await sync([text]);
+        for (const id of ['a', 'b'])
+          assert.equal((await page.locator('#' + id + ' strong').allTextContents()).join(''), bold);
+      };
+      await check('A[new]Z', 'A[new');
+      await history('b');
+      await check('A[old]Z', 'A[o');
+      await history('b', true);
+      await check('A[new]Z', 'A[new');
+      await history('a');
+      await check('Anew]Z', 'Anew');
+      await history('a', true);
+      await check('A[new]Z', 'A[new');
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'preserved brackets across mixed-format typing and independent history');
+      continue;
     }
     if (direction) {
       const check = async (first, scope, next, grouped = true) => {

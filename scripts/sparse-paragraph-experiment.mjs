@@ -1193,6 +1193,10 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         }
         previous = [i, outer, startPath[2] ?? 0, from];
         const parent = nested ? before.child(i).child(outer) : before.child(i);
+        // A formatting boundary inside one replacement is not a second
+        // deletion. Keep the selected interval intact until insertion, but
+        // never join adjacent search matches or cross a physical stream.
+        let interval;
         for (let k = last; k >= first; k--) {
           const run = nested ? phrase.runs[k] : fragments[k];
           const { offset, value, attrs } = run;
@@ -1201,11 +1205,20 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           const end = k === last ? to : value.length;
           if (parent.child(k).text !== value || start < 0 || end > value.length || start > end)
             throw Error('Stale search range');
-          if (!edits.has(stream)) edits.set(stream, []);
-          edits
-            .get(stream)
-            .push({ at: offset + start, count: end - start, insert: k === first ? text : '', attrs,
-              shift: k === first && text ? inset(value, start, end - start) : 0 });
+          const at = offset + start;
+          if (interval?.stream !== stream || interval.at !== offset + end) {
+            interval = { stream, at, count: 0, insert: '', attrs, shift: 0 };
+            if (!edits.has(stream)) edits.set(stream, []);
+            edits.get(stream).push(interval);
+          }
+          interval.at = at;
+          interval.count += end - start;
+          if (end > start) interval.width = value.codePointAt(start) > 0xffff ? 2 : 1;
+          if (k === first) {
+            interval.insert = text;
+            interval.attrs = attrs;
+            if (text && interval.width < interval.count) interval.shift = interval.width;
+          }
         }
       }
       // A moved paragraph can share a stream with its former neighbour.
