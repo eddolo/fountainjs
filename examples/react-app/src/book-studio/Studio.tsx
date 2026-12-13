@@ -47,6 +47,7 @@ import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSu
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
+import { wordTitleUpdate } from './word-front-matter';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { BookCover, kindleTitleBody, matchingArtwork, replaceArtwork } from './BookCover';
 import { AttachImages } from './AttachImages';
@@ -712,7 +713,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const pendingHistory = useRef(new WeakMap<NodeJSON, EditorState>());
   const [replacements, setReplacements] = useState<{
     changes: Replacement[];
-    images: boolean;
+    kind: 'images' | 'title' | 'search';
     originals: Map<string, EditorState>;
   }>();
   const canUndoBatch = replacements?.changes.every(item => book.sections.includes(item.after));
@@ -896,8 +897,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const titlePage = book.sections.find(section => section.titlePage);
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
+  const titleUpdate = useMemo(() => wordTitleUpdate(book), [book]);
   const kindleBody = titlePage && artwork && kindleTitleBody(titlePage.body, artwork);
-  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, images = false) => {
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' = 'search') => {
     const latest = current.current;
     const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
     const sections = latest.sections.map(s => bySection.get(s) ?? s);
@@ -932,7 +934,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       } else editors.current.get(prior.id)?.destroy();
       editors.current.delete(prior.id);
     }
-    setReplacements(restore || coverImage ? undefined : { changes, originals, images });
+    setReplacements(restore || coverImage ? undefined : { changes, originals, kind });
     change({ ...latest, sections, coverImage: coverImage ?? latest.coverImage });
     return true;
   };
@@ -1513,7 +1515,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </div>}
           </div>
           {mode === 'write' && searchRequest && <BookSearch request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
-            undo={replacements && !replacements.images && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
+            undo={replacements?.kind === 'search' && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
             open={hit => {
             if (searchOrigin.current !== 'button') searchOrigin.current = hit.title ? 'title' : 'body';
             go(hit.section, true);
@@ -1604,6 +1606,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <input {...invalidField('author')} value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
             {fieldMessage('author')}
+            {titleUpdate && <>
+              <p>The Word title page still reads “{titleUpdate.title}” by {titleUpdate.author}.
+                {titleUpdate.headers > 0 && ' Matching running headers will also update.'}</p>
+              <button type="button" onClick={() => replaceSections(titleUpdate.changes, undefined, undefined, 'title')}>
+                Update title page
+              </button>
+            </>}
+            {replacements?.kind === 'title' && canUndoBatch && <button type="button"
+              onClick={() => replaceSections(replacements.changes, replacements.originals)}>
+              Undo title page update
+            </button>}
             <label>
               Language
               <input
@@ -1742,7 +1755,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button ref={checkButton} aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
               Check links and images
             </button>
-            {replacements?.images && canUndoBatch && <button onClick={() => {
+            {replacements?.kind === 'images' && canUndoBatch && <button onClick={() => {
               if (replaceSections(replacements.changes, replacements.originals)) {
                 checkButton.current?.focus();
                 setManuscriptCheck(checkLinksAndImages(current.current));
@@ -1776,7 +1789,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 key={manuscriptCheck.localImages + ':' + manuscriptCheck.webImages} book={book}
                 count={manuscriptCheck.localImages} webCount={manuscriptCheck.webImages}
                 apply={changes => {
-                  if (!replaceSections(changes, undefined, undefined, true)) return false;
+                  if (!replaceSections(changes, undefined, undefined, 'images')) return false;
                   checkButton.current?.focus();
                   setManuscriptCheck(checkLinksAndImages(current.current));
                   return true;

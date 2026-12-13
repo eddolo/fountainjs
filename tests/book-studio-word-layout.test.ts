@@ -1,3 +1,4 @@
+import { wordTitleUpdate } from '../examples/react-app/src/book-studio/word-front-matter';
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it } from 'vitest';
@@ -235,6 +236,31 @@ it.each(['different text', 'locked field', 'other field'])('keeps distinct Write
   const result = importDOCX(zipSync(files), schema);
   expect(result.romanFrontMatterBlocks).toBeUndefined();
   expect(result.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
+});
+
+it('retains Word title styling and custom headers when applying revised book details', async () => {
+  const open = (blob: Blob) => importManuscript(new File([blob], 'guide.docx'), new AbortController().signal);
+  const book = await open(new Blob([new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'))]));
+  expect(wordTitleUpdate(book)).toBeUndefined();
+  book.title = 'Coastal paths';
+  book.author = 'Shore team';
+  const header = (nodes: NodeJSON[]) => nodes.find(n => n.type === 'page_header' && n.attrs?.variant === 'even')!;
+  const even = header(book.sections.flatMap(s => s.body.content ?? []));
+  even.content![0].content![0].text = 'Private copy';
+  const update = wordTitleUpdate(book)!;
+  expect(update.headers).toBe(1);
+  const original = book.sections[0].body.content![0];
+  book.sections = book.sections.map(part => update.changes.find(change => change.before === part)?.after ?? part);
+  expect(original.content![0].text).toBe('A field guide to the coast');
+  expect(book.sections[0].body.content![0].content![0].marks).toEqual(original.content![0].marks);
+  expect(wordTitleUpdate(book)).toBeUndefined();
+  const reopened = await open((await publication(book, 'docx')).blob);
+  expect(reopened.title).toBe(book.title);
+  expect(reopened.author).toBe(book.author);
+  expect(header(reopened.sections.flatMap(s => s.body.content ?? [])).content![0].content![0].text).toBe('Private copy');
+  book.author = 'Next author';
+  book.sections[0].body.content![1].content![0].marks = [{ type: 'link', attrs: { href: 'https://example.org' } }];
+  expect(wordTitleUpdate(book)).toBeUndefined();
 });
 
 it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {

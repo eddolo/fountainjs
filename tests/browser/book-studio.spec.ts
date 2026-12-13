@@ -3783,6 +3783,27 @@ test('targets the visible bookmark in an EPUB paragraph split across sheets', as
   expect(await entry.getAttribute('data-contents-page')).toBe(target.page);
 });
 
+test('syncs Word title page and matching running headers on request', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/writer-field-guide.docx');
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue('A field guide to the coast');
+  await title.fill('Coastal paths');
+  await page.getByRole('textbox', { name: 'Author', exact: true }).fill('Shore team');
+  const update = page.getByRole('button', { name: 'Update title page', exact: true });
+  await update.click();
+  await expect(update).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo title page update' }).click();
+  await expect(title).toHaveValue('Coastal paths');
+  await update.click();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.first()).toContainText('Coastal paths');
+  await expect(sheets.first()).toContainText('Shore team');
+  await expect(sheets.locator('.fountain-page-preview__header')).toHaveText(['', 'Shore team', 'Coastal paths']);
+  await expect(sheets.last()).toContainText('Check the tide before leaving.');
+});
+
 test('reopens edited Writer files with the correct running numbers and chapter count', async ({ page }, info) => {
   await page.goto('book-studio.html');
   for (const roman of [false, true]) {

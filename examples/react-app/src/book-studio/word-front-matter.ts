@@ -107,3 +107,47 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
     notes.push('Word uses a custom running template. Check the numbering restart before printing.');
   }
 }
+
+// Imported Word headings and headers are literal text. Offer an explicit,
+// reversible update only for the simple title/byline layout we recognize.
+export function wordTitleUpdate(book: Book) {
+  const page = book.sections.find(part => part.titlePage);
+  if (!book.wordPaper || !page?.titleFromHeading) return;
+  const blocks = page.body.content ?? [];
+  if (blocks.length !== 2 && !(blocks.length === 3 && blocks[2].type === 'page_break')) return;
+  function plain(block: NodeJSON) {
+    const run = block.content?.[0];
+    if (block.content?.length === 1 && run?.type === 'text' &&
+        !run.marks?.some(mark => !['font_family', 'font_size', 'strong', 'em'].includes(mark.type))) return run.text;
+  }
+  const [heading, byline] = blocks;
+  const title = plain(heading), author = plain(byline);
+  if (heading.type !== 'heading' || byline.type !== 'paragraph' || !title || !author ||
+      !book.title.trim() || !book.author.trim() || (title === book.title && author === book.author)) return;
+  const replace = (block: NodeJSON, text: string) => ({ ...block, content: [{ ...block.content![0], text }] });
+  let headers = 0;
+  const changes = book.sections.flatMap(before => {
+    let count = 0;
+    const content = before.body.content?.map(block => {
+      if (before === page && (block === heading || block === byline)) {
+        const text = block === heading ? book.title : book.author;
+        if (plain(block) === text) return block;
+        count++;
+        return replace(block, text);
+      }
+      if (block.type !== 'page_header' || block.content?.length !== 1 || title === author) return block;
+      const line = block.content[0];
+      if (line.type !== 'paragraph') return block;
+      const old = plain(line);
+      const text = old === title ? book.title : old === author ? book.author : undefined;
+      if (!text || text === old) return block;
+      count++;
+      headers++;
+      return { ...block, content: [replace(line, text)] };
+    });
+    if (!count) return [];
+    const after = { ...before, body: { ...before.body, content }, ...(before === page && { title: book.title }) };
+    return [{ before, after, count }];
+  });
+  return { title, author, headers, changes };
+}
