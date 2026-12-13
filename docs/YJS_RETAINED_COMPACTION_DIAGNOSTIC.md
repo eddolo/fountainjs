@@ -1431,5 +1431,21 @@ a visible named caret, the highlighted phrase after typing and undo,
 unchanged document bytes during selection, disconnect cleanup and a
 collapsed caret after reconnect. The compact adapter also filters a
 message with the wrong room identity. The identity check does not
-authenticate senders. This trial covers text ranges only. Production
-transport, presence throttling and structural selections remain unverified.
+authenticate senders.
+
+The same browser check compares remote coordinates for Select All, a gap
+before a table, a selected table and a backward selection across cells.
+Typing above the table shifts both remote cell endpoints without a new
+awareness packet. The compact trial identifies blocks and wrappers by
+room-local IDs. Missing targets drop the selection instead of displaying
+the old numeric position on unrelated content.
+
+Append `--burst` to each awareness command for the controlled-clock check.
+Both adapters coalesce six rapid moves into one update at 32 ms, suppress
+a pending move when the caret returns to its published position, cancel
+pending work on disconnect and publish immediately on reconnect. Typing
+before an unchanged suffix moves the peer caret through document updates
+alone. At the end of the paragraph the compact adapter publishes the new
+last character once per burst. The retained adapter keeps its end anchor.
+These tests use local protocol messages. Production network delivery and
+performance with many simultaneous peers remain unverified.

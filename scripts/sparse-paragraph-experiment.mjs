@@ -1,7 +1,10 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
 // quotes, lists, block images and tables. Never attach to an application room.
 export function sparseExperiment(core, Y) {
-  function adapter(doc, expectedIdentity, { awareness, user, awarenessField = 'fountain' }) {
+  function adapter(doc, expectedIdentity, { awareness, user, awarenessField = 'fountain', presenceThrottleMs = 32 }) {
+    if (!Number.isFinite(presenceThrottleMs) || presenceThrottleMs < 0 || presenceThrottleMs > 1000 ||
+        typeof awarenessField !== 'string' || !/^[\w.-]{1,100}$/.test(awarenessField))
+      throw new TypeError('Invalid presence timing or awareness field');
     const foreignRoots = () =>
       [...doc.share.keys()].some(
         (key) =>
@@ -1065,6 +1068,82 @@ export function sparseExperiment(core, Y) {
     // Ephemeral coordinates only. Never write cursor traffic to the room
     // or reuse coordinates after a migration changes its identity.
     let published, painted, presenceDocument, listening = false;
+    let pending, timer, lastSent = -Infinity;
+    function cancelCursor() {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = pending = undefined;
+    }
+    function sendCursor(value, signature) {
+      cancelCursor();
+      published = signature;
+      lastSent = Date.now();
+      awareness.setLocalStateField(awarenessField, value);
+    }
+    function queueCursor(value) {
+      const signature = JSON.stringify(value);
+      if (signature === published) return cancelCursor();
+      const elapsed = Date.now() - lastSent;
+      if (!presenceThrottleMs || elapsed < 0 || elapsed >= presenceThrottleMs)
+        return sendCursor(value, signature);
+      // Keep the first deadline even when the caret moves continuously.
+      pending = { value, signature };
+      timer ??= setTimeout(() => {
+        const latest = pending;
+        cancelCursor();
+        if (!latest || !listening || !ctx || failure) return;
+        try { sendCursor(latest.value, latest.signature); }
+        catch (error) { stop(error); }
+      }, presenceThrottleMs - elapsed);
+    }
+    function structuralCursor(document, selection) {
+      if (selection.kind === 'all') return { kind: 'all' };
+      if (!['node', 'cell', 'gap'].includes(selection.kind)) return;
+      const frame = containers.size ? layout(document) : document;
+      function ref(path) {
+        const [index, leaf] = flatPath(frame, path);
+        const id = ids[index];
+        if (leaf !== undefined) return { inline: point([index, leaf])?.figure?.inline };
+        const wrapper = chainOf(id)?.[path.length - 1];
+        return wrapper ? { wrapper: wrapper.id } : { block: id };
+      }
+      if (selection.kind === 'node') return { kind: 'node', target: ref(selection.nodePath) };
+      if (selection.kind === 'cell') return {
+        kind: 'cell', first: ref(selection.anchorCellPath), last: ref(selection.headCellPath),
+      };
+      const { parentPath, index, association } = selection;
+      const parent = parentPath.reduce((node, i) => node.child(i), document);
+      const neighbor = i => parent.content[i] && !parent.content[i].isText ? ref([...parentPath, i]) : undefined;
+      return { kind: 'gap', left: neighbor(index - 1), right: neighbor(index), association };
+    }
+    function resolveCursor(document, cursor) {
+      if (cursor.kind === 'all') return { anchor: 0, head: document.nodeSize - 2 };
+      const paths = containers.size ? layout(document).paths : undefined;
+      function bounds(ref) {
+        if (!ref) return;
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i], path = paths ? paths[i] : [i];
+          if (ref.block === id) return core.nodeRangeAtPath(document, path);
+          if (ref.wrapper) {
+            const depth = chainOf(id)?.findIndex(item => item.id === ref.wrapper);
+            if (depth >= 0) return core.nodeRangeAtPath(document, path.slice(0, depth + 1));
+          }
+          if (ref.inline) {
+            const leaf = leaves(id).flatMap(runs).findIndex(run => run.figure?.inline === ref.inline);
+            if (leaf >= 0) return core.nodeRangeAtPath(document, [...path, leaf]);
+          }
+        }
+      }
+      if (cursor.kind === 'gap') {
+        const left = bounds(cursor.left)?.to, right = bounds(cursor.right)?.from;
+        const head = cursor.association < 0 ? left ?? right : right ?? left;
+        if (head !== undefined) return { anchor: head, head };
+      } else if (cursor.kind === 'node' || cursor.kind === 'cell') {
+        const first = bounds(cursor.kind === 'node' ? cursor.target : cursor.first);
+        const last = cursor.kind === 'node' ? first : bounds(cursor.last);
+        if (first && last) return first.from <= last.from
+          ? { anchor: first.from, head: last.to } : { anchor: first.to, head: last.from };
+      }
+    }
     function refreshPresence(change) {
       if (!listening || !ctx || failure) return;
       const local = awareness.clientID ?? doc.clientID;
@@ -1080,7 +1159,8 @@ export function sparseExperiment(core, Y) {
         if (remote?.room !== identity || !remote.user) continue;
         const peer = { clientId: String(client), user: remote.user };
         try {
-          if (remote.start && remote.end) {
+          if (remote.structural) peer.selection = resolveCursor(presenceDocument, remote.structural);
+          else if (remote.start && remote.end) {
             const range = restore({
               start: Y.createRelativePositionFromJSON(remote.start),
               end: Y.createRelativePositionFromJSON(remote.end),
@@ -1101,6 +1181,8 @@ export function sparseExperiment(core, Y) {
     function detachPresence() {
       if (!listening) return;
       listening = false;
+      cancelCursor();
+      lastSent = -Infinity;
       awareness.off('change', refreshPresence);
       published = painted = presenceDocument = undefined;
       awareness.setLocalStateField(awarenessField, null);
@@ -1208,12 +1290,8 @@ export function sparseExperiment(core, Y) {
           value.start = Y.relativePositionToJSON(saved.start);
           value.end = Y.relativePositionToJSON(saved.end);
           value.backward = saved.backward === true;
-        }
-        const signature = JSON.stringify(value);
-        if (published !== signature) {
-          published = signature;
-          awareness.setLocalStateField(awarenessField, value);
-        }
+        } else if (ids.length) value.structural = structuralCursor(document, range);
+        queueCursor(value);
         // Relative positions can move even without a new awareness message.
         if (presenceDocument !== document) refreshPresence();
       },

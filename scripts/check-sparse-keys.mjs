@@ -12,7 +12,9 @@ const mathCheck = process.argv.includes('--math');
 const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
+const burst = process.argv.includes('--burst');
 const awarenessFixture = process.argv.find(arg => arg.startsWith('--awareness='))?.slice('--awareness='.length);
+if (burst && !awarenessFixture) throw Error('--burst requires --awareness=<fixture>');
 let awarenessEntry;
 if (awarenessFixture) {
   // Use the existing pinned comparison fixture without adding an editor dependency.
@@ -63,6 +65,10 @@ for (const engine of [chromium, firefox, webkit]) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage();
+    if (burst) {
+      await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+      await page.clock.pauseAt(new Date('2026-01-01T00:00:02Z'));
+    }
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('**/*', (route) =>
@@ -78,7 +84,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -112,7 +118,7 @@ for (const engine of [chromium, firefox, webkit]) {
             adapter.createYjsCollaborationExtension({
               document,
               captureTimeout: 0,
-              awareness, presenceThrottleMs: 0,
+              awareness, ...(burst ? {} : { presenceThrottleMs: 0 }),
               user: { id, name: id, color: '#7048e8' },
             }),
             ...(reviews ? [window.fixture.comments.createCommentsExtension({
@@ -176,7 +182,7 @@ for (const engine of [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, burst, mathCheck, pasteCheck, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -214,6 +220,71 @@ for (const engine of [chromium, firefox, webkit]) {
       const cursor = page.locator('.fountain-widget-overlay .fountain-collaboration-caret');
       const snapshot = () => page.evaluate(() => Array.from(window.fixture.Y.encodeStateAsUpdate(window.rooms.a.document)));
       const before = await snapshot();
+      if (burst) {
+        await page.evaluate(() => {
+          const { a } = window.rooms;
+          window.writes = 0;
+          a.awareness.on('update', () => window.writes++);
+        });
+        const writes = () => page.evaluate(() => window.writes);
+        const select = (...offsets) => page.evaluate(values => {
+          const { core } = window.fixture, { editor } = window.rooms.a;
+          for (const offset of values) core.selectText(editor, [0, 0], offset);
+        }, offsets);
+        await select(1, 2, 3, 4, 5);
+        await page.clock.runFor(31);
+        assert.equal(await writes(), 0);
+        await select(6);
+        await page.clock.runFor(1);
+        assert.equal(await writes(), 1);
+        await send();
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 7, head: 7 });
+        await select(7, 8, 6);
+        await page.clock.runFor(32);
+        assert.equal(await writes(), 1);
+        assert.deepEqual(await snapshot(), before);
+        await page.evaluate(() => {
+          const { editor } = window.rooms.a;
+          for (const char of 'XYZ') window.fixture.core.insertText(editor, char);
+          window.sync();
+        });
+        await page.clock.runFor(32);
+        await send();
+        // The original pin still points before the same suffix. A peer
+        // follows the document update without needing another packet.
+        assert.equal(await writes(), 1);
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 10, head: 10 });
+        await select(12);
+        assert.equal(await writes(), 2);
+        await send();
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 13, head: 13 });
+        await page.evaluate(() => {
+          const { editor } = window.rooms.a;
+          for (const char of 'end') window.fixture.core.insertText(editor, char);
+          window.sync();
+        });
+        await page.clock.runFor(32);
+        await send();
+        // Retained uses an end sentinel. Compact pins the last character.
+        const afterTyping = process.argv.includes('--sparse') ? 3 : 2;
+        assert.equal(await writes(), afterTyping);
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 16, head: 16 });
+        await page.clock.runFor(32);
+        await select(3, 1);
+        assert.equal(await writes(), afterTyping + 1);
+        assert.ok(await page.evaluate(() => window.fixture.core.disconnectCollaboration(window.rooms.a.editor)));
+        await page.clock.runFor(64);
+        assert.equal(await writes(), afterTyping + 2);
+        await send();
+        assert.deepEqual(await presence(), []);
+        assert.ok(await page.evaluate(() => window.fixture.core.reconnectCollaboration(window.rooms.a.editor)));
+        assert.equal(await writes(), afterTyping + 3);
+        await send();
+        assert.deepEqual((await presence())[0]?.selection, { anchor: 2, head: 2 });
+        assert.deepEqual(errors, []);
+        console.log(engine.name(), browser.version(), 'passed cursor burst, cancellation, typing, disconnect and immediate reconnect');
+        continue;
+      }
       await caret('a', 0, 5);
       for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
       await send();
@@ -260,8 +331,34 @@ for (const engine of [chromium, firefox, webkit]) {
       assert.deepEqual((await presence())[0]?.selection, { anchor: 3, head: 3 });
       await cursor.waitFor({ state: 'visible', timeout: 2000 });
       assert.equal(await highlight.count(), 0);
+      assert.ok(await page.evaluate(() => window.fixture.core.insertTable(window.rooms.a.editor, { rows: 2, columns: 2 })));
+      await page.evaluate(() => window.sync());
+      for (const kind of ['all', 'gap', 'node', 'cell']) {
+        const expected = await page.evaluate(kind => {
+          const { core } = window.fixture, { editor } = window.rooms.a;
+          const doc = editor.state.doc;
+          const table = core.nodeRangeAtPath(doc, [1]);
+          const start = [1, 1, 1], end = [1, 0, 0];
+          const selection = kind === 'all' ? new core.AllSelection(doc)
+            : kind === 'gap' ? new core.GapSelection(doc, table.from)
+            : kind === 'node' ? new core.NodeSelection(doc, [1])
+            : new core.CellSelection(doc, start, end);
+          editor.dispatch(editor.createTransaction().setSelection(selection));
+          if (kind === 'all') return { anchor: 0, head: doc.nodeSize - 2 };
+          if (kind === 'gap') return { anchor: table.from, head: table.from };
+          if (kind === 'node') return { anchor: table.from, head: table.to };
+          return { anchor: core.nodeRangeAtPath(doc, start).to, head: core.nodeRangeAtPath(doc, end).from };
+        }, kind);
+        await send();
+        assert.deepEqual((await presence())[0]?.selection, expected, kind);
+        if (kind === 'cell') {
+          await caret('b', 0, 0);
+          await page.keyboard.type('Z');
+          assert.deepEqual((await presence())[0]?.selection, { anchor: expected.anchor + 1, head: expected.head + 1 });
+        }
+      }
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed remote selections, direction, typing, undo and presence cleanup');
+      console.log(engine.name(), browser.version(), 'passed remote selections, direction, typing, undo, reconnect and structural cursors');
       continue;
     }
     if (mathCheck) {
