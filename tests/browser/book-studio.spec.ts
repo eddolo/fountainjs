@@ -1179,7 +1179,17 @@ test('authors section language and direction without changing the rest of the bo
   await expect(code).toHaveValue('ar');
   await expect(direction).toHaveValue('rtl');
   await dialog.screenshot({ path: info.outputPath('reopened-word-language.png') });
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const paragraph = editor.locator('p').filter({ hasText: 'قياسات المياه' });
+  await expect(paragraph).toHaveCSS('direction', 'rtl');
+  await direction.selectOption('ltr');
+  await apply.click();
+  await expect(paragraph).toHaveCSS('direction', 'ltr');
+  const revised = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const revisedPath = info.outputPath('revised-direction.docx');
+  await (await revised).saveAs(revisedPath);
+  const revisedDoc = importDOCX(await readFile(revisedPath), bookStudioSchema).document;
+  expect(revisedDoc.content.find(node => node.textContent.includes('قياسات المياه'))?.attrs.dir).toBe('ltr');
   await sections.getByRole('button', { name: 'Observations', exact: true }).click();
   await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en');
   await expect(editor).toContainText('Morning readings');

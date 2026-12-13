@@ -1,3 +1,4 @@
+import { readChapter } from '../examples/react-app/src/book-studio/WordChapterImport';
 import { wordTitleUpdate } from '../examples/react-app/src/book-studio/word-front-matter';
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -67,6 +68,22 @@ it('rebuilds bilingual contents with the same direction after reopening Word', a
   const { document } = importDOCX(await second.blob.arrayBuffer(), schema);
   const entry = document.content.find(node => node.type.name === 'paragraph' && node.textContent === arabic.title);
   expect(entry?.attrs.dir).toBe('rtl');
+});
+
+it('keeps split and whole-document Word direction choices independent', async () => {
+  const doc = schema.node('doc', {}, [
+    schema.node('heading', { level: 1, dir: 'rtl' }, [schema.text('المياه')]),
+    schema.node('blockquote', {}, [schema.node('paragraph', { dir: 'rtl' }, [schema.text('المياه')])]),
+    schema.node('heading', { level: 1, dir: 'ltr' }, [schema.text('Survey')]),
+  ]);
+  const file = new File([Uint8Array.from(exportDOCX(doc).bytes)], 'survey.docx');
+  const { chapter, byHeading } = await readChapter(file);
+  expect(chapter.direction).toBeUndefined();
+  expect(chapter.body.content?.[1].content?.[0].attrs?.dir).toBe('rtl');
+  expect(chapter.body.content?.[2].attrs?.dir).toBe('ltr');
+  expect(byHeading.map(part => part.direction)).toEqual(['rtl', 'ltr']);
+  expect(byHeading[0].body.content?.[1].content?.[0].attrs?.dir).toBeUndefined();
+  expect(byHeading[1].body.content?.[0].attrs?.dir).toBeUndefined();
 });
 
 it.each(['ltr', undefined])('keeps paragraph direction local in a mixed Word chapter (%s)', async dir => {

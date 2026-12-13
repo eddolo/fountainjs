@@ -34,7 +34,19 @@ function restoreDirection(part: BookSection) {
   }
   part.body.content?.forEach(visit);
   const [dir] = directions;
-  if (directions.size === 1 && (dir === 'rtl' || dir === 'ltr')) part.direction = dir;
+  if (directions.size !== 1 || (dir !== 'rtl' && dir !== 'ltr')) return;
+  part.direction = dir;
+  // Leave the section setting editable. Split and unsplit import choices
+  // share source nodes, so never clear paragraph overrides in place.
+  function inherit(node: NodeJSON): NodeJSON {
+    if (isRunningTemplate(node) || isFootnoteDefinition(node)) return node;
+    if (node.type === 'heading' || node.type === 'paragraph') {
+      const { dir: _dir, ...attrs } = node.attrs ?? {};
+      return { ...node, attrs };
+    }
+    return node.content ? { ...node, content: node.content.map(inherit) } : node;
+  }
+  part.body = inherit(part.body);
 }
 
 export async function readChapter(file: File, includeSource = false): Promise<WordChapter> {
@@ -61,8 +73,6 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
     chapter.titleFromHeading = true;
   }
   const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes);
-  restoreDirection(chapter);
-  byHeading.forEach(restoreDirection);
   const blocks = body.content ?? [];
   const firstChapter = result.romanFrontMatterBlocks === undefined ? undefined :
     byHeading.findIndex(part => part.body.content?.[0] === blocks[result.romanFrontMatterBlocks!]);
@@ -82,11 +92,15 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
     return false;
   };
   const mixedSections = new Set(byHeading.filter(assignLanguage));
+  const mixedChapter = assignLanguage(chapter);
+  // Resolve proofing and numbering by source block identity before copying.
+  restoreDirection(chapter);
+  byHeading.forEach(restoreDirection);
   return {
     source: includeSource ? source : undefined,
     firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
-    mixedChapter: assignLanguage(chapter),
+    mixedChapter,
     mixedSections,
     chapter,
     byHeading,
