@@ -90,6 +90,8 @@ export interface TextIntegrityReport {
 
 export interface TextSanitizationPolicy {
   readonly zeroWidthSpace?: 'remove';
+  /** Override the legacy zeroWidthSpace policy for U+180E only. */
+  readonly mongolianVowelSeparator?: 'remove' | 'preserve';
   readonly zeroWidthNonJoiner?: 'remove';
   readonly zeroWidthJoiner?: 'remove';
   readonly wordJoiner?: 'remove';
@@ -356,9 +358,10 @@ export function inspectTextIntegrity(text: string, options: InvisibleScanOptions
   });
 }
 
-function sanitizedReplacement(kind: InvisibleCharacterKind, policy: TextSanitizationPolicy): string | undefined {
+function sanitizedReplacement(kind: InvisibleCharacterKind, policy: TextSanitizationPolicy, value: number): string | undefined {
   switch (kind) {
-    case 'zero-width-space': return policy.zeroWidthSpace === 'remove' ? '' : undefined;
+    case 'zero-width-space':
+      return (value === 0x180e ? policy.mongolianVowelSeparator ?? policy.zeroWidthSpace : policy.zeroWidthSpace) === 'remove' ? '' : undefined;
     case 'zero-width-non-joiner': return policy.zeroWidthNonJoiner === 'remove' ? '' : undefined;
     case 'zero-width-joiner': return policy.zeroWidthJoiner === 'remove' ? '' : undefined;
     case 'word-joiner': return policy.wordJoiner === 'remove' ? '' : undefined;
@@ -409,7 +412,7 @@ function clean(text: string, policy: TextSanitizationPolicy, edits?: TextSanitiz
     const descriptor = isCRLF
       ? { kind: 'crlf', name: 'CARRIAGE RETURN + LINE FEED', marker: 'CRLF', severity: 'informational' } as const
       : CHARACTER_DESCRIPTORS[value] ?? controlDescriptor(value);
-    let replacement = descriptor ? sanitizedReplacement(descriptor.kind, policy) : undefined;
+    let replacement = descriptor ? sanitizedReplacement(descriptor.kind, policy, value) : undefined;
     if (policy.lineEndings && descriptor && ['line-feed', 'carriage-return', 'crlf'].includes(descriptor.kind)) {
       replacement = policy.lineEndings === 'lf' ? '\n' : '\r\n';
     }

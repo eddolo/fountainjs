@@ -67,6 +67,14 @@ describe('text integrity inspection', () => {
     expect(preview.policy.bidiControls).toBeUndefined();
   });
 
+  it('can distinguish Mongolian vowel separators from zero-width spaces without changing legacy policies', () => {
+    const source = 'A\u200bB\u180eC\u200dD\u200cE\u2060F\u034fG\ufeffH';
+    const spaces = previewTextSanitization(source, { zeroWidthSpace: 'remove', mongolianVowelSeparator: 'preserve' });
+    expect(spaces.result).toBe(source.replace('\u200b', ''));
+    expect(previewTextSanitization(source, { mongolianVowelSeparator: 'remove' }).result).toBe(source.replace('\u180e', ''));
+    expect(previewTextSanitization(source, { zeroWidthSpace: 'remove' }).result).toBe(source.replace(/[\u200b\u180e]/g, ''));
+  });
+
   it('preserves formatting, partial endpoints and the selected result in one cleanup', () => {
     const kit = composeExtensions([CoreExtension]);
     const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [

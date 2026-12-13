@@ -6768,7 +6768,7 @@ test('exposes and explicitly cleans invisible text in the public playground', as
   await inspector.getByRole('button', { name: 'Show invisibles' }).click();
   await expect(sample.locator('[data-fountain-invisible="zero-width-space"]')).toHaveCount(1);
 
-  await inspector.getByLabel('Remove zero-width characters and BOM').check();
+  await inspector.getByLabel('Remove zero-width spaces (U+200B)').check();
   await inspector.getByRole('button', { name: 'Preview cleanup' }).click();
   const preview = inspector.getByRole('region', { name: 'Cleanup preview' });
   await expect(preview.locator(':scope > div > pre')).toHaveText(['ABC123⟦U+200B ZWSP⟧xyz', 'ABC123xyz']);

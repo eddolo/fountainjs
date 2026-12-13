@@ -16,7 +16,10 @@ const report = inspectTextIntegrity('wallet\u200b-id')
 console.log(report.invisibleCharacters[0])
 // ZERO WIDTH SPACE, U+200B, UTF-16 offset 6
 
-const preview = previewTextSanitization(report.text, { zeroWidthSpace: 'remove' })
+const preview = previewTextSanitization(report.text, {
+  zeroWidthSpace: 'remove',
+  mongolianVowelSeparator: 'preserve',
+})
 if (confirmDiff(preview.source, preview.result, preview.edits)) save(preview.result)
 ```
 
@@ -104,6 +107,14 @@ attributes. It returns no preview if cleaning runs independently would produce
 a different string, for example when NFC would compose an italic accent with
 a plain letter. Hard breaks, embedded objects and changes of parent also
 require separate selections.
+
+For compatibility, `zeroWidthSpace: 'remove'` includes both U+200B and
+U+180E. Set `mongolianVowelSeparator: 'preserve'` alongside it to remove
+only U+200B. Setting `mongolianVowelSeparator: 'remove'` by itself targets
+only U+180E. The inspector offers these as independent choices alongside
+individual controls for joiners, non-joiners and byte order marks.
+For example, removing U+200B from a selection containing 👩‍💻 preserves
+the U+200D between the two emoji unless you also select its removal.
 
 React applications may import the optional reference inspector from
 `fountainjs-editor/react/integrity`. `FountainIntegrityInspector` shows raw

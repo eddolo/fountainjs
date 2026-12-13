@@ -23,50 +23,21 @@ export interface FountainIntegrityInspectorProps {
   readonly maximumListedFindings?: number;
 }
 
-interface CleanupChoices {
-  zeroWidth: boolean;
-  bidi: boolean;
-  noBreakSpace: boolean;
-  softHyphen: boolean;
-  controls: boolean;
-  normalizeNfc: boolean;
-}
-
-const cleanupLabels = [
-  ['zeroWidth', 'Remove zero-width characters and BOM'],
-  ['bidi', 'Remove bidi controls'],
-  ['noBreakSpace', 'Replace NBSP with space'],
-  ['softHyphen', 'Remove soft hyphens'],
-  ['controls', 'Remove controls and replace invalid surrogates'],
-  ['normalizeNfc', 'Normalize to NFC'],
-] as const;
-
-const INITIAL_CHOICES: CleanupChoices = {
-  zeroWidth: false,
-  bidi: false,
-  noBreakSpace: false,
-  softHyphen: false,
-  controls: false,
-  normalizeNfc: false,
-};
-
-function cleanupPolicy(choices: CleanupChoices): TextSanitizationPolicy {
-  return {
-    ...(choices.zeroWidth ? {
-      zeroWidthSpace: 'remove' as const,
-      zeroWidthNonJoiner: 'remove' as const,
-      zeroWidthJoiner: 'remove' as const,
-      wordJoiner: 'remove' as const,
-      byteOrderMark: 'remove' as const,
-      combiningGraphemeJoiner: 'remove' as const,
-    } : {}),
-    ...(choices.bidi ? { bidiControls: 'remove' as const } : {}),
-    ...(choices.noBreakSpace ? { noBreakSpace: 'space' as const } : {}),
-    ...(choices.softHyphen ? { softHyphen: 'remove' as const } : {}),
-    ...(choices.controls ? { controls: 'remove' as const, unpairedSurrogate: 'replacement-character' as const } : {}),
-    ...(choices.normalizeNfc ? { normalization: 'NFC' as const } : {}),
-  };
-}
+// Filter on the original string rather than the capped list of findings.
+const operations: readonly [string, TextSanitizationPolicy, string?][] = [
+  ['Remove zero-width spaces (U+200B)', { zeroWidthSpace: 'remove' }, '\u200b'],
+  ['Remove byte order marks (U+FEFF)', { byteOrderMark: 'remove' }, '\ufeff'],
+  ['Remove zero-width joiners (U+200D)', { zeroWidthJoiner: 'remove' }, '\u200d'],
+  ['Remove zero-width non-joiners (U+200C)', { zeroWidthNonJoiner: 'remove' }, '\u200c'],
+  ['Remove word joiners (U+2060)', { wordJoiner: 'remove' }, '\u2060'],
+  ['Remove combining grapheme joiners (U+034F)', { combiningGraphemeJoiner: 'remove' }, '\u034f'],
+  ['Remove Mongolian vowel separators (U+180E)', { mongolianVowelSeparator: 'remove' }, '\u180e'],
+  ['Remove bidi controls', { bidiControls: 'remove' }],
+  ['Replace NBSP with space', { noBreakSpace: 'space' }, '\u00a0'],
+  ['Remove soft hyphens', { softHyphen: 'remove' }, '\u00ad'],
+  ['Remove controls and replace invalid surrogates', { controls: 'remove', unpairedSurrogate: 'replacement-character' }],
+  ['Normalize to NFC', { normalization: 'NFC' }],
+];
 
 function PreviewText({ label, report }: { label: string; report: TextIntegrityReport }) {
   const text = useMemo(() => visibleText(report), [report]);
@@ -95,7 +66,7 @@ export function FountainIntegrityInspector({
   maximumListedFindings = 50,
 }: FountainIntegrityInspectorProps) {
   const state = useFountainState(editor);
-  const [choices, setChoices] = useState<CleanupChoices>(INITIAL_CHOICES);
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<SelectionSanitizationPreview | null>(null);
   const review = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -107,20 +78,23 @@ export function FountainIntegrityInspector({
 
   if (!editor || !state || !display) return null;
   const selected = !state.selection.isCollapsed;
-  const updateChoice = (key: keyof CleanupChoices, checked: boolean) => {
+  const available = operations.filter(([, , char]) => !char || report?.text.includes(char));
+  const updateChoice = (key: string, checked: boolean) => {
     setChoices((current) => ({ ...current, [key]: checked }));
     setPreview(null);
     setMessage('');
   };
   const buildPreview = () => {
-    const next = previewSelectionSanitization(editor, cleanupPolicy(choices));
+    const policy: TextSanitizationPolicy = { mongolianVowelSeparator: 'preserve' };
+    for (const [label, action] of available) if (choices[label]) Object.assign(policy, action);
+    const next = previewSelectionSanitization(editor, policy);
     setPreview(next);
-    setMessage(next ? (next.changed ? `${next.edits.length} explicit change${next.edits.length === 1 ? '' : 's'} ready to review.` : 'Those choices do not change this selection.') : 'Cleanup crosses a formatting boundary. Select a smaller range or change your cleanup choices.');
+    setMessage(next ? (next.changed ? `${next.edits.length} explicit change${next.edits.length === 1 ? '' : 's'} ready to review.` : 'No changes for this selection.') : 'Cleanup crosses a formatting boundary. Select a smaller range or change your cleanup choices.');
   };
   const applyPreview = () => {
     if (!preview) return;
     const applied = applySelectionSanitization(editor, preview);
-    setMessage(applied ? 'Reviewed cleanup applied.' : 'Nothing was changed because the selection or text changed after the preview. Preview it again.');
+    setMessage(applied ? 'Reviewed cleanup applied.' : 'Cleanup skipped. The selection or text changed. Preview again.');
     setPreview(null);
   };
 
@@ -141,11 +115,11 @@ export function FountainIntegrityInspector({
     <p className="fountain-integrity__verbatim" data-active={display.verbatimActive || undefined}>
       {display.verbatimRequested
         ? display.verbatimActive ? 'Literal input is active in this code/verbatim block.' : 'Move the caret into a code or verbatim block to activate literal input.'
-        : 'Verbatim input is off. Fountain’s normal input extensions may transform typed text.'}
+        : 'Verbatim input is off. Extensions may transform typed text.'}
     </p>
 
     {!selected || !report
-      ? <p className="fountain-integrity__empty">Select text inside one paragraph or text block to inspect its exact Unicode and UTF-8 content.</p>
+      ? <p className="fountain-integrity__empty">Select continuous text in one paragraph to inspect Unicode and UTF-8.</p>
       : <>
         <div className="fountain-integrity__summary" aria-live="polite">
           <strong>{report.accessibleSummary}</strong>
@@ -166,9 +140,9 @@ export function FountainIntegrityInspector({
 
         <fieldset className="fountain-integrity__cleanup">
           <legend>Choose cleanup operations</legend>
-          <p>Nothing is removed automatically. Preview the exact result before applying it.</p>
-          {cleanupLabels.map(([key, label]) => <label key={key}>
-            <input type="checkbox" checked={choices[key]} onChange={event => updateChoice(key, event.currentTarget.checked)} /> {label}
+          <p>Preview changes before applying. Removing joiners can change words and emoji.</p>
+          {available.map(([label]) => <label key={label}>
+            <input type="checkbox" checked={!!choices[label]} onChange={event => updateChoice(label, event.currentTarget.checked)} /> {label}
           </label>)}
           <button type="button" onClick={buildPreview}>Preview cleanup</button>
         </fieldset>

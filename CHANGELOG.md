@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Separate zero-width space cleanup from joiners, byte order marks and Mongolian vowel separators in the inspector. The optional `mongolianVowelSeparator` policy overrides the legacy `zeroWidthSpace` behavior for U+180E.
+
 - Inspect and clean adjacent formatted text runs in one selection. The optional `SelectionSanitizationPreview.endPath` identifies the last run. Cleanup preserves marks and refuses changes that would compose characters across styles.
 - Include optional `publishers` and `rights` arrays in imported EPUB metadata. Book Studio can edit these entries and contributor credits.
 

@@ -243,7 +243,7 @@ test('human homepage journey: live outline, invisible text review, and structura
     await expect(sample.locator('[data-fountain-invisible="zero-width-space"]')).toHaveCount(1);
     await capture(page, testInfo, '02-invisible-character-exposed');
     await pause(page);
-    await inspector.getByLabel('Remove zero-width characters and BOM').check();
+    await inspector.getByLabel('Remove zero-width spaces (U+200B)').check();
     await inspector.getByRole('button', { name: 'Preview cleanup' }).click();
     await expect(inspector.getByRole('region', { name: 'Cleanup preview' })).toContainText('ABC123xyz');
     await inspector.getByRole('button', { name: 'Apply reviewed cleanup' }).click();
