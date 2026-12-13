@@ -8405,6 +8405,13 @@ test('saves an authored blank paragraph at the end of a manuscript', async ({ pa
   expect(blocks.at(-2)?.content?.[0].text).toBe('Last sentence.');
   expect(blocks.at(-1)?.type).toBe('paragraph');
   expect(blocks.at(-1)?.content?.map(node => node.text).join('') ?? '').toBe('');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await page.getByRole('button', { name: 'Last edit', exact: true }).click({ timeout: 5000 });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText('Next morning.');
+  await expect(editor.locator('p').last()).toHaveText('Next morning.');
+  await expect(editor.getByText('Last sentence.', { exact: true })).toBeVisible();
 });
 
 test('opens an external EPUB footnote as an editable note and republishes its links', async ({ page }, info) => {

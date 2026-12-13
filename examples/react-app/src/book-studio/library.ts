@@ -30,7 +30,7 @@ export function writingPlace(book: Book, place?: WritingPlace): WritingPlace | u
     if (!Number.isSafeInteger(index) || index < 0 || !node?.content?.[index]) return;
     node = node.content[index];
   }
-  if (node?.type === 'text' && node.text && place.offset <= node.text.length) {
+  if (node?.type === 'text' && typeof node.text === 'string' && place.offset <= node.text.length) {
     return { section: place.section, path: place.path, offset: place.offset };
   }
 }
