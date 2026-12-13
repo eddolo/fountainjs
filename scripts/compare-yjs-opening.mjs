@@ -7,12 +7,14 @@ import { build } from 'vite';
 import * as Y from 'yjs';
 
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(11);
+const supplied = process.argv.includes('--supplied');
+if (supplied && !baseline) throw Error('Use --supplied with --verified and --baseline=path.');
 const verified = process.argv.includes('--verified');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
-if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare bound checkpoint replay.');
+if (baseline && !verified) throw Error('Use --baseline=path with --verified to compare checkpoint replay.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -33,7 +35,9 @@ const schemaVersion = 'opening-1';
 const checkpoint = verified && await (await load('yjs-room.js')).captureRetainedCheckpoint(source, author.state.schema, schemaVersion);
 if (verified) snapshots.bound = snapshots.supplied = checkpoint.update;
 if (baseline) snapshots.baseline = checkpoint.update;
-const order = n => baseline ? (n % 2 ? ['bound', 'baseline'] : ['baseline', 'bound']) : cache ? (n % 2 ? ['cached', 'v1'] : ['v1', 'cached']) : verified ? (n % 2 ? ['bound', 'supplied'] : ['supplied', 'bound']) : n % 2 ? ['v2', 'v1'] : ['v1', 'v2'];
+const series = baseline ? ['baseline', supplied ? 'supplied' : 'bound']
+  : cache ? ['v1', 'cached'] : verified ? ['supplied', 'bound'] : ['v1', 'v2'];
+const order = n => n % 2 ? [...series].reverse() : series;
 const pairs = 12;
 const encoding = { v1: [], v2: [] };
 if (!verified && !cache) for (let i = 0; i < pairs; i++) for (const format of order(i)) {
@@ -77,7 +81,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: format === 'baseline' ? previous : code });
-    runs[format].push(await page.evaluate(async ({ format, size, mount, compareBytes, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, mount, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -103,7 +107,7 @@ try {
         };
         const user = { id: 'reader', name: 'reader', color: '#355577' };
         const provider = { connect() { if (!accepted) throw Error('Early transport'); connected++; } };
-        if (format === 'bound' || format === 'baseline') {
+        if (useBound) {
           const bound = await room.openYjsRoom({
             schema: new core.Schema(core.StarterKit.schema), schemaVersion,
             expected: { key: reference.key, protocol: reference.protocol }, open: () => offer, admit: bind,
@@ -182,7 +186,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, compareBytes: cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {

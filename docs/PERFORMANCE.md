@@ -165,6 +165,25 @@ This measures local verification and rendering. It excludes network time.
 The comparison with Tiptap below uses direct update application and has a
 different endpoint. Its performance gap remains open.
 
+### Installing a checkpoint into an application-owned document
+
+Applications that already have a Y.Doc can use retained admission to keep
+that document and its offline edits. The installer now reuses the bounded
+V1 decoder for large private updates during merge preparation and installation.
+Ordinary live provider traffic continues through the provider's own decoder.
+
+With Chromium 151.0.7922.34, an empty application-owned document and a
+5,000-paragraph checkpoint, the median time through connection went from
+431.60 ms on `638d481f` to 423.55 ms. Through forced layout it went from
+475.60 ms to 467.75 ms. Eight of ten alternating pairs finished layout earlier.
+This small local difference includes polling for provider readiness. It does
+not measure an offline merge or predict hosted latency.
+
+Add `--supplied` to the verified baseline command above to compare this path.
+Use the same snapshot within each pair. The bound and supplied measurements
+above used different runs and should not be compared across tables.
+[Raw samples and bundle fingerprints](yjs-admission-opening-638d481f.json).
+
 ## Opening a shared document
 
 On December 13, 2026, the public retained adapter in `83847a0f` took

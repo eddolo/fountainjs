@@ -434,3 +434,32 @@ it('owns the admission schema version and loader before an asynchronous response
 it('preserves an actual legacy client document instead of overwriting it during admission',async()=>{
  const server=await source(),client=doc(),kit=composeExtensions([CoreExtension,createYjsCollaborationExtension({document:client,user:{id:'old',name:'Old',color:'#7048e8'}})]),old=createEditor({schema:kit.schema,plugins:kit.plugins,content:content('Legacy draft')});old.destroy();const before=Y.encodeStateAsUpdate(client),editor=make(client,'Legacy draft',admission(()=>server.checkpoint));await settled(editor,'error');expect(Y.encodeStateAsUpdate(client)).toEqual(before);expect(editor.getText()).toBe('Legacy draft');
 });
+
+it.each([false, true])('installs a private large V1 update with the original transaction origin (offline edits %s)', async offline => {
+  const server = await source(), client = doc(), control = doc();
+  if (offline) {
+    Y.applyUpdate(client, server.checkpoint.update);
+    const local = make(client);
+    local.dispatch(local.createTransaction().insertText([0, 0], 0, 'Offline '));
+    Y.applyUpdate(control, Y.encodeStateAsUpdate(client));
+  }
+  const tail = '🌊 abcde axcde '.repeat(5000);
+  server.editor.dispatch(server.editor.createTransaction().insertText([0, 0], 'Authoritative paper'.length, tail));
+  const checkpoint = await captureRetainedCheckpoint(server.document, server.editor.state.schema, version);
+  const bytes = checkpoint.update;
+  expect(Y.encodeStateAsUpdate(server.document, Y.encodeStateVector(client)).length).toBeGreaterThan(65536);
+  Y.applyUpdate(control, bytes);
+  const before = Y.encodeStateAsUpdate(client);
+  const candidate = await prepareRetainedAdmission(client, { manifest: checkpoint.manifest, update: bytes },
+    server.editor.state.schema, version, 'fountain');
+  expect(candidate.document.textContent).toBe((offline ? 'Offline ' : '') + 'Authoritative paper' + tail);
+  expect(Buffer.compare(Y.encodeStateAsUpdate(client), before)).toBe(0);
+  bytes.fill(0);
+  const origin = {}, observed: unknown[] = [];
+  client.on('update', (_update, source) => observed.push(source));
+  candidate.install(origin);
+  expect(observed).toHaveLength(1);
+  expect(observed[0]).toBe(origin);
+  expect(Buffer.compare(Y.encodeStateAsUpdate(client), Y.encodeStateAsUpdate(control))).toBe(0);
+  expect(() => candidate.install(origin)).toThrow('already installed');
+});

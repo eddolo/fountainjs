@@ -156,6 +156,13 @@ const collaboration = room.createExtension({
 // Compose with the same schema extensions and mount room.baseDocument.toJSON().
 ```
 
+For a fresh session, give the provider the returned `room.document` directly.
+Copying the verified state into another empty Y.Doc would apply the same
+update twice. If the application already owns a retained Y.Doc with offline
+edits, keep it and use the adapter's `admission` option for the same room.
+Admission verifies the checkpoint and stages the merge before connecting.
+[Compare the two startup paths](PERFORMANCE.md#verified-room-opening--2026-12-12).
+
 A retained HTTP provider can pass a fenced checkpoint to
 `room.mergeRetainedCheckpoint(checkpoint, signal)`. The room validates the
 checkpoint and stages the merge before applying it to the live Yjs document.

@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import {applyOwnedV1} from './checkpoint-decoder';
 import type {Node,Schema} from '../core/schema';
 import {checkpointWire as wire,type RetainedCheckpoint,verifyRetainedCheckpoint} from './retained-checkpoint';
 import {RetainedRoomError} from './retained-room-store';
@@ -67,6 +68,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const reuse = canUseDelta && (empty || wire.sameBytes(before,update));
     // Only byte equality proves the client already has every deletion.
     // Apply an empty V1 transaction to retain the provider origin on reconnect.
+    // Both the verified checkpoint getter and the delta encoder return private bytes.
     const incoming = !canUseDelta || empty ? update : reuse ? new Uint8Array(2)
       : Y.encodeStateAsUpdate(staged,Y.encodeStateVector(document));
     const hasLocalRoots = mergedRoots.length !== manifest.roots.length;
@@ -80,7 +82,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     }else{
       staged.destroy();staged=undefined;
       staged=wire.load(before,mergedRoots,guid);
-      if (!localOnly) Y.applyUpdate(staged,incoming);
+      if (!localOnly) applyOwnedV1(staged,incoming);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
       stagedUpdate=Y.encodeStateAsUpdate(staged);
     }
@@ -105,7 +107,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       if(installed)throw new Error('Admission candidate already installed.');
       wire.assertUnchanged(document,before,roots);
       if(document.guid!==guid||document.gc!==gc)throw new Error('Admission client options changed during validation.');
-      installed=true;wire.declare(document,mergedRoots);Y.applyUpdate(document,incoming,origin);
+      installed=true;wire.declare(document,mergedRoots);applyOwnedV1(document,incoming,origin);
     }});
   }finally{staged?.destroy();}
 }

@@ -1,4 +1,4 @@
-import { UpdateDecoderV1 } from 'yjs';
+import { applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
 
 // Only for the isolated input copy owned by checkpoint replay. The decoder
 // and its bounded table die with this update. Never share offsets across
@@ -26,4 +26,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
     this.slots[slot] = { offset, length, value };
     return value;
   }
+}
+
+// Callers own the complete buffer for the duration of decoding. Passing the
+// V1 decoder explicitly keeps both snapshots and admission deltas in V1.
+export function applyOwnedV1(document: Doc, bytes: Uint8Array, origin: unknown = null): void {
+  if (bytes.length >= 64 * 1024) applyUpdateV2(document, bytes, origin, CheckpointDecoder);
+  else applyUpdate(document, bytes, origin);
 }
