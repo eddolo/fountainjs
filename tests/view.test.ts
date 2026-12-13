@@ -31,6 +31,33 @@ import {
 import { reconcileDocument, renderDocument } from '../src/view/dom-renderer';
 
 describe('EditorView', () => {
+  it('mounts single runs with the same paths, custom markup and styles as decorated traversal', () => {
+    const editor = createEditor({
+      schema: { ...CoreSchemaSpec, nodes: { ...CoreSchemaSpec.nodes, paragraph: {
+        ...CoreSchemaSpec.nodes.paragraph,
+        toDOM: (node, context) => context?.path[0] === 0
+          ? ['section', ['i', 'Prefix'], 0]
+          : CoreSchemaSpec.nodes.paragraph.toDOM!(node, context),
+      } } },
+      content: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: '<&> 🌱' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'plain' }] },
+        { type: 'paragraph', attrs: { layout: { unit: 'pt', spacingAfter: 12 } },
+          content: [{ type: 'text', text: 'spaced' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'marked', marks: [{ type: 'strong' }] }] },
+        { type: 'paragraph', content: [{ type: 'text', text: '' }] },
+      ] },
+    });
+    const root = document.createElement('div'), control = document.createElement('div');
+    renderDocument(root, editor.state.doc);
+    renderDocument(control, editor.state.doc, { decorations: DecorationSet.empty });
+    expect(root.isEqualNode(control)).toBe(true);
+    expect(root.querySelector('section i + span')?.textContent).toBe('<&> 🌱');
+    expect(root.querySelector('[data-fountain-text-path="1.0"]')?.textContent).toBe('plain');
+    expect(root.querySelector('strong')?.textContent).toBe('marked');
+    editor.destroy();
+  });
+
   it('updates only affected inline highlights and matches a fresh render after edits and widget transitions', () => {
     let ranges: Decoration[] = [];
     const plugin = new Plugin({ props: { decorations: state => DecorationSet.create(state.doc, ranges) } });

@@ -303,8 +303,23 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     const images = dom.tagName === 'IMG' ? [dom as HTMLImageElement] : [...dom.querySelectorAll('img')];
     images.forEach(reserveInlineImageGeometry);
   }
+  const key = path.join('.');
+  const plain = !custom && !context.decorations && node.type.name === 'paragraph'
+    && node.type.spec.paragraphFlow === 'text' && node.type.isBlock && !node.type.spec.atom
+    && !node.attrs.layout && !node.attrs.directionGroup && contentDOM === dom && !dom.hasAttributes()
+    && node.childCount === 1 && node.content[0];
   dom.setAttribute('data-fountain-node', node.type.name);
-  dom.setAttribute('data-fountain-path', path.join('.'));
+  dom.setAttribute('data-fountain-path', key);
+  // No contextual styles, links, widgets or caret filler. Keep the serializer's
+  // actual element and the same path markers as the general child traversal.
+  if (plain && plain.isText && plain.text && !plain.marks.length) {
+    dom.setAttribute('data-fountain-content-dom', '');
+    const span = document.createElement('span');
+    span.setAttribute('data-fountain-text-path', key ? key + '.0' : '0');
+    span.textContent = plain.text;
+    dom.appendChild(span);
+    return dom;
+  }
   applySharedDirectionProjection(dom, node, context.document ?? node);
   if (context.document) applyParagraphSpacingProjection(dom, node, context.document, path);
   if (node.type.spec.atom) dom.contentEditable = 'false';
