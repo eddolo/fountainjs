@@ -233,7 +233,7 @@ export class RetainedTextStore {
     return this.scan(streamId, this.readStream(streamId));
   }
 
-  private singleRun(streamId: string, text: Y.Text): RetainedTextPartition | undefined {
+  private singleRun(streamId: string, text: Y.Text, checkedOwner?: string): RetainedTextPartition | undefined {
     const boundary = text._start, style = boundary?.right, run = style?.right, reset = run?.right;
     if (!boundary || boundary.deleted || !(boundary.content instanceof Y.ContentEmbed)
       || !style || style.deleted || !(style.content instanceof Y.ContentFormat) || style.content.key !== PROVENANCE
@@ -243,7 +243,7 @@ export class RetainedTextStore {
     // This complete shape has one unformatted boundary and one string with
     // only a style reference. Validate the same owner, style and size as a delta read.
     const id = partitionId(boundary.content.embed);
-    if (this.owners.get(id) !== streamId) throw new Error('Invalid retained text partition owner.');
+    if (id !== checkedOwner && this.owners.get(id) !== streamId) throw new Error('Invalid retained text partition owner.');
     const reference: unknown = style.content.value;
     styleReference(reference);
     const attributes = this.style(reference[0], reference[2]), value = run.content.str;
@@ -474,7 +474,7 @@ export class RetainedTextStore {
       }
       let stream = streams.get(streamId);
       if (!stream) {
-        const text = this.readStream(streamId), single = this.singleRun(streamId, text);
+        const text = this.readStream(streamId), single = this.singleRun(streamId, text, id);
         // A verified single run has no other partitions to look up. Only
         // editing needs its physical stream and boundary array after this read.
         if (projectOnly && single?.id === id) {

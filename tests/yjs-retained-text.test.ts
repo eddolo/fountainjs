@@ -46,6 +46,24 @@ it('reads only exact plain styles directly and rejects an alias for another part
   } finally { store.destroy(); document.destroy(); }
 });
 
+it('checks the compact boundary owner once per projection and rereads pending changes', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
+  store.create('stream', 'first', [{ text: 'Alpha' }]);
+  const owners = document.getMap('seed:owners');
+  const read = vi.spyOn(owners, 'get');
+  try {
+    document.transact(() => {
+      expect(plain(store, 'first')).toBe('Alpha');
+      expect(read).toHaveBeenCalledExactlyOnceWith('first');
+      owners.set('first', 'missing');
+      expect(() => store.project('first')).toThrow('Unknown retained text stream');
+      expect(() => store.partitions('stream')).toThrow('Invalid retained text partition owner');
+      owners.set('first', 'stream');
+      expect(plain(store, 'first')).toBe('Alpha');
+    });
+  } finally { read.mockRestore(); store.destroy(); document.destroy(); }
+});
+
 it('still validates the style reference and owner of an exact compact stream', () => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
   store.create('stream', 'first', [{ text: 'Alpha' }]);

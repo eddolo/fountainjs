@@ -40,6 +40,23 @@ Each column has its own median. Applying the update was the largest single
 stage for both encodings. This compares two FountainJS loading paths on one
 build. The separate matched Tiptap comparison remains open.
 
+The compact single-run reader now checks each paragraph's owner once
+during projection. It reads the owner again on the next projection, even
+inside a pending transaction. This avoids 5,000 duplicate map reads in
+this fixture. A separate run with probe bundle SHA-256
+`99403883e837a8c29d1ab02a6c2ca1dac7bba3463c5b32876c44962c56f09a5d`
+used the same browser and sampling procedure. Its first pair also checked
+concurrent edits and author-local undo with a V1 peer.
+
+| Yjs encoding | Apply update | Through editor readiness | Through layout |
+| --- | ---: | ---: | ---: |
+| V1 | 153.40 ms | 235.30 ms | 324.35 ms |
+| V2 | 132.15 ms | 213.40 ms | 303.85 ms |
+
+Compare encodings within this run. The two runs used different room
+snapshots and machine load varied. They do not establish an end-to-end
+speedup from removing the duplicate reads.
+
 ## Rendering a loaded collaborative document — 2026-12-13
 
 The view now skips text segmentation and widget lookups when there are no
