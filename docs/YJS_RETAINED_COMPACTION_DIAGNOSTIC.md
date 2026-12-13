@@ -1252,3 +1252,35 @@ and Tiptap uses 15,000. Encoding alone leaves a substantial opening gap.
 These are separate local runs with ordinary timing variation. The results
 support an optional host cache for this workload. Checkpoint formats,
 admission checks and default live updates are unchanged.
+
+### Experimental room identity and draft recovery
+
+New private seeds add one shared array entry containing a versioned random
+room identity. The historical opening measurements above predate this
+entry. Earlier unversioned **experimental** snapshots are rejected. Keep
+their sources and use the matching older reader for offline extraction.
+The public retained format is unchanged.
+
+Run `node scripts/check-sparse-migration.mjs dist`. Two independently
+created documents with identical paragraph IDs and content must have
+distinct room identities. A caller can bind an expected identity before
+opening. The synthetic relay compares both rooms before sending a delta,
+then applies the delta to an isolated copy and reopens it against the
+expected identity. A foreign room and a same-room update with malformed
+root JSON both leave the destination bytes and editor draft untouched.
+
+Bypassing that relay can still contaminate the recipient Y.Doc. A
+conflicting, missing or replaced identity stops projection, shared writes
+and history on the affected adapter. Restoring a single identity does
+not clear the error. Preserve the draft and replace the session. The
+client check cannot establish authorization or protect a server that
+already accepted the bytes. The synthetic relay runs synchronously against
+trusted local documents. It does not provide durable fencing, distributed
+concurrency control or an authenticated transport.
+
+Use `node scripts/check-sparse-keys.mjs dist --rejoin` and repeat with
+`--sparse`. Chromium, Firefox and WebKit disconnect one editor, type on
+both sides, deliver the remote update and try reconnecting. Both adapters
+keep the separate visible drafts and allow continued local typing without
+changing shared bytes. The private replica check also verifies that a
+clean reconnect retains author undo.

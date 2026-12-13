@@ -14,7 +14,7 @@ function connected(editor) {
   assert.equal(state.status, 'connected', state.error?.message);
   return editor.getJSON();
 }
-function open(adapter, { content, bytes } = {}) {
+function open(adapter, { content, bytes, expectedIdentity } = {}) {
   const document = new Y.Doc();
   resources.push(document);
   if (bytes) Y.applyUpdate(document, bytes);
@@ -22,7 +22,7 @@ function open(adapter, { content, bytes } = {}) {
   const kit = core.composeExtensions([
     ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
     adapter.createYjsCollaborationExtension({
-      document,
+      document, expectedIdentity,
       user: { id, name: id, color: '#345678' },
       captureTimeout: 0,
     }),
@@ -98,7 +98,108 @@ const source = {
     para('end', 'Closing'),
   ],
 };
+// Synthetic single-writer relay. Validate on an expendable copy before
+// allowing an update into the destination. A delta can omit the seed,
+// so compare the sender's bound room as well as the merged snapshot.
+function sync(from, to) {
+  const identity = to.document.getArray('experiment:gate').get(0);
+  const sender = from.document.getArray('experiment:gate');
+  if (!identity || sender.length !== 1 || sender.get(0) !== identity)
+    throw Error('Refusing update from another room');
+  const delta = Y.encodeStateAsUpdate(from.document, Y.encodeStateVector(to.document));
+  const candidate = new Y.Doc();
+  const resourceStart = resources.length;
+  try {
+    Y.applyUpdate(candidate, save(to));
+    Y.applyUpdate(candidate, delta);
+    if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
+    const staged = open(sparse, { bytes: Y.encodeStateAsUpdate(candidate), expectedIdentity: identity });
+    connected(staged.editor);
+  } finally {
+    for (const resource of resources.splice(resourceStart).reverse()) resource.destroy();
+    candidate.destroy();
+  }
+  Y.applyUpdate(to.document, delta);
+}
+function verifyIsolation() {
+  const content = { type: 'doc', content: [para('same', 'Draft')] };
+  const a = open(sparse, { content }), b = open(sparse, { content });
+  const old = open(sparse, { bytes: save(a) });
+  const draft = type(a, 0, 'A');
+  type(b, 0, 'B');
+  assert.ok(core.canUndoCollaboration(a.editor));
+  const originalBytes = save(a);
+  const expectedIdentity = a.document.getArray('experiment:gate').get(0);
+  assert.throws(() => open(sparse, { bytes: save(b), expectedIdentity }), /room identity/);
+  assert.throws(() => sync(b, a), /another room/);
+  const malformed = open(sparse, { bytes: originalBytes, expectedIdentity });
+  malformed.document.getMap('experiment:blocks').set('/root', '{');
+  assert.equal(core.getCollaborationState(malformed.editor).status, 'error');
+  assert.throws(() => sync(malformed, a), /JSON/i);
+  assert.deepEqual(save(a), originalBytes);
+  assert.deepEqual(connected(a.editor), draft);
+  // Deliberately bypass the relay to exercise the editor's last line of defence.
+  assert.doesNotThrow(() => Y.applyUpdate(a.document, save(b)));
+  const status = () => core.getCollaborationState(a.editor);
+  assert.equal(status().status, 'error');
+  assert.match(status().error.message, /room identity/);
+  assert.deepEqual(a.editor.getJSON(), draft);
+  assert.throws(() => open(sparse, { bytes: save(a) }), /room identity/);
+  // A repair to the shared document cannot establish which history won.
+  const gate = a.document.getArray('experiment:gate');
+  const original = old.document.getArray('experiment:gate').get(0);
+  gate.delete(gate.toArray().findIndex(value => value !== original), 1);
+  type(old, 0, 'C');
+  Y.applyUpdate(a.document, save(old));
+  assert.deepEqual(a.editor.getJSON(), draft);
+  const frozen = save(a);
+  assert.equal(core.canUndoCollaboration(a.editor), false);
+  assert.equal(core.undoCollaboration(a.editor), false);
+  assert.equal(core.redoCollaboration(a.editor), false);
+  a.editor.dispatch(a.editor.createTransaction().insertText([0, 0], 0, 'Local '));
+  assert.equal(a.editor.state.doc.child(0).textContent, 'Local DAraft');
+  assert.equal(status().status, 'error');
+  assert.deepEqual(save(a), frozen);
+  assert.deepEqual(connected(b.editor).content[0].content[0].text, 'DBraft');
+}
+function verifyRecovery() {
+  const content = { type: 'doc', content: [para('intro', 'Opening')] };
+  const clean = open(sparse, { content });
+  const snapshot = save(clean);
+  for (const token of [undefined, 'unknown-version', 'compact-v1:' + crypto.randomUUID()]) {
+    const copy = open(sparse, { bytes: snapshot });
+    const draft = type(copy, 0, 'X');
+    const gate = copy.document.getArray('experiment:gate');
+    copy.document.transact(() => {
+      gate.delete(0, 1);
+      if (token) gate.push([token]);
+    });
+    assert.equal(core.getCollaborationState(copy.editor).status, 'error');
+    assert.deepEqual(copy.editor.getJSON(), draft);
+    if (!token || token === 'unknown-version') assert.throws(() => open(sparse, { bytes: save(copy) }), /room identity/);
+  }
+  const copy = open(sparse, { bytes: snapshot });
+  const authored = type(copy, 0, 'X');
+  assert.ok(core.disconnectCollaboration(copy.editor));
+  assert.equal(core.canUndoCollaboration(copy.editor), false);
+  assert.ok(core.reconnectCollaboration(copy.editor));
+  assert.deepEqual(connected(copy.editor), authored);
+  assert.ok(core.undoCollaboration(copy.editor));
+  assert.deepEqual(connected(copy.editor), connected(clean.editor));
+  assert.ok(core.disconnectCollaboration(copy.editor));
+  copy.editor.dispatch(copy.editor.createTransaction().insertText([0, 0], 0, 'Local '));
+  const draft = copy.editor.getJSON();
+  type(clean, 0, '!');
+  Y.applyUpdate(copy.document, save(clean));
+  const remote = save(copy);
+  core.reconnectCollaboration(copy.editor);
+  assert.equal(core.getCollaborationState(copy.editor).status, 'error');
+  assert.deepEqual(copy.editor.getJSON(), draft);
+  assert.deepEqual(save(copy), remote);
+}
 try {
+  verifyIsolation();
+  verifyRecovery();
   const original = open(retained, { content: source });
   const before = type(original, 0, '!');
   assert.deepEqual(before.attrs, source.attrs);
@@ -110,8 +211,6 @@ try {
   const b = open(sparse, { bytes: save(a) });
   type(a, 0, 'A');
   const onlyB = type(b, 7, 'B');
-  const sync = (from, to) =>
-    Y.applyUpdate(to.document, Y.encodeStateAsUpdate(from.document, Y.encodeStateVector(to.document)));
   sync(a, b);
   sync(b, a);
   const merged = structuredClone(onlyB);
@@ -176,7 +275,7 @@ try {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, unsupported divider rejection and original snapshot passed.'
+    'Room isolation, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, image metadata and caption edits, unsupported divider rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

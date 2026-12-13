@@ -7,6 +7,7 @@ import { sparseExperiment } from './sparse-paragraph-experiment.mjs';
 
 // --retained-move runs only the duplicate paragraph regression with the public Yjs adapter.
 const retainedMove = process.argv.includes('--retained-move');
+const rejoin = process.argv.includes('--rejoin');
 const emptyPaste = process.argv.includes('--empty-paste');
 const quotePaste = process.argv.includes('--quote-paste');
 const cellPaste = process.argv.includes('--cell-paste');
@@ -28,7 +29,7 @@ const bundle = await build({
         if (id === entry) return entry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((rejoin || captionCheck || pasteCheck) && !process.argv.includes('--sparse'))))
           return "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -176,6 +177,39 @@ for (const engine of [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (rejoin) {
+      await caret('a', 0, 0);
+      await page.keyboard.type('A');
+      await sync(['Awaterfall']);
+      assert.ok(await page.evaluate(() => window.fixture.core.disconnectCollaboration(window.rooms.a.editor)));
+      await caret('a', 0, 0);
+      await page.keyboard.type('Local ');
+      await caret('b', 0, 0);
+      await page.keyboard.type('Peer ');
+      const status = await page.evaluate(() => {
+        const { a, b } = window.rooms, { Y, core } = window.fixture;
+        Y.applyUpdate(a.document, Y.encodeStateAsUpdate(b.document));
+        window.savedRoom = Y.encodeStateAsUpdate(a.document);
+        core.reconnectCollaboration(a.editor);
+        return core.getCollaborationState(a.editor);
+      });
+      assert.equal(status.status, 'error');
+      assert.match(status.error.message, /draft/i);
+      assert.equal(await page.locator('#a p').textContent(), 'Local Awaterfall');
+      assert.equal(await page.locator('#b p').textContent(), 'Peer Awaterfall');
+      await caret('a', 0, 0);
+      await page.keyboard.type('Still ');
+      assert.equal(await page.locator('#a p').textContent(), 'Still Local Awaterfall');
+      assert.ok(await page.evaluate(() => {
+        const { a } = window.rooms, { Y, core } = window.fixture;
+        const bytes = Y.encodeStateAsUpdate(a.document);
+        return !core.canUndoCollaboration(a.editor) && !core.undoCollaboration(a.editor)
+          && bytes.length === window.savedRoom.length && bytes.every((v, i) => v === window.savedRoom[i]);
+      }));
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'preserved offline draft and isolated shared history');
+      continue;
     }
     if (pasteCheck) {
       await caret('a', 0, 0);

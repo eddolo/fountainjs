@@ -1,12 +1,13 @@
 // Private synthetic experiment. Single seed with paragraphs, headings,
 // quotes, lists, block images and tables. Never attach to an application room.
 export function sparseExperiment(core, Y) {
-  function adapter(doc) {
-    if (
+  function adapter(doc, expectedIdentity) {
+    const foreignRoots = () =>
       [...doc.share.keys()].some(
         (key) =>
           !/^experiment:cross:[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(key) &&
           ![
+            'experiment:gate',
             'experiment:order',
             'experiment:text',
             'experiment:moves',
@@ -16,9 +17,36 @@ export function sparseExperiment(core, Y) {
             'experiment:blocks',
             'experiment:containers',
           ].includes(key)
-      )
-    )
-      throw Error('Expected an isolated experimental room');
+      );
+    if (foreignRoots()) throw Error('Expected an isolated experimental room');
+    // Independent seeds have overlapping short IDs. A map entry would
+    // silently pick a winner, so retain every competing identity in a list.
+    const gate = doc.getArray('experiment:gate');
+    let identity, failure, disconnectedDraft;
+    function assertRoom() {
+      const token = gate.get(0);
+      if (failure) throw failure;
+      if (gate.length !== 1 || typeof token !== 'string' ||
+          !/^compact-v1:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token) ||
+          (expectedIdentity !== undefined && expectedIdentity !== token) ||
+          (identity && identity !== token) || foreignRoots())
+        throw Error('Invalid or conflicting compact room identity. Preserve the draft and replace the session.');
+      identity = token;
+    }
+    function stop(error) {
+      failure = error instanceof Error ? error : new Error(String(error));
+      ctx?.setStatus('error', { message: failure.message, recoverable: false });
+    }
+    function writable() {
+      if (!ctx || failure) return false;
+      try {
+        assertRoom();
+        return true;
+      } catch (error) {
+        stop(error);
+        return false;
+      }
+    }
     const initial = doc.getArray('experiment:order');
     const texts = doc.getMap('experiment:text');
     const moves = doc.getArray('experiment:moves');
@@ -863,7 +891,7 @@ export function sparseExperiment(core, Y) {
     const bookmark = Symbol('sparse selection');
     let nativeBackward;
     function capture(transaction) {
-      if (transaction.origin === origin || !ids.length) return;
+      if (!ctx || failure || transaction.origin === origin || !ids.length) return;
       const { doc: current, selection: model } = ctx.editor.state;
       const selection =
         nativeBackward?.document === current && nativeBackward.range.textSelection?.eq(model)
@@ -945,8 +973,15 @@ export function sparseExperiment(core, Y) {
         : core.Selection.range(a.path, a.index, b.path, b.index);
     }
 
+    function receive(transaction) {
+      if (!writable() || transaction.origin === origin) return;
+      try {
+        read(transaction);
+      } catch (error) {
+        stop(error);
+      }
+    }
     function read(transaction) {
-      if (transaction?.origin === origin) return;
       ids = order();
       const styled = blocks.size > 0;
       const content = ids.map((id) => {
@@ -971,60 +1006,89 @@ export function sparseExperiment(core, Y) {
       if (changed && !ctx.applyRemoteDocument(next, { selection })) throw Error('Projection rejected');
     }
 
+    function disconnect() {
+      doc.off('beforeTransaction', capture);
+      doc.off('afterTransaction', receive);
+      if (ctx) disconnectedDraft = ctx.editor.state.doc;
+      ctx = undefined;
+    }
+    const write = Symbol('write');
     return {
+      disconnect,
       connect(context) {
+        if (failure) throw failure;
+        if (disconnectedDraft && !disconnectedDraft.eq(context.editor.state.doc))
+          throw Error('Local draft changed while disconnected. Preserve it before rejoining.');
         ctx = context;
         if (!initial.length) {
           const root = ctx.editor.state.doc;
           const frame = root.content.some((n) => containerTypes.has(n.type.name)) ? layout(root) : root;
           const leaves = frame.content;
-          if (root.marks.length || doc.store.clients.size || !leaves.every(supported))
+          if (expectedIdentity !== undefined || root.marks.length || doc.store.clients.size || !leaves.length || !leaves.every(supported))
             throw Error('Expected a fresh synthetic document');
           ids = leaves.map((_, i) => i.toString(36));
+          identity = 'compact-v1:' + crypto.randomUUID();
           doc.transact(() => {
+            gate.push([identity]);
             if (Object.keys(root.attrs).length) blocks.set('/root', JSON.stringify(root.attrs));
             initial.push(ids);
             if (frame.starts) setWrappers(frame, 0, root.childCount);
             leaves.forEach((node, i) => seed(ids[i], node));
           });
-        } else read();
-        // Insertion is one atomic update. Undo hides its new paragraphs while
-        // retaining their streams and anchors for remote edits and redo.
-        history = new Y.UndoManager(
-          [texts, moves, shown, removed, empty, blocks, containers, ...crossStreams.values()],
-          {
-            trackedOrigins: new Set([origin]),
-            captureTimeout: 0,
-            deleteFilter: (item) =>
-              !(item.parent === texts && item.parentSub?.startsWith('~')) &&
-              // A paste also splits an existing text stream. Undo the cut
-              // and its ordering record while keeping pasted streams for redo.
-              (!undoingInsertion ||
-                item.parent === shown || item.parent === removed ||
-                // A fill paste writes into the original stream too. Only
-                // newly allocated siblings should keep their data on undo.
-                (fillTarget && (item.parent === fillTarget.text ||
-                  (item.parent === blocks && item.parentSub.startsWith(fillTarget.id + '/')))) ||
-                item.parent === containers ||
-                (item.parent instanceof Y.Text &&
-                  item.content instanceof Y.ContentEmbed &&
-                  typeof item.content.embed?.boundary === 'string') ||
-                (item.parent === moves && item.content.getContent().some((entry) => entry[2] === 'split' || entry[2] === 'join'))),
-          }
-        );
-        history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
-          if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
-          if (fillTarget) stackItem.meta.set(texts, fillTarget);
-        });
+          assertRoom();
+        } else {
+          assertRoom();
+          read();
+        }
+        if (ctx !== context) return;
+        if (!history) {
+          // Insertion is one atomic update. Undo hides its new paragraphs while
+          // retaining their streams and anchors for remote edits and redo.
+          history = new Y.UndoManager(
+            [texts, moves, shown, removed, empty, blocks, containers, ...crossStreams.values()],
+            {
+              trackedOrigins: new Set([origin]),
+              captureTimeout: 0,
+              deleteFilter: (item) =>
+                !(item.parent === texts && item.parentSub?.startsWith('~')) &&
+                // A paste also splits an existing text stream. Undo the cut
+                // and its ordering record while keeping pasted streams for redo.
+                (!undoingInsertion ||
+                  item.parent === shown || item.parent === removed ||
+                  // A fill paste writes into the original stream too. Only
+                  // newly allocated siblings should keep their data on undo.
+                  (fillTarget && (item.parent === fillTarget.text ||
+                    (item.parent === blocks && item.parentSub.startsWith(fillTarget.id + '/')))) ||
+                  item.parent === containers ||
+                  (item.parent instanceof Y.Text &&
+                    item.content instanceof Y.ContentEmbed &&
+                    typeof item.content.embed?.boundary === 'string') ||
+                  (item.parent === moves && item.content.getContent().some((entry) => entry[2] === 'split' || entry[2] === 'join'))),
+            }
+          );
+          history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
+            if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
+            if (fillTarget) stackItem.meta.set(texts, fillTarget);
+          });
+        }
+        disconnectedDraft = undefined;
         doc.on('beforeTransaction', capture);
-        doc.on('afterTransaction', read);
+        doc.on('afterTransaction', receive);
         ctx.setStatus('connected');
       },
       onLocalSelection(document, range) {
         // The editor may store ordered endpoints while the view retains direction.
         nativeBackward = range.backward ? { document, range } : undefined;
       },
-      onLocalUpdate({ before, document, transaction }) {
+      onLocalUpdate(update) {
+        if (!writable()) return;
+        try {
+          this[write](update);
+        } catch (error) {
+          stop(error);
+        }
+      },
+      [write]({ before, document, transaction }) {
         if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
           throw Error('Editing root metadata is unsupported');
         let [step, tail] = transaction.steps;
@@ -1045,7 +1109,7 @@ export function sparseExperiment(core, Y) {
           if (authored.childCount !== tail.from) throw Error('Unexpected repair location');
           const extra = '~' + crypto.randomUUID();
           doc.transact(() => {
-            this.onLocalUpdate({
+            this[write]({
               before,
               document: authored,
               transaction: { steps: [step], selection: transaction.selection },
@@ -1400,6 +1464,7 @@ export function sparseExperiment(core, Y) {
         doc.transact(() => moves.push(moved.flatMap(group).map((key) => [key, anchor])), origin);
       },
       undo() {
+        if (!history || !writable()) return false;
         const meta = history.undoStack.at(-1)?.meta;
         undoingInsertion = meta?.has(shown) === true;
         fillTarget = meta?.get(texts);
@@ -1411,6 +1476,7 @@ export function sparseExperiment(core, Y) {
         }
       },
       redo() {
+        if (!history || !writable()) return false;
         fillTarget = history.redoStack.at(-1)?.meta.get(texts);
         try {
           return !!history.redo();
@@ -1418,17 +1484,16 @@ export function sparseExperiment(core, Y) {
           fillTarget = undefined;
         }
       },
-      canUndo: () => history.canUndo(),
-      canRedo: () => history.canRedo(),
+      canUndo: () => !!ctx && !failure && !!history?.canUndo(),
+      canRedo: () => !!ctx && !failure && !!history?.canRedo(),
       destroy() {
-        doc.off('beforeTransaction', capture);
-        doc.off('afterTransaction', read);
+        disconnect();
         history?.destroy();
       },
     };
   }
   return {
-    createYjsCollaborationExtension: ({ document }) =>
-      core.createCollaborationExtension({ adapter: () => adapter(document) }),
+    createYjsCollaborationExtension: ({ document, expectedIdentity }) =>
+      core.createCollaborationExtension({ adapter: () => adapter(document, expectedIdentity) }),
   };
 }
