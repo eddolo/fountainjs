@@ -2415,6 +2415,42 @@ test('updates one repeated illustration and its alt text in an original-layout E
   await page.locator('.sheet').screenshot({ path: info.outputPath('illustrations.png') });
 });
 
+test('replaces GIF and WebP artwork in an original-layout EPUB and reopens the exact files', async ({ page }, info) => {
+  const source = makeEPUB({ extraMarkup: '<p><img src="../Images/discharge%20chart.png" alt="Second illustration"/></p>' });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'art.epub', source);
+  const images = [
+    { alt: chartAlt, ext: 'gif', buffer: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') },
+    { alt: 'Second illustration', ext: 'webp', buffer: await readFile('tests/fixtures/whiteboard-readiness.webp') },
+  ];
+  for (const { alt, ext, buffer } of images) {
+    const illustration = page.getByRole('img', { name: alt, exact: true });
+    await illustration.click();
+    await page.getByRole('button', { name: 'Edit selected image' }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Replace file', exact: true }).click();
+    await (await chooser).setFiles({ name: 'new.' + ext, mimeType: 'image/' + ext, buffer });
+    await expect(illustration).toHaveAttribute('src', 'data:image/' + ext + ';base64,' + buffer.toString('base64'));
+    await page.getByRole('button', { name: 'Save image', exact: true }).click();
+  }
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  const file = info.outputPath('art-revised.epub');
+  await (await pending).saveAs(file);
+  const after = unzipSync(await readFile(file));
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  for (const [index, { alt, ext, buffer }] of images.entries()) {
+    const name = 'studio-image-' + (index + 1) + '.' + ext;
+    expect(strFromU8(after['OEBPS/book.opf'])).toContain('href="' + name + '" media-type="image/' + ext + '"');
+    expect(Buffer.from(after['OEBPS/' + name])).toEqual(buffer);
+    const illustration = page.getByRole('img', { name: alt, exact: true });
+    await expect(illustration).toHaveAttribute('src', 'data:image/' + ext + ';base64,' + buffer.toString('base64'));
+    await illustration.evaluate(img => (img as HTMLImageElement).decode());
+  }
+});
+
 test('replaces a shared library cover in the original EPUB without changing manuscript artwork', async ({ page }, info) => {
   const { mimetype, ...entries } = unzipSync(makeEPUB());
   const opf = 'OEBPS/book.opf';

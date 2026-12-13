@@ -124,16 +124,16 @@ function resourceWriter(
   const used = new Set(Object.keys(archive).map(path => path.toLowerCase()));
   let index = 0;
   return (image: string, kind: 'image' | 'cover') => {
-    const jpeg = image.startsWith('data:image/jpeg;');
+    const mime = image.slice(5, image.indexOf(';'));
+    const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
     let id: string, href: string;
     do {
       id = 'studio-' + kind + '-' + ++index;
-      href = id + (jpeg ? '.jpg' : '.png');
+      href = id + '.' + extension;
     } while (ids.has(id) || names.has(href) || used.has((folder + href).toLowerCase()));
     const path = folder + href;
     archive[path] = Uint8Array.from(atob(image.slice(image.indexOf(',') + 1)), ch => ch.charCodeAt(0));
-    const item = '<item xmlns="' + opf + '" id="' + id + '" href="' + href + '" media-type="image/' +
-      (jpeg ? 'jpeg' : 'png') + '"';
+    const item = '<item xmlns="' + opf + '" id="' + id + '" href="' + href + '" media-type="' + mime + '"';
     return { id, path, item };
   };
 }
@@ -141,11 +141,14 @@ function resourceWriter(
 export function addPackageIllustrations(
   source: string, archive: Record<string, Uint8Array>, packagePath: string, images: Map<string, string>,
 ) {
-  const { manifest, ids, names } = metadataSpans(source, true);
+  const { manifest, ids, names, version } = metadataSpans(source, true);
   if (!manifest || manifest.tag.isSelfClosing) throw Error('Missing EPUB image manifest.');
   const add = resourceWriter(archive, packagePath, ids, names);
   const additions: string[] = [];
   for (const image of images.keys()) {
+    if (image.startsWith('data:image/webp;') && !/^3(?:\.|$)/u.test(version)) {
+      throw Error('Use JPEG, PNG or GIF for this older EPUB, or choose Export EPUB to rebuild it with WebP.');
+    }
     const { path, item } = add(image, 'image');
     images.set(image, path);
     additions.push(item + '/>');

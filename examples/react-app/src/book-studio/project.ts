@@ -1,3 +1,4 @@
+import { rasterType } from '../../../../src/core/raster-type';
 import { composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
@@ -262,16 +263,17 @@ export function originalEPUBBytes(source: NonNullable<Book['originalEPUB']>) {
   return Uint8Array.from(atob(source.base64), character => character.charCodeAt(0));
 }
 export const maxCoverBytes = 4 * 1024 * 1024;
-export function isBookCover(source: unknown): source is string {
+export function isBookIllustration(source: unknown): source is string {
   if (typeof source !== 'string' || source.length > 4 * Math.ceil(maxCoverBytes / 3) + 32) return false;
-  const match = /^data:image\/(jpeg|png);base64,([a-zA-Z0-9+/]+={0,2})$/.exec(source);
+  const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([a-zA-Z0-9+/]+={0,2})$/.exec(source);
   if (!match) return false;
   try {
     const raw = atob(match[2]);
-    return raw.length <= maxCoverBytes && (match[1] === 'png'
-      ? raw.startsWith('\x89PNG\r\n\x1a\n')
-      : raw.startsWith('\xff\xd8\xff'));
+    return raw.length <= maxCoverBytes && rasterType(Uint8Array.from(raw.slice(0, 12), ch => ch.charCodeAt(0))) === match[1];
   } catch { return false; }
+}
+export function isBookCover(source: unknown): source is string {
+  return isBookIllustration(source) && /^data:image\/(?:jpeg|png);/.test(source);
 }
 function blankBody(): NodeJSON {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '' }] }] };

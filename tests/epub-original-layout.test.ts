@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
@@ -1332,6 +1333,22 @@ it('removes plain optional package metadata and refuses to erase embedded source
 });
 
 const replacementCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+it('keeps EPUB 2 illustrations compatible and checks cover and image formats independently', async () => {
+  const book = await project(makeLegacyEPUB());
+  const figure = book.sections[0].body.content!.flatMap(node => node.content ?? []).find(node => node.type === 'inline_image')!;
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  figure.attrs = { ...figure.attrs, src: 'data:image/webp;base64,' + readFileSync('tests/fixtures/whiteboard-readiness.webp').toString('base64') };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('older EPUB');
+  figure.attrs = { ...figure.attrs, src: replacementCover.replace('image/png', 'image/gif') };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('image replacement');
+  figure.attrs = { ...figure.attrs, src: gif };
+  book.coverImage = gif;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('Invalid embedded book cover');
+  delete book.coverImage;
+  const reopened = await project(await exportOriginalLayoutEPUB(book));
+  expect(reopened.sections[0].body.content!.flatMap(node => node.content ?? []).find(node => node.type === 'inline_image')?.attrs?.src).toBe(gif);
+});
 
 for (const modern of [true, false]) {
   it('adds, replaces and clears an EPUB ' + (modern ? 3 : 2) + ' library cover while retaining the illustration', async () => {

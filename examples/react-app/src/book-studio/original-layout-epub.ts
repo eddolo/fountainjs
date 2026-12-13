@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { readEPUB } from './import-manuscript';
-import { PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -1799,7 +1799,7 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
         }
       }
       if (src !== image) {
-        if (!isBookCover(image)) throw Error('Choose a JPEG or PNG up to 4 MiB for original-layout image replacement.');
+        if (!isBookIllustration(image)) throw Error('Choose a JPEG, PNG, GIF or WebP up to 4 MiB for original-layout image replacement.');
         edit.image = image;
         resources.set(image, '');
       }
