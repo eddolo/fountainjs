@@ -904,7 +904,11 @@ to preserve the first-section blank behaviour. Missing, ambiguous or invalid
 internal references and invalid story roots fail closed; external stories are
 reported and never fetched. Extra XML parts count against the same expansion
 limits. The Roman-to-decimal pair can share global templates when the layout
-and reference elements match. Other multi-section layouts still report the
+and reference elements match. Writer may duplicate footer parts on save.
+For local footer XML up to 64 KiB without a relationship part, the importer
+can compare the parsed stories while ignoring the cached value of an unlocked
+PAGE field. Literal text, formatting and locked fields still participate in
+the comparison. Other multi-section layouts still report the
 omission of section-specific templates and paper settings.
 
 Export writes native header/footer XML, part relationships, content types and

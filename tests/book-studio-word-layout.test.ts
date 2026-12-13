@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
@@ -202,6 +203,38 @@ it('recovers a separate Word cover without adding a chapter or re-encoding the a
   expect(reopened.sections.map(part => part.title)).toEqual([book.title, 'Chapter 1']);
   expect(reopened.sections[0].titlePage).toBe(true);
   expect(reopened.pageNumbering).toBeUndefined();
+});
+
+// LibreOffice Writer 24.2.7.2 opened the Studio exports, appended a sentence
+// to the last chapter via UNO and saved each as Office Open XML Text.
+it.each(['field-guide', 'roman-walks'])('reopens Writer-edited %s without duplicated opening pages', async sample => {
+  const bytes = readFileSync('tests/fixtures/native-docx/writer-' + sample + '.docx');
+  const book = await importManuscript(new File([Uint8Array.from(bytes)], 'edited.docx'), new AbortController().signal);
+  const roman = sample === 'roman-walks';
+  expect(book.title).toBe(roman ? 'Harbour walks' : 'A field guide to the coast');
+  expect(book.author).toBe(roman ? 'S. Walker' : 'Survey team');
+  expect(book.sections.map(part => part.kind)).toEqual(roman ?
+    ['front', 'front', 'front', 'chapter', 'chapter'] : ['front', 'chapter']);
+  expect(book.sections[0].titlePage).toBe(true);
+  expect(book.wordPaper?.width).toBe(roman ? 419.55 : 595.3);
+  expect(book.pageNumbering).toEqual({ format: roman ? 'roman-front' : 'page-of-total',
+    firstPage: false, position: roman ? 'center' : 'outside' });
+  expect(schema.nodeFromJSON(book.sections.at(-1)!.body).textContent).toContain('Check the tide before leaving.');
+  readBook(JSON.parse(JSON.stringify(book)));
+});
+
+it.each(['different text', 'locked field', 'other field'])('keeps distinct Writer footers separate for %s', change => {
+  const files = unzipSync(readFileSync('tests/fixtures/native-docx/writer-roman-walks.docx'));
+  for (const path of ['word/footer2.xml', 'word/footer5.xml']) {
+    const source = strFromU8(files[path]);
+    const changed = change === 'different text' ? source.replace('<w:t>2</w:t>', '<w:t>2</w:t><w:t>Draft</w:t>')
+      : change === 'locked field' ? source.replace('w:fldCharType="begin"', 'w:fldCharType="begin" w:fldLock="1"')
+      : source.replace(' PAGE ', ' MERGEFIELD number ');
+    files[path] = strToU8(changed);
+  }
+  const result = importDOCX(zipSync(files), schema);
+  expect(result.romanFrontMatterBlocks).toBeUndefined();
+  expect(result.report.issues.some(issue => issue.code === 'section-templates-not-imported')).toBe(true);
 });
 
 it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {

@@ -5,6 +5,8 @@ import { isBookCover, type Book, type BookSection } from './project';
 // opening heading, in order. Never discard extra text, images or annotations.
 function generatedContents(part: BookSection, chapters: BookSection[], firstChapter?: number) {
   const [heading, ...lines] = part.body.content ?? [];
+  // Writer moves the next heading's page start to the previous paragraph.
+  if (lines.at(-1)?.type === 'page_break') lines.pop();
   if (heading?.type !== 'heading' || heading.content?.length !== 1 || heading.content[0].text !== 'Contents'
       || heading.content[0].marks?.some(mark => !['font_family', 'font_size', 'strong'].includes(mark.type))) return;
   const updates: Partial<BookSection>[] = [];
@@ -44,7 +46,8 @@ function restoreNumbers(book: Book, roman: boolean) {
     if (line.content.some(run => run.marks?.some(mark => !['font_family', 'font_size'].includes(mark.type)))) return;
     const [a, b, c, d] = line.content;
     const field = (run?: NodeJSON) => run?.type === 'page_field' && run.attrs?.kind === 'page-number';
-    const align = line.attrs?.align;
+    const align = line.attrs?.align === 'start' ? (line.attrs.dir === 'rtl' ? 'right' : 'left')
+      : line.attrs?.align === 'end' ? (line.attrs.dir === 'rtl' ? 'left' : 'right') : line.attrs?.align;
     if (line.content.length === 1 && field(a)) return { align, format: 'number' as const };
     if (!roman && line.content.length === 4 && a.text === 'Page ' && field(b) && c.text === ' of '
         && d.type === 'page_field' && d.attrs?.kind === 'page-count') return { align, format: 'page-of-total' as const };
@@ -87,7 +90,9 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
     title.titlePage = true;
     book.title = title.title;
     const byline = title.body.content?.[1];
-    if (title.body.content?.length === 2 && byline?.type === 'paragraph' && byline.content?.length === 1
+    const standalone = title.body.content?.length === 2 ||
+      (title.body.content?.length === 3 && title.body.content[2].type === 'page_break');
+    if (standalone && byline?.type === 'paragraph' && byline.content?.length === 1
         && byline.content[0].type === 'text') book.author = byline.content[0].text ?? '';
     book.sections.splice(1, 1);
     notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');

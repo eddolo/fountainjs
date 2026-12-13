@@ -3783,6 +3783,23 @@ test('targets the visible bookmark in an EPUB paragraph split across sheets', as
   expect(await entry.getAttribute('data-contents-page')).toBe(target.page);
 });
 
+test('reopens edited Writer files with the correct running numbers and chapter count', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  for (const roman of [false, true]) {
+    const sample = roman ? 'roman-walks' : 'field-guide';
+    await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/writer-' + sample + '.docx');
+    await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(roman ? 'Harbour walks' : 'A field guide to the coast');
+    await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+    const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+    const sheets = frame.locator('[data-fountain-page]');
+    await expect(sheets.locator('.fountain-page-preview__footer')).toHaveText(roman
+      ? ['', 'ii', 'iii', 'iv', '1', '2'] : ['', 'Page 2 of 3', 'Page 3 of 3']);
+    await expect(sheets.locator('.book-contents-entry')).toHaveCount(roman ? 4 : 1);
+    await expect(sheets.last()).toContainText('Check the tide before leaving.');
+    await sheets.last().screenshot({ path: info.outputPath(sample + '.png') });
+  }
+});
+
 test('restarts print numbering after Roman front matter and keeps contents linked to physical sheets', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {

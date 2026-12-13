@@ -573,7 +573,7 @@ interface OpenComplexField {
   page?: { readonly paragraph: XMLElement; instruction: string; resultRun?: XMLElement };
 }
 
-function hiddenComplexFieldContent(story: XMLElement, projectPageFields = false): ImportMediaContext['hiddenFieldContent'] {
+function hiddenComplexFieldContent(story: XMLElement, projectPageFields = false, roman = false): ImportMediaContext['hiddenFieldContent'] {
   const boundaries = new Map<XMLElement, number>();
   const pageFields = new Map<XMLElement, ComplexPageField>();
   const open: OpenComplexField[] = [];
@@ -617,7 +617,7 @@ function hiddenComplexFieldContent(story: XMLElement, projectPageFields = false)
         page.instruction += textContent(item);
         if (page.instruction.length <= 100) return;
       } else if (word && name === 't' && field.separator && (!page.resultRun || page.resultRun === parent)
-        && /^\s*\d*\s*$/.test(textContent(item))) {
+        && (/^\s*\d*\s*$/.test(textContent(item)) || (roman && pageFieldKind(page.instruction) === 'page-number' && /^[ivxlcdm]+$/.test(textContent(item))))) {
         page.resultRun = parent;
         return;
       }
@@ -740,7 +740,7 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
         const latex = docxMathToTeX(expression);
         const ariaLabel = latex.length <= 950 ? `Imported Word equation: ${latex}` : 'Imported Word equation';
         output.push(schema.node(nodeName, { latex, ariaLabel, expression }));
-        issues.push({ code: 'office-math-imported-experimental', severity: 'warning', message: 'Supported Word equation semantics were converted to editable TeX. The original OMML source/style is not retained, and native application fidelity is not yet certified.', path });
+        issues.push({ code: 'office-math-imported-experimental', severity: 'warning', message: 'Converted supported equations to editable TeX. Original OMML and styling are lost. Check rendering.', path });
       } catch (error) {
         issues.push({ code: 'unsupported-office-math', severity: 'warning', message: `This Word equation uses structure outside Fountain's bounded OMML bridge. Keep the original DOCX. ${error instanceof Error ? error.message : String(error)}`, path });
         appendText('[Word equation: unsupported structure]', []);
@@ -947,7 +947,7 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   let layout = geometry && Object.freeze({ ...geometry, ...fontContext, ...(ownedGroup === undefined ? {} : { spacingGroup: ownedGroup }) });
   const role = media.paragraphBridge?.role(element, media.sourcePart ?? 'word/document.xml', styleId, outlineLevel, () => issues.push({
     code: 'paragraph-role-binding-invalid', severity: 'warning', path, sourcePart: media.sourcePart ?? 'word/document.xml',
-    message: 'The paragraph role has an ambiguous identity or changed native style/outline. Native content and formatting remain authoritative; the stale role was ignored.',
+    message: 'Ignored an ambiguous or stale role. Native style, outline and content take precedence.',
   }));
   let listLayout: ListLayout | undefined;
   if (numberedList && layout && !isQuote) {
@@ -1001,7 +1001,7 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   }
   if (isQuote && layout?.contextualSpacing !== undefined) issues.push({
     code: 'paragraph-contextual-spacing-not-imported', severity: 'warning', path,
-    message: 'Word quote paragraphs become separate isolated quote containers. Spacing intent is retained, but same-style adjacency across those containers is not projected.',
+    message: 'Separate quote blocks keep spacing rules but lose same-style adjacency.',
   });
   if (type === 'paragraph' && !isQuote && !dir && align !== 'start' && align !== 'end'
       && content.length === 1 && content[0]?.type.name === 'inline_image' && !content[0].marks.length && schema.nodes.image_super) {
@@ -1052,9 +1052,9 @@ function parseParagraph(element: XMLElement, schema: Schema, media: ImportMediaC
   flush();
   if (!parts.length) parts.push(schema.node(type, attrs));
   if (parts.length > 1 && layout?.contextualSpacing !== undefined) issues.push({ code: 'paragraph-contextual-spacing-not-imported', severity: 'warning', path,
-    message: 'A Word paragraph with contextual spacing was split into multiple blocks. Rule data remains on prose, but the original single-paragraph adjacency is not preserved.' });
+    message: 'Splitting this paragraph kept prose spacing rules but changed adjacency.' });
   if (parts.length > 1 && content.some(node => node.type.name === 'math_block')) issues.push({ code: 'display-math-paragraph-split', severity: 'info', message: 'A mixed Word paragraph was split into prose and display-equation blocks without changing their order.', path });
-  if (parts.length > 1 && content.some(node => node.type.name === 'page_break')) issues.push({ code: 'page-break-paragraph-split', severity: 'warning', message: 'An inline Word page break became a Fountain block boundary. Text order and break count remain, but the original shared paragraph identity and spacing need native layout verification.', path });
+  if (parts.length > 1 && content.some(node => node.type.name === 'page_break')) issues.push({ code: 'page-break-paragraph-split', severity: 'warning', message: 'Inline page breaks split a paragraph. Check spacing in Word. Break count and text order remain.', path });
   if (isQuote) {
     const quoteAttrs: Record<string, unknown> = {};
     if (media.styles || layout) {
@@ -2051,7 +2051,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         root = parse(path);
         chart = supportsCharts && root ? readNativeChart(root, schema, () => {
           issues.push({ code: 'chart-plot-gradient-not-imported', severity: 'warning', sourcePart: path,
-            message: 'The Word plot has a gradient fill without matching Fountain range metadata. The editable chart opens with its data and labels. Keep the DOCX to retain the original fill.' });
+            message: 'Imported chart data and labels. Keep the DOCX for its gradient fill, which lacks matching Fountain ranges.' });
         }, drawingIndex ? () => {
           try { return readChartBackup(drawingIndex); }
           catch (error) { if (error instanceof RangeError) throw error; return undefined; }
@@ -2159,20 +2159,55 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     bookmarks: schema.nodes.html_anchor ? collectWordBookmarks(body) : undefined,
     textRevisions: readWordTextRevisions(schema, issues), hiddenFieldContent: hiddenComplexFieldContent(body) };
   const sections = descendants(body, 'sectPr').filter(item => expandedName(item) === `${WORD_NS}|sectPr`);
-  // Only combine the exact shared section layout emitted by our two-section
-  // exporter. Different geometry or references must stay on the loss path.
+  // Share templates only when both sections have the same layout and active stories.
+  const comparedFooters = new Set<string>();
   let boundary: { paragraph: XMLElement; count?: number } | undefined;
   if (sections.length === 2 && sections[1] === elements(body).at(-1)) {
-    const front = elements(sections[0]!);
-    const rest = elements(sections[1]!);
-    if (front.at(-1)?.name === 'w:titlePg') front.pop();
-    const numbered = (parts: XMLElement[], format: string) => {
-      const number = parts.pop();
-      return number?.name === 'w:pgNumType' && Object.keys(number.attrs).length === 2 && number.attrs['w:fmt'] === format && number.attrs['w:start'] === '1';
+    const shape = (section: XMLElement, format: string) => {
+      const fields = elements(section);
+      const number = wordStyleChild(section, 'pgNumType');
+      if (fields.length > 14 || !number || Object.keys(number.attrs).length !== 2 ||
+          number.attrs['w:fmt'] !== format || number.attrs['w:start'] !== '1') return;
+      return fields.filter(item => item !== number && !(format === 'lowerRoman' && item.name === 'w:titlePg'));
     };
-    if (numbered(front, 'lowerRoman') && numbered(rest, 'decimal') && front.length <= 8 && front.length === rest.length
-        && front.every((item, i) => /^w:(pgSz|pgMar|headerReference|footerReference)$/.test(item.name)
-          && !item.children.length && !rest[i]!.children.length && JSON.stringify(item) === JSON.stringify(rest[i]))) {
+    const front = shape(sections[0]!, 'lowerRoman');
+    const rest = shape(sections[1]!, 'decimal');
+    // Writer duplicates page-only footer parts and refreshes their field caches.
+    const footer = (ref: XMLElement) => {
+      const id = qualifiedAttribute(ref, 'id', OFFICE_REL_NS);
+      const matches = id && relationshipXML ? descendants(relationshipXML, 'Relationship').filter(r => r.attrs.Id === id) : undefined;
+      const rel = matches?.length === 1 && matches[0];
+      if (!rel || expandedName(rel) !== REL_NS + '|Relationship' || rel.attrs.TargetMode || rel.attrs.Type !== OFFICE_REL_NS + '/footer' || !/^footer\d+\.xml$/.test(rel.attrs.Target ?? '')) return;
+      const path = 'word/' + rel.attrs.Target;
+      if ((entrySizes.get(path) ?? Infinity) > 65536 || entrySizes.has('word/_rels/' + rel.attrs.Target + '.rels')) return;
+      comparedFooters.add(path);
+      readExtraParts([path]);
+      // Compare inert XML trees, dropping only the value of a verified PAGE
+      // field. A literal number, locked field or changed label still differs.
+      const story = child(parse(path), 'ftr');
+      if (!story || expandedName(story) !== WORD_NS + '|ftr') return;
+      const fields = hiddenComplexFieldContent(story, true, true);
+      for (const marker of descendants(story, 'fldChar')) {
+        const field = fields?.get(marker);
+        if (field && typeof field !== 'boolean' && field.kind === 'page-number' && field.resultRun) {
+          for (const text of elements(field.resultRun, 't')) {
+            if (fields?.get(text) === true) text.children.length = 0;
+          }
+        }
+      }
+      return JSON.stringify(story, (key, value) => key === 'namespaces' && typeof value === 'object' ? undefined : value);
+    };
+    if (front && rest && front.length === rest.length && front.every((item, i) => {
+      const other = rest[i]!;
+      if (item.name !== other.name || item.children.length || other.children.length) return false;
+      if (item.name === 'w:footerReference' && item.attrs['w:type'] === other.attrs['w:type'] && item.attrs['r:id'] !== other.attrs['r:id']) {
+        if (item.attrs['w:type'] === 'first') return true; // Inactive in the body.
+        const xml = footer(item);
+        return !!xml && xml === footer(other);
+      }
+      return (/^w:(pgSz|pgMar|headerReference|footerReference|formProt|docGrid|textDirection)$/.test(item.name)
+        || item.name === 'w:type' && item.attrs['w:val'] === 'nextPage') && JSON.stringify(item) === JSON.stringify(other);
+    })) {
       const paragraph = elements(body, 'p').find(p => child(child(p, 'pPr'), 'sectPr') === sections[0]);
       if (paragraph) boundary = { paragraph };
     }
@@ -2182,7 +2217,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   if (romanFrontMatterBlocks) sections.pop();
   if (media.textRevisions?.hasUnsupportedStructure(body)) issues.push({ code: 'docx-structural-revisions-not-imported', severity: 'warning', sourcePart: 'word/document.xml',
     message: 'An unsupported Word formatting or structural decision remains in the original file. The editable projection can differ from Word’s accepted view.' });
-  const importedStories = new Set<string>();
+  const importedStories = new Set<string>(romanFrontMatterBlocks ? comparedFooters : []);
   let pageSettings = sections.length === 1 ? readWordPageSettings(sections[0]!, issues) : undefined;
   if (sections.length === 1) {
     readExtraParts(['word/settings.xml']);
@@ -2241,7 +2276,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
           const story = root && elements(root).find(item => expandedName(item) === `${WORD_NS}|${kind === 'header' ? 'hdr' : 'ftr'}`);
           if (!story) throw new Error('Invalid DOCX header/footer root.');
           const start = issues.length;
-          const content = parseBlocks(story, schema, { ...media, projectPageFields, sourcePart: target, relationships: relationshipMap(parse(relPart)), restoredMath: new Map(), hiddenFieldContent: hiddenComplexFieldContent(story, projectPageFields) }, numbering, issues, [blocks.length]);
+          const content = parseBlocks(story, schema, { ...media, projectPageFields, sourcePart: target, relationships: relationshipMap(parse(relPart)), restoredMath: new Map(), hiddenFieldContent: hiddenComplexFieldContent(story, projectPageFields, !!romanFrontMatterBlocks) }, numbering, issues, [blocks.length]);
           for (let index = start; index < issues.length; index++) issues[index] = { ...issues[index]!, sourcePart: target };
           blocks.push(schema.node(`page_${kind}`, { variant }, content.length ? content : [schema.node('paragraph')]));
           importedStories.add(target);
@@ -2296,7 +2331,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   for (const part of omittedStories) issues.push({ code: 'unrepresented-story-part', severity: 'warning', message: 'This packaged header, footer, note or comment part was not imported. Its text, assets, references and behaviour remain only in the original file.', sourcePart: part });
   const packageParts = Object.freeze(entries.map(([path, declaredBytes]): DOCXPackagePart => {
     const handling = workbookParts.has(path) ? 'adapter-input' : importedParts.has(path) ? 'imported-image' : mediaParts.has(path) ? 'unrepresented-media' : selectedParts.has(path) ? 'adapter-input' : 'not-interpreted';
-    if (handling === 'unrepresented-media') issues.push({ code: 'unrepresented-media-part', severity: 'warning', message: 'This packaged media file has no imported image node. It may belong to omitted content, be unsupported or be unused; it is not available in the converted document.', sourcePart: path });
+    if (handling === 'unrepresented-media') issues.push({ code: 'unrepresented-media-part', severity: 'warning', message: 'This media file has no imported image. It may be unused, unsupported or part of omitted content.', sourcePart: path });
     return Object.freeze({ path, declaredBytes, handling });
   }));
   const fallback = schema.nodes.paragraph ? schema.node('paragraph') : undefined;
@@ -2991,7 +3026,7 @@ function tableXML(node: FountainNode, context: ExportContext, path: readonly num
       const shading = exportTableShading(cell, context, [...path, rowIndex, sourceIndex - 1]);
       const cellAppearance = wordTableAppearanceXML(cell.attrs.appearance, true, (code, message) => context.issues.push({ code, severity: 'warning', message, path: [...path, rowIndex, sourceIndex - 1] }));
       if (rowspan > 1 && cellAppearance) context.issues.push({ code: 'table-merged-cell-appearance-projection', severity: 'warning',
-        message: 'Whole-cell appearance is repeated on native vertical-merge fragments; independent fragment borders/margins and native border conflicts are not certified.', path: [...path, rowIndex, sourceIndex - 1] });
+        message: 'Merged fragments repeat cell styling. Check individual borders and margins in Word.', path: [...path, rowIndex, sourceIndex - 1] });
       // Shading follows borders and precedes margins and alignment.
       const paintedAppearance = cellAppearance.replace(/(?=<w:tcMar>|<w:vAlign\b|$)/u, shading);
       const properties = [
@@ -3057,7 +3092,7 @@ function tableXML(node: FountainNode, context: ExportContext, path: readonly num
 function blockXML(node: FountainNode, context: ExportContext, path: readonly number[], level = 0, quote: QuoteProjection = false, list?: ExportList, definition?: DefinitionLayout): string {
   if (isParagraphLayout(node.attrs.layout) && node.attrs.layout.spacingGroup !== undefined && (quote || !['paragraph', 'heading', 'code_block'].includes(node.type.name))) context.issues.push({
     code: 'paragraph-contextual-spacing-not-exported', severity: 'warning', path,
-    message: 'This isolated/custom block does not have a verified native paragraph-flow mapping. Declared spacing remains; retain Fountain JSON for the spacing-group relationship.',
+    message: 'Spacing remains. Keep Fountain JSON for spacing groups on custom blocks.',
   });
   if (!['paragraph', 'heading', 'code_block'].includes(node.type.name)) reportDirectionLoss(node, context, path);
   if (node.type.name === 'math_block') {
@@ -3190,7 +3225,7 @@ function blockXML(node: FountainNode, context: ExportContext, path: readonly num
       const captionParagraph = { type: node.type, attrs: { align: node.attrs.captionAlign ?? 'center', layout: node.attrs.captionLayout } };
       if (isParagraphLayout(node.attrs.captionLayout) && node.attrs.captionLayout.spacingGroup !== undefined) context.issues.push({
         code: 'paragraph-contextual-spacing-not-exported', severity: 'warning', path,
-        message: 'Caption identity and declarations are retained natively, but the portable view does not project image/caption adjacency as a paragraph flow. Native layout may differ.',
+        message: 'Native caption settings remain. Check image and caption spacing in Word.',
       });
       const nativeStyle = context.paragraphBridge.style(isParagraphLayout(node.attrs.captionLayout) ? node.attrs.captionLayout : undefined);
       const captionID = caption && nativeStyle ? context.paragraphBridge.role(context.sourcePart, nativeStyle) : undefined;
@@ -3273,7 +3308,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     if (!reserved.has(id)) {
       while (reserved.has(String(nextNote))) nextNote++;
       id = String(nextNote++); reserved.add(id);
-      issues.push({ code: 'footnote-id-normalized', severity: 'warning', message: 'A non-native footnote identifier was mapped to a Word integer ID. References remain linked, but the original identifier requires Fountain JSON for exact persistence.', path: definition.path });
+      issues.push({ code: 'footnote-id-normalized', severity: 'warning', message: 'Word uses integer footnote IDs. Links remain. Keep Fountain JSON for original IDs.', path: definition.path });
     }
     if ((references.get(sourceId) ?? 0) > 1) issues.push({ code: 'repeated-footnote-reference', severity: 'warning', message: 'Multiple references share one footnote definition. Numbering of repeated native Word markers is not certified.', path: definition.path });
     footnotes.set(sourceId, { ...definition, id });
@@ -3340,9 +3375,9 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
       context.sourcePart = `word/${name}`;
       templateParts.push({ kind, variant, name, id: `rIdPageTemplate${templateParts.length + 1}`, xml: template ? template.node.content.map((block, index) => blockXML(block, context, [...template.path, index])).join('') : '<w:p/>' });
     }
-    if (get('odd')) issues.push({ code: 'page-template-variant-normalized', severity: 'warning', message: 'Fountain odd/default fallbacks were mapped to Word default/even references. Page selection is represented, but template identity and duplication can change on reimport.', path: get('odd')!.path });
+    if (get('odd')) issues.push({ code: 'page-template-variant-normalized', severity: 'warning', message: 'Word maps odd/default to default/even. Reimport can duplicate templates or change their IDs.', path: get('odd')!.path });
   }
-  if (templates.size) issues.push({ code: 'page-template-projection', severity: 'info', message: 'Headers/footers are stored as separate native parts and reimported after body blocks. Original styles, section geometry and exact template block positions are not certified.' });
+  if (templates.size) issues.push({ code: 'page-template-projection', severity: 'info', message: 'Native headers and footers reopen after the body. Check styles, placement and section layout.' });
   if (templateParts.some(part => part.xml.includes('<w:fldSimple'))) issues.push({ code: 'page-field-recalculation-required', severity: 'warning', message: 'Dynamic PAGE/NUMPAGES fields need recalculation by the receiving layout engine. Cached values are placeholders, not verified page numbers.' });
   const common = `${templateParts.map(part => `<w:${part.kind}Reference w:type="${part.variant}" r:id="${part.id}"/>`).join('')}${wordPageSettingsXML(pageLayout, pageSettings, options, issues)}`;
   const split = options.romanFrontMatterBlocks;
