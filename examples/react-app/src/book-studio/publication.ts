@@ -386,7 +386,7 @@ export function previewHTML(book: Book) {
     .map(
       (s, i) =>
         '<section id="' +
-        ids[i] + '"' + (s.titlePage ? ' class="title-page"' : '') +
+        ids[i] + '" tabindex="-1"' + (s.titlePage ? ' class="title-page"' : '') +
         (s.language ? ' lang="' + escape(s.language) + '"' : '') +
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
@@ -400,14 +400,14 @@ export function previewHTML(book: Book) {
   const title = original ? sectionHTML.shift()! : '<header><h1>' + escape(book.title) + '</h1><p>' + escape(bookByline(book)) + '</p></header>';
   return (
     '<!DOCTYPE html><html lang="' +
-    escape(book.language) +
+    escape(book.language || 'en') +
     '"><head><meta charset="utf-8"><title>' +
-    escape(book.title) +
+    escape(book.title.trim() || 'Untitled manuscript') +
     '</title><style>' + previewStyles + '</style></head><body>' +
     (cover ? '<header class="cover"><img alt="Book cover" src="' + escape(cover) + '"></header>' : '') +
     title +
     toc +
-    sectionHTML.join('') +
+    '<main>' + sectionHTML.join('') + '</main>' +
     '</body></html>'
   );
 }

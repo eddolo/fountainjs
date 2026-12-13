@@ -94,6 +94,16 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
         box-sizing: border-box; width: calc(100% / var(--fit));
         transform-origin: top left; transform: scale(var(--fit));
       }
+      /* The keyboard reading copy reflows independently of the print sheets.
+         Their measured height and scale can clip or shrink this copy. */
+      #book-page-viewport:has(.fountain-page-preview__accessible:focus-within) { overflow: visible; }
+      #book-page-output:has(.fountain-page-preview__accessible:focus-within) {
+        width: 100%; transform: none;
+      }
+      .fountain-page-preview__accessible:focus-within {
+        position: fixed; inset: 0; overflow: auto; padding: 12px;
+        scroll-padding-block: 12px; background: white;
+      }
     }
     @media print {
       body { background: white; }
@@ -122,6 +132,7 @@ function focusReadingDestinations(output: HTMLElement) {
   const readingCopy = output.querySelector('.fountain-page-preview__accessible');
   if (!readingCopy) return;
   for (const link of readingCopy.querySelectorAll('a[href^="#"]')) {
+    link.setAttribute('tabindex', '0');
     const id = link.getAttribute('href')!.slice(1);
     const bookmark = output.ownerDocument.getElementById(id);
     if (!bookmark || !readingCopy.contains(bookmark)) continue;
@@ -319,7 +330,8 @@ async function copyPassage(owner: Document, book: Book, notice: (message: string
   const element = (node: Node) => node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const start = element(range.startContainer), end = element(range.endContainer);
   const sheet = start?.closest('[data-fountain-page]');
-  if (event && sheet && sheet === end?.closest('[data-fountain-page]')) return;
+  if (event && (sheet && sheet === end?.closest('[data-fountain-page]')
+    || start?.closest('.fountain-page-preview__accessible')?.contains(range.endContainer))) return;
   if (!owner.getElementById('book-page-output')?.contains(range.commonAncestorContainer)) return;
   event?.preventDefault();
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
@@ -505,7 +517,8 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     const setup = bookPrintSetup(layoutBook);
     const paper = createPageGeometry({ size: setup.size, margins: setup.margins, unitsPerMillimetre });
     const width = paper.size.width - paper.margins.left - paper.margins.right;
-    owner.documentElement.lang = layoutBook.language;
+    owner.documentElement.lang = layoutBook.language || 'en';
+    owner.title = (layoutBook.title.trim() || 'Untitled manuscript') + ' — Page layout';
     owner.body.style.setProperty('--book-image-height', `${paper.bodyHeight - 44}px`);
     owner.body.style.setProperty('--book-title-image-height', `${paper.bodyHeight * .56}px`);
     source.style.width = `${width}px`;

@@ -9117,6 +9117,53 @@ test('repairs imported contents with a newly written chapter without resetting u
   expect(chapter).toContain('Fresh snow.');
 });
 
+test('follows contents by keyboard in both book previews at phone width', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Section title', { exact: true }).fill('Estuary');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.click();
+  await page.keyboard.insertText('At the river mouth. '.repeat(45));
+  await button('Book preview').click();
+  const reading = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const link = reading.getByRole('navigation').getByRole('link', { name: 'Estuary' });
+  await link.press('Enter');
+  await expect(reading.getByRole('main').locator('section').filter({ hasText: 'At the river mouth' })).toBeFocused();
+
+  await button('Page layout').click();
+  const pages = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const copy = pages.locator('.fountain-page-preview__accessible');
+  const chapter = copy.getByRole('link', { name: 'Estuary' });
+  await expect(chapter).toBeAttached();
+  const edit = button('Edit selection');
+  await expect(edit).toBeEnabled();
+  await edit.press('Tab');
+  // Firefox stops on the frame itself before moving to its first link.
+  if (await copy.evaluate(node => node.ownerDocument.activeElement === node.ownerDocument.body)) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(chapter).toBeFocused();
+  expect(await copy.evaluate(node => {
+    const doc = node.ownerDocument;
+    const viewport = node.getBoundingClientRect();
+    return { title: doc.title, scale: getComputedStyle(doc.getElementById('book-page-output')!).transform,
+      fits: doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1,
+      unclipped: viewport.top >= 0 && viewport.bottom <= doc.documentElement.clientHeight + 1 };
+  })).toEqual({ title: 'Untitled manuscript — Page layout', scale: 'none', fits: true, unclipped: true });
+  await page.keyboard.press('Enter');
+  await expect(copy.getByRole('heading', { name: 'Estuary' })).toBeFocused();
+  await expect(copy.getByRole('heading', { name: 'Estuary' })).toBeInViewport();
+  await page.locator('iframe[title="Manuscript page layout"]').screenshot({ path: info.outputPath('keyboard-pages.png') });
+  // Browsers may also stop on the scrolling document and its contents link.
+  for (let i = 0; i < 3 && await copy.evaluate(node => node.matches(':focus-within')); i++) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(pages.locator('[data-fountain-page="3"]')).toBeInViewport();
+  await expect(pages.locator('[data-fountain-page]').first()).toBeVisible();
+  await expect(edit).toBeEnabled();
+});
+
 test('keeps preview chapter IDs clear of manuscript bookmarks and repairs a missing Word link', async ({ page }) => {
   const book = coastalNotesWithBrokenLinks();
   book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [
