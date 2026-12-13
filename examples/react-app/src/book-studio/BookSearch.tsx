@@ -1,6 +1,9 @@
 import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { findText, ReplaceTextRangeStep, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
+import { hiddenCharacters, revealHidden } from './hidden-characters';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+
+const exact: SearchOptions = { caseSensitive: true };
 
 export type BookHit = { section: string; query: string; options: SearchOptions; index: number; title: boolean };
 
@@ -27,7 +30,8 @@ function context(before: BookSection, hit: Match, title: boolean) {
     <bdi key={key} dir={node.attrs?.dir === 'rtl' ? 'rtl' : node.attrs?.dir === 'ltr' ? 'ltr' : 'auto'}>{children}</bdi>;
   function side(step: -1 | 1) {
     let remaining = 60;
-    const clip = (value: string) => {
+    const clip = (value: string) => revealHidden(truncate(value));
+    const truncate = (value: string) => {
       const size = remaining;
       remaining -= value.length;
       if (remaining >= 0) return value;
@@ -49,7 +53,7 @@ function context(before: BookSection, hit: Match, title: boolean) {
     return { clip, siblings };
   }
   const left = side(-1), right = side(1);
-  const mark = <mark>{hit.text}</mark>;
+  const mark = <mark>{revealHidden(hit.text)}</mark>;
   if (title) return <>{left.clip(before.title.slice(0, hit.from))}{mark}{right.clip(before.title.slice(hit.to))}</>;
   const parents = [before.body];
   for (const child of hit.path.slice(0, -1)) parents.push(parents.at(-1)!.content![child]);
@@ -76,7 +80,7 @@ function PassagePreview({ section, title = false, toggle }: {
   const passages = title ? section.titles : section.passages;
   const hit = passages[index];
   const name = title ? 'Original title' : 'Original text';
-  return <div className="original-passage" role="group" aria-label={name + ' in ' + before.title}>
+  return <div className="original-passage" role="group" aria-label={name + ' in ' + revealHidden(before.title)}>
     <div className="passage-controls">
       {name} {index + 1} of {passages.length}
       {passages.length > 1 && <>
@@ -155,9 +159,21 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
   const action = !plan ? 'Review changes' : !replacement ? 'Delete matches'
     : plan.every(item => item.included && !item.skipped.size) ? 'Replace all' : 'Replace selected';
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
-  const [options, setOptions] = useState<SearchOptions>({});
+  const [phrase, setPhrase] = useState('');
+  const picker = useRef<HTMLSelectElement>(null);
+  const [character, chooseCharacter] = useState<string>();
+  const hidden = character !== undefined;
+  const inventory = useMemo(() => hidden ? hiddenCharacters(book) : [], [hidden, book.sections]);
+  const [filters, setOptions] = useState<SearchOptions>({});
+  const options = hidden ? exact : filters;
+  const query = character ?? phrase;
   const [position, setPosition] = useState<{ index: number; total: number }>();
+  const changeMode = (value?: string) => {
+    chooseCharacter(value);
+    setPosition(undefined);
+    setMessage('');
+    setReplacement('');
+  };
   // Only retain counts. A short query can produce thousands of ranges, and
   // an edit to one section shouldn't force another scan of every chapter.
   const counts = useMemo(() => new WeakMap<NodeJSON, number>(), [query, options]);
@@ -177,8 +193,9 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     return { entries, total };
   }, [book.sections, counts, query, options]);
   useLayoutEffect(() => {
-    if (request.text && request.text !== query) {
-      setQuery(request.text);
+    if (hidden) changeMode();
+    if (request.text && request.text !== phrase) {
+      setPhrase(request.text);
       setMessage('');
       setPosition(undefined);
     }
@@ -199,7 +216,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     open({ section: entry.section, query, options, index: title ? offset : offset - entry.titles, title });
   };
   useEffect(() => {
-    const writing = input.current?.closest<HTMLElement>('.writing');
+    const writing = dialog.current?.closest<HTMLElement>('.writing');
     const navigate = (event: KeyboardEvent) => {
       if (dialog.current?.open || event.key !== 'F3' || event.isComposing || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
       event.preventDefault();
@@ -209,19 +226,28 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     return () => writing?.removeEventListener('keydown', navigate);
   });
   return <div className="book-search" role="search" aria-label="Find in book">
-    <input ref={input} type="text" aria-label="Search manuscript" placeholder="Search titles and text" value={query}
-      onChange={event => { setQuery(event.target.value); setMessage(''); setPosition(undefined); }}
+    {hidden ? <select ref={picker} aria-label="Hidden character" value={character}
+      onChange={event => changeMode(event.target.value)}>
+      <option value="">{inventory.length ? 'Choose a hidden character' : 'No hidden characters found'}</option>
+      {query && !inventory.some(item => item.finding.text === query) &&
+        <option value={query}>{revealHidden(query)} (0)</option>}
+      {inventory.map(({ finding, count }) => <option key={finding.text} value={finding.text}>
+        {finding.codePoints[0]} · {finding.name} ({count})
+      </option>)}
+    </select> : <input ref={input} type="text" aria-label="Search manuscript" placeholder="Search titles and text" value={query}
+      onChange={event => { setPhrase(event.target.value); setMessage(''); setPosition(undefined); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter') { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
-      }} />
+      }} />}
     <span role="status">{pending ? 'Selecting…' : !query ? '' : !total ? 'No matches' : position?.total !== total
       ? total + (total === 1 ? ' match' : ' matches') : (position.index + 1) + ' of ' + total}</span>
     <button disabled={!total} onClick={() => move(-1)} aria-keyshortcuts="Shift+F3" title="Previous match (Shift+F3)" aria-label="Previous book match">Previous</button>
     <button disabled={!total} onClick={() => move(1)} aria-keyshortcuts="F3" title="Next match (F3)" aria-label="Next book match">Next</button>
     <button onClick={close} aria-label="Close book search">Close</button>
     <div className="book-search-options">
-      {(['caseSensitive', 'wholeWord'] as const).map(key => <label key={key}>
+      <label><input type="checkbox" checked={hidden} onChange={event => changeMode(event.target.checked ? '' : undefined)} />Hidden characters</label>
+      {!hidden && (['caseSensitive', 'wholeWord'] as const).map(key => <label key={key}>
         <input type="checkbox" checked={!!options[key]} onChange={event => {
           setOptions({ ...options, [key]: event.target.checked });
           setPosition(undefined);
@@ -264,12 +290,14 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         setPosition(undefined);
         setMessage(count === 1 ? 'Replaced 1 match.' : 'Replaced ' + count + ' matches.');
         dialog.current?.close();
-        input.current?.focus();
+        (picker.current ?? input.current)?.focus();
       }}>
         <h2 id={label}>Replace in book</h2>
-        <p>Find “{query}” in section titles and text.</p>
+        <p>Find “{revealHidden(query)}” in section titles and text.</p>
+        {hidden && <p>Joiners and direction marks can affect language and emoji. Review each occurrence before removing it.</p>}
         <label>Replace with<input type="text" autoFocus value={replacement} placeholder="Leave blank to delete matches"
           onChange={event => { setReplacement(event.target.value); setPlan(undefined); setError(''); }} /></label>
+        {plan && replacement && <p>Replace with <bdi>{revealHidden(replacement)}</bdi></p>}
         {error && <p role="alert">{error}</p>}
         {plan && selected && <>
           <p aria-live="polite">{replacement ? 'Replace ' : 'Delete '}{count} {count === 1 ? 'match' : 'matches'} across {selected.length} {selected.length === 1 ? 'section' : 'sections'}?</p>
@@ -288,19 +316,19 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
             };
             return <li key={before.id}>
               <label>
-                <input type="checkbox" checked={included && count > 0} aria-label={'Include ' + before.title}
+                <input type="checkbox" checked={included && count > 0} aria-label={'Include ' + revealHidden(before.title)}
                   onChange={() => {
                     if (!count) toggle();
                     else setPlan(plan.map(entry => entry === item ? { ...item, included: !included } : entry));
                   }} />
-                <span>{before.title || 'Untitled section'}{included && after.title !== before.title && <> &rarr; {after.title}</>} ({included ? count : 0} of {item.titles.length + item.passages.length})</span>
+                <span>{revealHidden(before.title) || 'Untitled section'}{included && after.title !== before.title && <> &rarr; {revealHidden(after.title)}</>} ({included ? count : 0} of {item.titles.length + item.passages.length})</span>
               </label>
               {!!item.titles.length && item.titles.length + item.passages.length > 1 &&
                 <PassagePreview section={item} title toggle={toggle} />}
               {!!item.passages.length && <PassagePreview section={item} toggle={toggle} />}
             </li>;
           })}</ul>
-          {invalidTitle && <p role="alert">Exclude &ldquo;{invalidTitle.before.title}&rdquo; or change the replacement to keep its title between 1 and 512 characters.</p>}
+          {invalidTitle && <p role="alert">Exclude &ldquo;{revealHidden(invalidTitle.before.title)}&rdquo; or change the replacement to keep its title between 1 and 512 characters.</p>}
           <p>Undo replacements restores all affected sections. The toolbar’s Undo changes only the current section’s text and ends batch undo.</p>
         </>}
         <div className="paragraph-spacing-actions">

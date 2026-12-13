@@ -7772,3 +7772,50 @@ test('inspects imported hidden characters and undoes reviewed manuscript cleanup
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(editor).toHaveText('Read PartOne today.');
 });
+
+test('reviews hidden characters across EPUB chapters without removing intentional joiners', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'invisible.epub', makeEPUB({
+    extraMarkup: '<p>Before\u200bAfter and 👩\u200d💻.</p>',
+    extraMethodMarkup: '<p>Keep\u200bHere.</p>',
+  }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText('Before\u200bAfter');
+  await page.getByRole('button', { name: 'Find in book', exact: true }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const mode = search.getByLabel('Hidden characters', { exact: true });
+  await search.getByLabel('Search manuscript').fill('Before');
+  await search.getByLabel('Whole words').check();
+  await mode.check();
+  const choices = search.getByRole('combobox', { name: 'Hidden character' });
+  await expect(choices).toContainText('U+200B · ZERO WIDTH SPACE (2)');
+  await expect(choices).toContainText('U+200D · ZERO WIDTH JOINER (1)');
+  await choices.selectOption('\u200b');
+  await expect(search.getByRole('status')).toHaveText('2 matches');
+  await search.getByRole('button', { name: 'Next book match' }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('\u200b');
+  await page.keyboard.press('F3');
+  await expect(writer).toContainText('Keep\u200bHere.');
+  await expect(search.getByRole('status')).toHaveText('2 of 2');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const review = page.getByRole('dialog', { name: 'Replace in book' });
+  await review.getByRole('button', { name: 'Review changes' }).click();
+  await expect(review.locator('mark')).toHaveText(['⟦ZWSP⟧', '⟦ZWSP⟧']);
+  await expect(review).toContainText('👩⟦ZWJ⟧💻');
+  await review.getByLabel('Include Method', { exact: true }).uncheck();
+  await review.screenshot({ path: info.outputPath('hidden-review.png') });
+  await review.getByRole('button', { name: 'Delete matches' }).click();
+  await expect(search.getByRole('status')).toHaveText('1 match');
+  await expect(choices).toContainText('ZERO WIDTH SPACE (1)');
+  await expect(writer).toContainText('Keep\u200bHere.');
+  await mode.uncheck();
+  await expect(search.getByLabel('Search manuscript')).toHaveValue('Before');
+  await expect(search.getByLabel('Whole words')).toBeChecked();
+  await search.getByLabel('Whole words').uncheck();
+  await search.getByRole('button', { name: 'Next book match' }).click();
+  await expect(writer).toContainText('BeforeAfter and 👩\u200d💻.');
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(writer).toContainText('Before\u200bAfter and 👩\u200d💻.');
+  await mode.check();
+  await expect(choices).toContainText('ZERO WIDTH SPACE (2)');
+});

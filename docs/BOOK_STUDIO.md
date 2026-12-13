@@ -109,6 +109,14 @@ The destination follows the section through renames and moves. When another sect
 
 ## Find text across chapters
 
+### Find hidden characters across a manuscript
+
+In **Find in book**, turn on **Hidden characters**. Choose a character by its Unicode number, name and count. **Next** and **Previous** take you to the matching text or section title. Search covers front matter and chapters, counting a heading that supplies a title just once. It scans the editable manuscript, excluding publication metadata, original file attachments, ordinary spaces, tabs and line endings.
+
+For example, choose **U+200B · ZERO WIDTH SPACE** to find an unexpected break inside a word. Use **Replace in book…** and leave the replacement empty to review deletions. The highlighted marker shows the position of the match. Clear the checkbox for any section or occurrence to keep it. Joiners and direction marks may be essential to an emoji or a language. Nothing is removed until you confirm. **Undo replacements** restores the affected sections together. Turn off **Hidden characters** to return to your text query and filters.
+
+### Search for words and phrases
+
 In **Write**, choose **Find in book** or press **Ctrl+F** (**Command+F** on Mac) in the section title or manuscript. Select a single line of text first to search for that phrase (up to 512 characters). You can also type a new phrase in the search field. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text. Punctuation is literal. Turn on **Match case** to distinguish “Rose” from “rose” and **Whole words** to skip “Rosemary”. Both options apply to section titles and body text.
 
 Press **Enter** for the first match or **Shift+Enter** for the last. Studio opens the section and selects the text for editing. Use **Next** or **Previous** to continue, or press **F3** or **Shift+F3** in the writing area. Type over a selected match to correct it. **Next** then selects the following occurrence, even if the correction changed the result count. The search wraps at either end. **Escape** closes search. If you opened it with the shortcut, you can resume editing at the selected match. If you used the button, focus returns to **Find in book**. The toolbar’s **Find and replace** still applies only to the active section’s editor.
