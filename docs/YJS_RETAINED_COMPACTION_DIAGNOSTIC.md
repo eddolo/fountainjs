@@ -1558,3 +1558,25 @@ both preserved concurrent spacing and keep-lines-together edits, peer text
 and independent undo in Chromium 151, Firefox 153 and WebKit 26.5. The public
 default kept only one layout edit. These are correctness checks. The earlier
 opening timings predate this change.
+
+### Opening with the single-run paragraph renderer
+
+The [matched run on 2d0161e5](yjs-opening-2d0161e5.json) used the three-way
+command above, Chromium 151.0.7922.34, Yjs 13.6.32 and 5,000 plain
+paragraphs. Times are independent medians in milliseconds after two warmups
+and ten measured runs per editor. Timing starts after fetching the V1 bytes
+and stops at full editor mount, before layout and paint.
+
+| Adapter | Yjs records | Apply | Model and mount | Total |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS retained | 90,010 | 134.75 | 70.75 | 209.15 |
+| FountainJS compact experiment | 10,002 | 19.85 | 41.75 | 61.30 |
+| Tiptap 2.27.3 | 15,000 | 20.35 | 35.65 | 56.65 |
+
+A separate paired Chromium check isolated the renderer change against
+`691174de` using identical retained bytes. Median mount time fell from
+19.50 to 16.10 ms. The new renderer mounted faster in nine of ten pairs,
+produced identical HTML and accepted an edit in the last paragraph. Total
+opening medians were 201.40 and 200.95 ms in that check. Applying the Yjs
+update still dominates the public adapter's opening cost. The compact
+experiment remains private.
