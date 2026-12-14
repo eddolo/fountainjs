@@ -2,7 +2,7 @@ import type * as Y from 'yjs';
 import type { AttributeSpec, Attributes, Mark, MarkJSON, NodeType, Schema } from '../core/schema';
 import { Node } from '../core/schema/node';
 import { Mark as ModelMark } from '../core/schema/mark';
-import { computeAttrs, hasStableAttributeRule, isDeeplyImmutable } from '../core/schema/attributes';
+import { checkAttrs, computeAttrs, hasStableAttributeRule, isDeeplyImmutable } from '../core/schema/attributes';
 import { freezeAttributes } from '../core/schema/node-spec';
 import { Mapping } from '../core/transaction/mapping';
 import type { Step } from '../core/transaction/step';
@@ -877,7 +877,14 @@ export class RetainedDocumentStore {
       // A different child count can indicate merged text or a hidden boundary.
       if (raw.type !== type.name || marks.length || fragments.length !== ordered.length) factories = undefined;
       recordFactory(type, raw === projection.root);
-      const attrs = computeAttrs(type.spec.attrs, raw.attrs ?? {});
+      const specs = type.spec.attrs;
+      // Decoded attributes are own data fields on an inert bag. Keep factory
+      // order and undeclared fields without allocating entry pairs per block.
+      const attrs: Attributes = Object.create(null);
+      checkAttrs(specs, raw.attrs ?? EMPTY_ATTRS, attrs);
+      if (raw.attrs) for (const name of Object.keys(raw.attrs)) {
+        if (!specs || !Object.hasOwn(specs, name)) attrs[name] = raw.attrs[name];
+      }
       const path = previousIdentities.get(raw.id);
       const candidate = previousModel && path ? getNodeAtPath(previousModel, path) : undefined;
       const node = this.projectionNode(type, attrs, fragments.map(child => child.node), undefined, marks, used, candidate);

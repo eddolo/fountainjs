@@ -572,6 +572,21 @@ it('does not reuse a model containing a mutable host default or hide its later i
   } finally { pair.destroy(); }
 });
 
+it('reopens retained blocks with the same defaults, optional fields and extra keys as the schema factory', () => {
+  const extension = defineExtension({ name: 'block-fields', nodes: { entry: { group: 'block', atom: true,
+    attrs: { status: { default: 'draft', validate: value => value === 'draft' }, note: { default: undefined } } } } });
+  const attrs = { ['__proto__']: 'data', constructor: 'field', priority: 2 };
+  const pair = fixture({ type: 'doc', content: [{ type: 'entry', attrs }] }, 101, [CoreExtension, extension]);
+  try {
+    const id = pair.store.identity([0])!;
+    pair.store.nodes.setAttribute(id, 'status', undefined);
+    const expected = pair.editor.state.schema.node('entry', attrs);
+    expect(JSON.stringify(pair.store.read().child(0).attrs)).toBe(JSON.stringify(expected.attrs));
+    pair.store.nodes.setAttribute(id, 'status', 'invalid');
+    expect(() => pair.store.read()).toThrow('Invalid value for attribute: status');
+  } finally { pair.destroy(); }
+});
+
 it('matches uncached factory normalization and JSON key order after reordered model metadata', () => {
   const extension = defineExtension({ name: 'ordered-defaults', nodes: { ordered_defaults: { group: 'block', atom: true,
     attrs: { zeta: { default: 1 }, alpha: { default: 2 } } } } });

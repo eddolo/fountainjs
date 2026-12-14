@@ -413,6 +413,14 @@ re-encoded bytes against the input, compares the rendered DOM across
 builds, checks every paragraph and edits the last one. Use the affected
 phase to judge a change, since unrelated phases can vary between pages.
 
+With `node scripts/compare-yjs-seed.mjs 31218efd --reopen`, avoiding
+temporary attribute entry pairs during block reconstruction measured
+122.25 ms versus 105.20 ms median for editor creation in Chromium
+151.0.7922.34. Only six of ten pairs improved in that phase. The
+[samples and bundle hashes](yjs-reopen-attributes.json) show substantial
+variation. This run does not establish a repeatable speedup or parity
+with another editor.
+
 ### Grouped ASCII decoding in isolated V1 replay
 
 For short strings up to 24 bytes, the decoder now processes eight ASCII
