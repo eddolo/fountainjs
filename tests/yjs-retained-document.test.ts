@@ -28,6 +28,27 @@ function fixture(content: NodeJSON = source, clientID = 101, extensions: Paramet
   return { doc, editor, store, transactions, apply: () => store.apply(transactions.at(-1)!),
     destroy: () => { editor.destroy(); store.destroy(); doc.destroy(); } };
 }
+it('preserves explicit left alignment and extra fields beside shared paragraph defaults on reopen', () => {
+  const pair = fixture({ type: 'doc', content: [
+    { type: 'paragraph', attrs: { align: 'left' } },
+    { type: 'paragraph', attrs: { align: 'left', alignExplicit: true } },
+    { type: 'paragraph', attrs: { align: 'left', dir: 'rtl', label: 'original' } },
+    { type: 'paragraph', attrs: { align: 'right' } },
+  ] });
+  const copy = new Y.Doc();
+  try {
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(pair.doc));
+    const store = new RetainedDocumentStore(copy, 'candidate', pair.editor.state.schema, factory('peer'));
+    try {
+      const restored = store.read();
+      expect(restored.toJSON()).toEqual(pair.editor.state.doc.toJSON());
+      expect(restored.child(0).attrs).toBe(pair.editor.state.doc.child(0).attrs);
+      expect(restored.child(1).attrs).toEqual({ align: 'left', alignExplicit: true });
+      expect(restored.child(2).attrs).toMatchObject({ align: 'left', dir: 'rtl', label: 'original' });
+    } finally { store.destroy(); }
+  } finally { copy.destroy(); pair.destroy(); }
+});
+
 it('protects both returned index paths across repeated lookups and a text edit', () => {
   const pair = fixture();
   try {

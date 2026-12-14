@@ -108,6 +108,25 @@ for each 5,000-paragraph fixture described below.
 The high pair-to-pair variation limits confidence in the size of the gain.
 The measurement excludes applying the update and mounting the editor.
 
+## Discarded default-alignment opening experiment
+
+Using the same stock V1 comparison below with baseline `82c06fb6`, a trial
+reused the frozen left-alignment object after validating decoded fields and
+skipped attribute enumeration for the two canonical frozen objects. It also
+removed a duplicate empty-attribute check when rebuilding styled text.
+
+| Chromium 151 median ms, 5,000 paragraphs | Baseline model | Trial model | Baseline through layout | Trial through layout |
+| --- | ---: | ---: | ---: | ---: |
+| Run 1 | 61.00 | 56.00 | 262.05 | 267.60 |
+| Run 2 | 55.40 | 54.20 | 241.20 | 248.20 |
+
+Each run used ten alternating pairs after two warmup pairs, snapshot SHA-256
+prefix `e1841bfb45fe`. The small model-stage difference did not translate
+into faster opening. The trial was removed. The retained regression checks
+a fresh peer's explicit alignment, direction and extra attributes alongside
+default paragraphs. Stock snapshot application alone took 133 to 148 ms
+across these medians, making replay a larger target than attribute allocation.
+
 ## First edit after opening a saved default room
 
 The retained adapter recognizes the editor's shared frozen empty and
