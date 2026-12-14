@@ -3,6 +3,19 @@ import { newBook, schema, section } from '../examples/react-app/src/book-studio/
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { contentsComparison, recoverVersion, savedSectionOrder } from '../examples/react-app/src/book-studio/recover-version';
 
+it('requires the linked draft and publication when recovering across local identities', () => {
+  const saved = newBook();
+  const current = { ...saved, id: 'separate', publicationId: saved.id };
+  const selected = new Set([saved.sections[0].id]);
+  const link = { recoverySourceId: saved.id };
+  expect(() => recoverVersion(current, saved, selected)).toThrow(/this manuscript/);
+  expect(() => recoverVersion(current, { ...saved, id: 'another', publicationId: saved.id }, selected, link)).toThrow(/this manuscript/);
+  expect(() => recoverVersion({ ...current, publicationId: 'unrelated' }, saved, selected, link)).toThrow(/this manuscript/);
+  const combined = recoverVersion(current, saved, selected, link);
+  expect(combined.publicationId).toBe(saved.id);
+  expect([saved.id, current.id]).not.toContain(combined.id);
+});
+
 it('recovers order across groups while keeping current wording, new sections and regrouped sections', () => {
   const saved = newBook();
   const [one] = saved.sections;

@@ -149,7 +149,8 @@ function ChapterEdits({ saved, current }: { saved: BookSection; current: BookSec
   </>;
 }
 
-export function VersionComparison({ saved, current, label, close, open }: {
+export function VersionComparison({ saved, current, label, close, open, recoverySourceId }: {
+  recoverySourceId?: string;
   saved: Book; current: Book; label: string; close: () => void; open?: (copy: Book) => void;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
@@ -179,10 +180,12 @@ export function VersionComparison({ saved, current, label, close, open }: {
   ] as const;
   return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <div className="row"><h2>{open ? <>Changes since “{label}”</> : <>Compare drafts · {label}</>}</h2>
+    <div className="row"><h2>{recoverySourceId ? <>Combine drafts · {label}</> : open ? <>Changes since “{label}”</> : <>Compare drafts · {label}</>}</h2>
       <button onClick={() => dialog.current?.close()}>Close comparison</button></div>
-    <p><del>{open ? 'Saved version' : 'Saved in this browser'}</del>{' '}
-      <ins>{open ? 'Current draft' : 'Unsaved edits in this tab'}</ins></p>
+    {recoverySourceId ? <p><span className="compare-source">Original saved draft</span>{' '}
+      <span className="compare-copy">Recovery copy</span></p> : <p>
+      <del>{open ? 'Saved version' : 'Saved in this browser'}</del>{' '}
+      <ins>{open ? 'Current draft' : 'Unsaved edits in this tab'}</ins></p>}
     {fields.map(key => <p key={key}><strong>{key === 'additionalAuthors' ? 'Additional authors' : key[0].toUpperCase() + key.slice(1)}</strong>{' '}
       <del>{saved[key] || '(empty)'}</del> <ins>{current[key] || '(empty)'}</ins></p>)}
     {coverChanged && <div className="artwork-comparison">
@@ -208,7 +211,9 @@ export function VersionComparison({ saved, current, label, close, open }: {
     </fieldset>}
     {!sections.length && <p>No section changes.</p>}
     {open && (orderChanged || coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
-      <p>Restore selected items in a new copy. Everything else keeps your current edits.</p>
+      <p>{recoverySourceId
+        ? 'Start with your recovery copy. Selected sections come from the original in full. Both drafts stay in Library.'
+        : 'Restore selected items in a new copy. Everything else keeps your current edits.'}</p>
       {orderChanged && <label className="recover-selection">
         <input type="checkbox" checked={restoreOrder} onChange={event => {
           setRestoreOrder(event.target.checked);
@@ -226,9 +231,13 @@ export function VersionComparison({ saved, current, label, close, open }: {
         {saved.coverImage ? 'Restore saved cover' : 'Remove cover in the copy'}
       </label>}
       <button className="primary" disabled={!count} onClick={() => {
-        try { open(recoverVersion(current, saved, selected, { cover: coverChanged && restoreCover, order: orderChanged && restoreOrder, labels })); }
+        try {
+          open(recoverVersion(current, saved, selected, {
+            recoverySourceId, cover: coverChanged && restoreCover, order: orderChanged && restoreOrder, labels,
+          }));
+        }
         catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
-      }}>Open recovered copy ({count})</button>
+      }}>{recoverySourceId ? 'Open combined copy' : 'Open recovered copy'} ({count})</button>
       {problem && <p role="alert">{problem}</p>}
     </div>}
     {sections.map(({ id, changes, edited, old, now, recoverable, group }) => <section key={id}>

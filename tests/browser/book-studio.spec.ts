@@ -6932,6 +6932,50 @@ test('recovers a deleted chapter after reload without rolling back later edits o
   await expect(button('Arrival')).toHaveCount(0);
 });
 
+test('combines chapters from a recovery copy and its original without overwriting either', async ({ page, context }, info) => {
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Two shores');
+  await text(page).fill('Earlier north');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).click();
+  await text(page).fill('Earlier south');
+  await saved(page);
+  const other = await context.newPage();
+  const button = (name: string) => other.getByRole('button', { name, exact: true });
+  await other.goto('book-studio.html');
+  await button('Chapter 2').click();
+  await expect(text(other)).toHaveText('Earlier south');
+  await page.getByRole('button', { name: 'Chapter 1', exact: true }).click();
+  await text(page).fill('New north');
+  await saved(page);
+  await text(other).fill('New south');
+  await button('Save as local copy').click();
+  await saved(other);
+  await other.reload();
+  await button('Library').click();
+  await button('Combine with original').click();
+  const dialog = other.getByRole('dialog', { name: 'Compare manuscript' });
+  await dialog.getByRole('checkbox', { name: 'Restore saved section Chapter 1' }).check();
+  await dialog.screenshot({ path: info.outputPath('combine.png') });
+  await button('Open combined copy (1)').click();
+  await expect(text(other)).toHaveText('New north');
+  await button('Chapter 2').click();
+  await expect(text(other)).toHaveText('New south');
+  await saved(other);
+  await other.reload();
+  await button('Library').click();
+  const entries = other.locator('.library-entry').filter({ hasText: 'Two shores' });
+  await expect(entries).toHaveCount(3);
+  await expect(entries.filter({ hasText: 'Combined copy' })).toHaveCount(1);
+  await entries.filter({ hasText: 'Recovery copy' }).click();
+  await button('Chapter 1').click();
+  await expect(text(other)).toHaveText('Earlier north');
+  await page.reload();
+  await page.getByRole('button', { name: 'Chapter 2', exact: true }).click();
+  await expect(text(page)).toHaveText('Earlier south');
+});
+
 test('keeps a stale deletion and its recovery copy separate from a newer chapter', async ({ page, context }) => {
   const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
   const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });

@@ -136,8 +136,11 @@ export function savedSectionOrder(current: Book, saved: Book) {
 }
 
 export function recoverVersion(current: Book, saved: Book, selected: ReadonlySet<string>,
-  { cover = false, order = false, labels = new Set<string>() }: { cover?: boolean; order?: boolean; labels?: ReadonlySet<string> } = {}): Book {
-  if (current.id !== saved.id || (!selected.size && !cover && !labels.size && !order)) throw Error('Choose saved content from this manuscript.');
+  { recoverySourceId, cover = false, order = false, labels = new Set<string>() }: { recoverySourceId?: string; cover?: boolean; order?: boolean; labels?: ReadonlySet<string> } = {}): Book {
+  // A conflict copy can restore from its linked local draft only. Publication
+  // identity alone is shared by independent imports of the same project.
+  const linked = recoverySourceId === saved.id && current.publicationId === (saved.publicationId ?? saved.id);
+  if ((!linked && current.id !== saved.id) || (!selected.size && !cover && !labels.size && !order)) throw Error('Choose saved content from this manuscript.');
   const draft = { ...current, id: crypto.randomUUID(), publicationId: current.publicationId ?? current.id };
   if (order) {
     const sections = savedSectionOrder(current, saved);
