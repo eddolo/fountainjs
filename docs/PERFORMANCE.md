@@ -365,7 +365,7 @@ These are local verified joins, separate from the raw update comparison below.
 ## Creating a fresh shared document
 
 In a fresh 5,000-paragraph room, the retained adapter can reuse the model and
-editing indexes verified while seeding. Structured overlays, changed factory
+editing indexes verified while seeding. Structured field writes, changed factory
 rules, observable writes during setup and unsupported projections still take
 the full read path. The wire representation is unchanged.
 
@@ -380,6 +380,20 @@ the baseline retained adapter and document store into the same source tree,
 alternates fresh browser pages, fixes the writer identity and checks all
 paragraphs, identical encoded room and DOM hashes, and editing the last
 paragraph. [Samples and bundle hashes](yjs-fresh-room-reuse.json).
+
+### Creating a prose document with structured fields enabled
+
+An application can register structured fields for illustrations even when a
+manuscript contains only paragraphs. The retained adapter now reuses the
+checked model if synchronizing those fields leaves shared data unchanged. The adapter still checks the structured overlay after setup.
+
+Run `node scripts/compare-yjs-seed.mjs 7f5fe966 --structured`. In Chromium
+151.0.7922.34, creation through mount took 375.45 ms median before the change
+and 311.65 ms afterward (17% less time). Nine of ten alternating pairs were
+faster. [Raw timings and hashes](yjs-structured-seed.json) show considerable
+variation. Every sample checked all 5,000 paragraphs, matched the encoded
+room and DOM digest and edited the last paragraph. This measures fresh
+creation only. The saved-room comparison below remains a separate workload.
 
 ## Opening a shared document
 

@@ -173,10 +173,10 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
     if (this.pendingHistory.after) event.stackItem.meta.set(AFTER, this.pendingHistory.after);
   };
 
-  private canonical(transaction?: Y.Transaction, readOnly = false, joining?: CollaborationAdapterContext): Node {
+  private canonical(transaction?: Y.Transaction, readOnly = false, joining?: CollaborationAdapterContext, seed?: Node): Node {
     const store = this.store!;
     this.peerRanges.clear();
-    let base = transaction ? store.readAfterRemote(transaction) : store.read();
+    let base = seed ?? (transaction ? store.readAfterRemote(transaction) : store.read());
     if (!this.structured) return base;
     if (joining && this.context === joining && this.structured.needsInitialization(base)) {
       // Only incomplete maps need a write. Both transaction hooks and observers
@@ -329,7 +329,12 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
         if (this.store.schema !== context.editor.state.schema) throw new Error('Retained adapter belongs to another editor schema.');
         if (fresh) {
           this.store.seed(context.editor.state.doc, retainedSeedAllocator(this.options.document));
+          // Hosts often register widget fields even for all-prose documents.
+          // Reuse the checked seed only if synchronizing them made no writes,
+          // including writes from host validators. Always check the overlay.
+          const before = this.structured && this.store.text.writeVersion(transaction);
           this.structured?.synchronize(context.editor.state.doc);
+          const unchanged = !this.structured || before === this.store.text.writeVersion(transaction);
           const mapName = this.structuredMapName;
           if (mapName && this.options.document.share.get(mapName) === this.structured?.map) {
             declareRetainedStructuredMap(this.options.document, this.room, mapName);
@@ -338,12 +343,12 @@ export class RetainedYjsCollaborationAdapter implements CollaborationAdapter {
           const roomId = `r-${this.roomSeed}`;
           gate.setAttribute('format', FORMAT); gate.setAttribute('room', roomId);
           this.fragment.insert(0, [gate]); this.roomId = roomId;
-          if (!this.structured) seed = this.store.guardSeed(transaction);
+          if (unchanged) seed = this.store.guardSeed(transaction);
         }
       }, this.origin);
       // Host observers can cancel or restart the join during setup.
       if (this.context !== context) return;
-      const value = seed?.() ?? this.canonical(undefined, false, fresh ? undefined : context);
+      const value = this.canonical(undefined, false, fresh ? undefined : context, seed?.());
       if (this.context !== context) return;
       const selection = restoreSelection(this.store!, value, this.localSelection);
       if (this.context !== context) return;

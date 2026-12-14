@@ -1147,17 +1147,20 @@ it('keeps a pending figure replacement when a structured panel and surrounding b
   } finally { task.cancel(); destroy(); }
 });
 
-function standalone(document: Y.Doc, text: string, provider?: YjsProvider) {
-  const adapter = new RetainedYjsCollaborationAdapter({ document, provider, user: { id: 'test', name: 'Test', color: '#a855f7' } });
+function standalone(document: Y.Doc, text: string, provider?: YjsProvider, structured = false) {
+  const structuredAttributes = structured ? { definitions: [
+    defineStructuredAttribute({ nodeType: 'image_super', attribute: 'config', root: 'object' }),
+  ] } : undefined;
+  const adapter = new RetainedYjsCollaborationAdapter({ document, provider, structuredAttributes, user: { id: 'test', name: 'Test', color: '#a855f7' } });
   const kit = composeExtensions([CoreExtension, createCollaborationExtension({ adapter: () => adapter })]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } });
   return { adapter, editor };
 }
 
-it('uses one complete initial projection and keeps the first edit and undo indexed', () => {
+it.each([false, true])('uses one complete initial projection and keeps the first edit and undo indexed (structured fields enabled = %s)', structured => {
   const document = new Y.Doc();
   const read = vi.spyOn(RetainedDocumentStore.prototype, 'read');
-  const { editor } = standalone(document, 'Hello');
+  const { editor } = standalone(document, 'Hello', undefined, structured);
   try {
     expect(getCollaborationState(editor)?.status).toBe('connected');
     expect(read).toHaveBeenCalledTimes(1);
@@ -1171,7 +1174,7 @@ it('uses one complete initial projection and keeps the first edit and undo index
 });
 
 for (const phase of ['beforeObserverCalls', 'afterTransaction', 'afterAllTransactions'] as const)
-  it('reprojects a fresh room when a host writes during ' + phase, () => {
+  it.each([false, true])('reprojects a fresh room when a host writes during ' + phase + ' (structured fields enabled = %s)', structured => {
     const document = new Y.Doc();
     const metadata = document.getMap('fountain:document');
     const root = document.getMap('fountain-nodes:root');
@@ -1181,7 +1184,7 @@ for (const phase of ['beforeObserverCalls', 'afterTransaction', 'afterAllTransac
       root.set('attr:' + retainedNameKey('observer'), 'true');
     };
     document.on(phase, observe);
-    const { editor } = standalone(document, 'Hello');
+    const { editor } = standalone(document, 'Hello', undefined, structured);
     try {
       expect(getCollaborationState(editor)?.status).toBe('connected');
       expect(editor.state.doc.attrs.observer).toBe(true);

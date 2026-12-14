@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 // Fresh shared room creation, including seed verification. No snapshot load.
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+const structured = process.argv.includes('--structured');
 const revision = process.argv[2] || '24c98be1';
 if (!/^[0-9a-f]{7,40}$/.test(revision)) throw Error('Pass the baseline commit hash.');
 const entry = resolve('scripts/fresh-room-probe.mjs');
@@ -53,14 +54,14 @@ try {
       await page.goto('https://fixture.local/');
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
-      const { html: markup, ...timing } = await page.evaluate(() => window.probe());
+      const { html: markup, ...timing } = await page.evaluate(enabled => window.probe(enabled), structured);
       if (html && html !== sha(markup)) throw Error('Room bytes or DOM changed');
       html = sha(markup);
       if (i >= 2) results[key].push(timing);
       await page.close();
     }
   const evidence = {
-    revision,
+    revision, structured,
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),

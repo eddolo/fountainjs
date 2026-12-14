@@ -1,7 +1,8 @@
 import * as Y from 'yjs';
 import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
+import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension } from '../src/yjs/index';
-window.probe = async () => {
+window.probe = async (structured = false) => {
   const content = {
     type: 'doc',
     content: Array.from({ length: 5000 }, (_, i) => ({
@@ -16,7 +17,12 @@ window.probe = async () => {
   const start = performance.now();
   const kit = composeExtensions([
     ...StarterKit.extensions.filter((e) => e.name !== 'history'),
-    createYjsCollaborationExtension({ document: doc, user: { id: 'test', name: 'Test', color: '#555555' } }),
+    createYjsCollaborationExtension({
+      document: doc, user: { id: 'test', name: 'Test', color: '#555555' },
+      structuredAttributes: structured ? {
+        definitions: [defineStructuredAttribute({ nodeType: 'image_super', attribute: 'config', root: 'object' })],
+      } : undefined,
+    }),
   ]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content });
   const model = performance.now();
