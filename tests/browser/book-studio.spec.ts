@@ -876,7 +876,8 @@ function illustratedReport() {
   return epub;
 }
 
-test('replaces a cover-only title page with book credits in Kindle files only', async ({ page }, info) => {
+for (const padded of [false, true]) test('replaces a cover-only title page with book credits in Kindle files only' +
+  (padded ? ' with blank lines' : ''), async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -895,7 +896,9 @@ test('replaces a cover-only title page with book credits in Kindle files only', 
     additionalAuthors: 'Alex Hill', language: 'en', description: '', coverImage: cover,
     sections: [
       { id: 'title', kind: 'front', title: 'Title page', titlePage: true, body: { type: 'doc', content: [
+        ...(padded ? [{ type: 'paragraph' }] : []),
         { type: 'image_super', attrs: { src: cover, alt: 'Atlas front' } },
+        ...(padded ? [{ type: 'paragraph', content: [{ type: 'text', text: '\u00a0' }] }] : []),
       ] } },
       { id: 'chapter', kind: 'chapter', title: 'Tides', body: { type: 'doc', content: [
         { type: 'paragraph', content: [{ type: 'text', text: 'High water at sunrise.' }] },
@@ -929,6 +932,11 @@ test('replaces a cover-only title page with book credits in Kindle files only', 
   expect(strFromU8(epub['EPUB/chapter-2.xhtml'])).toContain('High water at sunrise.');
   await edition.selectOption('rebuilt');
   await expect(frame.getByRole('img', { name: 'Atlas front' })).toBeVisible();
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Tidal atlas', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', cover);
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('Mira Day, Alex Hill');
 });
 
 test('keeps different title artwork unless explicitly skipped in Kindle downloads', async ({ page }, info) => {

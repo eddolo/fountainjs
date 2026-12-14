@@ -134,7 +134,13 @@ export function kindleTitleBody(body: NodeJSON, artwork: NodeJSON): NodeJSON | u
       block.content.every(child => child === artwork ||
         (child.type === 'text' && /^[ \t\r\n]*$/u.test(child.text ?? '') && !child.marks?.some(mark => mark.type === 'link')))));
   if (index < 0) return;
-  return { ...body, content: blocks.filter((_, i) => i !== index) };
+  const remaining = blocks.filter((_, i) => i !== index);
+  // Imported cover pages often pad the illustration with blank lines. Only
+  // discard those spacers if no authored content remains after removing it.
+  const spacersOnly = remaining.every(block => block.type === 'paragraph' &&
+    (block.content ?? []).every(child => !child.marks?.some(mark => mark.type === 'link') &&
+      (child.type === 'hard_break' || (child.type === 'text' && /^[ \t\r\n\u00a0]*$/u.test(child.text ?? '')))));
+  return { ...body, content: spacersOnly ? [] : remaining };
 }
 
 export function replaceArtwork(body: NodeJSON, target: NodeJSON, src: string, ratio: number): NodeJSON {
