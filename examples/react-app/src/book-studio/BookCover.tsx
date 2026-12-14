@@ -20,6 +20,56 @@ export function coverFile(image: string) {
     extension: image.startsWith('data:image/png;') ? 'png' : 'jpg' };
 }
 
+export function KindleCoverReview({ image, title, byline, settings }: {
+  image?: string; title: string; byline: string; settings: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [actual, setActual] = useState(false);
+  const [size, setSize] = useState<readonly [number, number] | null>();
+  if (!image) return <div className="kindle-artwork">
+    <small>Add a cover to prepare your Kindle files.</small>
+    <button type="button" onClick={settings}>Add Kindle cover</button>
+  </div>;
+  const dimensions = size && size.join(' × ') + ' px';
+  const issue = size && storeCoverIssue(...size);
+  const small = size && belowRecommendedCoverSize(...size);
+  return <div className="kindle-review">
+    <div className="cover-summary">
+      <img src={image} alt="" onLoad={({ currentTarget }) =>
+        setSize([currentTarget.naturalWidth, currentTarget.naturalHeight])} onError={() => setSize(null)} />
+      <div><strong>Kindle cover</strong>
+        <small>{dimensions || (size === null ? 'Preview unavailable' : 'Checking image…')}</small>
+      </div>
+    </div>
+    {size === null ? <small>Choose a readable JPEG or PNG before publishing.</small>
+      : issue ? <small>Store cover · {issue}</small>
+      : small && <small>Below the recommended store size of 1,600 × 2,560 px. Check the lettering at actual size.</small>}
+    <button type="button" aria-haspopup={size ? 'dialog' : undefined} onClick={() => {
+      if (!size) return settings();
+      setActual(false);
+      dialog.current?.showModal();
+    }}>{size ? 'Inspect Kindle cover' : 'Go to cover settings'}</button>
+    <dialog ref={dialog} className="paper-settings-dialog cover-inspection" aria-label="Inspect Kindle cover">
+      <div className="row">
+        <h2>Kindle cover</h2>
+        <button type="button" onClick={() => dialog.current?.close()}>Close</button>
+      </div>
+      <p>{actual ? 'Scroll inside the image to inspect the details. Select Actual size again to fit the cover.'
+        : 'Check the lettering against your book details.'}</p>
+      <div className="cover-credits"><strong><bdi>{title || 'Title missing'}</bdi></strong>
+        <bdi>{byline || 'Author missing'}</bdi></div>
+      <div className="cover-view" tabIndex={0} role="region" aria-label="Cover artwork" data-actual={actual}>
+        <img src={image} alt="Kindle cover artwork" />
+      </div>
+      <div className="row">
+        <span>{dimensions}</span>
+        <button type="button" aria-pressed={actual} onClick={() => setActual(value => !value)}>Actual size</button>
+        <button type="button" onClick={() => { dialog.current?.close(); settings(); }}>Change artwork</button>
+      </div>
+    </dialog>
+  </div>;
+}
+
 function CoverArtwork({ image, title, remove }: { image: string; title: string; remove: () => void }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>();
   const dimensions = size ? size.width + ' × ' + size.height + ' px' : size === null ? 'Preview unavailable' : '';

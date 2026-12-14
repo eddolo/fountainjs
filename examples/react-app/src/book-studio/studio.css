@@ -798,6 +798,18 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .export-review ul { padding-inline-start: 1.2rem; }
 .export-review li { margin-block: .75rem; }
 .export-review button { display: block; max-width: 100%; margin-block: .5rem; white-space: normal; }
+.kindle-review { display: grid; gap: 8px; margin-block: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cover-summary { display: flex; align-items: center; gap: 10px; }
+.cover-summary img { max-width: 42px; max-height: 60px; }
+.cover-summary small, .cover-credits bdi { display: block; }
+.cover-inspection[open] { width: min(46rem, calc(100% - 1rem)); display: grid; gap: 10px; padding: 18px; }
+.cover-inspection .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cover-inspection .row > :first-child { margin: 0 auto 0 0; }
+.cover-inspection p { margin: 0; color: var(--muted); }
+.cover-inspection button[aria-pressed=true] { background: var(--pine); color: white; }
+.cover-view { min-width: 0; height: min(49dvh, 40rem); overflow: auto; background: #efeee8; }
+.cover-view img { display: block; max-width: 100%; max-height: 100%; margin: auto; }
+.cover-view[data-actual=true] img { max-width: none; max-height: none; }
 .kindle-artwork { margin-block: 10px; padding: 10px; background: #fffefa; border: 1px solid var(--line); border-radius: 6px; }
 .kindle-artwork img { display: block; max-width: 100%; max-height: 8rem; margin: 0 auto 8px; }
 .kindle-artwork .cover-sync { margin: 8px 0 0; }

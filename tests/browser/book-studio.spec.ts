@@ -8255,6 +8255,58 @@ test('drops a renamed Kindle ZIP into a separate manuscript without replacing la
   await expect(body).toContainText('Private changes.');
 });
 
+test('inspects Kindle cover lettering at actual size and returns to the cover picker', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Book title', { exact: true }).fill('Night crossings');
+  await page.getByLabel('Author', { exact: true }).fill('River team');
+  await button('Add Kindle cover').click();
+  await expect(button('Choose cover')).toBeFocused();
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 960;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#173a40';
+    ctx.fillRect(0, 0, 640, 960);
+    ctx.fillStyle = '#fff1dc';
+    ctx.font = '72px Georgia';
+    ctx.fillText('Night crossings', 62, 240);
+    ctx.font = '36px Georgia';
+    ctx.fillText('River team', 62, 780);
+    return canvas.toDataURL('image/jpeg');
+  });
+  await page.locator('.book-cover input[type=file]').setInputFiles({
+    name: 'night.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(image.split(',')[1], 'base64'),
+  });
+  await expect(page.locator('.kindle-review')).toContainText('Below the recommended store size');
+  await page.locator('.inspector summary').filter({ hasText: 'Book details' }).click();
+  const inspect = button('Inspect Kindle cover');
+  const dialog = page.getByRole('dialog', { name: 'Inspect Kindle cover' });
+  const art = dialog.getByRole('img', { name: 'Kindle cover artwork' });
+  await inspect.click();
+  await expect(dialog).toContainText('640 × 960 px');
+  await expect(dialog).toContainText('River team');
+  await expect(art).toHaveAttribute('src', image);
+  await expect.poll(() => art.evaluate(img => img.clientHeight)).toBeLessThan(960);
+  await dialog.screenshot({ path: info.outputPath('fit.png') });
+  await button('Actual size').click();
+  await expect(art).toHaveCSS('width', '640px');
+  await expect(art).toHaveCSS('height', '960px');
+  await page.keyboard.press('Escape');
+  await expect(inspect).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await inspect.click();
+  await expect(button('Actual size')).toHaveAttribute('aria-pressed', 'false');
+  await button('Actual size').click();
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await expect.poll(() => dialog.locator('.cover-view').evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(200);
+  await dialog.screenshot({ path: info.outputPath('mobile.png') });
+  await button('Change artwork').click();
+  await expect(button('Replace cover')).toBeFocused();
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', image);
+});
+
 test('carry the cover from authoring through project and EPUB reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const cover = await page.evaluate(() => {

@@ -53,7 +53,7 @@ import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { wordTitleUpdate } from './word-front-matter';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { Contributors } from './Contributors';
-import { BookCover, kindleTitleBody, matchingArtwork, optionalKindleArtwork, replaceArtwork } from './BookCover';
+import { BookCover, KindleCoverReview, kindleTitleBody, matchingArtwork, optionalKindleArtwork, replaceArtwork } from './BookCover';
 import { AttachImages } from './AttachImages';
 import { illustrationFiles, manuscriptInputs, type ManuscriptInput } from './markdown-images';
 import { importManuscript, manuscriptFiles } from './import-manuscript';
@@ -673,6 +673,13 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const editLabels = useRef<((error?: ContentsLabelError) => void) | null>(null);
   const repairContents = <button type="button" aria-haspopup="dialog" onClick={() => editLabels.current?.()}>Repair contents links</button>;
   const contentsSettings = useRef<HTMLDetailsElement>(null);
+  const showCoverSettings = () => {
+    if (!metadata.current) return;
+    metadata.current.open = true;
+    const picker = metadata.current.querySelector<HTMLButtonElement>('.cover-heading button');
+    picker?.focus({ preventScroll: true });
+    picker?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  };
   const showBookDetails = () => {
     if (!metadata.current) return;
     setOutlineOpen(false);
@@ -1738,13 +1745,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
               <OriginalEPUBPreview onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview}
-                coverSettings={() => {
-                  if (!metadata.current) return;
-                  metadata.current.open = true;
-                  const picker = metadata.current.querySelector<HTMLButtonElement>('.cover-heading button');
-                  picker?.focus({ preventScroll: true });
-                  picker?.scrollIntoView({ block: 'center', inline: 'nearest' });
-                }} download={(result, name, trigger) => {
+                coverSettings={showCoverSettings} download={(result, name, trigger) => {
                 if (busy || current.current !== book) return;
                 setPrepared(null);
                 offerDownload(result, name, trigger);
@@ -2060,6 +2061,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button className="primary" aria-disabled={busy} onClick={event => void exportBook('epub', event.currentTarget)}>
               Export EPUB ↓
             </button>
+            <KindleCoverReview key={book.coverImage} image={book.coverImage} title={book.title} byline={byline} settings={showCoverSettings} />
             {optionalArtwork && <div className="kindle-artwork">
               <img src={optionalArtwork.src} alt="Current title-page illustration" />
               <small>This image differs from the book cover. Keep it unless it shows an earlier cover.</small>
