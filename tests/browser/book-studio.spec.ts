@@ -948,6 +948,16 @@ for (const padded of [false, true]) test('replaces a cover-only title page with 
   await button('Undo title page update').click();
   await expect(manuscript).toContainText('Mira Day, Alex Hill');
   await button('Update title page').click();
+  const layout = page.waitForEvent('download', { timeout: 6000 });
+  await button('Export EPUB with original layout').click();
+  const preserved = info.outputPath('revised.epub');
+  await (await layout).saveAs(preserved);
+  const sourceFiles = unzipSync(await readFile(preserved));
+  expect(strFromU8(sourceFiles['EPUB/chapter-1.xhtml'])).toBe(strFromU8(epub['EPUB/chapter-1.xhtml'])
+    .replace('Tidal atlas', 'Tidal atlas revised').replace('Mira Day, Alex Hill', 'Mira Day, Hill, Alex'));
+  for (const name of Object.keys(epub)) {
+    if (!name.endsWith('.opf') && name !== 'EPUB/chapter-1.xhtml') expect(sourceFiles[name]).toEqual(epub[name]);
+  }
   const revised = page.waitForEvent('download');
   await button('Download Kindle files (ZIP)').click();
   const archive = unzipSync(unzipSync(await readFile(await (await revised).path()))['manuscript.epub']);
@@ -3324,6 +3334,33 @@ test('a direct upload starts without the previous illustration settings', async 
   await expect(editor.locator('img').last()).toHaveAttribute('alt', 'Second plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).first()).toHaveValue('First plate');
   await expect(editor.getByRole('textbox', { name: 'Image caption' }).last()).toHaveValue('');
+});
+
+test('reviews damaged artwork when downloading an edited original-layout preview', async ({ page }, info) => {
+  const damaged = unzipSync(makeEPUB())[imagePath].slice(0, 33);
+  const bytes = makeEPUB({ firstImage: damaged });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'damaged.epub', bytes);
+  await expect(page.locator('.book-outline .section-link').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download original EPUB' })).toBeVisible();
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await page.getByRole('button', { name: 'Export EPUB with original layout' }).click();
+  await expect(review.getByText(/Some embedded images/)).toBeVisible();
+  await review.getByRole('button', { name: 'Cancel export' }).click();
+  await page.getByRole('button', { name: 'EPUB preview' }).click();
+  const save = page.getByRole('button', { name: 'Download this EPUB' });
+  await save.click();
+  await expect(review.getByText(/Some embedded images/)).toBeVisible();
+  await expect(review.getByRole('button', { name: /Find image/ }).first()).toBeVisible();
+  expect(downloads).toEqual([]);
+  await review.screenshot({ path: info.outputPath('review.png') });
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('imported');
+  await expect(review).toHaveCount(0);
+  const original = page.waitForEvent('download');
+  await save.click();
+  await expect(readFile(await (await original).path())).resolves.toEqual(Buffer.from(bytes));
 });
 
 test('reviews damaged artwork before direct downloads and clears the warning after repair', async ({ page }) => {

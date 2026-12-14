@@ -9,8 +9,16 @@ import { publication, reviewExportArtwork } from './publication';
 
 type Edition = 'edited' | 'imported' | 'rebuilt' | 'kindle';
 type Published = Awaited<ReturnType<typeof publication>>;
+type ArtworkReview = Parameters<typeof reviewExportArtwork>[0];
 async function prepareEdition(book: Book, edition: Edition, kindle: Book | undefined, signal: AbortSignal) {
-  if (edition === 'edited' || edition === 'imported') return prepareOriginalLayoutEPUB(book, edition === 'imported');
+  if (edition === 'imported') return prepareOriginalLayoutEPUB(book, true);
+  if (edition === 'edited') {
+    const source = await prepareOriginalLayoutEPUB(book);
+    signal.throwIfAborted();
+    const artwork: ArtworkReview = { warnings: [] };
+    await reviewExportArtwork(artwork, book, book, true, signal);
+    return { ...source, artwork };
+  }
   const manuscript = edition === 'kindle' ? kindle : book;
   if (!manuscript) throw Error('The title page changed. Choose the rebuilt EPUB or select the Kindle artwork again.');
   const result = await publication(manuscript, 'epub', book);
@@ -23,6 +31,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
 }
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   result?: Published;
+  artwork?: ArtworkReview;
   archive: ReturnType<typeof unpackOriginalEPUB>;
 } & ReturnType<typeof epubPreviewContents>;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -73,7 +82,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   onSection: (id?: string) => void;
   activeId: string; edit: (section: string) => void;
   busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
-  book: Book; kindle?: Book; download: (result: Published, name: string, trigger: HTMLButtonElement) => void;
+  book: Book; kindle?: Book; download: (result: Published | (ArtworkReview & { blob: Blob }), name: string, trigger: HTMLButtonElement) => void;
 }) {
   const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
   const selectedKindle = edition === 'kindle' ? kindle : undefined;
@@ -208,8 +217,11 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       {source?.cover && <PackagedCover cover={source.cover} />}
       <button ref={downloadButton} disabled={!source || busy} onClick={event => {
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
-        else if (source) downloadFile(new Blob([source.bytes], { type: 'application/epub+zip' }),
-          edition === 'imported' ? book.originalEPUB!.name : filename(book) + ' - original layout.epub');
+        else if (source) {
+          const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
+          if (source.artwork) download({ ...source.artwork, blob }, filename(book) + ' - original layout.epub', event.currentTarget);
+          else downloadFile(blob, book.originalEPUB!.name);
+        }
       }}>Download this EPUB</button>
     </div>
     {source && (source.chapters.length > 1 || sectionId || destination) && <div className="print-layout-controls epub-file-navigation">
@@ -236,7 +248,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
       {source?.result && 'hiddenNumbers' in source.result && source.result.hiddenNumbers !== undefined &&
         ' Hidden print references: ' + source.result.hiddenNumbers + '.'}
-      {!!source?.result?.warnings.length && ' Review export warnings before downloading.'}</p>
+      {!!(source?.result ?? source?.artwork)?.warnings.length && ' Review export warnings before downloading.'}</p>
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url
