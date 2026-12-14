@@ -1945,6 +1945,9 @@ node scripts/compare-yjs-formats.mjs dist --trusted-v1 --tiptap=path/to/fixture
 node scripts/compare-yjs-formats.mjs dist --sparse --tiptap=path/to/fixture
 ```
 
+Add `--layout` to record opening and editing through synchronous layout.
+See [the matched Chromium run](PERFORMANCE.md#opening-and-editing-5000-shared-paragraphs--2026-12-14).
+
 The Node writer uses deterministic UUIDs only while creating the synthetic
 fixture. The harness restores the real generator before opening peers.
 Compare the SHA-256 snapshot hash for each adapter across builds before

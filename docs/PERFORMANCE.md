@@ -135,9 +135,36 @@ time from replay start through view construction. The formats harness calls
 this `total`. Both time a separate synchronous insertion of “!” at the end
 of the last paragraph after checking the initial document. This measures
 command execution, including any synchronous view work. It excludes browser
-input delivery and subsequent paint. Only the opening harness explicitly
-forces layout before the edit. Compare adapters within one run. The difference
-between runs cannot be attributed to layout alone.
+input delivery and subsequent paint. The opening harness forces layout before
+the edit with `--mount`. The formats harness can force layout after mounting
+and again after editing with `--layout`. Compare adapters within one run.
+The difference between runs cannot be attributed to layout alone.
+
+## Opening and editing 5,000 shared paragraphs — 2026-12-14
+
+After building the library, use the separate Tiptap 2.27.3 fixture described in
+[the comparison instructions](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md).
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --sparse --layout --tiptap=path/to/fixture
+```
+
+[Chromium measurements for 874b701d](yjs-layout-874b701d.json), in milliseconds.
+Each column is a median of ten fresh pages per adapter after two warmups.
+The opening time includes applying the local Yjs snapshot and reading the
+mounted document height. The edit time includes a second height read.
+The harness checks all paragraphs in the model and DOM outside the timers.
+
+| Adapter | Apply snapshot | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: |
+| FountainJS default | 146.85 | 269.15 | 26.05 |
+| Tiptap | 23.95 | 120.45 | 10.30 |
+| FountainJS compact experiment | 21.85 | 103.60 | 8.25 |
+
+Applying the default snapshot alone took longer than Tiptap's entire opening.
+The compact experiment uses a different representation with limited schema
+coverage. It cannot open existing default rooms. These results apply to plain
+paragraphs and do not establish a general typing or production performance advantage.
 
 ## Cold room opening through browser layout — 2026-12-13
 

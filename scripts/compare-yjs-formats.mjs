@@ -4,6 +4,7 @@
 // --formatted seeds every paragraph with bold text.
 // --trusted-v1 compares stock V1 with the public trusted loader using identical bytes.
 // --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
+// --layout also measures through synchronous browser layout before and after the edit.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ const load = (name) => import(pathToFileURL(resolve(dist, name + '.js')).href);
 const core = await load('index');
 // Encode before opening a fresh page so neither decoder gets a warm-up.
 const v2 = process.argv.includes('--v2');
+const layout = process.argv.includes('--layout');
 const snapshot = (data) => {
   if (!v2) return data;
   const encoded = Y.convertUpdateFormatV1ToV2(data);
@@ -228,11 +230,19 @@ try {
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: code });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, chapters, v2, checkSync }) => {
+        async ({ name, size, formatted, chapters, v2, layout, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
           const adapter = window.probe[name === 'trusted' ? 'retained' : name];
+          const rendering = {};
+          const measureLayout = (since, mounted, phase) => {
+            if (!layout) return;
+            if (!(host.offsetHeight > 0)) throw Error('Missing rendered document');
+            const end = performance.now();
+            rendering[phase + 'Layout'] = end - mounted;
+            rendering[phase + 'ThroughLayout'] = end - since;
+          };
           const start = performance.now();
           let doc;
           if (name === 'trusted') doc = adapter.openTrustedYjsSnapshotV1(data);
@@ -245,6 +255,7 @@ try {
           if (name === 'tiptap') {
             const editor = window.probe.tip(host, doc);
             const end = performance.now();
+            measureLayout(start, end, 'open');
             const check = (suffix) => {
               const list = host.querySelectorAll('p'),
                 model = editor.state.doc;
@@ -259,16 +270,19 @@ try {
             const editStart = performance.now();
             if (!editor.commands.insertContentAt(editor.state.doc.content.size - 1, '!'))
               throw Error('Tiptap edit failed');
-            const firstEdit = performance.now() - editStart;
+            const edited = performance.now();
+            measureLayout(editStart, edited, 'edit');
+            const firstEdit = edited - editStart;
             check('!');
             editor.destroy();
             doc.destroy();
-            return { apply: applied - start, modelAndMount: end - applied, total: end - start, firstEdit };
+            return { apply: applied - start, modelAndMount: end - applied, total: end - start, firstEdit, ...rendering };
           }
           const editor = open(adapter, doc, 'reader');
           const ready = performance.now();
           const view = new core.EditorView(host, editor);
           const end = performance.now();
+          measureLayout(start, end, 'open');
           const check = (suffix) => {
             const list = host.querySelectorAll('p,h2');
             if (list.length !== size || editor.state.doc.childCount !== size) throw Error('Incomplete page');
@@ -305,7 +319,9 @@ try {
           editor.dispatch(
             editor.createTransaction().insertText([size - 1, 0], ('Paragraph ' + (size - 1)).length, '!')
           );
-          const firstEdit = performance.now() - editStart;
+          const edited = performance.now();
+          measureLayout(editStart, edited, 'edit');
+          const firstEdit = edited - editStart;
           check('!');
           if (core.getCollaborationState(editor).status !== 'connected') throw Error('Writer disconnected');
           if (checkSync) {
@@ -381,9 +397,9 @@ try {
           view.destroy();
           editor.destroy();
           doc.destroy();
-          return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit };
+          return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit, ...rendering };
         },
-        { name, size, formatted, chapters, v2, checkSync: (sparse || trusted) && pair === 0 }
+        { name, size, formatted, chapters, v2, layout, checkSync: (sparse || trusted) && pair === 0 }
       );
       results[name].runs.push(timing);
       clearTimeout(timer);
@@ -402,7 +418,7 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
+      { size, formatted, chapters, layout, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2
     )
