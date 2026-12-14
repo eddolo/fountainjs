@@ -446,6 +446,23 @@ it('uses the original neighbors to split only the selected repeated paragraph', 
     + '<p class="rule"><em>&#38; B </em></p><p class="rule"><em>twice.</em></p><p>Record the result.</p>');
 });
 
+it.each([
+  '<hr id="bookmark" data-fountain-page-break="true"/>',
+  '<!-- publisher note --><hr data-fountain-page-break="true"/>',
+  '<hr data-fountain-page-break="true"/><!-- publisher note -->',
+])('declines to join across protected markup %s', async marker => {
+  const source = makeEPUB({ extraMarkup: '<p>First.</p>' + marker + '<p>Second.</p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'First.');
+  expect(blocks[at + 1]?.type).toBe('page_break');
+  blocks.splice(at, 3, { ...blocks[at], content: [{ type: 'text', text: 'First.Second.' }] });
+  body.content = blocks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('split or join could not be matched safely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
+});
+
 it('retains an editor comment between paragraphs by declining to join across it', async () => {
   const source = makeEPUB({ extraMarkup: '<p><em>First reading.</em></p><!-- book note --><p><strong> Second reading.</strong></p>' });
   const book = await project(source);

@@ -6032,6 +6032,20 @@ test('retains publisher styles across a cursor page break on EPUB reopen', async
   await expect(marker.locator('+ p')).toHaveText('South bank.');
   await marker.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('proof.png') });
+  await marker.locator('+ p').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(marker).toHaveCount(0);
+  await page.keyboard.press('Backspace');
+  await expect(manuscript.locator('p').filter({ hasText: 'North bank. South bank.' })).toHaveCount(1);
+  const joined = info.outputPath('joined.epub');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  await (await download).saveAs(joined);
+  const restored = strFromU8(unzipSync(await readFile(joined))[firstChapter]);
+  expect(restored).toContain('<p class="rule"><em>North bank. </em><em>South bank.</em></p>');
+  expect(restored).not.toContain('data-fountain-page-break');
 });
 
 test('moves a page break in an imported book and reopens the original layout', async ({ page }, info) => {

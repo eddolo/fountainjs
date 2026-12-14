@@ -574,7 +574,7 @@ function boundaryText(node: NodeJSON | undefined): string | undefined {
   if (text && !whiteText.test(text)) return text;
 }
 
-function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], index: number, allowBreaks = false) {
+function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], index: number) {
   const target = boundaryText(whole);
   if (!target) return;
   const { content: _content, ...props } = whole;
@@ -583,7 +583,7 @@ function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], ind
   for (const paragraph of sequence.slice(index, index + 65)) {
     // Ctrl+Enter splits one source paragraph. Keep the marker between its
     // two styled halves without counting it as a source text character.
-    if (allowBreaks && paragraph.type === 'page_break' && parts.at(-1)?.type === 'paragraph') {
+    if (paragraph.type === 'page_break' && parts.at(-1)?.type === 'paragraph') {
       pageBreaks.push(length);
       parts.push(paragraph);
       continue;
@@ -613,7 +613,7 @@ function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: Par
   for (let index = 0; index < original.length; index++) {
     const node = original[index], next = updated[offset];
     if (next && !same(node, next) && boundaryText(node) && boundaryText(next)) {
-      const split = adjoiningParagraphs(node, updated, offset, true);
+      const split = adjoiningParagraphs(node, updated, offset);
       const join = split ? undefined : adjoiningParagraphs(next, original, index);
       if (split || join) {
         const previous = modelParagraphKey(original[index - 1]);
@@ -624,7 +624,7 @@ function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: Par
           offset += split.parts.length;
         } else if (join) {
           index += join.parts.length - 1;
-          changes.push({ join: join.parts.map(part => modelParagraphKey(part)!), previous, next: modelParagraphKey(original[index + 1]) });
+          changes.push({ join: join.parts.map(part => part.type === 'page_break' ? breakKey : modelParagraphKey(part)!), previous, next: modelParagraphKey(original[index + 1]) });
           result.push(next);
           offset++;
         }
@@ -1120,6 +1120,12 @@ function removableParagraph(node: HTML.Element): boolean {
       && /^(?:span|b|strong|i|em|u|s|strike|sub|sup|br|a)$/u.test(child.tagName) && removableParagraph(child));
 }
 
+function removableBreak(node: HTML.Element) {
+  return node.attrs.every(attr => /^(?:class|style|aria-hidden|data-fountain-page-break)$/u.test(attr.name))
+    && node.attrs.some(attr => attr.name === 'data-fountain-page-break' && attr.value === 'true'
+      || attr.name === 'class' || attr.name === 'style');
+}
+
 function locateParagraphRemovals(
   siblings: HTML.ChildNode[], keys: (string | undefined)[], path: string, source: string,
   removals: readonly ParagraphRemoval[], found: (Patch[] | null)[][],
@@ -1139,9 +1145,7 @@ function locateParagraphRemovals(
           || next && keys[position + (nested ? 2 : 1)] !== next) return;
         // Never remove anchors, extension data or unrelated rules. CSS-only
         // breaks on a heading have no standalone marker and require a rebuild.
-        const safe = node.attrs.every(attr => /^(?:class|style|aria-hidden|data-fountain-page-break)$/u.test(attr.name))
-          && node.attrs.some(attr => attr.name === 'data-fountain-page-break' && attr.value === 'true'
-            || attr.name === 'class' || attr.name === 'style');
+        const safe = removableBreak(node);
         const tag = node.sourceCodeLocation?.startTag;
         // The imported manuscript includes that empty paragraph. Keep it
         // explicit when deleting the break, including for saved projects.
@@ -1173,7 +1177,8 @@ function locateParagraphRemovals(
 
 function paragraphBoundaryPatches(path: string, source: string, nodes: HTML.ChildNode[], change: ParagraphBoundary): Patch[] | undefined {
   const paragraphs = nodes.filter((node): node is HTML.Element => 'tagName' in node && node.tagName === 'p' && removableParagraph(node));
-  if (paragraphs.length !== nodes.length) return;
+  const markers = nodes.filter((node): node is HTML.Element => 'tagName' in node && node.tagName === 'hr');
+  if (paragraphs.length + markers.length !== nodes.length || markers.some(node => !removableBreak(node))) return;
   const locations = paragraphs.map(paragraph => paragraph.sourceCodeLocation);
   if (!locations.every(location => location?.startTag && location.endTag)) return;
   if ('join' in change) {
@@ -1184,7 +1189,15 @@ function paragraphBoundaryPatches(path: string, source: string, nodes: HTML.Chil
     const patches: Patch[] = [];
     for (let index = 1; index < locations.length; index++) {
       const left = locations[index - 1]!.endTag!, right = locations[index]!.startTag!;
-      if (left.endOffset > right.startOffset || !whiteText.test(source.slice(left.endOffset, right.startOffset))) return;
+      // A join may also remove an explicit page marker. Check the raw
+      // gaps on both sides so comments never disappear with the marker.
+      const marker = markers.find(node => {
+        const tag = node.sourceCodeLocation?.startTag;
+        return tag && tag.startOffset >= left.endOffset && tag.endOffset <= right.startOffset;
+      })?.sourceCodeLocation?.startTag;
+      if (left.endOffset > right.startOffset
+        || !whiteText.test(source.slice(left.endOffset, marker?.startOffset ?? right.startOffset))
+        || marker && !whiteText.test(source.slice(marker.endOffset, right.startOffset))) return;
       patches.push({ path, from: left.startOffset, to: right.endOffset, insert: '' });
     }
     return patches;
@@ -2099,7 +2112,12 @@ function findPatches(
       boundaries.forEach((change, index) => {
         const target = 'split' in change ? [change.split] : change.join;
         keys.forEach((key, position) => {
-          if (key !== target[0] || !target.every((entry, offset) => keys[position + offset] === entry)) return;
+          if (key !== target[0] || !target.every((entry, offset) => {
+            if (entry !== breakKey) return keys[position + offset] === entry;
+            const child = siblings[position + offset];
+            return child && 'tagName' in child && child.tagName === 'hr'
+              && child.attrs.some(attr => attr.name === 'data-fountain-page-break' && attr.value === 'true');
+          })) return;
           const end = position + target.length;
           const context = Boolean(change.previous || change.next)
             && (!change.previous || change.previous === keys[position - 1]) && (!change.next || change.next === keys[end]);
