@@ -1938,7 +1938,14 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
               if (other.nodeId !== item.attrs.nodeId || Object.keys(other).some(key => key !== 'nodeId'))
                 throw Error('Unsupported direction scope attributes');
               wrappers.set(item.id + '/direction', directionGroup === undefined ? { dir } : { dir, directionGroup });
-            } else if (item.type === 'task_item' && Object.keys(changed.attrs).every(k => k === 'checked')) {
+            } else if (item.type === 'task_item') {
+              // A checkbox toggle carries the task's existing direction and identity.
+              // Reject actual metadata edits until they have their own registers.
+              const prior = before.chains[index][depth].attrs;
+              for (const name of new Set([...Object.keys(prior), ...Object.keys(changed.attrs)])) {
+                if (name !== 'checked' && prior[name] !== changed.attrs[name])
+                  throw Error('Unsupported task properties');
+              }
               wrappers.set(item.id + '/checked', changed.attrs.checked);
             } else throw Error('Unsupported wrapper properties');
           }

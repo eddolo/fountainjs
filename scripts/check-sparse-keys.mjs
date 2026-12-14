@@ -13,6 +13,7 @@ const codeCheck = process.argv.includes('--code');
 const breaks = process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
+const directedTask = process.argv.includes('--directed-task');
 const metadata = process.argv.includes('--metadata');
 const direction = process.argv.includes('--direction');
 const structuredLayout = process.argv.includes('--structured-layout');
@@ -60,7 +61,7 @@ const bundle = await build({
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
-        if (id === entry && (retainedMove || ((direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck || markedReplace) && !process.argv.includes('--sparse'))))
+        if (id === entry && (retainedMove || ((directedTask || direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck || markedReplace) && !process.argv.includes('--sparse'))))
           return reviewImport + (structuredLayout ? "export {defineStructuredAttribute} from './structured-attributes.js';" : '')
             + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
@@ -95,7 +96,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
+      ({ duplicate, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
@@ -148,7 +149,9 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
               ? {
                   content: {
                     type: 'doc',
-                    content: markedReplace ? [{ type: 'paragraph', content: [
+                    content: directedTask ? [{ type: 'task_list', content: [
+                      { type: 'task_item', attrs: { dir: 'rtl', checked: false }, content: [paragraph('Review')] },
+                    ] }] : markedReplace ? [{ type: 'paragraph', content: [
                       { type: 'text', text: 'Ao', marks: [{ type: 'strong' }] },
                       { type: 'text', text: 'ldZ' },
                     ] }] : direction ? [
@@ -222,7 +225,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
+      { duplicate: retainedMove, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -247,6 +250,32 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           { id, redo }
         )
       );
+    }
+    if (directedTask) {
+      const check = async (text, checked) => {
+        await sync([text, '']);
+        for (const id of ['a', 'b']) {
+          const item = page.locator('#' + id + ' li');
+          assert.equal(await item.getAttribute('dir'), 'rtl');
+          assert.equal(await item.locator('input').isChecked(), checked);
+        }
+      };
+      await check('Review', false);
+      const label = page.locator('#b li p');
+      await label.click();
+      await label.evaluate(el => window.getSelection().collapse(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(), 6));
+      await page.keyboard.type('!');
+      await page.locator('#a input[data-fountain-task-toggle]').click();
+      await check('Review!', true);
+      await history('a');
+      await check('Review!', false);
+      await history('a', true);
+      await check('Review!', true);
+      await history('b');
+      await check('Review', true);
+      assert.deepEqual(errors, []);
+      console.log(engine.name(), browser.version(), 'passed RTL task toggle, peer typing and independent undo');
+      continue;
     }
     if (markedReplace) {
       await caret('b', 0, 1);
