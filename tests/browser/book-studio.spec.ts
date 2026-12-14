@@ -5267,6 +5267,34 @@ test('edits first-line and hanging indents and keeps them in original EPUB passa
   } finally { await rtlProof.close(); }
 });
 
+test('keeps the outline available deep in a chapter without imported contents or subheadings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Journal.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Arrival\n\n' + 'Notes from the coast.\n\n'.repeat(80) +
+      Array.from({ length: 20 }, (_, i) => '# Day ' + (i + 1) + '\n\nTides.\n\n').join('')),
+  });
+  const nav = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(nav.locator('.section-link bdi')).toHaveCount(21);
+  await page.getByLabel('Book title', { exact: true }).fill('Field notes from the coast and the islands beyond');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.locator('p').last().click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await expect(nav.locator('[aria-current="page"]')).toBeInViewport({ ratio: 0.95 });
+  await expect(page.getByRole('button', { name: 'Add chapter', exact: true })).toBeInViewport({ ratio: 0.95 });
+  await expect(writer).toBeFocused();
+  await expect(page.getByLabel('Book title', { exact: true })).toBeInViewport();
+  const before = await page.evaluate(() => window.scrollY);
+  const publish = page.getByRole('button', { name: 'Export EPUB ↓', exact: true });
+  await publish.scrollIntoViewIfNeeded();
+  await expect(publish).toBeInViewport({ ratio: 0.95 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await page.screenshot({ path: info.outputPath('writing-outline.png') });
+  await nav.getByRole('button', { name: 'Day 20', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Day 20' })).toBeVisible();
+});
+
 test('keeps the current heading in view inside a long manuscript outline', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

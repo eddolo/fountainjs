@@ -248,7 +248,9 @@ Versions include the manuscript, metadata, illustrations and retained source fil
 
 Wait for **Saved locally** before reloading. Each manuscript keeps one recovery copy in this browser. Deleting another section replaces that copy after confirmation. **Discard recovery copy** clears it. The recovery copy is excluded from project downloads and publication exports. Imported projects can still contain the complete original EPUB, so deleting a section does not redact that source archive.
 
-On a wide screen, drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.
+On a wide screen, the outline and book details stay beside the manuscript as you write. Scroll inside the outline to browse chapters or inside book details to reach the publishing controls without losing your place in the text. Hover over a shortened title or byline to see it in full.
+
+Drag either divider to resize the chapter outline or book details. Focus a divider and use the arrow keys to resize by keyboard. Double-click a divider to restore its default width. Studio remembers the widths on this browser and stacks the panels on phones.
 
 Under **Book details → Book cover**, choose a JPEG or PNG of up to 4 MiB or drop one onto the cover panel. Dropping a new image on the thumbnail replaces the cover. An invalid file or a batch of images leaves the existing cover unchanged. The image travels with the project and appears in book preview. Check its format and pixel dimensions below the thumbnail. **Download cover** saves the current PNG or JPEG without resizing or recompressing it, including covers from imported EPUBs. **Replace cover** changes the library cover and leaves separate manuscript illustrations intact. The EPUB identifies it as the internal cover in the package manifest. KDP collects the store listing cover separately. [Amazon’s cover guidelines](https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX)
 

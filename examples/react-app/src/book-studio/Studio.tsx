@@ -532,6 +532,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   });
   const active = book.sections.find((s) => s.id === activeId) ?? book.sections[0];
   const ordered = inReadingOrder(book);
+  const byline = bookByline(book);
   const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
   const [previewSection, setPreviewSection] = useState<string>();
   const outlineId = mode === 'epub' ? previewSection : active.id;
@@ -546,16 +547,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     let frame = 0;
     const reveal = () => {
       if (!list.clientHeight) return;
-      // A sticky binder follows the viewport, including after a restored scroll.
-      const sticky = list.parentElement && getComputedStyle(list.parentElement).position === 'sticky';
-      const top = list.getBoundingClientRect().top + (sticky ? 0 : window.scrollY);
-      const room = Math.max(120, window.innerHeight - top - 32) + 'px';
-      if (list.style.getPropertyValue('--outline-room') !== room) list.style.setProperty('--outline-room', room);
       const bounds = list.getBoundingClientRect();
       const heading = list.querySelector<HTMLElement>('[aria-current="location"]');
       const entry = (heading ?? selected).getBoundingClientRect();
-      if (entry.top < bounds.top) list.scrollTop += entry.top - bounds.top;
-      else if (entry.bottom > bounds.bottom) list.scrollTop += entry.bottom - bounds.bottom;
+      const margin = Math.max(0, Math.min(40, (bounds.height - entry.height) / 2));
+      if (entry.top < bounds.top + margin) list.scrollTop += entry.top - bounds.top - margin;
+      else if (entry.bottom > bounds.bottom - margin) list.scrollTop += entry.bottom - bounds.bottom + margin;
     };
     reveal();
     const schedule = () => {
@@ -1517,11 +1514,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 </details>
               </li>)}</ul>
             </details>}
-            <div className="book-symbol" aria-hidden="true">
-              ❦
-            </div>
             <h1 title={book.title}>{book.title || 'Untitled manuscript'}</h1>
-            <p className="byline">{bookByline(book) || 'Author manuscript'}</p>
+            <p className="byline" title={byline}>{byline || 'Author manuscript'}</p>
             <button
               type="button"
               className="outline-toggle"
