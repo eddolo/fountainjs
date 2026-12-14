@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-// Fresh shared room creation, including seed verification. No snapshot load.
+const reopen = process.argv.includes('--reopen');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const structured = process.argv.includes('--structured');
 const revision = process.argv[2] || '24c98be1';
@@ -43,25 +43,36 @@ for (const mode of ['base', 'candidate']) {
 if (code.base === code.candidate) throw Error('same bundle');
 const browser = await chromium.launch({ headless: true });
 const results = { base: [], candidate: [] };
-let html;
+let html, snapshot;
 try {
+  if (reopen) {
+    const source = await browser.newPage();
+    await source.addScriptTag({ content: code.base });
+    const encoded = await source.evaluate(enabled => window.probe(enabled, 'seed'), structured);
+    snapshot = Buffer.from(encoded, 'base64');
+    await source.close();
+  }
   for (let i = 0; i < 12; i++)
     for (const key of i % 2 ? ['candidate', 'base'] : ['base', 'candidate']) {
       const page = await browser.newPage();
       await page.route('https://fixture.local/**', (r) =>
-        r.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
+        r.request().url() === 'https://fixture.local/snapshot' && snapshot
+          ? r.fulfill({ contentType: 'application/octet-stream', body: snapshot })
+          : r.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }),
       );
       await page.goto('https://fixture.local/');
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
-      const { html: markup, ...timing } = await page.evaluate(enabled => window.probe(enabled), structured);
+      const { html: markup, ...timing } = await page.evaluate(
+        ([enabled, load]) => window.probe(enabled, load ? 'reopen' : 'fresh'), [structured, reopen],
+      );
       if (html && html !== sha(markup)) throw Error('Room bytes or DOM changed');
       html = sha(markup);
       if (i >= 2) results[key].push(timing);
       await page.close();
     }
   const evidence = {
-    revision, structured,
+    revision, structured, reopen, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),

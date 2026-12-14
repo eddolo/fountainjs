@@ -397,6 +397,22 @@ creation only. The saved-room comparison below remains a separate workload.
 
 ## Opening a shared document
 
+### Isolating saved-room startup costs
+
+Run `node scripts/compare-yjs-seed.mjs 7f5fe966 --reopen --structured`
+to check saved-room behavior across the structured seed change. Omit
+`--structured` for plain prose. Only the retained adapter and document
+store come from the specified baseline revision. Both builds use the
+same decoder. The harness rejects identical bundles.
+
+One baseline page creates a trusted V1 snapshot of 5,000 paragraphs.
+Each fresh Chromium page receives those same bytes before timing starts.
+The timings separate snapshot loading, editor creation and DOM mounting.
+They exclude network transfer, layout and paint. Each run checks the
+re-encoded bytes against the input, compares the rendered DOM across
+builds, checks every paragraph and edits the last one. Use the affected
+phase to judge a change, since unrelated phases can vary between pages.
+
 ### Grouped ASCII decoding in isolated V1 replay
 
 For short strings up to 24 bytes, the decoder now processes eight ASCII

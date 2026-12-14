@@ -1,9 +1,11 @@
 import * as Y from 'yjs';
 import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
-import { createYjsCollaborationExtension } from '../src/yjs/index';
-window.probe = async (structured = false) => {
-  const content = {
+import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
+window.probe = async (structured = false, mode = 'fresh') => {
+  const bytes = mode === 'reopen'
+    ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
+  const content = bytes ? undefined : {
     type: 'doc',
     content: Array.from({ length: 5000 }, (_, i) => ({
       type: 'paragraph',
@@ -11,10 +13,12 @@ window.probe = async (structured = false) => {
     })),
   };
   crypto.randomUUID = () => '11111111-1111-4111-8111-111111111111';
-  const doc = new Y.Doc(),
-    root = document.getElementById('root');
-  doc.clientID = 123456789;
+  const root = document.getElementById('root');
+  const fresh = bytes ? undefined : new Y.Doc();
+  if (fresh) fresh.clientID = 123456789;
   const start = performance.now();
+  const doc = bytes ? openTrustedYjsSnapshotV1(bytes) : fresh;
+  const loaded = bytes ? performance.now() : start;
   const kit = composeExtensions([
     ...StarterKit.extensions.filter((e) => e.name !== 'history'),
     createYjsCollaborationExtension({
@@ -26,6 +30,13 @@ window.probe = async (structured = false) => {
   ]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content });
   const model = performance.now();
+  if (mode === 'seed') {
+    const update = Y.encodeStateAsUpdate(doc);
+    let binary = '';
+    for (let i = 0; i < update.length; i += 32768)
+      binary += String.fromCharCode(...update.subarray(i, i + 32768));
+    return btoa(binary);
+  }
   const view = new EditorView(root, editor);
   const mounted = performance.now();
   const nodes = view.dom.querySelectorAll(':scope > p');
@@ -35,9 +46,12 @@ window.probe = async (structured = false) => {
     [...nodes].some((n, i) => n.textContent !== 'Paragraph ' + i)
   )
     throw Error('projection mismatch ' + nodes.length);
-  const wire = await crypto.subtle.digest('SHA-256', Y.encodeStateAsUpdate(doc));
+  const update = Y.encodeStateAsUpdate(doc);
+  if (bytes && (bytes.length !== update.length || bytes.some((b, i) => b !== update[i])))
+    throw Error('Opening changed the shared document');
+  const wire = await crypto.subtle.digest('SHA-256', update);
   const html = Array.from(new Uint8Array(wire)).join(',') + view.dom.innerHTML;
   editor.dispatch(editor.createTransaction().insertText([4999, 0], 14, '!'));
   if (view.dom.lastElementChild.textContent !== 'Paragraph 4999!') throw Error('edit failed');
-  return { model: model - start, mount: mounted - model, total: mounted - start, html };
+  return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, html };
 };
