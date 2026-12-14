@@ -8784,6 +8784,22 @@ test('reviews typed contents numbers without guessing between repeated titles', 
   await expect(review.locator('summary')).toContainText('3 of 4 to check');
   await expect(list.locator('strong')).toContainText('Departure - pg.10');
   await review.locator('summary').click();
+  await review.getByRole('button', { name: 'Link titles to chapters' }).click();
+  await expect(review.getByRole('checkbox')).toHaveCount(2);
+  await review.getByRole('checkbox', { name: 'Link title for Departure' }).check();
+  await review.getByRole('button', { name: 'Link selected titles (1)' }).click();
+  const link = list.locator('a[href]');
+  await expect(link).toHaveText('Departure');
+  await expect.poll(() => link.evaluate(anchor => anchor.ownerDocument.getElementById(
+    anchor.getAttribute('href')!.slice(1))?.closest('[data-fountain-page]')?.getAttribute('data-fountain-page'))).toBe('3');
+  await expect(list).toContainText('Departure - pg.10');
+  await review.locator('summary').click();
+  await review.getByRole('button', { name: 'Link titles to chapters' }).click();
+  await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo title links' }).click();
+  await expect(list.locator('strong')).toHaveText('Departure - pg.10');
+  await expect(link).toHaveCount(0);
+  await review.locator('summary').click();
   await review.getByRole('button', { name: 'Edit page number for Departure' }).click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('10');
   await page.keyboard.insertText('3');

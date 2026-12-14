@@ -740,7 +740,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const pendingHistory = useRef(new WeakMap<NodeJSON, EditorState>());
   const [replacements, setReplacements] = useState<{
     changes: Replacement[];
-    kind: 'images' | 'title' | 'search' | 'numbers';
+    kind: 'images' | 'title' | 'search' | 'numbers' | 'title-links';
     details?: { before: Pick<Book, 'title' | 'author'>; after: Pick<Book, 'title' | 'author'> };
     originals: Map<string, EditorState>;
   }>();
@@ -969,7 +969,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     return { ...book, sections: book.sections.map(section =>
       section === titlePage ? { ...section, body: kindleBody } : section) };
   }, [book, titlePage, kindleBody]);
-  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' | 'numbers' = 'search',
+  const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' | 'numbers' | 'title-links' = 'search',
     metadataUpdate?: Pick<Book, 'title' | 'author'>) => {
     const latest = current.current;
     const bySection = new Map(changes.map(({ before, after }) => restore ? [after, before] : [before, after]));
@@ -1072,9 +1072,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const changeHeaders = (runningHeaders?: Book['runningHeaders']) => change({ ...current.current, runningHeaders });
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
-  const applyNumbers = (source: Book, changes: Replacement[]) => source === current.current &&
-    replaceSections(changes, undefined, undefined, 'numbers');
-  const undoNumbers = replacements?.kind === 'numbers' && canUndoBatch
+  const applyReferences = (source: Book, changes: Replacement[], kind: 'title-links' | 'numbers') => source === current.current &&
+    replaceSections(changes, undefined, undefined, kind);
+  const undoReferences = (replacements?.kind === 'numbers' || replacements?.kind === 'title-links') && canUndoBatch
     ? () => replaceSections(replacements.changes, replacements.originals) : undefined;
   const changePrintContents = (include: boolean) => change({ ...current.current, omitPrintContents: include ? undefined : true });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
@@ -1706,7 +1706,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
-              <BookPageLayout applyNumbers={applyNumbers} undoNumbers={undoNumbers} editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
+              <BookPageLayout applyReferences={applyReferences} undoReferences={undoReferences} undoTitleLinks={replacements?.kind === 'title-links'} editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
                 changePrintScope={changePrintScope} changePrintContents={changePrintContents} />
             </Suspense>
           ) : mode === 'epub' ? (
