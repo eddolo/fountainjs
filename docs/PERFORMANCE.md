@@ -140,6 +140,32 @@ the edit with `--mount`. The formats harness can force layout after mounting
 and again after editing with `--layout`. Compare adapters within one run.
 The difference between runs cannot be attributed to layout alone.
 
+## Decoding style references in saved V1 rooms
+
+The isolated checkpoint decoder reads JSON triples of short unsigned integers
+directly from UTF-8 bytes. Each reference gets a fresh array. Other JSON uses
+the existing parser. This affects trusted V1 opening and isolated replay.
+It leaves provider updates, stored bytes and the public room format unchanged.
+
+Two Chromium 151.0.7922.34 comparisons against the decoder at `27643b69`
+used the same 3,618,345-byte snapshot (SHA-256 prefix `e1841bfb45fe`).
+Each cell is the median in milliseconds for ten fresh pages after two
+warmups, alternating the order of each pair.
+
+| Run | Previous apply | Revised apply | Previous through layout | Revised through layout |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 78.75 | 74.45 | 193.25 | 186.75 |
+| 2 | 80.40 | 73.15 | 192.50 | 185.70 |
+
+To reproduce after building, save the baseline decoder beside package.json
+and point `FOUNTAIN_DECODER_BASELINE` at that TypeScript file. Run
+`node scripts/compare-yjs-opening.mjs --string-cache --mount`. The harness
+labels the previous decoder `v1` and the revised decoder `cached`. It checks
+all 5,000 paragraphs in the model and DOM, exact re-encoding, the first edit,
+peer synchronization and author undo. First-edit timings varied in both
+directions. These numbers measure local replay and synchronous layout only.
+The default Yjs versus Tiptap comparison below remains a separate workload.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

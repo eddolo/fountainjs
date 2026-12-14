@@ -20,6 +20,10 @@ export const MAX_AI_EXPLANATION_LENGTH = 100_000;
 export const MAX_AI_STREAM_CHUNKS = 10_000;
 const MAX_AI_METADATA_LENGTH = 100_000;
 
+function cancellationError(): DOMException {
+  return new DOMException('The AI request was cancelled.', 'AbortError');
+}
+
 function nextId(prefix: string): string {
   requestCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${requestCounter.toString(36)}`;
@@ -223,7 +227,7 @@ export class AIController {
       } else {
         throw new TypeError('AI adapter needs transform or stream.');
       }
-      if (abort.signal.aborted) throw new DOMException('The AI request was cancelled.', 'AbortError');
+      if (abort.signal.aborted) throw cancellationError();
       const result = normalizeResult(rawResult);
       const suggestion = freezeSuggestion({
         id: nextId('suggestion'),
@@ -237,7 +241,7 @@ export class AIController {
         createdAt: Date.now(),
       });
       this.suggestions = [...this.suggestions, suggestion];
-      if (this.activeAbort !== abort) throw new DOMException('The AI request was cancelled.', 'AbortError');
+      if (this.activeAbort !== abort) throw cancellationError();
       this.activeAbort = undefined;
       this.updateSnapshot('review');
       return suggestion;
@@ -315,13 +319,13 @@ export class AIController {
     publish();
     for await (const rawChunk of stream(request, { signal: abort.signal })) {
       if (abort.signal.aborted || this.activeAbort !== abort) {
-        throw new DOMException('The AI request was cancelled.', 'AbortError');
+        throw cancellationError();
       }
       appendStreamChunk(state, rawChunk);
       publish();
     }
     if (abort.signal.aborted || this.activeAbort !== abort) {
-      throw new DOMException('The AI request was cancelled.', 'AbortError');
+      throw cancellationError();
     }
     return streamResult(state);
   }
@@ -377,10 +381,10 @@ export function createStreamingAIAdapter(
     async transform(request, context) {
       const state: AIStreamAccumulator = { replacement: '', explanation: '', chunkCount: 0 };
       for await (const chunk of stream(request, context)) {
-        if (context.signal.aborted) throw new DOMException('The AI request was cancelled.', 'AbortError');
+        if (context.signal.aborted) throw cancellationError();
         appendStreamChunk(state, chunk);
       }
-      if (context.signal.aborted) throw new DOMException('The AI request was cancelled.', 'AbortError');
+      if (context.signal.aborted) throw cancellationError();
       return streamResult(state);
     },
   };

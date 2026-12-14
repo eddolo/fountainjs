@@ -507,6 +507,41 @@ it('preserves alternating owner and style maps and distinguishes literal null te
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('matches stock V1 JSON values, failures and cursor positions for style triples and near misses', () => {
+  for (const json of [
+    '[0,0,0]', '[123456789,60009,60008]', '[4294967295,9999999999,9999999999]',
+    '[10000000000,0,1]', '[1,2,3,4]', '[1,2]', '[0,-0,2]', '[1, 2,3]', '[1.2,2,3]',
+    '[1e3,2,3]', '["1",2,3]', '[1,2,[]]', '[01,2,3]', '[1,00,3]', '[1,2,03]', '[1,,33]', '[1,2,3,]',
+  ]) {
+    const arr = Uint8Array.of(json.length, ...new TextEncoder().encode(json), 4, 110, 117, 108, 108);
+    const decode = (Decoder: typeof Y.UpdateDecoderV1) => {
+      const input = { arr, pos: 0 };
+      const reader = new Decoder(input);
+      let value: unknown;
+      try { value = reader.readJSON(); }
+      catch (error) { value = (error as Error).name; }
+      return [value, input.pos, reader.readJSON()];
+    };
+    expect(decode(CheckpointDecoder), json).toEqual(decode(Y.UpdateDecoderV1));
+  }
+});
+
+it('keeps separate mutable style triples and preserves the original update', () => {
+  const writer = new Y.Doc(), restored = new Y.Doc();
+  try {
+    const body = writer.getText('body');
+    body.insert(0, 'a', { style: [123456789, 60009, 60008] });
+    body.insert(1, '-', {});
+    body.insert(2, 'b', { style: [123456789, 60009, 60008] });
+    const update = wire(writer);
+    Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    const [first, , last] = restored.getText('body').toDelta();
+    expect(last.attributes.style).toEqual(first.attributes.style);
+    expect(last.attributes.style).not.toBe(first.attributes.style);
+    expect(wire(restored)).toEqual(update);
+  } finally { writer.destroy(); restored.destroy(); }
+});
+
 it('decodes identical V1 embeds into independent objects', () => {
   const writer = new Y.Doc(), restored = new Y.Doc();
   try {

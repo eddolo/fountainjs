@@ -9,6 +9,27 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
   // Yjs V1 stores embeds and format values as JSON strings. Reuse only
   // the string (including repeated null resets), never a parsed object.
   override readJSON(): unknown {
+    // A retained style reference is a JSON array of three unsigned
+    // integers. Avoid constructing the intermediate UTF-8 string only
+    // for this exact grammar. Other JSON still goes through JSON.parse.
+    const decoder = this.restDecoder, bytes = decoder.arr, start = decoder.pos;
+    const length = bytes[start], end = start + length;
+    if (length >= 7 && length <= 34 && bytes[start + 1] === 91 && bytes[end] === 93) {
+      let pos = start + 2;
+      const values: number[] = [];
+      while (values.length < 3) {
+        const from = pos;
+        let value = 0;
+        while (pos < end && bytes[pos] >= 48 && bytes[pos] <= 57) value = value * 10 + (bytes[pos++] - 48);
+        if (pos === from || pos - from > 10 || pos - from > 1 && bytes[from] === 48) break;
+        values.push(value);
+        if (values.length === 3 && pos === end) {
+          decoder.pos = end + 1;
+          return values;
+        }
+        if (bytes[pos++] !== 44) break;
+      }
+    }
     const value = this.readString();
     return value === 'null' ? null : JSON.parse(value);
   }
