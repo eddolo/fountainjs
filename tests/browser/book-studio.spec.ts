@@ -1582,6 +1582,44 @@ test('recovers original chapter links from older local drafts and project files 
   expect(strFromU8(archive['OEBPS/nav.xhtml'])).toContain('>Updated results</a>');
 });
 
+test('renames styled headings sharing one EPUB file without replacing its title or custom labels', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  const source = strFromU8(files[firstChapter]!)
+    .replace('>Observations</h2>', '>\n  <strong>Observations</strong>\n</h2>')
+    .replace('>Conclusion</h2>', '>\n  <strong>Conclusion</strong>\n</h2>');
+  const nav = strFromU8(files['OEBPS/nav.xhtml']!).replace('>Conclusion</a>', '>Closing remarks</a>');
+  files[firstChapter] = strToU8(source);
+  files['OEBPS/nav.xhtml'] = strToU8(nav);
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'styled.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  const outline = page.locator('.section-link bdi');
+  const heading = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).getByRole('heading').first();
+  await outline.filter({ hasText: /^Observations$/ }).click();
+  await heading.locator('strong').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' revised');
+  await outline.filter({ hasText: /^Conclusion$/ }).click();
+  await heading.locator('strong').dblclick();
+  await page.keyboard.type('Findings');
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const menu = page.getByRole('combobox', { name: 'Contents', exact: true });
+  await expect(menu.locator('option')).toHaveText(['Start of reading file', 'Observations revised', 'Closing remarks']);
+  await menu.selectOption({ label: 'Closing remarks' });
+  const preview = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  await expect(preview.locator('#conclusion strong')).toHaveText('Findings');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB' }).click();
+  const bytes = await readFile(await (await pending).path());
+  const output = unzipSync(bytes);
+  expect(strFromU8(output['OEBPS/nav.xhtml']!)).toBe(nav.replace('>Observations</a>', '>Observations revised</a>'));
+  const changed = strFromU8(output[firstChapter]!);
+  expect(changed.replace('<span> revised</span>', '').replace(/Findings<\/strong>\n?<\/h2>/u, 'Conclusion</strong>\n</h2>')).toBe(source);
+  await chooseEPUB(page, 'updated.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await outline.filter({ hasText: /^Findings$/ }).click();
+  await expect(heading.locator('strong')).toHaveText('Findings');
+});
+
 test('renames an imported chapter in both previews and reopens its original-layout navigation', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const contentsMarkup = '<nav epub:type="toc"><h1>Contents</h1><ol>' +

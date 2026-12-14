@@ -388,13 +388,18 @@ function cleanupEdits(before: string, after: string, offset: number): RangeEdit[
 function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number, edits: RangeEdit[], joinLinks: boolean): boolean {
   const original = runText(before), updated = runText(after);
   if (original === updated) return compareInlineFormats(before, after, groupOffset, edits, joinLinks);
-  if (before.length === after.length && before.every((node, index) => {
+  // Double-clicking the final word can include a separate indentation
+  // run after a styled span. Remove it only at an exact paragraph offset.
+  const last = before.at(-1);
+  const trimEnd = before.length === after.length + 1 && !!last?.text && whiteText.test(last.text) && joinLinks;
+  const paired = trimEnd ? before.slice(0, -1) : before;
+  if (paired.length === after.length && paired.every((node, index) => {
     const { text: _before, ...oldProps } = node;
     const { text: _after, ...newProps } = after[index];
     return same(oldProps, newProps);
   })) {
     let offset = groupOffset;
-    before.forEach((node, index) => {
+    paired.forEach((node, index) => {
       const updated = after[index].text!;
       if (node.text !== updated) {
         const cleanup = cleanupEdits(node.text!, updated, offset);
@@ -403,6 +408,7 @@ function compareRuns(before: NodeJSON[], after: NodeJSON[], groupOffset: number,
       }
       offset += node.text!.length;
     });
+    if (trimEnd) addEdit(edits, replaceText(last.text!, '', offset));
     return true;
   }
 
@@ -2416,7 +2422,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   let updateGeneratedList = false;
   const listed = sections.some(section => section.listHeadings);
   const previousContents = source.state.settings.contents;
-  const labels = previousContents && book.contents && !same(previousContents, book.contents)
+  let labels = previousContents && book.contents && !same(previousContents, book.contents)
     ? { before: previousContents, after: linkedContents(book)! } : undefined;
   const settings = labels ? { ...current.settings, contents: previousContents } : current.settings;
   if (!same(source.state.settings, settings) || source.state.sections.length !== current.sections.length
@@ -2438,13 +2444,22 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       if (section.listHeadings && !same(body, updated)) updateGeneratedList = true;
       if (!same(rest, { ...next, title: section.title })) return false;
       if (section.title !== props.title) {
-        if (!path || source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path)) {
-          throw Error('These sections share one reading file. Use Export EPUB to rename them separately.');
-        }
-        if (!props.title.trim() || props.title.length > 512 || props.title.trim() !== props.title || /\s{2}|[\r\n\t]/u.test(props.title)) {
+        if (!path) throw failure(index, 'Use Export EPUB to rename a section without a source file.');
+        const sharedHeading = source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path);
+        if (!props.title.trim() || props.title.length > 512 || props.title.trim() !== props.title
+          || /[\r\n\t]/u.test(props.title) || (!sharedHeading && /\s{2}/u.test(props.title))) {
           throw Error('Use a chapter title up to 512 characters with single spaces for original-layout export.');
         }
-        titles.set(path, { before: section.title, after: props.title });
+        if (sharedHeading) {
+          // Split chapters get their names from the opening heading, not the
+          // shared XHTML title. The body patch handles the heading itself.
+          if (section.kind !== 'chapter' || !section.titleFromHeading || same(body, updated))
+            throw failure(index, 'Use Export EPUB to rename a section without its own chapter heading.');
+          if (!labels && previousContents && book.contents) {
+            const after = linkedContents(book)!;
+            if (!same(previousContents, after)) labels = { before: previousContents, after };
+          }
+        } else titles.set(path, { before: section.title, after: props.title });
       }
       const shared = desired.get(path);
       if (shared && (shared.language !== nextLanguage || shared.direction !== nextDirection)) {
@@ -2586,7 +2601,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   const rebuilt = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
   const ordered = moved && bookContents(book);
   const expected = ordered ? snapshot({ ...book, contents: { title: ordered.title, entries: ordered.entries } }, sourceLinks)
-    : titles.size && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
+    : (titles.size || labels) && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
   if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
   if (credits !== undefined) {

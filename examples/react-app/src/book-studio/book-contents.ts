@@ -99,7 +99,10 @@ export function linkedContents(book: Book) {
   if (!book.contents) return;
   const renames = new Map<string, { before: string; after: string }>();
   for (const section of book.sections) {
-    const before = section.importedTitle, after = section.title.trim();
+    // The navigation reader collapses whitespace. Keep indentation and typed
+    // spaces in the actual heading, but compare its displayed label.
+    const label = (value: string) => section.titleFromHeading ? value.replace(/ {2,}/gu, ' ') : value;
+    const before = section.importedTitle && label(section.importedTitle), after = label(section.title.trim());
     if (!before || !after || before === after || after.length > 512) continue;
     for (const id of openingBookmarks(section)) renames.set(id, { before, after });
   }
