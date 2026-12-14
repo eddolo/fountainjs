@@ -1072,6 +1072,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   };
   const changeHeaders = (runningHeaders?: Book['runningHeaders']) => change({ ...current.current, runningHeaders });
   const changeNumbering = (pageNumbering?: BookPageNumbering) => change({ ...current.current, pageNumbering });
+  const changePrintContents = (include: boolean) => change({ ...current.current, omitPrintContents: include ? undefined : true });
   const changePrintScope = (printScope: Book['printScope']) => change({ ...current.current, printScope });
   const footnoteLabels = useMemo(() => publicationFootnoteLabels(inReadingOrder(book), active), [book, active]);
   const [showContents, setShowContents] = useState(false);
@@ -1695,14 +1696,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
                   <BookPageLayout live editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
-                    changePrintScope={changePrintScope} />
+                    changePrintScope={changePrintScope} changePrintContents={changePrintContents} />
                 </Suspense>
               </aside>}
             </div>
           ) : mode === 'pages' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
               <BookPageLayout editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}
-                changePrintScope={changePrintScope} />
+                changePrintScope={changePrintScope} changePrintContents={changePrintContents} />
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>

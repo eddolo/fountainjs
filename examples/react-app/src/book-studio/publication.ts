@@ -177,6 +177,8 @@ export function bookPrintFlow(book: Book) {
   const flow: { node: NodeJSON; edit?: { section: string; boundary: number }; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   let previous: readonly NodeJSON[] | undefined;
   for (const section of sections) {
+    // Keep chapter bookmarks even when the generated list is hidden in print.
+    if (section === contents && book.omitPrintContents) continue;
     const first = section.content[0];
     if (!section.continueHeading && needsPageBreak(previous, first)) {
       flow.push({ node: { type: 'page_break' } });

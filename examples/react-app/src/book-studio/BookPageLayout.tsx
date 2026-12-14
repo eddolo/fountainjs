@@ -413,13 +413,14 @@ function missingPrintImage(image: HTMLImageElement, flow: ReturnType<typeof book
   return { alt, source: { section: section.id, title: section.title || 'Untitled', path } };
 }
 
-export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeHeaders, changeNumbering, changePrintScope, live = false }: {
+export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeHeaders, changeNumbering, changePrintScope, changePrintContents, live = false }: {
   repairContents: () => void;
   editTarget: (section: string, target: ReviewTarget) => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeHeaders: (headers?: Book['runningHeaders']) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
+  changePrintContents: (include: boolean) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -675,7 +676,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   };
   const requestPrint = () => {
     if (!current?.canPrint) return;
-    const links = missingContentsLinks(current.book);
+    const links = current.book.omitPrintContents ? [] : missingContentsLinks(current.book);
     const unresolved = new Set(Array.from(current.owner.querySelectorAll(
       '[data-fountain-page] a[data-fountain-unresolved-reference]'), item => item.getAttribute('data-fountain-unresolved-reference')!));
     const conflicts = current.owner.querySelectorAll('[data-fountain-page] a[data-book-ambiguous-reference]');
@@ -709,6 +710,8 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         <option value="with-cover">Book with cover</option>
         <option value="interior">Paperback interior (no bleed)</option>
       </select></label>
+      <label><input type="checkbox" checked={!book.omitPrintContents}
+        onChange={event => changePrintContents(event.currentTarget.checked)} />Add generated contents to print and PDF</label>
       <label>Zoom <select value={zoom} onChange={event => setZoom(event.target.value)}>
         <option value="page">Fit page</option>
         <option value="width">Fit width</option>
@@ -771,7 +774,8 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
     <div className="preview-note print-navigation">
       <p role="status" ref={status} tabIndex={-1}>{current
-      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice, editNotice].filter(Boolean).join('. ')
+      ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice,
+          book.omitPrintContents && 'Check any page numbers you typed in your contents. They stay as written.', editNotice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>

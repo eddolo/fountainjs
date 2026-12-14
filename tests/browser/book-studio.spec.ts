@@ -8745,6 +8745,42 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('prints only the authored contents on request and remembers the choice', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'author-list', title: 'The crossing', author: 'Editor',
+    language: 'en', description: '', sections: [
+      { id: 'list', kind: 'front', title: 'Reading order', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'The harbour, followed by the return journey.' }] },
+      ] } },
+      { id: 'opening', kind: 'chapter', title: 'The harbour', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'We sailed at dawn.' }] },
+      ] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'crossing.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const layout = page.getByRole('button', { name: 'Page layout', exact: true });
+  const toggle = page.getByLabel('Add generated contents to print and PDF');
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await layout.click();
+  await expect(sheets).toHaveCount(4);
+  await expect(sheets.nth(1)).toContainText('Contents');
+  await toggle.uncheck();
+  await expect(sheets).toHaveCount(3);
+  await expect(sheets.nth(1)).toContainText('The harbour, followed by the return journey.');
+  await expect(sheets.last()).toContainText('We sailed at dawn.');
+  await page.reload();
+  await layout.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(sheets).toHaveCount(3);
+  await toggle.check();
+  await expect(sheets).toHaveCount(4);
+  await expect(sheets.nth(1).locator('[data-contents-page="4"]')).toContainText('The harbour');
+});
+
 test('publishes a paperback interior while keeping the ebook cover and title-page artwork', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const cover = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

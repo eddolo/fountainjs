@@ -173,7 +173,7 @@ export function VersionComparison({ saved, current, label, close, open }: {
     ['EPUB publishers', JSON.stringify(saved.publishers ?? []) !== JSON.stringify(current.publishers ?? [])],
     ['EPUB rights notices', JSON.stringify(saved.rights ?? []) !== JSON.stringify(current.rights ?? [])],
     ['EPUB contributors', JSON.stringify(saved.epubContributors) !== JSON.stringify(current.epubContributors)],
-    ['Print settings', (['printSize', 'printScope', 'wordPaper', 'customPaper', 'pageNumbering', 'runningHeaders'] as const)
+    ['Print settings', (['printSize', 'printScope', 'omitPrintContents', 'wordPaper', 'customPaper', 'pageNumbering', 'runningHeaders'] as const)
       .some(key => JSON.stringify(saved[key]) !== JSON.stringify(current[key]))],
   ] as const;
   return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}
