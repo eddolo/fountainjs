@@ -456,7 +456,7 @@ function collect(
   paragraphStart = 0,
 ): boolean {
   const quote = before.type === 'blockquote' && after.type === 'blockquote';
-  const planned = quote ? planParagraphBoundaries(before, after, boundaries) : before;
+  const planned = quote ? planParagraphBoundaries(before, after, boundaries, edits) : before;
   const original = before.type === after.type && (before.type === 'doc' || quote)
     ? planParagraphRemovals(planned, after, removals) : planned;
   const { content: oldChildren = [], ...oldProps } = original;
@@ -601,11 +601,32 @@ function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], ind
   }
 }
 
+// A revision on one side of Ctrl+Enter still leaves an exact source
+// boundary on the other. Compare the reunited runs against the original
+// paragraph so text changes and the break share the same XHTML offsets.
+function revisedPageSplit(original: readonly NodeJSON[], index: number, updated: readonly NodeJSON[], offset: number, edits: RangeEdit[]) {
+  if (updated[offset + 1]?.type !== 'page_break' || updated.length - offset < original.length - index + 2) return;
+  const whole = original[index], left = updated[offset], right = updated[offset + 2];
+  const text = boundaryText(whole), first = boundaryText(left), last = boundaryText(right);
+  if (!text || !first || !last || first + last === text) return;
+  const prefix = text.startsWith(first), suffix = text.endsWith(last);
+  if (prefix === suffix) return;
+  const cut = prefix ? first.length : text.length - last.length;
+  if (cut <= 0 || cut >= text.length || whiteText.test(text.slice(0, cut)) || whiteText.test(text.slice(cut))) return;
+  const props = (node: NodeJSON) => ({ ...node, content: undefined });
+  if (!same(props(whole), props(left)) || !same(props(whole), props(right))) return;
+  const reunited = canonical({ ...whole, content: [...left.content!, ...right.content!] });
+  const changes: RangeEdit[] = [];
+  if (!collect(whole, reunited, changes, [], [], [], original[index - 1], original[index + 1])) return;
+  edits.push(...changes);
+  return { parts: updated.slice(offset, offset + 3), at: [cut], pageBreaks: [cut], text };
+}
+
 /** Match Enter and Backspace by their exact model result before considering
  * separately added or removed paragraphs. The source patch is still checked
  * by the full EPUB reimport before it can be downloaded.
  */
-function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: ParagraphBoundary[]): NodeJSON {
+function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: ParagraphBoundary[], edits: RangeEdit[]): NodeJSON {
   const original = before.content ?? [], updated = after.content ?? [];
   const result: NodeJSON[] = [];
   let offset = 0;
@@ -613,7 +634,8 @@ function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: Par
   for (let index = 0; index < original.length; index++) {
     const node = original[index], next = updated[offset];
     if (next && !same(node, next) && boundaryText(node) && boundaryText(next)) {
-      const split = adjoiningParagraphs(node, updated, offset);
+      const split = adjoiningParagraphs(node, updated, offset)
+        ?? revisedPageSplit(original, index, updated, offset, edits);
       const join = split ? undefined : adjoiningParagraphs(next, original, index);
       if (split || join) {
         const previous = modelParagraphKey(original[index - 1]);
@@ -848,7 +870,7 @@ function collectSection(
   removals: ParagraphRemoval[], boundaries: ParagraphBoundary[],
 ) {
   before = planBreakRemovals(before, after, removals);
-  before = planParagraphBoundaries(before, after, boundaries);
+  before = planParagraphBoundaries(before, after, boundaries, edits);
   const old = before.content ?? [], updated = after.content ?? [];
   let remaining = updated.length - old.length;
   if (remaining <= 0) return collect(before, after, edits, styles, removals, boundaries);
@@ -2214,10 +2236,22 @@ function findPatches(
     : matches.map(({ path, from, to, fragments }) => ({
       path, from, to, insert: fragments.map(({ text, format }) => wrapInlineFormats(text, format?.add ?? [], targetAllowed)).join(''),
     })));
+  // Replacing the first word on the new page can start at the exact
+  // insertion point. Emit the paragraph boundary before the replacement.
+  const separate: Patch[] = [];
+  const splits = new Map(boundariesPatched.filter(patch => patch.from === patch.to).map(patch => [patch.from, patch]));
+  for (const patch of textPatches) {
+    const split = splits.get(patch.from);
+    if (split && split.insert.includes(pageBreakMarkup)) {
+      split.insert += patch.insert;
+      split.to = patch.to;
+      splits.delete(patch.from);
+    } else separate.push(patch);
+  }
   const links = patchLinkDestinations(source, located, targetAllowed);
   return {
     sourceLinks,
-    changes: [...imageChanges, ...links, ...spanLinks, ...textPatches, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
+    changes: [...imageChanges, ...links, ...spanLinks, ...separate, ...added.flat(), ...blanks.flatMap(matches => matches[0] ?? []),
       ...removed.flatMap(matches => matches[0] ?? []), ...formatted, ...boundariesPatched],
   };
 }

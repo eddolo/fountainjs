@@ -425,6 +425,27 @@ it('preserves a cursor page break alongside a plain split in styled publisher XH
   expect((await project(output)).sections[0].body).toEqual(body);
 });
 
+it.each([
+  ['North bank. ', 'Lower bank.'],
+  ['Upper bank. ', 'South bank.'],
+  ['North bank. ', 'South shore.'],
+])('keeps the publisher class when revising a split passage %s / %s', async (left, right) => {
+  const source = makeEPUB({ extraMarkup: '<p class="rule"><em>North bank. South bank.</em></p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'North bank. South bank.');
+  const block = blocks[at]!, run = block.content![0]!;
+  const part = (text: string) => ({ ...block, content: [{ ...run, text }] });
+  blocks.splice(at, 1, part(left), { type: 'page_break' }, part(right));
+  body.content = blocks;
+  const output = await exportOriginalLayoutEPUB(book);
+  const text = strFromU8(unzipSync(output)[firstChapter]!);
+  expect(text).toContain('<p class="rule"><em>' + left + '</em></p><hr data-fountain-page-break');
+  expect(text).toContain('/><p class="rule"><em>' + right + '</em></p>');
+  expect((await project(output)).sections[0].body).toEqual(body);
+});
+
 it('uses the original neighbors to split only the selected repeated paragraph', async () => {
   const repeated = '<p class="rule"><em>Check A &#38; B twice.</em></p>';
   const source = makeEPUB({ extraMarkup: '<p>First reading.</p>' + repeated + '<p>Repeat the procedure.</p>'

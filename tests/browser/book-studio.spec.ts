@@ -6019,17 +6019,21 @@ test('retains publisher styles across a cursor page break on EPUB reopen', async
   await page.keyboard.press('Control+Enter');
   const marker = manuscript.locator('hr[data-fountain-page-break="true"]');
   await expect(marker.locator('+ p')).toHaveText('South bank.');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(' at low tide.');
+  await expect(marker.locator('+ p')).toHaveText('South bank at low tide.');
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
   const file = info.outputPath('proof.epub');
   await (await pending).saveAs(file);
   const bytes = await readFile(file);
-  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<p class="rule"><em>South bank.</em></p>');
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<p class="rule"><em>South bank at low tide.</em></p>');
   await chooseEPUB(page, 'reopened.epub', bytes);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
-  await expect(marker.locator('+ p')).toHaveText('South bank.');
+  await expect(marker.locator('+ p')).toHaveText('South bank at low tide.');
   await marker.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('proof.png') });
   await marker.locator('+ p').click();
@@ -6037,14 +6041,14 @@ test('retains publisher styles across a cursor page break on EPUB reopen', async
   await page.keyboard.press('Backspace');
   await expect(marker).toHaveCount(0);
   await page.keyboard.press('Backspace');
-  await expect(manuscript.locator('p').filter({ hasText: 'North bank. South bank.' })).toHaveCount(1);
+  await expect(manuscript.locator('p').filter({ hasText: 'North bank. South bank at low tide.' })).toHaveCount(1);
   const joined = info.outputPath('joined.epub');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
   await (await download).saveAs(joined);
   const restored = strFromU8(unzipSync(await readFile(joined))[firstChapter]);
-  expect(restored).toContain('<p class="rule"><em>North bank. </em><em>South bank.</em></p>');
+  expect(restored).toContain('<p class="rule"><em>North bank. </em><em>South bank at low tide.</em></p>');
   expect(restored).not.toContain('data-fountain-page-break');
 });
 
