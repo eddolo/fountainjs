@@ -362,7 +362,10 @@ export class RetainedDocumentStore {
     return this.nodes.retainUndoAllocation(item, insertions) || this.text.retainUndoAllocation(item, insertions);
   }
   identity(path: readonly number[]): string | undefined { return this.nodePaths.get(pathKey(path)); }
-  path(identity: string): readonly number[] | undefined { return this.identityPaths.get(identity); }
+  path(identity: string): readonly number[] | undefined {
+    const path = this.identityPaths.get(identity);
+    return path && Object.freeze(path);
+  }
 
   textAnchor(path: readonly number[], offset: number, association: -1 | 1): unknown {
     const entries = this.textPaths.get(pathKey(path));
@@ -377,7 +380,7 @@ export class RetainedDocumentStore {
     if (!point) return undefined;
     const entries = this.partitionPaths.get(point.id), ordered = point.association < 0 ? entries : entries && [...entries].reverse();
     const match = ordered?.find(({ binding }) => point.offset >= binding.from && point.offset <= binding.from + binding.length);
-    return match ? { path: match.path, offset: match.binding.modelFrom + point.offset - match.binding.from } : undefined;
+    return match ? { path: Object.freeze(match.path), offset: match.binding.modelFrom + point.offset - match.binding.from } : undefined;
   }
 
   private splitPlacement(id: string): SplitPlacement | undefined {
@@ -902,16 +905,17 @@ export class RetainedDocumentStore {
     const nodePaths = new Map<string, string>(), textPaths = new Map<string, Binding[]>();
     const identityPaths = new Map<string, readonly number[]>();
     const partitionPaths = new Map<string, PartitionEntry[]>();
-    // Keep one mutable traversal stack. Only immutable snapshots escape into the indexes.
+    // Index paths are private, read-only snapshots. Freeze only when a path
+    // escapes through path() or resolveTextAnchor(), never the traversal stack.
     const path: number[] = [];
     const bind = (fragment: Fragment, key: string) => {
-      const frozen = Object.freeze(path.slice());
-      if (fragment.id) { nodePaths.set(key, fragment.id); identityPaths.set(fragment.id, frozen); }
+      const snapshot = path.slice();
+      if (fragment.id) { nodePaths.set(key, fragment.id); identityPaths.set(fragment.id, snapshot); }
       if (fragment.bindings) {
         textPaths.set(key, fragment.bindings);
         for (const binding of fragment.bindings) {
           const entries = partitionPaths.get(binding.id);
-          const entry = { path: frozen, binding, bindings: fragment.bindings };
+          const entry = { path: snapshot, binding, bindings: fragment.bindings };
           if (entries) entries.push(entry);
           else partitionPaths.set(binding.id, [entry]);
         }

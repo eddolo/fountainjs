@@ -24,6 +24,22 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Retained path indexes
+
+The binding walk takes a separate path snapshot for each location. The store
+freezes a snapshot when returning an identity or text anchor path to a caller.
+On the same normalized 5,000-paragraph tree, building the four lookup maps
+took 2.65 ms median on `66162716` and 1.90 ms with this change. This isolated
+Chromium 151.0.7922.34 measurement compared the serialized entries of all
+four maps and alternated 30 measured pairs after six warm-up pairs.
+
+Run `node scripts/compare-yjs-seed.mjs 66162716 --reopen` on this revision
+to measure the full workflow. Ten alternating pairs on the same V1 snapshot
+(SHA-256 prefix `50061eede3d2`) measured 275.2 and 246.15 ms median through
+DOM mounting. The unchanged decoder alone varied by 20.5 ms between groups.
+The overall result is inconclusive. Each page checked the encoded update,
+rendered paragraphs, connection and a final-paragraph edit.
+
 ## Retrying the same saved room
 
 When a client resends the complete V1 checkpoint byte for byte, the reference

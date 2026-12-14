@@ -4,6 +4,9 @@
 [native provenance audit](YJS_RETAINED_NATIVE_PLAN_AUDIT.md).
 The adapter remains private and experimental; COLLAB-01 stays Partial.
 
+The [later index measurement](PERFORMANCE.md#retained-path-indexes) covers
+the change to freeze numeric paths when first returned to callers.
+
 ## Scope
 
 `src/yjs/retained-document.ts` builds the identity, text and partition binding

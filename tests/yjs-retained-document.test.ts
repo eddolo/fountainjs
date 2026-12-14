@@ -28,6 +28,24 @@ function fixture(content: NodeJSON = source, clientID = 101, extensions: Paramet
   return { doc, editor, store, transactions, apply: () => store.apply(transactions.at(-1)!),
     destroy: () => { editor.destroy(); store.destroy(); doc.destroy(); } };
 }
+it('protects both returned index paths across repeated lookups and a text edit', () => {
+  const pair = fixture();
+  try {
+    const identity = pair.store.identity([0])!;
+    const cursor = pair.store.textAnchor([0, 0], 2, -1);
+    const block = pair.store.path(identity)!;
+    const leaf = pair.store.resolveTextAnchor(cursor)!.path;
+    expect(Reflect.set(block, '0', 1)).toBe(false);
+    expect(Reflect.set(leaf, '1', 1)).toBe(false);
+    pair.editor.dispatch(pair.editor.createTransaction().insertText([0, 0], 0, '!'));
+    expect(pair.apply().child(0).textContent).toBe('!Alpha');
+    expect(pair.store.path(identity)).toEqual([0]);
+    expect(pair.store.resolveTextAnchor(cursor)).toEqual({ path: [0, 0], offset: 3 });
+    expect(block).toEqual([0]);
+    expect(leaf).toEqual([0, 0]);
+  } finally { pair.destroy(); }
+});
+
 it('still compares the serialized value of a custom descendant during seed verification', () => {
   const schema = new Schema(composeExtensions([CoreExtension]).schema);
   class CustomText extends ModelNode {
