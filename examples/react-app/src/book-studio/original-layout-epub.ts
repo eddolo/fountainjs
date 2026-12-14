@@ -2035,6 +2035,15 @@ function findPatches(
     if ('tagName' in node && ignored.has(node.tagName)) return;
     if (!inFootnote && 'tagName' in node && sourceFootnote(node)) inFootnote = true;
     if (plan.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
+    // Inline list contents become a paragraph on import. A repeated run
+    // (often indentation after a break) needs the full item for exact offsets.
+    // Wrapped paragraphs are already handled below. Never patch list structure.
+    if (paragraphEdits.size && 'tagName' in node && node.tagName === 'li'
+      && node.childNodes.every(child => !('tagName' in child) || /^(?:span|a|em|strong|b|i|u|s|br|sub|sup|code|bdi)$/u.test(child.tagName))) {
+      const key = paragraphKey('p', sourceVisibleText(node));
+      const candidates = key ? paragraphEdits.get(key)?.filter(({ edit }) => edit.paragraphOffset !== undefined) : undefined;
+      if (candidates?.length) locateTextAcrossSpans(path, source, node, inFootnote, candidates, found);
+    }
     if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
       const key = sourceParagraphKey(node, false);
       paragraph = key ? { node, key } : undefined;

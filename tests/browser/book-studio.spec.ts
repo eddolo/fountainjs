@@ -992,6 +992,40 @@ test('warns about a damaged shared cover only where each EPUB export includes it
   await expect(review).toHaveCount(0);
 });
 
+test('resumes typing after preview and reopens an edited indented EPUB list item', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  const list = '<ul><li>\n  <span style="font-size:11pt">Field survey\n  <br/>\n  </span>\n</li></ul>';
+  const source = strFromU8(files[firstChapter]!).replace('</body>',
+    '<p>Long passage.</p>'.repeat(35) + list + '<p>Appendix.</p>'.repeat(20) + '</body>');
+  files[firstChapter] = strToU8(source);
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'list.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const chapter = page.locator('.section-link bdi').filter({ hasText: /^Conclusion$/ });
+  await chapter.click();
+  const body = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const item = body.locator('li p').filter({ hasText: 'Field survey' });
+  await item.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Revised');
+  await button('EPUB preview').click();
+  await expect(page.locator('iframe[title="Original-layout EPUB preview"]')).toBeVisible();
+  await button('Write').click();
+  await expect(body).toBeFocused();
+  await expect(item).toBeInViewport();
+  await page.keyboard.type(' today');
+  await expect(item).toContainText('Revised today');
+  const pending = page.waitForEvent('download');
+  await button('Export EPUB with original layout').click();
+  const bytes = await readFile(await (await pending).path());
+  const updated = strFromU8(unzipSync(bytes)[firstChapter]!);
+  expect(updated.replace('Revised today', '')).toBe(source);
+  await chooseEPUB(page, 'revised.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await chapter.click();
+  await expect(item).toContainText('Revised today');
+});
+
 test('jumps between the writer and separate headings in a shared EPUB reading file', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'illustrated.epub', illustratedReport());

@@ -97,7 +97,7 @@ function CompareDrafts({ db, book }: { db: IDBDatabase; book: Book }) {
 }
 
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -758,6 +758,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
   const sheet = useRef<HTMLElement>(null);
+  const writingEditors = useRef(new WeakSet<Editor>());
   const focusProblem = useRef(false);
   useEffect(() => {
     if (!problem || !focusProblem.current) return;
@@ -862,6 +863,19 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           });
           if (first) selectText(editor, first, 0);
           else selectNode(editor, path);
+        } else if (jump.target.kind === 'resume') {
+          // Keep the mounted editor's selection and stored formatting. Leave
+          // room on both sides of the caret to continue writing after preview.
+          view.focus();
+          view.scrollSelectionIntoView();
+          const native = window.getSelection();
+          if (native?.rangeCount && native.isCollapsed && view.dom.contains(native.focusNode)) {
+            const rect = native.getRangeAt(0).getBoundingClientRect();
+            if (rect.height && (rect.top < innerHeight * 0.2 || rect.bottom > innerHeight * 0.8))
+              window.scrollBy(0, rect.top - innerHeight / 2);
+          }
+          setJump(undefined);
+          return;
         } else if (jump.target.kind === 'print') {
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
@@ -1585,7 +1599,11 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         }}>
           <div className="mode-bar" role="group" aria-label="Manuscript view">
             <div>
-              <button aria-pressed={mode === 'write'} onClick={() => setMode('write')}>
+              <button aria-pressed={mode === 'write'} onClick={() => {
+                if (mode !== 'write' && editor && writingEditors.current.has(editor))
+                  setJump({ section: active.id, target: { kind: 'resume' } });
+                setMode('write');
+              }}>
                 Write
               </button>
               <button ref={layoutButton} aria-pressed={mode === 'pages'} onClick={() => setMode('pages')}>
@@ -1621,7 +1639,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           )}
           {mode === 'write' ? (
             <div className="writing-layout" data-pages={showPages}>
-              <article className="sheet" ref={sheet} tabIndex={-1} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
+              <article className="sheet" ref={sheet} tabIndex={-1} onFocusCapture={event => {
+                if (editor && composer.current?.view?.dom.contains(event.target)) writingEditors.current.add(editor);
+              }} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
                   {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : active.kind === 'back' ? 'Back matter' : 'Front matter'}
                   <ManuscriptCount editor={editor} key={active.id} book={book} active={active} openSection={section => {
