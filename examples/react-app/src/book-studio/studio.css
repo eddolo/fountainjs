@@ -925,6 +925,15 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .version-comparison :is(del, ins, .compare-source, .compare-copy) { white-space: pre-wrap; padding-inline: 3px; }
 .version-comparison .compare-source, .version-comparison del { color: #86321c; background: #fce6db; }
 .version-comparison .compare-copy, .version-comparison ins { color: #135238; background: #dff4e9; }
+.version-comparison .block-result {
+  margin-block: 8px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--pine);
+  background: #eef4ef;
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow: auto;
+}
 .version-comparison ol { padding-inline-start: 1.5rem; }
 .version-comparison ol li { display: list-item; overflow-wrap: anywhere; margin-block: 8px; }
 .book-versions ul { max-height: 18rem; overflow: auto; padding: 0; margin: 12px 0 0; }

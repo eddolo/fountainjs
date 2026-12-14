@@ -6932,6 +6932,56 @@ test('recovers a deleted chapter after reload without rolling back later edits o
   await expect(button('Arrival')).toHaveCount(0);
 });
 
+test('combines formatted paragraphs from both tabs within one chapter', async ({ page, context }, info) => {
+  const editor = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await editor(page).click();
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.insertText('North');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('South');
+  await saved(page);
+  const other = await context.newPage();
+  await other.goto('book-studio.html');
+  await expect(editor(other).locator('p')).toHaveText(['North', 'South']);
+  await editor(page).locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' wind');
+  await saved(page);
+  await editor(other).locator('p').last().click();
+  await other.keyboard.press('End');
+  await other.keyboard.insertText(' shore');
+  const button = (name: string) => other.getByRole('button', { name, exact: true });
+  await button('Save as local copy').click();
+  await saved(other);
+  await button('Library').click();
+  await button('Combine with original').click();
+  const dialog = other.getByRole('dialog', { name: 'Compare manuscript' });
+  await button('Show edits').click();
+  const first = dialog.getByRole('checkbox', { name: 'Use saved paragraph 1' });
+  await first.check();
+  const whole = dialog.getByRole('checkbox', { name: 'Restore saved section Chapter 1' });
+  await whole.check();
+  await expect(dialog.locator('.block-result')).toHaveCount(0);
+  await whole.uncheck();
+  await expect(first).not.toBeChecked();
+  await first.check();
+  await button('Hide edits').click();
+  await button('Show edits').click();
+  await expect(first).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Use saved paragraph 2' })).not.toBeChecked();
+  await expect(dialog.locator('.block-result')).toHaveText('In the copy North wind');
+  await dialog.screenshot({ path: info.outputPath('paragraphs.png') });
+  await button('Open combined copy (1)').click();
+  await expect(editor(other).locator('p')).toHaveText(['North wind', 'South shore']);
+  await saved(other);
+  await other.reload();
+  await expect(editor(other).locator('p')).toHaveText(['North wind', 'South shore']);
+  await expect(editor(other).locator('p').first().locator('strong')).toHaveText('North wind');
+  await expect(editor(page).locator('p')).toHaveText(['North wind', 'South']);
+});
+
 test('combines chapters from a recovery copy and its original without overwriting either', async ({ page, context }, info) => {
   const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
   const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });

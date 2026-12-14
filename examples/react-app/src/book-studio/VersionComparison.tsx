@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
+import type { VersionChange } from 'fountainjs-editor/versions';
 import { contentsDestinations } from './book-contents';
-import { contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
+import { chapterComparison, type BlockChoice, contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
 import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
 function sectionChanges(saved: Book, current: Book) {
@@ -40,7 +40,7 @@ function sectionChanges(saved: Book, current: Book) {
     const edited = !!old && !!now && JSON.stringify(old.section.body) !== JSON.stringify(now.section.body);
     if (edited) changes.push('Edited');
     const recoverable = (selectable || edited) && (!group || group.earlier[0]?.id === id);
-    return changes.length ? [{ id, changes, edited, recoverable, group, old: old?.section, now: now?.section }] : [];
+    return changes.length ? [{ id, changes, edited, recoverable, group, independent: !related, old: old?.section, now: now?.section }] : [];
   });
 }
 
@@ -130,22 +130,43 @@ function describe(change: VersionChange, saved: BookSection) {
   </>;
 }
 
-function ChapterEdits({ saved, current }: { saved: BookSection; current: BookSection }) {
+function ChapterEdits({ saved, current, choice, choose }: {
+  saved: BookSection; current: BookSection; choice?: BlockChoice; choose?: (choice: BlockChoice) => void;
+}) {
   const [limit, setLimit] = useState(30);
-  const changes = useMemo(() => {
-    const endpoint = (section: BookSection, id: string) => ({
-      id, label: section.title, contentFingerprint: versionContentFingerprint(section.body),
-    });
-    try {
-      return compareVersionDocuments(schema.nodeFromJSON(saved.body), schema.nodeFromJSON(current.body),
-        endpoint(saved, 'saved'), endpoint(current, 'current')).changes;
-    } catch { return undefined; }
+  const comparison = useMemo(() => {
+    try { return chapterComparison(saved, current); }
+    catch { return undefined; }
   }, [saved, current]);
-  if (!changes) return <p>Detailed comparison unavailable. Open a copy to inspect this section.</p>;
-  if (!changes.length) return <p>Only the stored representation changed.</p>;
+  if (!comparison) return <p>Detailed comparison unavailable. Open a copy to inspect this section.</p>;
+  const rows = comparison.rows.flatMap((row, index) => row.edits.length ? [{ ...row, index }] : []);
+  if (!rows.length && !comparison.root.length) return <p>Only the stored representation changed.</p>;
   return <>
-    <ol>{changes.slice(0, limit).map(change => <li key={change.id}>{describe(change, saved)}</li>)}</ol>
-    {changes.length > limit && <button onClick={() => setLimit(limit + 30)}>Show more edits</button>}
+    {comparison.root.map(change => <div key={change.id}>{describe(change, saved)}</div>)}
+    <ol>{rows.slice(0, limit).map(({ index, before, after, edits }) => {
+      const type = before === undefined ? current.body.content![after!].type : saved.body.content![before].type;
+      const name = type.replaceAll('_', ' ');
+      return <li key={index}>
+        {choose && <label className="recover-selection">
+          <input type="checkbox" checked={choice?.indices.has(index) ?? false} onChange={event => {
+            const indices = new Set(choice?.indices);
+            if (event.target.checked) indices.add(index);
+            else indices.delete(index);
+            choose({ saved, current, indices });
+          }} />
+          {before === undefined ? 'Remove current ' + name + ' ' + (after! + 1) + ' in the copy'
+            : (after === undefined ? 'Bring back saved ' : 'Use saved ') + name + ' ' + (before + 1)}
+        </label>}
+        {edits.map(change => <div key={change.id}>{describe(change, saved)}</div>)}
+        {choice?.indices.has(index) && <div className="block-result">
+          <strong>In the copy</strong>{' '}
+          {before === undefined ? 'Block removed' : <bdi dir="auto">
+            {schema.nodeFromJSON(saved.body.content![before]).textContent || 'Saved ' + name}
+          </bdi>}
+        </div>}
+      </li>;
+    })}</ol>
+    {rows.length > limit && <button onClick={() => setLimit(limit + 30)}>Show more edits</button>}
   </>;
 }
 
@@ -154,6 +175,7 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   saved: Book; current: Book; label: string; close: () => void; open?: (copy: Book) => void;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
+  const [blocks, setBlocks] = useState(new Map<string, BlockChoice>());
   const [restoreOrder, setRestoreOrder] = useState(false);
   const canRecover = !!open;
   const orderChanged = useMemo(() => canRecover && !!savedSectionOrder(current, saved), [current, saved, canRecover]);
@@ -162,7 +184,7 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const [labels, setLabels] = useState(new Set<string>());
   const contents = useMemo(() => current.contents === saved.contents ? undefined : contentsComparison(current, saved), [current, saved]);
   const destinations = useMemo(() => contents?.changes.length ? contentsDestinations(current.sections) : undefined, [contents, current.sections]);
-  const count = selected.size + Number(orderChanged && restoreOrder) + Number(coverChanged && restoreCover) + labels.size;
+  const count = [...blocks.values()].reduce((sum, choice) => sum + choice.indices.size, selected.size) + Number(orderChanged && restoreOrder) + Number(coverChanged && restoreCover) + labels.size;
   const [problem, setProblem] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
@@ -212,8 +234,8 @@ export function VersionComparison({ saved, current, label, close, open, recovery
     {!sections.length && <p>No section changes.</p>}
     {open && (orderChanged || coverChanged || !!contents?.changes.length || sections.some(section => section.recoverable)) && <div className="recover-version">
       <p>{recoverySourceId
-        ? 'Start with your recovery copy. Selected sections come from the original in full. Both drafts stay in Library.'
-        : 'Restore selected items in a new copy. Everything else keeps your current edits.'}</p>
+        ? 'Start with your recovery copy. Choose a whole section or use Show edits to select individual blocks. Both drafts stay in Library.'
+        : 'Restore whole sections or use Show edits to select blocks. The new copy keeps your other edits.'}</p>
       {orderChanged && <label className="recover-selection">
         <input type="checkbox" checked={restoreOrder} onChange={event => {
           setRestoreOrder(event.target.checked);
@@ -233,14 +255,14 @@ export function VersionComparison({ saved, current, label, close, open, recovery
       <button className="primary" disabled={!count} onClick={() => {
         try {
           open(recoverVersion(current, saved, selected, {
-            recoverySourceId, cover: coverChanged && restoreCover, order: orderChanged && restoreOrder, labels,
+            blocks, recoverySourceId, cover: coverChanged && restoreCover, order: orderChanged && restoreOrder, labels,
           }));
         }
         catch (error) { setProblem(error instanceof Error ? error.message : 'Could not restore these sections.'); }
       }}>{recoverySourceId ? 'Open combined copy' : 'Open recovered copy'} ({count})</button>
       {problem && <p role="alert">{problem}</p>}
     </div>}
-    {sections.map(({ id, changes, edited, old, now, recoverable, group }) => <section key={id}>
+    {sections.map(({ id, changes, edited, old, now, recoverable, group, independent }) => <section key={id}>
       <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
       <p>{changes.join(' \u00b7 ')}</p>
       {open && recoverable && old && <label className="recover-selection">
@@ -249,6 +271,11 @@ export function VersionComparison({ saved, current, label, close, open, recovery
           for (const section of group?.earlier ?? [old]) {
             if (event.target.checked) next.add(section.id);
             else next.delete(section.id);
+          }
+          if (event.target.checked && blocks.has(id)) {
+            const remaining = new Map(blocks);
+            remaining.delete(id);
+            setBlocks(remaining);
           }
           setSelected(next);
           setProblem('');
@@ -262,7 +289,15 @@ export function VersionComparison({ saved, current, label, close, open, recovery
         <button aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? undefined : id)}>
           {expanded === id ? 'Hide edits' : 'Show edits'}
         </button>
-        {expanded === id && <ChapterEdits saved={old} current={now} />}
+        {blocks.has(id) && <p>{blocks.get(id)!.indices.size} selected in this section</p>}
+        {expanded === id && <ChapterEdits saved={old} current={now} choice={blocks.get(id)}
+          choose={open && independent && !selected.has(id) ? choice => {
+            const next = new Map(blocks);
+            if (choice.indices.size) next.set(id, choice);
+            else next.delete(id);
+            setBlocks(next);
+            setProblem('');
+          } : undefined} />}
       </>}
     </section>)}
   </dialog>;

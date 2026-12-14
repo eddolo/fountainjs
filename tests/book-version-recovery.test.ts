@@ -1,7 +1,42 @@
 import { expect, it } from 'vitest';
 import { newBook, schema, section } from '../examples/react-app/src/book-studio/project';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
-import { contentsComparison, recoverVersion, savedSectionOrder } from '../examples/react-app/src/book-studio/recover-version';
+import { chapterComparison, contentsComparison, recoverVersion, savedSectionOrder } from '../examples/react-app/src/book-studio/recover-version';
+
+it('restores rich blocks across shifted positions and leaves both chapter sources untouched', () => {
+  const book = newBook();
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const quote = { type: 'blockquote', content: [para('A nested line')] };
+  const old = { ...book.sections[0], body: { type: 'doc', content: [para('Start'), quote, para('Mid'), para('End')] } };
+  const now = { ...old, title: 'Retitled', body: { type: 'doc', content: [para('New'), para('Start'), para('Mid'), para('Final')] } };
+  const saved = { ...book, sections: [old] }, current = { ...book, sections: [now] };
+  const rows = chapterComparison(old, now).rows;
+  expect(rows.map(row => [row.before, row.after])).toEqual([[undefined, 0], [0, 1], [1, undefined], [2, 2], [3, 3]]);
+  const blocks = new Map([[now.id, { current: now, saved: old, indices: new Set([2, 4]) }]]);
+  const result = recoverVersion(current, saved, new Set(), { blocks });
+  expect(result.sections[0].title).toBe('Retitled');
+  expect(result.sections[0].body.content).toEqual([para('New'), ...old.body.content]);
+  expect(now.body.content).toEqual([para('New'), para('Start'), para('Mid'), para('Final')]);
+  expect(old.body.content).toHaveLength(4);
+  expect(() => recoverVersion(current, saved, new Set([old.id]), { blocks })).toThrow(/Review/);
+  expect(() => recoverVersion({ ...current, sections: [{ ...now }] }, saved, new Set(), { blocks })).toThrow(/Review/);
+  blocks.get(now.id)!.indices = new Set([0]);
+  expect(recoverVersion(current, saved, new Set(), { blocks }).sections[0].body.content).toEqual(now.body.content.slice(1));
+});
+
+it('groups nested edits by their top-level paragraph and checks recovered links', () => {
+  const book = newBook();
+  const old = { ...book.sections[0], body: { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Read', marks: [{ type: 'link', attrs: { href: '#missing' } }] }] },
+  ] } };
+  const now = { ...old, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Go' }] }] } };
+  const rows = chapterComparison(old, now).rows;
+  expect(rows).toHaveLength(1);
+  expect(rows[0].edits).toHaveLength(2);
+  const blocks = new Map([[now.id, { current: now, saved: old, indices: new Set([0]) }]]);
+  expect(() => recoverVersion({ ...book, sections: [now] }, { ...book, sections: [old] }, new Set(), { blocks }))
+    .toThrow(/no destination/);
+});
 
 it('requires the linked draft and publication when recovering across local identities', () => {
   const saved = newBook();
