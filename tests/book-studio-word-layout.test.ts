@@ -7,11 +7,51 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
 import { bookPrintSetup, newBook, readBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
-import { publication } from '../examples/react-app/src/book-studio/publication';
+import { bookPrintFlow, publication } from '../examples/react-app/src/book-studio/publication';
 import { printedNumber, publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
+
+it('retains manual breaks and spacer lines without adding a blank chapter page in print or Word', async () => {
+  const first = section('chapter', 'Arrival'), second = section('chapter', 'Departure');
+  first.body = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'End of arrival.' }] },
+    { type: 'page_break' }, { type: 'page_break' }, { type: 'paragraph' },
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '  ' }] },
+  ] };
+  const book = { ...newBook(), title: 'Journey', author: 'Writer', sections: [first, second] };
+  const { flow } = bookPrintFlow(book);
+  const start = flow.findIndex(item => item.section === second.id);
+  expect(flow.slice(start - 4, start).map(item => item.node.type)).toEqual(['page_break', 'page_break', 'paragraph', 'heading']);
+  const { blob } = await publication(book, 'docx');
+  const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+  const opening = xml.match(/<w:p(?: |>)[\s\S]*?<\/w:p>/gu)!.findLast(item => item.includes('Departure'));
+  expect(opening).toBeDefined();
+  expect(opening).not.toContain('w:pageBreakBefore');
+  const populated = { ...first, body: { type: 'doc', content: [...first.body.content!,
+    { type: 'paragraph', content: [{ type: 'text', text: 'An extra note.' }] }] } };
+  const changed = bookPrintFlow({ ...book, sections: [populated, second] }).flow;
+  expect(changed[changed.findIndex(item => item.section === second.id) - 1].node.type).toBe('page_break');
+});
+
+it('keeps consecutive imported title lines together only in their original order', () => {
+  const line = (title: string, importedSectionIndex: number) => ({
+    ...section('chapter', title), importedSectionIndex, titleFromHeading: true,
+    body: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] }] },
+  });
+  const first = { ...line('One', 0), leadsIntoHeading: true }, second = line('A subtitle', 1);
+  const other = line('Another chapter', 2);
+  const book = { ...newBook(), title: 'Journey', author: 'Writer' };
+  const preceding = (next: typeof second) => {
+    const { flow } = bookPrintFlow({ ...book, sections: [first, next] });
+    return flow[flow.findIndex(item => item.section === next.id) - 1].node.type;
+  };
+  expect(preceding(second)).toBe('heading');
+  expect(preceding(other)).toBe('page_break');
+  first.leadsIntoHeading = false;
+  expect(preceding(second)).toBe('page_break');
+});
 
 it.each<[BookPaper | undefined, number, number]>([
   [undefined, 595.3, 841.9],

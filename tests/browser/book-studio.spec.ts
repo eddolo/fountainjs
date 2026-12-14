@@ -3667,6 +3667,30 @@ test('merges imported chapters, undoes and publishes working cross-references in
   expect(chapter).toContain('Check the upstream gauge.');
 });
 
+test('keeps adjacent EPUB headings on the chapter page after a break and empty lines', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('<h2 id="conclusion">',
+    '<hr style="display:none;page-break-before:always;"/><p> </p><p></p><h2>Field summary</h2><h2 id="conclusion">'));
+  const bytes = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'summary.epub', bytes);
+  await expect(page.locator('.section-link bdi').filter({ hasText: /^Field summary$/ })).toBeVisible();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page] .fountain-page-preview__body');
+  const final = sheets.filter({ hasText: 'The field copy is complete.' });
+  await expect(final).toContainText('Field summary');
+  await expect(final).toContainText('Conclusion');
+  const pages = await sheets.allTextContents();
+  expect(pages.findIndex(text => text.includes('The field copy is complete.')))
+    .toBe(pages.findIndex(text => text.includes('The marker stays on the right.')) + 1);
+  await button('Write').click();
+  const download = page.waitForEvent('download');
+  await button('Export EPUB with original layout').click();
+  expect(await readFile(await (await download).path())).toEqual(Buffer.from(bytes));
+});
+
 test('reviews gaps in numbered EPUB headings without silently splitting the book', async ({ page }) => {
   const { mimetype, ...files } = unzipSync(illustratedReport());
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)

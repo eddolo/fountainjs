@@ -57,17 +57,21 @@ export function outlinedSections(book: Book, format: 'epub' | 'docx' | 'original
   });
 }
 
-export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'epub' | 'docx' = 'epub'): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
+export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'epub' | 'docx' = 'epub'): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { continueHeading?: boolean; subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
   return [
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', bookByline(book))] }] : []),
-    ...outlinedSections(book, format).map(s => {
+    ...outlinedSections(book, format).map((s, index, all) => {
+      const prior = all[index - 1];
+      const continueHeading = prior?.leadsIntoHeading && prior.importedSectionIndex !== undefined
+        && s.importedSectionIndex === prior.importedSectionIndex + 1 && s.kind === 'chapter' && prior.kind === 'chapter'
+        && prior.body.content?.length === 1 && usesBodyHeading(prior) && usesBodyHeading(s);
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
       const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
       return {
-        subheadings: s.subheadings,
+        subheadings: s.subheadings, continueHeading,
         id: s.id, bookmark: links.get(s.id),
         title: s.titlePage ? 'Title page' : s.title,
         contentsLabel: s.contentsLabel,
@@ -152,9 +156,18 @@ function pagedParts(book: Book, outline = parts(book), authored = bookContents(b
   return { title, cover, contents, sections, stories: [...templates, ...footnotes] };
 }
 
-function needsPageBreak(previous: NodeJSON | undefined, next: NodeJSON | undefined) {
-  return previous && next && previous.type !== 'page_break' && next.type !== 'page_break'
-    && !(next.attrs?.layout as ParagraphLayout | undefined)?.pageBreakBefore;
+function needsPageBreak(previous: readonly NodeJSON[] | undefined, next: NodeJSON | undefined) {
+  if (!previous || !next || next.type === 'page_break' || (next.attrs?.layout as ParagraphLayout | undefined)?.pageBreakBefore) return false;
+  // Some EPUBs put empty styled lines between a manual break and a chapter
+  // opening. Keep those lines on the new page without forcing another sheet.
+  for (let i = previous.length - 1; i >= 0; i--) {
+    const block = previous[i];
+    if (block.type === 'page_break') return false;
+    if (block.type !== 'paragraph' && block.type !== 'heading') return true;
+    if (block.content?.some(child => child.type !== 'text' || /[^ \t\r\n]/u.test(child.text ?? ''))) return true;
+    if ((block.attrs?.layout as ParagraphLayout | undefined)?.pageBreakBefore) return false;
+  }
+  return true;
 }
 
 export function bookPrintFlow(book: Book) {
@@ -162,11 +175,13 @@ export function bookPrintFlow(book: Book) {
   const positions = new Map<NodeJSON, number>();
   const { title, cover, contents, sections, stories } = pagedParts(book, parts(book, positions), bookContents(book), positions);
   const flow: { node: NodeJSON; edit?: { section: string; boundary: number }; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
+  let previous: readonly NodeJSON[] | undefined;
   for (const section of sections) {
     const first = section.content[0];
-    if (needsPageBreak(flow.at(-1)?.node, first)) {
+    if (!section.continueHeading && needsPageBreak(previous, first)) {
       flow.push({ node: { type: 'page_break' } });
     }
+    if (first) previous = section.content;
     const firstContent = section.content.find(node => node.type !== 'page_break');
     for (const node of section.content) flow.push({
       node, kind: section === title ? 'title' : section === cover ? 'cover' : section === contents ? 'contents' : undefined,
@@ -222,6 +237,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
   const restart = book.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(book)
     ? book.sections.find(part => part.kind === 'chapter')?.id : undefined;
   let romanFrontMatterBlocks: number | undefined;
+  let previous: readonly NodeJSON[] | undefined;
   for (const section of sections) {
     const openingArt = section === cover || section === title;
     const [first, ...rest] = openingArt ? section.content.map(node =>
@@ -229,7 +245,8 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     if (!first) continue;
     const boundary = restart !== undefined && section.id === restart;
     if (boundary) romanFrontMatterBlocks = content.length;
-    const breakBefore = !boundary && needsPageBreak(content.at(-1), first);
+    const breakBefore = !boundary && !section.continueHeading && needsPageBreak(previous, first);
+    previous = section.content;
     const headingFont = first.type === 'heading' && (!originalTitle || section !== title);
     if ((first.type === 'paragraph' || first.type === 'heading') && (breakBefore || headingFont)) {
       content.push({ ...first, attrs: { ...first.attrs, layout: {

@@ -235,7 +235,13 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     notes.add('The illustrated title page and its cover artwork were kept before the table of contents.');
     if (split) notes.add('The single reading file was split at its top-level headings.');
   }
-  inReadingOrder(book).forEach((item, index) => { item.importedSectionIndex = index; });
+  inReadingOrder(book).forEach((item, index, all) => {
+    item.importedSectionIndex = index;
+    if (item.titleFromHeading && item.body.content?.length === 1) {
+      const next = all[index + 1];
+      item.leadsIntoHeading = !!next?.titleFromHeading && readingFiles.get(item.id) === readingFiles.get(next.id);
+    }
+  });
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
   return { notes: [...notes], inferredCover: !!original && !result.coverImage, generatedContents: !!front,
     packagePath: result.packagePath, chapters: result.chapters,
@@ -245,7 +251,10 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
 export async function recoverImportedTitles(book: Book): Promise<Book> {
   const source = book.originalEPUB;
   const recoverLinks = book.contents && !book.sections.some(section => section.importedTitle !== undefined);
-  if (!source || (!recoverLinks && book.additionalAuthors !== undefined && book.publishers && book.rights)) return book;
+  const needsHeading = (item: Book['sections'][number]) => item.importedSectionIndex !== undefined
+    && item.leadsIntoHeading === undefined && item.titleFromHeading && item.body.content?.length === 1;
+  const recoverHeadings = book.sections.some(needsHeading);
+  if (!source || (!recoverLinks && !recoverHeadings && book.additionalAuthors !== undefined && book.publishers && book.rights)) return book;
   const original = newBook();
   try {
     await readEPUB(new File([originalEPUBBytes(source)], source.name, { type: 'application/epub+zip' }), original, false);
@@ -258,6 +267,11 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   // field in a newer draft means the author deliberately removed the names.
   const draft = { ...book, additionalAuthors: book.additionalAuthors ?? original.additionalAuthors,
     publishers: book.publishers ?? original.publishers, rights: book.rights ?? original.rights };
+  if (recoverHeadings) {
+    const ordered = inReadingOrder(original);
+    draft.sections = draft.sections.map(item => needsHeading(item)
+      ? { ...item, leadsIntoHeading: !!ordered[item.importedSectionIndex!]?.leadsIntoHeading } : item);
+  }
   return recoverLinks ? restoreTitleLinks(draft, original) : draft;
 }
 

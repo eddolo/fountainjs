@@ -103,6 +103,8 @@ export interface BookSection {
   contentsBookmark?: string;
   /** Position in the imported manuscript, including sections split from one file. */
   importedSectionIndex?: number;
+  /** This title stood directly above another heading in the same EPUB file. */
+  leadsIntoHeading?: boolean;
   /** A source title page that precedes the book's contents. */
   titlePage?: true;
   /** This section has an outline label and no extra heading in reader output. */
@@ -424,6 +426,7 @@ export function readBook(input: unknown): Book {
         || !/^epub-bookmark-[1-9]\d{0,5}$/u.test(item.contentsBookmark) || openings.has(item.contentsBookmark) || item.titlePage)) ||
       (item.importedTitle !== undefined && (typeof item.importedTitle !== 'string' || item.importedTitle.length > 512)) ||
       (item.titleFromHeading !== undefined && typeof item.titleFromHeading !== 'boolean') ||
+      (item.leadsIntoHeading !== undefined && typeof item.leadsIntoHeading !== 'boolean') ||
       (item.titlePage !== undefined && (item.titlePage !== true || item.kind !== 'front')) ||
       (item.listHeadings !== undefined && (item.listHeadings !== true || item.kind !== 'chapter' || book.contents)) ||
       (item.contentsLabel !== undefined && (typeof item.contentsLabel !== 'string' || item.contentsLabel.length > 512

@@ -125,7 +125,7 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
     settings, coverImage, authors: additionalAuthors(book),
     publishers: (publishers ?? []).map(value => value.trim()).filter(Boolean),
     rights: (rights ?? []).map(value => value.trim()).filter(Boolean), details: { title, creator: author, description, language },
-    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, body, ...props }) => {
+    sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, leadsIntoHeading: _lead, body, ...props }) => {
       // Hidden labels are draft settings saved only in the project file.
       // Compare the public contents, leaving the manuscript itself intact.
       if (props.omitFromContents) delete props.contentsLabel;
