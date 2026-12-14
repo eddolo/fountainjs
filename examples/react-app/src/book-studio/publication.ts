@@ -779,21 +779,52 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const bookSchema = new Schema(kit.schema);
+  // A spine boundary can force a page turn even when a heading requests
+  // keep-with-next. Share a file only if both openings have distinct links
+  // in the authored contents and can share a language and reading direction.
+  const targetsById = new Set<string>();
+  function collectTargets(entries: readonly BookContentsEntry[]) {
+    for (const entry of entries) {
+      if (entry.target) targetsById.add(entry.target);
+      collectTargets(entry.children);
+    }
+  }
+  if (authored) collectTargets(authored.entries);
+  const openings = sections.map(section => {
+    for (const child of section.content[0]?.content ?? []) {
+      if (child.type !== 'html_anchor') break;
+      const id = child.attrs?.id;
+      if (typeof id === 'string' && targetsById.has(id) && !duplicates.has(id)) return id;
+    }
+  });
+  const groups: number[][] = [];
+  const fileIndex = sections.map((section, i) => {
+    const prior = sections[i - 1];
+    if (section.continueHeading && openings[i] && openings[i - 1] && openings[i] !== openings[i - 1]
+      && !(section.content[0].attrs?.layout as ParagraphLayout | undefined)?.pageBreakBefore
+      && section.language === prior.language && section.direction === prior.direction) groups.at(-1)!.push(i);
+    else groups.push([i]);
+    return groups.length - 1;
+  });
   const doc = bookSchema.nodeFromJSON({
     type: 'doc',
     ...(authored && { attrs: { epubContents: { title: authored.title, entries: authored.entries } } }),
-    content: sections.map((s) => ({
+    content: groups.map(group => ({
       type: 'epub_chapter',
-      attrs: { title: s.title, language: s.language ?? '', direction: s.direction ?? '' },
-      content: s.bookmark ? withBookmark(s.content, s.bookmark) : s.content,
+      attrs: { title: sections[group[0]].title, language: sections[group[0]].language ?? '', direction: sections[group[0]].direction ?? '' },
+      content: group.flatMap(i => {
+        const s = sections[i];
+        return s.bookmark ? withBookmark(s.content, s.bookmark) : s.content;
+      }),
     })),
   });
   const publicationId = book.publicationId ?? book.id;
   const isUUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(publicationId);
   const omittedLinks: Omissions = new Map();
   const omittedImages: Omissions = new Map();
-  const collect = (omitted: Omissions) => (source: string, index: number) =>
-    recordOmission(omitted, sections[index]?.id, source);
+  const collect = (omitted: Omissions) => (source: string, index: number) => {
+    for (const i of groups[index] ?? []) recordOmission(omitted, sections[i].id, source);
+  };
   const result = exportEPUB(doc, {
     onUnresolvedLink: collect(omittedLinks),
     onOmittedImage: collect(omittedImages),
@@ -824,7 +855,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   }
   const spine = opf.getElementsByTagName('spine')[0];
   const chapters = Array.from(spine.children);
-  if (chapters.length !== sections.length)
+  if (chapters.length !== groups.length)
     throw Error('The EPUB reading order does not match this manuscript.');
   const navRef = opf.createElementNS(spine.namespaceURI, 'itemref');
   navRef.setAttribute('idref', 'nav');
@@ -834,11 +865,19 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const manifestFiles = new Map(Array.from(opf.getElementsByTagName('item'), (item) => [
     item.getAttribute('id'), item.getAttribute('href'),
   ]));
-  const chapterFiles = sections.map((s, i) => {
+  const readingFiles = groups.map((_, i) => {
     const manifestId = chapters[i].getAttribute('idref');
     const file = manifestFiles.get(manifestId);
     if (!file) throw Error('A chapter is missing from the EPUB manifest.');
     return file;
+  });
+  const chapterFiles = fileIndex.map(i => readingFiles[i]);
+  const sectionByBookmark = new Map<string, string>();
+  const shared: string[] = [];
+  groups.forEach((group, index) => {
+    if (group.length < 2) return;
+    shared.push(readingFiles[index] + ':' + group.length);
+    for (const i of group) sectionByBookmark.set(openings[i]!, sections[i].id!);
   });
   if (authored) {
     // Use only the destinations that survived the EPUB exporter's validation.
@@ -857,6 +896,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       return !!entry.target && destinations.has(entry.target) || entry.children.some(hasDestination);
     })) {
       list.parentElement!.setAttribute('data-fountain-book-contents', 'authored');
+      if (shared.length) list.parentElement!.setAttribute('data-fountain-heading-groups', shared.join(' '));
       list.replaceChildren(...render(authored.completeEntries));
       files['EPUB/book.css'] = strToU8(strFromU8(files['EPUB/book.css']) + '\n' + authoredContentsStyle);
     }
@@ -870,7 +910,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter],
     firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack]);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
-  for (const [index, file] of chapterFiles.entries()) {
+  for (const [index, file] of readingFiles.entries()) {
     const name = 'EPUB/' + file;
     const titlePage = original && index === 0;
     const source = strFromU8(files[name]);
@@ -901,7 +941,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     warnings.push(message);
     if (issue.code === 'epub-link-omitted') targets.set(message, reviewSections(book, omittedLinks, 'link'));
     if (issue.code === 'epub-image-omitted') targets.set(message, reviewSections(book, omittedImages, 'image'));
-    for (const index of issue.chapterIndexes ?? []) locate(message, sections[index]?.id);
+    for (const index of issue.chapterIndexes ?? []) for (const i of groups[index] ?? []) locate(message, sections[i].id);
     // The Kindle export can omit cover art, so resolve text paths in the editable draft.
     if (issue.code === 'epub-xml-character-replaced') {
       const affected = locations.get(message);
@@ -909,9 +949,10 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     }
   }
   return {
-    sectionByFile: new Map(sections.flatMap((section, index) =>
-      section.id ? [['EPUB/' + chapterFiles[index], section.id] as const] : [])),
-    readingOrder: [chapterFiles[0], 'nav.xhtml', ...chapterFiles.slice(1)].map(path => 'EPUB/' + path),
+    sectionByBookmark,
+    sectionByFile: new Map(groups.flatMap(([first], index) =>
+      sections[first].id ? [['EPUB/' + readingFiles[index], sections[first].id!] as const] : [])),
+    readingOrder: [readingFiles[0], 'nav.xhtml', ...readingFiles.slice(1)].map(path => 'EPUB/' + path),
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
     contentsWarning,
     warnings,

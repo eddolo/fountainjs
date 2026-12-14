@@ -101,7 +101,14 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     // Generated nav files may carry arbitrary contents trees. Require the
     // rest of the page to match the generated landmarks before removing it.
     expected.body.firstElementChild?.replaceWith(toc.cloneNode(true));
-    if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: true, retained };
+    if (expected.body.isEqualNode(actual.body)) {
+      const groups = new Map<string, number>();
+      for (const token of toc.getAttribute('data-fountain-heading-groups')?.split(' ') ?? []) {
+        const match = /^(chapter-\d+\.xhtml):([1-9]\d*)$/u.exec(token);
+        if (match) groups.set('EPUB/' + match[1], Number(match[2]));
+      }
+      return { start: 2, mainText: mainIndex, backIndex, authored: true, retained, groups };
+    }
   }
 }
 
@@ -209,8 +216,19 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     }
     return item;
   };
-  book.sections = chapters.flatMap((node, index) => index >= start || index === 0 && front?.retained
-    ? [makeSection(node, index)] : []);
+  book.sections = chapters.flatMap((node, index) => {
+    if (index < start && !(index === 0 && front?.retained)) return [];
+    const count = front?.groups?.get(result.chapters[index]);
+    if (front && count && count > 1 && index >= mainText && index < front.backIndex && count <= node.content.length) {
+      const openings = node.content.slice(0, count);
+      if (openings.every(block => block.type.name === 'heading' && block.textContent.trim()
+        && block.textContent.trim().length <= 512)) {
+        return openings.map((block, i) => makeSection(node, index,
+          i === count - 1 ? node.content.slice(i) : [block], block.textContent.trim()));
+      }
+    }
+    return [makeSection(node, index)];
+  });
   const first = chapters[0];
   const original = !front && first ? illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')]) : undefined;
   if (original) {

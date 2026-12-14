@@ -18,7 +18,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
   await reviewExportArtwork(result, manuscript, book, true, signal);
   signal.throwIfAborted();
   return { bytes: new Uint8Array(await result.blob.arrayBuffer()), chapters: result.readingOrder,
-    packagePath: 'EPUB/package.opf', sectionByFile: result.sectionByFile, sectionByBookmark: new Map<string, string>(), boundContents: undefined, result };
+    packagePath: 'EPUB/package.opf', sectionByFile: result.sectionByFile, sectionByBookmark: result.sectionByBookmark, boundContents: undefined, result };
 }
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   result?: Published;

@@ -56,8 +56,9 @@ export function epubPreviewContents(archive: Record<string, Uint8Array>, package
     const visit = (items: NonNullable<typeof navigation>['entries'], depth: number, bound?: Bound) => {
       for (const [i, { label, href, children }] of items.entries()) {
         const entry = bound?.length === items.length && bound[i]?.label === label ? bound[i] : undefined;
-        const sectionId = entry?.target ? sectionByBookmark?.get(entry.target) : undefined;
         const target = href && epubPreviewAddress(section, href);
+        const bookmark = boundContents ? entry?.target : target && target.hash.slice(1);
+        const sectionId = bookmark ? sectionByBookmark?.get(bookmark) : undefined;
         const index = target ? chapters.indexOf(target.path) : -1;
         const destination = target && index !== -1 ? { index, hash: target.hash } : undefined;
         if (destination || children.length) entries.push({ label, depth, destination, sectionId });

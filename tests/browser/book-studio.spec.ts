@@ -3691,6 +3691,48 @@ test('keeps adjacent EPUB headings on the chapter page after a break and empty l
   expect(await readFile(await (await download).path())).toEqual(Buffer.from(bytes));
 });
 
+test('rebuilds linked adjacent titles in one EPUB reading file and reopens both outline entries', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('<h2 id="conclusion">',
+    '<h2 id="summary">Field summary</h2><h2 id="conclusion">'));
+  files['OEBPS/nav.xhtml'] = strToU8(strFromU8(files['OEBPS/nav.xhtml']!).replace('<li><a href="Text/observations.xhtml#conclusion">',
+    '<li><a href="Text/observations.xhtml#summary">Field summary</a></li><li><a href="Text/observations.xhtml#conclusion">'));
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'paired.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const outline = page.locator('.section-link bdi');
+  await expect(outline).toHaveCount(5);
+  const titles = await outline.allTextContents();
+  await button('EPUB preview').click();
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('rebuilt');
+  const contents = page.getByRole('combobox', { name: 'Contents', exact: true });
+  const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  for (const label of ['Field summary', 'Conclusion']) {
+    await contents.selectOption({ label });
+    await expect(page.locator('.section-link[aria-current] bdi')).toHaveText(label);
+    await expect(frame.getByRole('heading', { name: label })).toBeVisible();
+  }
+  const download = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const bytes = await readFile(await (await download).path());
+  const archive = unzipSync(bytes);
+  const nav = strFromU8(archive['EPUB/nav.xhtml']);
+  const links = [...nav.matchAll(/href="(chapter-\d+\.xhtml)#([^"]+)">(Field summary|Conclusion)<\/a>/gu)];
+  expect(links).toHaveLength(2);
+  expect(links[0][1]).toBe(links[1][1]);
+  expect(links[0][2]).not.toBe(links[1][2]);
+  const shared = strFromU8(archive['EPUB/' + links[0][1]]);
+  for (const link of links) expect(shared).toContain('id="' + link[2] + '"');
+  await chooseEPUB(page, 'reopened.epub', bytes);
+  await expect(page.locator('.manuscript-tabs button')).toHaveCount(3);
+  await expect(outline).toHaveText(titles);
+  await button('Conclusion').click();
+  await expect(page.getByRole('article', { name: 'Conclusion' })).toContainText('The field copy is complete.');
+  const original = page.waitForEvent('download');
+  await button('Export EPUB with original layout').click();
+  expect(await readFile(await (await original).path())).toEqual(bytes);
+});
+
 test('reviews gaps in numbered EPUB headings without silently splitting the book', async ({ page }) => {
   const { mimetype, ...files } = unzipSync(illustratedReport());
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
