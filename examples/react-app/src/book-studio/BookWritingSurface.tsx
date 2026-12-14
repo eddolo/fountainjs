@@ -6,7 +6,8 @@ import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
 import { ChapterLink } from './ChapterLink';
-import type { Book, BookSection } from './project';
+import { usesBodyHeading, type Book, type BookSection } from './project';
+import { breakAtCursor, canBreakAtCursor } from './page-break';
 import { ParagraphSpacing } from './ParagraphSpacing';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
@@ -41,6 +42,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
+  const bodyTitle = selection.path[0] === 0 && usesBodyHeading(book.sections.find(section => section.id === activeId)!);
   const [inspecting, setInspecting] = useState(false);
   const [imageError, setImageError] = useState<string>();
   useEffect(() => {
@@ -190,6 +192,9 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <FountainToolbarButton actionId="inspect-text" label="Inspect text" aria-haspopup="dialog"
             title="Inspect Unicode, reveal invisible characters or review cleanup" onAction={() => setInspecting(true)} />
+          <FountainToolbarButton actionId="page-break-at-cursor" label="Start new page here" aria-keyshortcuts="Control+Enter Meta+Enter"
+            title="Start a new page at the cursor (Ctrl+Enter or Command+Enter)" disabled={!canBreakAtCursor(editor, bodyTitle)}
+            onAction={() => { if (breakAtCursor(editor, bodyTitle)) focusEditor(); }} />
           <FountainToolbarButton actionId="insert-page-break" label="Insert page break"
             title="Insert a page break after this block" onAction={() => insertPageBreak(editor)} />
           <FountainToolbarGroup label="Footnotes">

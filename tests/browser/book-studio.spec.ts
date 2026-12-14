@@ -5940,6 +5940,73 @@ test('keeps scoped EPUB quote styling in the writer, preview and reopened export
   await page.locator('iframe[title="Manuscript reading preview"]').screenshot({ path: info.outputPath('scoped-styles-reopened.png') });
 });
 
+test('keeps a manuscript title first and handles both paragraph boundaries without blank lines', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const section = { id: 'arrival', title: 'Arrival', kind: 'chapter', titleFromHeading: true,
+    body: { type: 'doc', content: ['Arrival', 'Wind', 'Rain'].map((text, i) => ({
+      type: i ? 'paragraph' : 'heading', ...(!i && { attrs: { level: 1 } }), content: [{ type: 'text', text }],
+    })) } };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Arrival.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      format: 'fountain-book', version: 1, id: 'test', title: 'Weather', author: 'Atlas', language: 'en',
+      description: '', sections: [section],
+    })),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const breaks = writer.locator('hr[data-fountain-page-break]');
+  await writer.locator('h1').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Enter');
+  await expect(breaks).toHaveCount(0);
+  await expect(writer.locator('h1')).toHaveText('Arrival');
+  await writer.locator('p').first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Enter');
+  await expect(breaks.locator('+ p')).toHaveText('Wind');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Meta+Enter');
+  await expect(breaks.locator('+ p')).toHaveText(['Wind', 'Rain']);
+  await expect(writer.locator('p')).toHaveCount(2);
+});
+
+test('starts a new page at a formatted caret in one undo step and resumes typing after the break', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const breaks = writer.locator('hr[data-fountain-page-break]');
+  await writer.click();
+  await button('Bold').click();
+  await page.keyboard.insertText('North.South.');
+  await page.keyboard.press('Home');
+  for (const _ of 'North.') await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Control+Enter');
+  await expect(writer).toHaveText('North.South.');
+  await expect(breaks).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+Enter');
+  await expect(breaks).toHaveCount(1);
+  await expect(writer.locator('strong')).toHaveText(['North.', 'South.']);
+  await button('Undo').click();
+  await expect(breaks).toHaveCount(0);
+  await expect(writer.locator('strong')).toHaveText('North.South.');
+  await button('Start new page here').click();
+  await expect(breaks).toHaveCount(1);
+  await page.keyboard.insertText('Heading ');
+  await expect(writer.locator('strong')).toHaveText(['North.', 'Heading South.']);
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(breaks.locator('+ p')).toHaveText('Heading South.');
+  await writer.screenshot({ path: info.outputPath('cursor-break.png') });
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  await expect(sheets.filter({ hasText: 'North.' })).toHaveCount(1);
+  await expect(sheets.filter({ hasText: 'Heading South.' })).toHaveCount(1);
+  const north = Number(await sheets.filter({ hasText: 'North.' }).getAttribute('data-fountain-page'));
+  await expect(sheets.filter({ hasText: 'Heading South.' })).toHaveAttribute('data-fountain-page', String(north + 1));
+});
+
 test('moves a page break in an imported book and reopens the original layout', async ({ page }, info) => {
   const marker = '<hr data-fountain-page-break="true" style="page-break-after:always"/>';
   const passage = '<p>First quote.</p>' + marker + '<p>Second quote.</p><p>Opening passage.</p>';

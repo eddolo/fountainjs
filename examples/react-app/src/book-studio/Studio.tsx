@@ -1,3 +1,4 @@
+import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -647,6 +648,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       book: current.current, deleted: deleted.current?.section,
       active: current.current.sections.find(section => editors.current.get(section.id) === editor)?.id,
     })),
+    pageBreakShortcut(editor => {
+      const section = current.current.sections.find(item => editors.current.get(item.id) === editor);
+      return !!section && usesBodyHeading(section);
+    }),
     ...writingKit.plugins,
   ], []);
   const dirty = useRef(false);
