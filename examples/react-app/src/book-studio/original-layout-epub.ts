@@ -120,6 +120,7 @@ function withoutEmptyCaret(node: NodeJSON): NodeJSON {
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope, omitPrintContents: _omitPrintContents,
+    hideEbookPageNumbers: _hideEbookPageNumbers,
     importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, publishers, rights, description, language, ...settings } = book;
   return {
     settings, coverImage, authors: additionalAuthors(book),

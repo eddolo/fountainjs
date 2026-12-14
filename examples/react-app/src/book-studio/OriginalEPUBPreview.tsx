@@ -234,6 +234,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     <p className="preview-note">{edition === 'kindle'
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
       : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
+      {source?.result && 'hiddenNumbers' in source.result && source.result.hiddenNumbers !== undefined &&
+        ' Hidden print references: ' + source.result.hiddenNumbers + '.'}
       {!!source?.result?.warnings.length && ' Review export warnings before downloading.'}</p>
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>

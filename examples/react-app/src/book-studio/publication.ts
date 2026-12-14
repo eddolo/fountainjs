@@ -1,6 +1,7 @@
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
 import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
+import { ebookContents } from './ebook-contents';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
@@ -692,6 +693,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   if (kind === 'epub') validateBookEPUB(book);
   validatePublication(book);
   const sections = parts(book, undefined, kind);
+  const hiddenNumbers = kind === 'epub' && book.hideEbookPageNumbers ? ebookContents(book, sections) : undefined;
   const authored = bookContents(book);
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);
@@ -951,6 +953,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     }
   }
   return {
+    hiddenNumbers,
     sectionByBookmark,
     sectionByFile: new Map(groups.flatMap(([first], index) =>
       sections[first].id ? [['EPUB/' + readingFiles[index], sections[first].id!] as const] : [])),

@@ -2022,6 +2022,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 })}
               </ul>}
             </div>
+            <label className="cover-sync">
+              <input type="checkbox" disabled={busy} checked={!!book.hideEbookPageNumbers}
+                onChange={event => {
+                  setPrepared(null);
+                  change({ ...current.current, hideEbookPageNumbers: event.currentTarget.checked || undefined });
+                }} />
+              Hide print numbers after linked titles in ebooks
+            </label>
+            {book.hideEbookPageNumbers && <small>Applies to rebuilt EPUB and Kindle downloads. Check the count in EPUB preview.</small>}
             <button className="primary" aria-disabled={busy} onClick={event => void exportBook('epub', event.currentTarget)}>
               Export EPUB ↓
             </button>

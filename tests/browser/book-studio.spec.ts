@@ -8796,6 +8796,18 @@ test('reviews typed contents numbers without guessing between repeated titles', 
   await review.locator('summary').click();
   await review.getByRole('button', { name: 'Link titles to chapters' }).click();
   await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await page.getByLabel('Hide print numbers after linked titles in ebooks').check();
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  await expect(page.getByText(/Hidden print references: 1/)).toBeVisible();
+  const contents = page.getByRole('combobox', { name: 'Contents', exact: true });
+  await contents.selectOption({ label: 'Contents' });
+  const published = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await expect(published.getByRole('link', { name: 'Departure' })).toBeVisible();
+  await expect(published.locator('body')).not.toContainText('pg.10');
+  await expect(published.locator('body')).toContainText('The first voyage.');
+  await expect(published.locator('body')).toContainText('Arrival — page 4');
+  await layout.click();
+  await expect(list).toContainText('Departure - pg.10');
   await page.getByRole('button', { name: 'Undo title links' }).click();
   await expect(list.locator('strong')).toHaveText('Departure - pg.10');
   await expect(link).toHaveCount(0);
