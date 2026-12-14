@@ -4,6 +4,10 @@ import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
+import type { Replacement } from './BookSearch';
+import type { TextMatch } from 'fountainjs-editor';
+import { replacePassages } from './replace-passages';
+import { usesBodyHeading } from './project';
 import { missingContentsLinks } from './book-contents';
 import { bookPrintFlow, markInvalidDestinations, printLinkTargets, type ReviewTarget } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookSection, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
@@ -383,6 +387,73 @@ function typedReferences(pages: readonly HTMLElement[], sections: Map<string, Bo
   return entries;
 }
 
+type Reference = ReturnType<typeof typedReferences>[number];
+
+function ReferenceReview({ book, entries, apply, editText }: {
+  book: Book; entries: Reference[]; apply: (source: Book, changes: Replacement[]) => boolean;
+  editText: (section: string, selection: Selection) => void;
+}) {
+  const [selected, setSelected] = useState(new Set<string>());
+  const [error, setError] = useState('');
+  // Keep numbers split across distinct styles available for manual editing.
+  const eligible = new Set(entries.filter(({ selection, expected, written }) => expected && expected !== written
+    && selection && selection.path.join('.') === selection.endPath.join('.')).map(item => item.key));
+  const update = () => {
+    try {
+      const groups = new Map<string, Map<TextMatch, string>>();
+      for (const { section, selection, expected, written, key } of entries) {
+        if (!selected.has(key) || !eligible.has(key) || !selection || !expected) continue;
+        const hits = groups.get(section) ?? new Map<TextMatch, string>();
+        const { path, endPath, from, to } = selection;
+        hits.set({ path, endPath, from, to, text: written }, expected);
+        groups.set(section, hits);
+      }
+      const changes: Replacement[] = [];
+      for (const before of book.sections) {
+        const hits = groups.get(before.id);
+        if (!hits) continue;
+        const doc = schema.nodeFromJSON(before.body);
+        const revised = replacePassages(doc, [...hits.keys()], hit => {
+          const run = hit.path.reduce((node, index) => node.child(index), doc);
+          if (run.text?.slice(hit.from, hit.to) !== hit.text) throw Error('Page reference changed.');
+          return hits.get(hit)!;
+        });
+        schema.validate(revised);
+        const after = { ...before, body: revised.toJSON() };
+        if (usesBodyHeading(before)) after.title = revised.child(0).textContent.trim();
+        changes.push({ before, after, count: hits.size });
+      }
+      if (changes.length && apply(book, changes)) return;
+    } catch {
+      // Nothing is committed until all selected runs and sections validate.
+    }
+    setError('Could not update these numbers together. Review the layout again or edit them individually.');
+  };
+  return <details className="preview-note typed-references">
+    <summary>Review typed page numbers ({entries.filter(item => item.expected !== item.written).length} of {entries.length} to check)</summary>
+    <p>Compare each title with its printed page. Select corrections to change the manuscript, or choose Edit to open the number in Write.</p>
+    {!!eligible.size && <div className="reference-actions">
+      <button onClick={() => setSelected(selected.size === eligible.size ? new Set() : eligible)}>
+        {selected.size === eligible.size ? 'Clear selection' : 'Select all corrections'}</button>
+      <button className="primary" disabled={!selected.size} onClick={update}>Update selected numbers ({selected.size})</button>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <ul>{entries.map(({ key, title, written, expected, section, selection }) => <li key={key}>
+      {eligible.has(key) && <input type="checkbox" aria-label={'Update page number for ' + title}
+        checked={selected.has(key)} onChange={event => {
+          const next = new Set(selected);
+          if (event.currentTarget.checked) next.add(key);
+          else next.delete(key);
+          setSelected(next);
+        }} />}
+      <bdi>{title}</bdi>
+      <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}</span>
+      {selection && <button aria-label={'Edit page number for ' + title}
+        onClick={() => editText(section, selection)}>Edit</button>}
+    </li>)}</ul>
+  </details>;
+}
+
 // A native cross-sheet copy includes clipped lines and running text. Only
 // serialize the verified source runs, leaving the user's selection untouched.
 async function copyPassage(owner: Document, book: Book, notice: (message: string) => void, event?: ClipboardEvent) {
@@ -469,13 +540,15 @@ function missingPrintImage(image: HTMLImageElement, flow: ReturnType<typeof book
   return { alt, source: { section: section.id, title: section.title || 'Untitled', path } };
 }
 
-export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeHeaders, changeNumbering, changePrintScope, changePrintContents, live = false }: {
+export function BookPageLayout({ book, repairContents, editTarget, editText, activeSection, changePaper, changeHeaders, changeNumbering, changePrintScope, changePrintContents, applyNumbers, undoNumbers, live = false }: {
   repairContents: () => void;
   editTarget: (section: string, target: ReviewTarget) => void;
   editText: (section: string, selection: Selection) => void;
   book: Book; activeSection: string; changePaper: (size?: BookPrintSize, custom?: CustomBookPaper) => void;
   changeHeaders: (headers?: Book['runningHeaders']) => void;
   changeNumbering: (numbering?: BookPageNumbering) => void;
+  applyNumbers?: (source: Book, changes: Replacement[]) => boolean;
+  undoNumbers?: () => boolean;
   changePrintContents: (include: boolean) => void;
   changePrintScope: (scope: Book['printScope']) => void; live?: boolean;
 }) {
@@ -842,16 +915,9 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
-    {!!current?.references?.length && <details className="preview-note typed-references">
-      <summary>Review typed page numbers ({current.references.filter(item => item.expected !== item.written).length} of {current.references.length} to check)</summary>
-      <p>Compared with section titles in this layout. Choose Edit to select the number in Write.</p>
-      <ul>{current.references.map(({ key, title, written, expected, section, selection }) => <li key={key}>
-        <bdi>{title}</bdi>
-        <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}</span>
-        {selection && <button aria-label={'Edit page number for ' + title}
-          onClick={() => editText(section, selection)}>Edit</button>}
-      </li>)}</ul>
-    </details>}
+    {undoNumbers && <div className="preview-note"><button onClick={undoNumbers}>Undo page number updates</button></div>}
+    {!!current?.references?.length && applyNumbers && <ReferenceReview book={book} entries={current.references}
+      apply={applyNumbers} editText={editText} />}
     {book.printScope === 'interior' && <div className="preview-note paperback-check">
       <p>The separate cover sheet is excluded from the PDF and Word export.</p>
       <div aria-live="polite">{current?.paperback && <>

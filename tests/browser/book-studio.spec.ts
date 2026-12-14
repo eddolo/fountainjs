@@ -8772,6 +8772,18 @@ test('reviews typed contents numbers without guessing between repeated titles', 
   const review = page.locator('.typed-references');
   await review.getByText('Review typed page numbers (3 of 4 to check)').click();
   await expect(review.locator('li span')).toHaveText(['10 → 3', '4 (matches)', '9 · No unique match', '8 · No unique match']);
+  await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await review.getByRole('button', { name: 'Select all corrections' }).click();
+  await review.getByRole('button', { name: 'Update selected numbers (1)' }).click();
+  await expect(review.locator('summary')).toContainText('2 of 4 to check');
+  const list = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]').nth(1);
+  await expect(list.locator('strong')).toContainText('Departure - pg.3');
+  await expect(list).toContainText('The first voyage.');
+  await expect(list).toContainText('Interlude ... p.9');
+  await page.getByRole('button', { name: 'Undo page number updates' }).click();
+  await expect(review.locator('summary')).toContainText('3 of 4 to check');
+  await expect(list.locator('strong')).toContainText('Departure - pg.10');
+  await review.locator('summary').click();
   await review.getByRole('button', { name: 'Edit page number for Departure' }).click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('10');
   await page.keyboard.insertText('3');

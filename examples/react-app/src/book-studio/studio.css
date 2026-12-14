@@ -482,6 +482,8 @@ button:disabled,
   color: var(--muted);
   font-size: 13px;
 }
+.reference-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.typed-references input[type="checkbox"] { width: 18px; height: 18px; }
 .typed-references summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 .typed-references ul { list-style: none; padding: 0; max-height: 16rem; overflow: auto; }
 .typed-references li {

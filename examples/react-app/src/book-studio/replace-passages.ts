@@ -3,7 +3,7 @@ import type { Node, TextMatch } from 'fountainjs-editor';
 // The preview receives a reading-order subset of findText results from this
 // exact snapshot. Work in original coordinates, copying each ancestor once.
 // Live editor transactions and history are still staged by replaceSections.
-export function replacePassages(doc: Node, hits: readonly TextMatch[], replacement: string,
+export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor: string | ((hit: TextMatch) => string),
   positions?: Map<TextMatch, TextMatch>): Node {
   if (!hits.length) return doc;
   const invalid = () => { throw Error('The manuscript changed. Review the matches again.'); };
@@ -54,6 +54,7 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], replaceme
       // Record the output coordinate while copying. Earlier replacements can
       // change both the offset and the number of surviving formatted runs.
       const from = written + hit.from - offset;
+      const replacement = typeof valueFor === 'string' ? valueFor : valueFor(hit);
       written = from + replacement.length;
       if (positions) {
         const target = [...path, content.length];
