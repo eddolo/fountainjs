@@ -5739,6 +5739,40 @@ test('pairs the optional AI demo with developer recipes for every public workflo
   expect(errors).toEqual([]);
 });
 
+test('checks an edited large room against both V1 loaders without replacing the writer', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1050 });
+  await page.goto('/developers.html#collaboration');
+  await page.getByText('Open a trusted cached snapshot faster', { exact: false }).click();
+  const example = page.getByRole('region', { name: 'Try a large shared document' });
+  const writer = example.getByRole('textbox', { name: 'Local shared document' });
+  await expect(writer).toHaveCount(0);
+  await example.getByRole('button', { name: 'Open 5,000 paragraphs' }).click();
+  const status = example.getByRole('status');
+  await expect(status).toContainText('Both readers matched', { timeout: 15000 });
+  await expect(example.locator('dd')).toHaveCount(2);
+  await expect(writer.locator('p')).toHaveCount(5000);
+  const tail = writer.locator('p').last();
+  await tail.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' revised');
+  await expect(tail).toHaveText('Paragraph 5000 revised');
+  await expect(status).toContainText('Document changed');
+  await expect(example.locator('dd')).toHaveText(['Pending', 'Pending']);
+  await example.getByRole('button', { name: 'Check current snapshot' }).click();
+  await expect(status).toContainText('Both readers matched');
+  await expect(tail).toHaveText('Paragraph 5000 revised');
+  await example.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await example.screenshot({ path: info.outputPath('readers.png') });
+  await tail.click();
+  await page.keyboard.press('Control+z');
+  await expect(tail).toHaveText('Paragraph 5000');
+  await page.setViewportSize({ width: 390, height: 1050 });
+  await expect.poll(() => example.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await example.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await example.screenshot({ path: info.outputPath('narrow.png') });
+  await expect(status).toContainText('Document changed');
+});
+
 test('shows verified room setup before the legacy collaboration recipe', async ({ page }, info) => {
   await page.goto('/developers.html#collaboration');
   await expect(page.getByRole('heading', { name: 'New rooms in 0.5.0-beta.1' })).toBeVisible();

@@ -79,6 +79,18 @@ them and apply ordinary transport limits.
 
 ### Opening a large room from a cached snapshot
 
+In the development site's developer guide, open **Collaboration** and expand
+**Open a trusted cached snapshot faster**. Choose **Open 5,000 paragraphs**,
+edit a paragraph and select **Check current snapshot**. The [local example](../examples/react-app/src/snapshot-room.ts)
+creates one V1 snapshot and independently restores it with stock Yjs and
+the trusted loader. Both readers must reproduce the writer's JSON and the
+exact snapshot bytes. Closing each reader leaves the writer's undo history
+intact. No file uploads or remote rooms are involved.
+
+Timings include document creation and replay only. The order alternates on
+each check. For repeated trials including editor setup and layout, see the
+[benchmark instructions](PERFORMANCE.md#reproducing-the-first-edit-in-a-large-room).
+
 For applications that already cache a complete, nonempty V1 snapshot,
 the development build includes a faster path to a fresh Y.Doc.
 

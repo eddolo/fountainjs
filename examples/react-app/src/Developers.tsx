@@ -2,6 +2,7 @@ import bpmnLicenseURL from 'bpmn-js/LICENSE?url&no-inline';
 import { SiteHeader } from './SiteHeader';
 import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
+import { SnapshotExample } from './SnapshotExample';
 import publishedStarter from '../../starters/published-version.json';
 
 const composeExample = `import {
@@ -927,9 +928,10 @@ insertChart(editor, {
             <p>For a fresh session, use <code>bound.document</code> directly to avoid applying the same update twice. If your application already holds a retained Y.Doc with offline edits for this room, keep it and use the adapter’s <code>admission</code> option to merge the saved checkpoint before connecting.</p>
             <p>To switch rooms in a mounted editor, open the destination first, save any pending source-room draft, then pass a factory returning <code>next.createAdapter(...)</code> to <code>replaceCollaborationAdapter</code>. Follow the <a href="#retained-room-rollout">room rollout checklist</a> before attaching a provider.</p>
             <details>
-              <summary>Open a trusted cached snapshot faster (development build)</summary>
+              <summary>Open a trusted cached snapshot faster · Try 5,000 paragraphs (development build)</summary>
               <p>Use this shortcut only when your host has verified access, room identity, revision, size and completeness. For rooms that require admission, keep using <code>openYjsRoom</code> above. Never pass uploads, live deltas or V2 data to this helper.</p>
               <Code>{trustedSnapshotExample}</Code>
+              <SnapshotExample />
               <p>In a local Chromium test with 5,000 plain paragraphs, opening through DOM mount took a median of 136.1 ms with this loader, 178.4 ms with stock Yjs loading and 51.4 ms with Tiptap 2.27.3. These figures exclude network time, admission, layout and typing. <a href="https://github.com/eddolo/fountainjs/blob/master/docs/PERFORMANCE.md#opening-a-shared-document">See the workload and results</a> for development build <code>ad4dfe1d</code>.</p>
             </details>
             <h4>Open an existing XML room in 0.5</h4>
