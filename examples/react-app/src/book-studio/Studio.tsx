@@ -1250,7 +1250,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       ? 'Other sections link here. Deleting this section will break those links. ' : '';
     if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + contents + warning)) return;
     const [section] = sections.splice(index, 1);
-    deleted.current = { section, index, following: sections[index]?.id };
+    deleted.current = {
+      section, index, following: sections[index]?.id,
+      lastEdit: lastEdit.current?.section === section.id ? lastEdit.current : undefined,
+    };
     change({ ...latest, sections });
     go(sections[0].id);
   };
@@ -1260,7 +1263,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     try {
       const restored = restoreSection(current.current, entry);
       deleted.current = undefined;
-      change(restored);
+      // Revalidation rebuilds the bodies. Keep a newer writing position if one exists.
+      change(restored, lastEdit.current ?? entry.lastEdit);
       go(entry.section.id, true);
       setReviewTarget(entry.section.id);
     } catch (error) {

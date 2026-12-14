@@ -6842,6 +6842,43 @@ test('counts manuscript words across formatting, chapters, undo and reopening', 
   expect(await count.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
 });
 
+test('recovers the last writing position with a deleted chapter unless another edit supersedes it', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Section title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const reload = async () => {
+    await expect(page.locator('.save-state')).toHaveText('Saved locally');
+    await page.reload();
+  };
+  await title.fill('Opening');
+  await button('Add chapter').click();
+  await title.fill('Crossing');
+  await editor.fill('Tide');
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('High ');
+  await expect(editor).toHaveText('High Tide');
+  for (const newer of [false, true]) {
+    page.once('dialog', dialog => dialog.accept());
+    await button('Delete section').click();
+    await expect(title).toHaveValue('Opening');
+    await expect(button('Last edit')).toHaveCount(0);
+    if (newer) {
+      await editor.click();
+      await page.keyboard.insertText('Dawn');
+    }
+    await reload();
+    await button('Restore section').click();
+    await expect(title).toHaveValue('Crossing');
+    await reload();
+    await expect(button('Last edit')).toBeVisible({ timeout: 3000 });
+    await button('Last edit').click();
+    await expect(editor).toBeFocused();
+    await page.keyboard.insertText(newer ? '!' : 'spring ');
+    await expect(editor).toHaveText(newer ? 'Dawn!' : 'High spring Tide');
+  }
+});
+
 test('recovers a deleted chapter after reload without rolling back later edits or exporting the recovery copy', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Section title', { exact: true });

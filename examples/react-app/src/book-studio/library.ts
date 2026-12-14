@@ -4,6 +4,7 @@ import { inReadingOrder, readBook, type Book, type BookSection } from './project
 
 // Local recovery data belongs to the draft, never to the portable book.
 export interface DeletedSection {
+  lastEdit?: WritingPlace;
   section: BookSection;
   index: number;
   following?: string;
@@ -100,8 +101,10 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     const deleted = record.deleted;
     if (deleted && Number.isSafeInteger(deleted.index) && deleted.index >= 0) {
       try {
-        restoreSection(draft.book, deleted);
-        draft.deleted = deleted;
+        const restored = restoreSection(draft.book, deleted);
+        const place = deleted.lastEdit;
+        draft.deleted = { ...deleted, lastEdit: place?.section === deleted.section.id
+          ? writingPlace(restored, place) : undefined };
       } catch { /* A damaged recovery entry must not lock the current book. */ }
     }
     return draft;
