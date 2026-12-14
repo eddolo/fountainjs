@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { belowRecommendedCoverSize } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
@@ -67,7 +68,8 @@ function PackagedCover({ cover }: { cover: Blob }) {
   </>;
 }
 
-export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit, onSection }: {
+export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit, onSection, coverSettings }: {
+  coverSettings: () => void;
   onSection: (id?: string) => void;
   activeId: string; edit: (section: string) => void;
   busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
@@ -89,6 +91,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   }, [edition, clearReview]);
   const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
+  const kindleCover = edition === 'kindle' ? source?.coverSize : undefined;
+  const smallCover = kindleCover && belowRecommendedCoverSize(...kindleCover);
   const index = source?.chapters[location.index] ? location.index : 0;
   const chapter = source?.chapters[index];
   const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
@@ -221,6 +225,11 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       {sectionId && <button onClick={() => edit(sectionId)}>
         {selectedEntry ? 'Edit selected section' : 'Edit this section'}
       </button>}
+    </div>}
+    {kindleCover && <div className="kindle-cover-check" data-small={smallCover}>
+      <span>Packaged cover · {kindleCover.join(' × ')} px
+        {smallCover && ' · Check sharpness in Kindle Previewer. Use a higher-resolution original if available.'}</span>
+      <button type="button" onClick={coverSettings}>Cover settings</button>
     </div>}
     <p className="preview-note">{edition === 'kindle'
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'

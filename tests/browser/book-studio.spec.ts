@@ -1099,11 +1099,19 @@ test('previews and downloads the rebuilt and one-cover EPUB editions independent
   await button('View packaged cover').click();
   const cover = page.getByRole('dialog', { name: 'Packaged cover' });
   await expect(cover.getByRole('status')).toContainText(' px');
+  await expect(page.locator('.kindle-cover-check')).toContainText(await cover.getByRole('status').innerText());
+  await expect(page.locator('.kindle-cover-check')).toContainText('Check sharpness');
   const bytes = await cover.getByRole('img').evaluate(async (img: HTMLImageElement) =>
     Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer())));
   expect(Buffer.from(bytes)).toEqual(Buffer.from(unzipSync(illustratedReport())['OEBPS/Images/discharge chart.png']));
   await page.keyboard.press('Escape');
   await expect(button('View packaged cover')).toBeFocused();
+  await page.locator('.inspector summary').first().click();
+  await expect(button('Replace cover')).toBeHidden();
+  await button('Cover settings').click();
+  await expect(button('Replace cover')).toBeFocused();
+  await expect(button('Replace cover')).toBeInViewport();
+  await expect(edition).toHaveValue('kindle');
   await expect(frame.getByText('Creek discharge', { exact: true })).toBeVisible();
   await page.locator('.epub-preview-controls').screenshot({ path: info.outputPath('edition.png') });
   const download = page.waitForEvent('download');
@@ -1114,6 +1122,7 @@ test('previews and downloads the rebuilt and one-cover EPUB editions independent
   expect(strFromU8(files['EPUB/chapter-1.xhtml'])).not.toContain('<img');
   expect(strFromU8(files['EPUB/package.opf'])).toContain('cover-image');
   await edition.selectOption('rebuilt');
+  await expect(button('Cover settings')).toHaveCount(0);
   await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
 });
 

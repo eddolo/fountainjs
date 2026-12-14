@@ -3,6 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { NodeJSON } from 'fountainjs-editor';
 import { downloadFile, filename, isBookCover, isBookIllustration, maxCoverBytes } from './project';
 
+export function belowRecommendedCoverSize(width: number, height: number) {
+  return width < 1600 || height < 2560;
+}
+
 export function storeCoverIssue(width: number, height: number) {
   const longest = Math.max(width, height);
   if (longest < 500) return 'The longest side must be at least 500 px.';
@@ -35,7 +39,7 @@ function CoverArtwork({ image, title, remove }: { image: string; title: string; 
       <strong>Outside KDP store cover limits</strong>
       {issue} Choose different artwork for the separate store upload.
       {' '}<a href="https://kdp.amazon.com/en_US/help/topic/G6GTK3T3NUHKLEFX" target="_blank" rel="noreferrer">Cover guidelines</a>
-    </p> : size && (size.width < 1600 || size.height < 2560) && (
+    </p> : size && belowRecommendedCoverSize(size.width, size.height) && (
       <p className="cover-resolution" role="status">
         <strong>Check cover resolution</strong>
         Small covers can look blurry on Kindle. If available, use a higher-resolution original.

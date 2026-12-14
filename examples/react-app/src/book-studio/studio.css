@@ -515,6 +515,18 @@ button:disabled,
   padding: 5px 8px;
 }
 .epub-cover-dialog { text-align: center; }
+.kindle-cover-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-block: 10px;
+  background: #e4eade;
+  font-size: 13px;
+}
+.kindle-cover-check span { flex: 1 1 18rem; }
+.kindle-cover-check[data-small="true"] { background: #fff6df; color: #594316; border-inline-start: 3px solid #ad7521; }
 .epub-cover-dialog img { display: block; margin: auto; max-width: 100%; max-height: 64dvh; }
 .epub-file-navigation { font-size: 13px; justify-content: center; gap: 12px; }
 .epub-preview-controls label { max-width: 100%; }

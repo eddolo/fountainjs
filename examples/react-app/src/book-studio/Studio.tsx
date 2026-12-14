@@ -1706,7 +1706,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
-              <OriginalEPUBPreview onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
+              <OriginalEPUBPreview onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview}
+                coverSettings={() => {
+                  if (!metadata.current) return;
+                  metadata.current.open = true;
+                  const picker = metadata.current.querySelector<HTMLButtonElement>('.cover-heading button');
+                  picker?.focus({ preventScroll: true });
+                  picker?.scrollIntoView({ block: 'center', inline: 'nearest' });
+                }} download={(result, name, trigger) => {
                 if (busy || current.current !== book) return;
                 setPrepared(null);
                 offerDownload(result, name, trigger);

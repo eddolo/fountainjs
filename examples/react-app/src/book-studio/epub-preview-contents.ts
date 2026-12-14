@@ -1,4 +1,5 @@
 import { rasterType } from '../../../../src/core/raster-type';
+import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { maxCoverBytes, type Book } from './project';
 import { parse } from 'parse5';
 import { readNCXContents, readSourceContents } from '../../../../src/epub/contents';
@@ -24,6 +25,7 @@ function readNav(source: string) {
 export function epubPreviewContents(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[],
   boundContents?: Book['contents'], sectionByBookmark?: Map<string, string>) {
   let cover: Blob | undefined;
+  let coverSize: readonly [number, number] | undefined;
   const contents: PreviewContentsEntry[] = [];
   try {
     const xml = new DOMParser().parseFromString(decoder.decode(archive[packagePath]), 'application/xml');
@@ -37,7 +39,10 @@ export function epubPreviewContents(archive: Record<string, Uint8Array>, package
     const path = asset && epubPreviewAddress(packagePath, asset)?.path;
     if (path && Object.hasOwn(archive, path) && archive[path].length <= maxCoverBytes) {
       const type = rasterType(archive[path]);
-      if (type) cover = new Blob([archive[path].slice()], { type });
+      if (type) {
+        cover = new Blob([archive[path].slice()], { type });
+        coverSize = rasterDimensions(archive[path], type);
+      }
     }
     const nav = items.find(item => item.getAttribute('media-type') === 'application/xhtml+xml'
       && item.getAttribute('properties')?.split(/\s+/u).includes('nav'));
@@ -45,7 +50,7 @@ export function epubPreviewContents(archive: Record<string, Uint8Array>, package
       && item.getAttribute('id') === spine?.getAttribute('toc'));
     const href = (nav ?? ncx)?.getAttribute('href');
     const section = href ? epubPreviewAddress(packagePath, href)?.path : undefined;
-    if (!section || !Object.hasOwn(archive, section) || archive[section].byteLength > MAX_CHAPTER_BYTES) return { contents, cover };
+    if (!section || !Object.hasOwn(archive, section) || archive[section].byteLength > MAX_CHAPTER_BYTES) return { contents, cover, coverSize };
     const text = decoder.decode(archive[section]);
     // The bounded XML parser does not resolve the legacy NCX external DTD.
     const navigation = nav ? readNav(text) : readNCXContents(parseDOCXXML(text, { maxXmlDepth: 64, maxXmlNodes: 10_000 }));
@@ -66,9 +71,9 @@ export function epubPreviewContents(archive: Record<string, Uint8Array>, package
       }
     };
     if (navigation) visit(navigation.entries, 0, boundContents?.entries);
-    return { contents: entries.some(entry => entry.destination) ? entries : contents, cover };
+    return { contents: entries.some(entry => entry.destination) ? entries : contents, cover, coverSize };
   } catch {
     // The reading-file menu remains available for malformed optional contents.
-    return { contents, cover };
+    return { contents, cover, coverSize };
   }
 }
