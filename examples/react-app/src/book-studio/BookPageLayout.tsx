@@ -6,7 +6,7 @@ import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { missingContentsLinks } from './book-contents';
 import { bookPrintFlow, markInvalidDestinations, printLinkTargets, type ReviewTarget } from './publication';
-import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
+import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, type Book, type BookSection, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { RunningHeadersDialog } from './RunningHeadersDialog';
 import { hasRunningPageNumbers, printedNumber } from './page-numbering';
@@ -327,6 +327,62 @@ function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: n
   }
 }
 
+// Printed references in an authored list are ordinary prose. Offer a selection
+// for review without rewriting text or trusting an ambiguous chapter title.
+function typedReferences(pages: readonly HTMLElement[], sections: Map<string, BookSection>) {
+  const normalize = (title: string) => title.trim().replace(/\s+/gu, ' ').toLowerCase();
+  const destinations = new Map<string, Map<string, string>>();
+  for (const page of pages) {
+    for (const element of page.querySelectorAll<HTMLElement>('[data-book-print-section]')) {
+      const section = sections.get(element.dataset.bookPrintSection!);
+      if (!section) continue;
+      const title = normalize(section.title);
+      for (const key of [title, title.replace(/^\d+[.)]\s+/u, '')]) {
+        const matches = destinations.get(key) ?? new Map<string, string>();
+        if (!matches.has(section.id)) matches.set(section.id, page.dataset.printedNumber ?? page.dataset.fountainPage!);
+        destinations.set(key, matches);
+      }
+    }
+  }
+
+  const entries = [];
+  const seen = new Set<string>();
+  for (const page of pages) {
+    for (const block of page.querySelectorAll<HTMLElement>('[data-edit-block]')) {
+      const section = sections.get(block.dataset.editSection!);
+      if (!section || !/pg?\.|page/iu.test(block.textContent ?? '')) continue;
+      const id = section.id + ':' + block.dataset.editBlock;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const path = block.dataset.editBlock!.split('.').map(Number).slice(0, -1);
+      let node: NodeJSON | undefined = section.body;
+      for (const index of path) node = node?.content?.[index];
+      // A list item can put the synopsis after a hard break. Like DOM textContent,
+      // textOffsets counts only text runs, so breaks add no units to the offset.
+      let offset = 0;
+      const lines = [''];
+      for (const child of node?.content ?? []) {
+        if (child.type === 'hard_break') lines.push('');
+        else lines[lines.length - 1] += child.text ?? '';
+      }
+      for (const text of lines) {
+        const start = offset;
+        offset += text.length;
+        const match = /(?<=[\s.–—-])(?:pg?\.\s*|page\s+)(\d{1,6}|[ivxlcdm]{1,12})\s*$/iu.exec(text);
+        if (!match) continue;
+        const title = text.slice(0, match.index).trim().replace(/(?:[-–—]|\.{2,})$/u, '').trimEnd();
+        if (!title) continue;
+        const matches = destinations.get(normalize(title));
+        const expected = matches?.size === 1 ? matches.values().next().value : undefined;
+        const end = start + text.trimEnd().length;
+        const selection = textOffsets(section.body, path, block, end - match[1].length, end);
+        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected });
+      }
+    }
+  }
+  return entries;
+}
+
 // A native cross-sheet copy includes clipped lines and running text. Only
 // serialize the verified source runs, leaving the user's selection untouched.
 async function copyPassage(owner: Document, book: Book, notice: (message: string) => void, event?: ClipboardEvent) {
@@ -436,6 +492,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [result, setResult] = useState<{
     book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
+    references?: ReturnType<typeof typedReferences>;
     paperback?: ReturnType<typeof paperbackMarginCheck>;
   }>();
   const layoutBook = live ? settledBook : book;
@@ -638,7 +695,8 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
         setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
-          canPrint, paperback, missingImages });
+          canPrint, paperback, missingImages,
+          references: canPrint && !live ? typedReferences(preview.pages, sections) : undefined });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
@@ -784,6 +842,16 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
+    {!!current?.references?.length && <details className="preview-note typed-references">
+      <summary>Review typed page numbers ({current.references.filter(item => item.expected !== item.written).length} of {current.references.length} to check)</summary>
+      <p>Compared with section titles in this layout. Choose Edit to select the number in Write.</p>
+      <ul>{current.references.map(({ key, title, written, expected, section, selection }) => <li key={key}>
+        <bdi>{title}</bdi>
+        <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}</span>
+        {selection && <button aria-label={'Edit page number for ' + title}
+          onClick={() => editText(section, selection)}>Edit</button>}
+      </li>)}</ul>
+    </details>}
     {book.printScope === 'interior' && <div className="preview-note paperback-check">
       <p>The separate cover sheet is excluded from the PDF and Word export.</p>
       <div aria-live="polite">{current?.paperback && <>

@@ -482,6 +482,18 @@ button:disabled,
   color: var(--muted);
   font-size: 13px;
 }
+.typed-references summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.typed-references ul { list-style: none; padding: 0; max-height: 16rem; overflow: auto; }
+.typed-references li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 6px 2px;
+}
+.typed-references bdi { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.typed-references span { font-variant-numeric: tabular-nums; }
 .paperback-check {
   padding: 8px 12px;
   border-inline-start: 2px solid var(--line);

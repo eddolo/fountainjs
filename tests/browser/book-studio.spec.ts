@@ -8745,6 +8745,41 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'manual-list', title: 'Voyages', author: 'Editor',
+    language: 'en', description: '', omitPrintContents: true, sections: [
+      { id: 'list', kind: 'front', title: 'Contents', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [
+          { type: 'text', text: 'Departure - pg.10 ', marks: [{ type: 'strong' }] },
+          { type: 'hard_break' }, { type: 'text', text: 'The first voyage.' },
+        ] }, paragraph('Arrival — page 4'), paragraph('Interlude ... p.9'),
+        paragraph('Missing chapter - pg.8'),
+      ] } },
+      ...['1. Departure', 'Arrival', 'Interlude', 'Interlude'].map((title, i) => ({
+        id: 'chapter-' + i, kind: 'chapter' as const, title, body: { type: 'doc', content: [paragraph('Travel notes')] },
+      })),
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'voyages.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const layout = page.getByRole('button', { name: 'Page layout', exact: true });
+  await layout.click();
+  const review = page.locator('.typed-references');
+  await review.getByText('Review typed page numbers (3 of 4 to check)').click();
+  await expect(review.locator('li span')).toHaveText(['10 → 3', '4 (matches)', '9 · No unique match', '8 · No unique match']);
+  await review.getByRole('button', { name: 'Edit page number for Departure' }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('10');
+  await page.keyboard.insertText('3');
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('Departure - pg.3');
+  await layout.click();
+  await expect(review.locator('summary')).toContainText('2 of 4 to check');
+});
+
 test('prints only the authored contents on request and remembers the choice', async ({ page }) => {
   await page.goto('book-studio.html');
   const book: Book = {
