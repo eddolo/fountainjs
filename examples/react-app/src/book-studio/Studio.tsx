@@ -43,7 +43,7 @@ import { SectionGroup, SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
 import { hasSeparateTitle, mergeChapters } from './merge-chapters';
 import { ImportedContents } from './ImportedContents';
-import { SectionHeadings } from './SectionHeadings';
+import { ChapterGaps, chapterNumber, SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
 import { WordChapterImport } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
@@ -548,7 +548,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     const reveal = () => {
       if (!list.clientHeight) return;
       const bounds = list.getBoundingClientRect();
-      const heading = list.querySelector<HTMLElement>('[aria-current="location"]');
+      const heading = list.querySelector<HTMLElement>('.section-headings[open] [aria-current="location"]');
       const entry = (heading ?? selected).getBoundingClientRect();
       const margin = Math.max(0, Math.min(40, (bounds.height - entry.height) / 2));
       if (entry.top < bounds.top + margin) list.scrollTop += entry.top - bounds.top - margin;
@@ -877,7 +877,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
         view.focus();
-        view.scrollSelectionIntoView();
+        if (jump.target.kind === 'heading') {
+          const native = window.getSelection();
+          if (native?.anchorNode && view.dom.contains(native.anchorNode))
+            native.anchorNode.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
+          else view.scrollSelectionIntoView();
+        } else view.scrollSelectionIntoView();
         setJump(undefined);
         return;
       }
@@ -1102,6 +1107,12 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     </ul>
   );
   const peers = active.titlePage ? [active] : ordered.filter((s) => s.kind === active.kind && !s.titlePage);
+  const numbered = active.kind === 'chapter' ? chapterNumber(active.title) : undefined;
+  const following = numbered !== undefined ? chapterNumber(peers[peers.indexOf(active) + 1]?.title ?? '') : undefined;
+  const jumpToBlock = (path: readonly number[]) => {
+    go(active.id, true);
+    setJump({ section: active.id, target: { kind: 'heading', path } });
+  };
   const [moveStatus, setMoveStatus] = useState('');
   const move = (item: BookSection, destination: BookSection, after?: boolean) => {
     const latest = current.current;
@@ -1402,14 +1413,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             aria-current={outlineId === s.id ? 'page' : undefined}
             onClick={() => go(s.id)}
           >
-            <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>
+            {(kind !== 'chapter' || chapterNumber(s.title) === undefined) &&
+              <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>}
             <bdi lang={s.title ? s.language : undefined} dir={s.direction}>{s.title || 'Untitled section'}</bdi>
           </button>
           {mode === 'write' && active.id === s.id && editor && (
-            <SectionHeadings editor={editor} language={s.language || book.language} jump={path => {
-              go(s.id, true);
-              setJump({ section: s.id, target: { kind: 'heading', path } });
-            }} />
+            <>
+              {numbered !== undefined && following !== undefined && following > numbered + 1 &&
+                <ChapterGaps start={numbered} end={following} editor={editor} language={s.language || book.language}
+                  jump={jumpToBlock} split={() => splitHere('title')} />}
+              <SectionHeadings editor={editor} language={s.language || book.language} jump={jumpToBlock} />
+            </>
           )}
         </Fragment>
       ));
@@ -1637,7 +1651,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 if (editor && composer.current?.view?.dom.contains(event.target)) writingEditors.current.add(editor);
               }} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
-                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (peers.indexOf(active) + 1) : active.kind === 'back' ? 'Back matter' : 'Front matter'}
+                  {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (numbered ?? peers.indexOf(active) + 1) : active.kind === 'back' ? 'Back matter' : 'Front matter'}
                   <ManuscriptCount editor={editor} key={active.id} book={book} active={active} openSection={section => {
                     go(section, true);
                     setJump({ section, boundary: 0 });

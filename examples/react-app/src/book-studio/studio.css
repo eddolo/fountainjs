@@ -219,6 +219,7 @@ button:disabled,
 }
 .section-headings button span { font: 11px monospace; color: var(--pine); margin-inline-end: 4px; }
 .studio-app .section-headings button[aria-current] { background: #e0eadf; font-weight: 650; }
+.studio-app .chapter-gaps .chapter-gap-split { background: var(--pine); color: white; text-align: center; }
 .imported-contents { margin-block: 10px 4px; }
 .imported-contents summary { font-size: 14px; cursor: pointer; }
 .imported-contents ul { margin: 3px 0; padding-inline-start: 10px; list-style: none; }

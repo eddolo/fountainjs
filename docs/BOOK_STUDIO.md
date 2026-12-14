@@ -189,6 +189,12 @@ The destination follows the section through renames and moves. When another sect
 
 ## Navigate a long chapter
 
+If a book jumps from a heading such as **1. Arrival** to **4. Departure**, open the earlier chapter in **Write**. The outline shows **Possible chapter starts** when top-level paragraphs fill the whole numbering gap in order, without duplicates. Choose one to move the caret there and inspect the surrounding text. Numbered paragraphs can also be ordinary prose. Opening a suggestion leaves the book unchanged.
+
+Choose **Start chapter here** to promote that paragraph to a heading and move the following text into a new chapter. Use **Undo split** before further edits to reverse the change. For a retained EPUB, use **Export EPUB** to publish the new structure. Original-layout export keeps the original reading files and cannot publish a split.
+
+The outline keeps an existing numeric title prefix such as **8.** without adding a second number. Reordering sections leaves the author's numbering intact.
+
 In **Write**, expand **Headings in this section** under the active chapter or front matter page in the manuscript outline. On a phone, first open **Manuscript outline**. Choose a heading or press Enter on it to move the cursor there. The list follows heading edits and marks the heading above the cursor. On desktop, the expanded outline stays visible and scrolls to the current heading as you move between passages. Repeated headings have separate destinations. This writing aid leaves the published table of contents unchanged.
 
 ## Find text across chapters

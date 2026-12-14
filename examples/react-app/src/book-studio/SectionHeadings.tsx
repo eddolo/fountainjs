@@ -9,6 +9,46 @@ interface Props {
   jump: (path: readonly number[]) => void;
 }
 
+export function chapterNumber(title: string) {
+  const prefix = /^\s*(?:chapter\s+)?([0-9]{1,4})(?:[.):–—-]\s+|\s+[–—-]\s+)(?=\S)/iu.exec(title);
+  return prefix ? Number(prefix[1]) : undefined;
+}
+
+// Some EPUBs mix heading elements with visually styled chapter paragraphs.
+// Offer jumps only for an unambiguous sequence between two numbered titles.
+export function ChapterGaps({ editor, language, jump, start, end, split }: Props & {
+  start: number; end: number; split: () => void;
+}) {
+  const { doc, selection } = useFountainState(editor)!;
+  const selected = selection.kind === 'text' && selection.isCollapsed ? selection.path[0] : undefined;
+  const candidates = useMemo(() => {
+    const matches: { title: string; index: number }[] = [];
+    for (const [index, block] of doc.content.entries()) {
+      if (!index || block.type.name !== 'paragraph' || block.content.some(n => !n.isText && n.type.name !== 'html_anchor')) continue;
+      const title = block.textContent.trim();
+      const number = chapterNumber(title);
+      if (number === undefined || number <= start || number >= end) continue;
+      if (title.length > 512 || number !== start + matches.length + 1) return [];
+      matches.push({ title, index });
+    }
+    return matches.length === end - start - 1 ? matches : [];
+  }, [doc, start, end]);
+  if (!candidates.length) return null;
+  return <details className="section-headings chapter-gaps">
+    <summary>Possible chapter starts ({candidates.length})</summary>
+    <p>Choose a paragraph to review before splitting.</p>
+    <ul>{candidates.map(({ title, index }) => <li key={index}>
+      <button type="button" lang={language} aria-current={selected === index ? 'location' : undefined}
+        onClick={() => jump([index])}><bdi>{title}</bdi></button>
+      {selected === index && <button type="button" className="chapter-gap-split"
+        onMouseDown={event => event.preventDefault()} onClick={() => {
+          const current = editor.state.selection;
+          if (editor.state.doc === doc && current.kind === 'text' && current.isCollapsed && current.path[0] === index) split();
+        }}>Start chapter here</button>}
+    </li>)}</ul>
+  </details>;
+}
+
 export function SectionHeadings(props: Props) {
   const [open, setOpen] = useState(false);
   return <details className="section-headings" onToggle={event => setOpen(event.currentTarget.open)}>

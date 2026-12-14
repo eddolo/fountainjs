@@ -3667,6 +3667,35 @@ test('merges imported chapters, undoes and publishes working cross-references in
   expect(chapter).toContain('Check the upstream gauge.');
 });
 
+test('reviews gaps in numbered EPUB headings without silently splitting the book', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
+    .replace('>Observations</h2>', '>1. Observations</h2>')
+    .replace('<h2 id="conclusion">Conclusion', '<p><strong>2. High tide</strong></p><p>Upstream.</p>' +
+      '<p>3. Low tide</p><p>Downstream.</p><h2 id="conclusion">4. Conclusion'));
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'numbered.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const gaps = page.locator('.chapter-gaps');
+  await button('4. Conclusion').click();
+  await expect(button('4. Conclusion')).toHaveText('4. Conclusion');
+  await expect(page.locator('.sheet .section-kind')).toContainText('Chapter 4');
+  await button('1. Observations').click();
+  await gaps.getByText('Possible chapter starts (2)').click();
+  await button('2. High tide').click();
+  const outline = page.locator('.section-link bdi');
+  await expect(outline).toHaveCount(4);
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toBeFocused();
+  await button('Start chapter here').click();
+  await expect(outline).toHaveCount(5);
+  await expect(gaps.locator('summary')).toHaveText('Possible chapter starts (1)');
+  await expect(page.getByRole('heading', { name: '2. High tide' }).locator('strong')).toBeVisible();
+  await button('Undo split').click();
+  await expect(outline).toHaveCount(4);
+  await expect(gaps.locator('summary')).toHaveText('Possible chapter starts (2)');
+  await expect(page.locator('.sheet p strong').filter({ hasText: '2. High tide' })).toBeVisible();
+});
+
 test('starts a chapter from a styled paragraph and keeps its nested contents links', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'notes.epub', makeEPUB({
