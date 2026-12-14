@@ -66,9 +66,9 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
-type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string };
+type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; recoveryCopy?: boolean };
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
-type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title'>[] };
+type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'recoveryCopy'>[] };
 function CompareDrafts({ db, book }: { db: IDBDatabase; book: Book }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [snapshot, setSnapshot] = useState<Draft>();
@@ -119,9 +119,9 @@ function rememberedWorkspace(): RememberedWorkspace | undefined {
   try {
     const stored = JSON.parse(sessionStorage.getItem(workspaceKey) ?? 'null') as RememberedWorkspace | null;
     if (!stored || typeof stored.active !== 'string' || !Array.isArray(stored.tabs)) return;
-    const tabs = new Map<string, { id: string; title: string }>();
+    const tabs = new Map<string, RememberedWorkspace['tabs'][number]>();
     for (const tab of stored.tabs) {
-      if (typeof tab?.id === 'string' && typeof tab.title === 'string') tabs.set(tab.id, { id: tab.id, title: tab.title });
+      if (typeof tab?.id === 'string' && typeof tab.title === 'string') tabs.set(tab.id, { id: tab.id, title: tab.title, recoveryCopy: tab.recoveryCopy === true });
     }
     return { active: stored.active, tabs: [...tabs.values()] };
   } catch { /* Optional preference. */ }
@@ -220,7 +220,7 @@ export function Studio() {
   }, []);
   const stage = useCallback((session: SessionData) => {
     const { id, title } = session.draft.book;
-    const tab = { key: crypto.randomUUID(), id, session, title };
+    const tab = { key: crypto.randomUUID(), id, session, title, recoveryCopy: session.draft.recoveryCopy };
     setTabs(current => current.some(item => item.id === id) ? current : [...current, tab]);
     return id;
   }, []);
@@ -254,7 +254,7 @@ export function Studio() {
       if (restoringTab.current !== request) return;
       if (!draft) throw Error('This draft was not saved locally.');
       setTabs(items => items.map(item => item.key === tab.key
-        ? { ...item, title: draft.book.title, session: { db, draft } }
+        ? { ...item, title: draft.book.title, recoveryCopy: draft.recoveryCopy, session: { db, draft } }
         : item));
       activateTab();
     }).catch(error => {
@@ -381,11 +381,12 @@ export function Studio() {
     void resume(workspace?.active).then(session => {
       if (closed) { session.db?.close(); return; }
       const { id, title } = session.draft.book;
+      const recoveryCopy = session.draft.recoveryCopy;
       const remembered = session.db ? (workspace?.tabs ?? []) : [];
       const tabs: ManuscriptTab[] = remembered
         .filter(tab => tab.id !== workspace?.active || tab.id === id)
-        .map(tab => ({ ...tab, key: crypto.randomUUID(), ...(tab.id === id && { title, session }) }));
-      if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session });
+        .map(tab => ({ ...tab, key: crypto.randomUUID(), ...(tab.id === id && { title, session, recoveryCopy }) }));
+      if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session, recoveryCopy });
       setTabs(tabs);
       activate(id);
     });
@@ -400,11 +401,11 @@ export function Studio() {
   useEffect(() => {
     if (!active || !tabs.length) return;
     try {
-      sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title }) => ({ id, title })) }));
+      sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title, recoveryCopy }) => ({ id, title, recoveryCopy })) }));
     } catch { /* Optional preference. */ }
   }, [active, tabs]);
   const updateTab = useCallback((previousId: string, { id, title }: Book) => {
-    setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title } : tab));
+    setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title, recoveryCopy: id !== previousId || tab.recoveryCopy } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
   }, []);
   const importFeedback = <>
@@ -473,9 +474,12 @@ export function Studio() {
         void openFiles(files);
       }} />
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
-      {tabs.map(({ key, id, title }) => <button key={key} ref={id === active ? activeTab : undefined}
+      {tabs.map(({ key, id, title, recoveryCopy }) => <button key={key} ref={id === active ? activeTab : undefined}
         aria-current={id === active ? 'page' : undefined}
-        onClick={event => activateOpenManuscript(id, { trigger: event.currentTarget })}>{title || 'Untitled manuscript'}</button>)}
+        onClick={event => activateOpenManuscript(id, { trigger: event.currentTarget })}>
+        {title || 'Untitled manuscript'}
+        {recoveryCopy && tabs.some(other => other.id !== id && other.title === title) && ' · Recovery copy'}
+      </button>)}
     </nav>}
     {tabStatus && <div role="status" className="notice">
       {tabStatus.error ? 'Could not reopen “' + tabStatus.title + '”. ' + tabStatus.error : 'Opening “' + tabStatus.title + '”…'}
@@ -644,7 +648,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const pendingCopy = useRef(false);
   const [saveIssue, setSaveIssue] = useState('');
   const writer = useRef<DraftWriter>(null);
-  writer.current ??= new DraftWriter(session.db, session.draft.revision);
+  writer.current ??= new DraftWriter(session.db, session.draft.revision, session.draft.recoveryCopy);
   const [dragging, setDragging] = useState(false);
   const [previewURL, setPreviewURL] = useState<string>();
   useEffect(() => {
@@ -1320,7 +1324,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     if (status !== 'conflict') return;
     const original = current.current;
     pendingCopy.current = true;
-    writer.current = new DraftWriter(session.db, 0);
+    writer.current = new DraftWriter(session.db, 0, true);
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
   const offerDownload = (result: Pick<NonNullable<typeof prepared>, 'blob' | 'warnings' | 'contentsWarning' | 'locations' | 'targets'>,
@@ -1498,6 +1502,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
               <strong>{d.title || 'Untitled manuscript'}</strong>
+              {d.recoveryCopy && <small>Recovery copy</small>}
               {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
             </button>
           ))}

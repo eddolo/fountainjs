@@ -37,6 +37,7 @@ export function writingPlace(book: Book, place?: WritingPlace): WritingPlace | u
 }
 
 export interface Draft {
+  recoveryCopy?: boolean;
   lastEdit?: WritingPlace;
   book: Book;
   deleted?: DeletedSection;
@@ -46,6 +47,7 @@ export interface Draft {
 export class DraftConflict extends Error {}
 export class UnreadableDraft extends Error {}
 export interface DraftListing {
+  recoveryCopy?: boolean;
   id: string;
   title: string;
   updated: number;
@@ -74,6 +76,7 @@ export function listDrafts(db: IDBDatabase): Promise<DraftListing[]> {
         const updated = stored?.updated;
         titles.push({
           id: cursor.primaryKey,
+          recoveryCopy: stored?.recoveryCopy === true,
           title: typeof stored?.book?.title === 'string' ? stored.book.title : '',
           updated: typeof updated === 'number' && Number.isFinite(updated) ? updated : 0,
         });
@@ -97,6 +100,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
     const draft: Draft = { book: await recoverImportedTitles(book), revision, updated };
+    if (record.recoveryCopy === true) draft.recoveryCopy = true;
     draft.lastEdit = writingPlace(draft.book, record.lastEdit);
     const deleted = record.deleted;
     if (deleted && Number.isSafeInteger(deleted.index) && deleted.index >= 0) {
@@ -112,7 +116,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }
 }
-function persist(db: IDBDatabase, book: Book, revision: number, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
+function persist(db: IDBDatabase, book: Book, revision: number, recoveryCopy: boolean, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('books', 'readwrite');
     const store = tx.objectStore('books');
@@ -122,7 +126,7 @@ function persist(db: IDBDatabase, book: Book, revision: number, deleted?: Delete
       if ((previous.result?.revision ?? 0) !== revision) {
         conflict = true;
         tx.abort();
-      } else store.put({ book, deleted, lastEdit, revision: revision + 1, updated: Date.now() } satisfies Draft);
+      } else store.put({ book, deleted, lastEdit, recoveryCopy, revision: revision + 1, updated: Date.now() } satisfies Draft);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () =>
@@ -138,7 +142,7 @@ function persist(db: IDBDatabase, book: Book, revision: number, deleted?: Delete
 export class DraftWriter {
   private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
-  constructor(private db: IDBDatabase | null, private revision: number) {}
+  constructor(private db: IDBDatabase | null, private revision: number, private readonly recoveryCopy = false) {}
   async newerDraft(id: string) {
     if (!this.db) return;
     const saved = await readDraft(this.db, id);
@@ -157,7 +161,7 @@ export class DraftWriter {
     while (this.next) {
       const { book, deleted, lastEdit } = this.next;
       this.next = undefined;
-      await persist(this.db, book, this.revision, deleted, lastEdit);
+      await persist(this.db, book, this.revision, this.recoveryCopy, deleted, lastEdit);
       this.revision++;
     }
   }
