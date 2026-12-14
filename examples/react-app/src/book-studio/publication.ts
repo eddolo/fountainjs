@@ -892,6 +892,8 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     }
   }
   return {
+    sectionByFile: new Map(sections.flatMap((section, index) =>
+      section.id ? [['EPUB/' + chapterFiles[index], section.id] as const] : [])),
     readingOrder: [chapterFiles[0], 'nav.xhtml', ...chapterFiles.slice(1)].map(path => 'EPUB/' + path),
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
     contentsWarning,

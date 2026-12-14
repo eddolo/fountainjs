@@ -2286,12 +2286,25 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const { chapters, packagePath, sectionPaths, inferredCover, generatedContents } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
     if (legacySpacing) copy.sections.forEach(section => projectLegacySpacing(section.body));
     return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover, generatedContents,
-      openings: inReadingOrder(copy).map(openingBookmarks) };
+      contents: copy.contents, openings: inReadingOrder(copy).map(openingBookmarks) };
   };
   const bytes = originalEPUBBytes(original);
   const source = await read(bytes);
   const { chapters: readingOrder, packagePath } = source;
-  if (useImportedSource) return { bytes, chapters: readingOrder, packagePath };
+  // Generated files have no writer, and several sections may share one XHTML file.
+  // For shared files, use the opening bookmarks from the retained source.
+  const sectionByFile = new Map<string, string>();
+  const sectionByBookmark = new Map<string, string>();
+  const mapSection = (id: string, index?: number) => {
+    const path = index === undefined ? undefined : source.sectionPaths[index];
+    if (!path || index === undefined) return;
+    if (source.sectionPaths.indexOf(path) === source.sectionPaths.lastIndexOf(path)) sectionByFile.set(path, id);
+    else for (const bookmark of source.openings[index]) sectionByBookmark.set(bookmark, id);
+  };
+  if (useImportedSource) {
+    for (const section of book.sections) mapSection(section.id, section.importedSectionIndex);
+    return { bytes, chapters: readingOrder, packagePath, sectionByFile, sectionByBookmark, boundContents: source.contents };
+  }
   const credits = book.epubContributors;
   if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
   validateBookEPUB(book);
@@ -2326,6 +2339,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   }
   if (sections.length < source.state.sections.length) throw Error('Use Export EPUB to remove sections from the original book.');
   const moved = order.some((position, index) => position !== index);
+  sections.forEach((section, index) => mapSection(section.id, order[index]));
   const sectionFiles = order.map(index => index === undefined ? '' : source.sectionPaths[index]);
   const editable = new Set(source.sectionPaths);
   const { generatedContents } = source;
@@ -2347,7 +2361,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const section = originalSections[index];
     return new PublicationSectionError(section.id, section.title, reason);
   };
-  if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath };
+  if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath, sectionByFile, sectionByBookmark, boundContents: source.contents };
   const statements: { name: 'publisher' | 'rights'; index: number; value: string }[] = [];
   for (const key of ['publishers', 'rights'] as const) {
     const prior = source.state[key], entries = book[key] ?? [];
@@ -2610,7 +2624,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     : !same(reopened.state, expected)) {
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
-  return { bytes: rebuilt, chapters: reopened.chapters, packagePath };
+  return { bytes: rebuilt, chapters: reopened.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: reopened.contents };
 }
 
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {

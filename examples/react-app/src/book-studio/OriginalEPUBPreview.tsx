@@ -17,7 +17,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
   await reviewExportArtwork(result, manuscript, book, true, signal);
   signal.throwIfAborted();
   return { bytes: new Uint8Array(await result.blob.arrayBuffer()), chapters: result.readingOrder,
-    packagePath: 'EPUB/package.opf', result };
+    packagePath: 'EPUB/package.opf', sectionByFile: result.sectionByFile, sectionByBookmark: new Map<string, string>(), boundContents: undefined, result };
 }
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   result?: Published;
@@ -50,7 +50,8 @@ function PackagedCover({ cover }: { cover: Blob }) {
   </>;
 }
 
-export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy }: {
+export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit }: {
+  activeId: string; edit: (section: string) => void;
   busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
   book: Book; kindle?: Book; download: (result: Published, name: string, trigger: HTMLButtonElement) => void;
 }) {
@@ -69,6 +70,12 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
   const source = current?.source;
   const index = source?.chapters[location.index] ? location.index : 0;
   const chapter = source?.chapters[index];
+  const selectedEntry = source?.contents.find(item => item.destination?.index === index
+    && item.destination.hash === (location.hash ?? '') && item.sectionId);
+  const sectionId = selectedEntry?.sectionId ?? (chapter && source?.sectionByFile.get(chapter));
+  const entryIndex = source?.contents.findIndex(item => item.sectionId === activeId && item.destination) ?? -1;
+  const destination = source?.contents[entryIndex]?.destination;
+  const activeIndex = source?.chapters.findIndex(path => source.sectionByFile.get(path) === activeId) ?? -1;
   const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
   useEffect(() => {
     const scan = new AbortController();
@@ -76,7 +83,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
       if (scan.signal.aborted) return;
       const archive = unpackOriginalEPUB(result.bytes);
       if (!result.chapters.length) throw Error('The EPUB has no reading files to preview.');
-      const navigation = epubPreviewContents(archive, result.packagePath, result.chapters);
+      const navigation = epubPreviewContents(archive, result.packagePath, result.chapters, result.boundContents, result.sectionByBookmark);
       setPrepared({ book, edition, selectedKindle, source: { ...result, archive, ...navigation } });
     }).catch(error => {
       if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error) });
@@ -150,10 +157,19 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy 
           edition === 'imported' ? book.originalEPUB!.name : filename(book) + ' - original layout.epub');
       }}>Download this EPUB</button>
     </div>
-    {source && source.chapters.length > 1 && <div className="print-layout-controls epub-file-navigation">
-      <button disabled={!index} onClick={() => setLocation({ index: index - 1 })}>Previous file</button>
-      <span role="status">File {index + 1} of {source.chapters.length}</span>
-      <button disabled={index === source.chapters.length - 1} onClick={() => setLocation({ index: index + 1 })}>Next file</button>
+    {source && (source.chapters.length > 1 || sectionId || destination) && <div className="print-layout-controls epub-file-navigation">
+      {sectionId !== activeId && (activeIndex >= 0 || destination) &&
+        <button onClick={() => setLocation(destination ? { ...destination, entry: entryIndex } : { index: activeIndex })}>
+          Preview current section
+        </button>}
+      {source.chapters.length > 1 && <>
+        <button disabled={!index} onClick={() => setLocation({ index: index - 1 })}>Previous file</button>
+        <span role="status">File {index + 1} of {source.chapters.length}</span>
+        <button disabled={index === source.chapters.length - 1} onClick={() => setLocation({ index: index + 1 })}>Next file</button>
+      </>}
+      {sectionId && <button onClick={() => edit(sectionId)}>
+        {selectedEntry ? 'Edit selected section' : 'Edit this section'}
+      </button>}
     </div>}
     <p className="preview-note">{edition === 'kindle'
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'

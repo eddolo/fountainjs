@@ -1,5 +1,5 @@
 import { rasterType } from '../../../../src/core/raster-type';
-import { maxCoverBytes } from './project';
+import { maxCoverBytes, type Book } from './project';
 import { parse } from 'parse5';
 import { readNCXContents, readSourceContents } from '../../../../src/epub/contents';
 import { MAX_CHAPTER_BYTES, OPF } from '../../../../src/epub/profile';
@@ -7,6 +7,7 @@ import { parseDOCXXML } from '../../../../src/docx/xml-parser';
 import { epubPreviewAddress } from './epub-preview-document';
 
 interface PreviewContentsEntry {
+  sectionId?: string;
   label: string;
   depth: number;
   destination?: { index: number; hash: string };
@@ -20,7 +21,8 @@ function readNav(source: string) {
   return body && 'tagName' in body ? readSourceContents(body) : undefined;
 }
 
-export function epubPreviewContents(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[]) {
+export function epubPreviewContents(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[],
+  boundContents?: Book['contents'], sectionByBookmark?: Map<string, string>) {
   let cover: Blob | undefined;
   const contents: PreviewContentsEntry[] = [];
   try {
@@ -48,16 +50,21 @@ export function epubPreviewContents(archive: Record<string, Uint8Array>, package
     // The bounded XML parser does not resolve the legacy NCX external DTD.
     const navigation = nav ? readNav(text) : readNCXContents(parseDOCXXML(text, { maxXmlDepth: 64, maxXmlNodes: 10_000 }));
     const entries: PreviewContentsEntry[] = [];
-    const visit = (items: NonNullable<typeof navigation>['entries'], depth: number) => {
-      for (const { label, href, children } of items) {
+    // The importer binds each source entry to a stable bookmark without filtering
+    // the tree. Match before dropping unresolved entries from the preview menu.
+    type Bound = NonNullable<Book['contents']>['entries'];
+    const visit = (items: NonNullable<typeof navigation>['entries'], depth: number, bound?: Bound) => {
+      for (const [i, { label, href, children }] of items.entries()) {
+        const entry = bound?.length === items.length && bound[i]?.label === label ? bound[i] : undefined;
+        const sectionId = entry?.target ? sectionByBookmark?.get(entry.target) : undefined;
         const target = href && epubPreviewAddress(section, href);
         const index = target ? chapters.indexOf(target.path) : -1;
         const destination = target && index !== -1 ? { index, hash: target.hash } : undefined;
-        if (destination || children.length) entries.push({ label, depth, destination });
-        visit(children, depth + 1);
+        if (destination || children.length) entries.push({ label, depth, destination, sectionId });
+        visit(children, depth + 1, entry?.children);
       }
     };
-    if (navigation) visit(navigation.entries, 0);
+    if (navigation) visit(navigation.entries, 0, boundContents?.entries);
     return { contents: entries.some(entry => entry.destination) ? entries : contents, cover };
   } catch {
     // The reading-file menu remains available for malformed optional contents.

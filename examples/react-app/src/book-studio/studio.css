@@ -289,6 +289,10 @@ button:disabled,
   color: #55795c;
 }
 .binder h1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font: normal clamp(25px, 2.4vw, 37px) / 1.08 Georgia, serif;
   overflow-wrap: anywhere;
   margin: 16px 0 5px;

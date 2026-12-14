@@ -1504,7 +1504,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <div className="book-symbol" aria-hidden="true">
               ❦
             </div>
-            <h1>{book.title || 'Untitled manuscript'}</h1>
+            <h1 title={book.title}>{book.title || 'Untitled manuscript'}</h1>
             <p className="byline">{bookByline(book) || 'Author manuscript'}</p>
             <button
               type="button"
@@ -1676,7 +1676,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
-              <OriginalEPUBPreview book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
+              <OriginalEPUBPreview activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
                 if (busy || current.current !== book) return;
                 setPrepared(null);
                 offerDownload(result, name, trigger);

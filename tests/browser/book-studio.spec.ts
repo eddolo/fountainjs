@@ -992,6 +992,20 @@ test('warns about a damaged shared cover only where each EPUB export includes it
   await expect(review).toHaveCount(0);
 });
 
+test('jumps between the writer and separate headings in a shared EPUB reading file', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'illustrated.epub', illustratedReport());
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.locator('.section-link bdi').filter({ hasText: /^Conclusion$/ }).click();
+  await button('EPUB preview').click();
+  await button('Preview current section').click();
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  await expect.poll(() => frame.locator('body').evaluate(body => body.ownerDocument.location.hash)).toBe('#conclusion');
+  await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Observations' });
+  await button('Edit selected section').click();
+  await expect(page.getByRole('article', { name: 'Observations' })).toBeVisible();
+});
+
 test('previews and downloads the rebuilt and one-cover EPUB editions independently', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'illustrated.epub', illustratedReport());
@@ -1049,6 +1063,12 @@ test('previews a new manuscript through its exported contents and refreshes edit
   await expect(frame.getByText('A quiet morning.')).toBeVisible();
   await expect(next).toBeDisabled();
   await expect(page.getByRole('combobox', { name: 'Reading file', exact: true })).toHaveValue('2');
+  await previous.click();
+  await expect(page.getByRole('button', { name: 'Edit this section', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Preview current section' }).click();
+  await expect(frame.getByText('A quiet morning.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit this section', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('A quiet morning.');
 });
 
 test('exports one Kindle cover without editing the illustrated title page', async ({ page }, info) => {
@@ -5411,6 +5431,7 @@ for (const modern of [true, false]) {
     await page.getByLabel('Open book project file').setInputFiles({
       name: 'reading-navigation.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(source),
     });
+    await expect(page.getByRole('article', { name: 'Observations' })).toBeVisible();
     await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
     const preview = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
     const readings = preview.getByRole('heading', { name: 'Readings and trend', exact: true });
