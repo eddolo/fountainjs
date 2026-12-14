@@ -428,6 +428,7 @@ it('preserves a cursor page break alongside a plain split in styled publisher XH
 it.each([
   ['North bank. ', 'Lower bank.'],
   ['Upper bank. ', 'South bank.'],
+  ['Rising water.', 'Flood warning.'],
   ['North bank. ', 'South shore.'],
 ])('keeps the publisher class when revising a split passage %s / %s', async (left, right) => {
   const source = makeEPUB({ extraMarkup: '<p class="rule"><em>North bank. South bank.</em></p>' });
@@ -444,6 +445,39 @@ it.each([
   expect(text).toContain('<p class="rule"><em>' + left + '</em></p><hr data-fountain-page-break');
   expect(text).toContain('/><p class="rule"><em>' + right + '</em></p>');
   expect((await project(output)).sections[0].body).toEqual(body);
+});
+
+it('retains nested publisher styling and entity spelling when both pages are revised', async () => {
+  const wrap = (text: string) => '<p class="rule"><span class="voice"><em>' + text + '</em></span></p>';
+  const source = makeEPUB({ extraMarkup: wrap('North &#38; west. South bank.') });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'North & west. South bank.');
+  const block = blocks[at]!, run = block.content![0]!;
+  const part = (text: string) => ({ ...block, content: [{ ...run, text }] });
+  blocks.splice(at, 1, part('East & west. '), { type: 'page_break' }, part('Water < 2 m & falling.'));
+  body.content = blocks;
+  const output = await exportOriginalLayoutEPUB(book);
+  const text = strFromU8(unzipSync(output)[firstChapter]!);
+  expect(text).toContain(wrap('East &#38; west. ') + '<hr data-fountain-page-break');
+  expect(text).toContain('/>' + wrap('Water &lt; 2 m &amp; falling.'));
+  expect((await project(output)).sections[0].body).toEqual(body);
+});
+
+it('declines a complete rewrite when different publisher spans look identical in the editor', async () => {
+  const source = makeEPUB({ extraMarkup: '<p><span class="first">North.</span><span class="last">South.</span></p>' });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.map(run => run.text).join('') === 'North.South.');
+  expect(at).toBeGreaterThan(-1);
+  const block = blocks[at]!;
+  const part = (text: string) => ({ ...block, content: [{ type: 'text', text }] });
+  blocks.splice(at, 1, part('Upstream.'), { type: 'page_break' }, part('Downstream.'));
+  body.content = blocks;
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('split or join could not be matched safely');
+  expect(book.originalEPUB!.base64).toBe(Buffer.from(source).toString('base64'));
 });
 
 it('uses the original neighbors to split only the selected repeated paragraph', async () => {

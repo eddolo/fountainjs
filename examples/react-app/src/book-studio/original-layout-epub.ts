@@ -54,8 +54,14 @@ interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphRemoval { previous?: string; next?: string; keys: readonly string[] }
 const pageBreakMarkup = '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>';
+interface ParagraphSplit {
+  text: string;
+  at: readonly number[];
+  pageBreaks: readonly number[];
+  rewrite?: readonly [string, string];
+}
 type ParagraphBoundary = { previous?: string; next?: string } & (
-  { split: string; text: string; at: readonly number[]; pageBreaks: readonly number[] } | { join: readonly string[] }
+  ({ split: string } & ParagraphSplit) | { join: readonly string[] }
 );
 interface ParagraphLocation {
   key: string;
@@ -610,11 +616,21 @@ function revisedPageSplit(original: readonly NodeJSON[], index: number, updated:
   const text = boundaryText(whole), first = boundaryText(left), last = boundaryText(right);
   if (!text || !first || !last || first + last === text) return;
   const prefix = text.startsWith(first), suffix = text.endsWith(last);
-  if (prefix === suffix) return;
-  const cut = prefix ? first.length : text.length - last.length;
-  if (cut <= 0 || cut >= text.length || whiteText.test(text.slice(0, cut)) || whiteText.test(text.slice(cut))) return;
   const props = (node: NodeJSON) => ({ ...node, content: undefined });
   if (!same(props(whole), props(left)) || !same(props(whole), props(right))) return;
+  if (!prefix && !suffix) {
+    // When both halves changed, require a single replaced paragraph between
+    // unchanged neighbors. No old character offset is needed for one style.
+    if (updated.length - offset !== original.length - index + 2
+      || !same(original[index - 1], updated[offset - 1]) || !same(original[index + 1], updated[offset + 3])
+      || whole.content?.length !== 1 || whole.content[0].type !== 'text') return;
+    const run = whole.content[0];
+    if (!same(left.content, [{ ...run, text: first }]) || !same(right.content, [{ ...run, text: last }])) return;
+    return { parts: updated.slice(offset, offset + 3), at: [], pageBreaks: [], text, rewrite: [first, last] as const };
+  }
+  if (prefix && suffix) return;
+  const cut = prefix ? first.length : text.length - last.length;
+  if (cut <= 0 || cut >= text.length || whiteText.test(text.slice(0, cut)) || whiteText.test(text.slice(cut))) return;
   const reunited = canonical({ ...whole, content: [...left.content!, ...right.content!] });
   const changes: RangeEdit[] = [];
   if (!collect(whole, reunited, changes, [], [], [], original[index - 1], original[index + 1])) return;
@@ -634,13 +650,14 @@ function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: Par
   for (let index = 0; index < original.length; index++) {
     const node = original[index], next = updated[offset];
     if (next && !same(node, next) && boundaryText(node) && boundaryText(next)) {
-      const split = adjoiningParagraphs(node, updated, offset)
+      const split: (ParagraphSplit & { parts: NodeJSON[] }) | undefined = adjoiningParagraphs(node, updated, offset)
         ?? revisedPageSplit(original, index, updated, offset, edits);
       const join = split ? undefined : adjoiningParagraphs(next, original, index);
       if (split || join) {
         const previous = modelParagraphKey(original[index - 1]);
         if (split) {
           changes.push({ split: modelParagraphKey(node)!, text: split.text, at: split.at, pageBreaks: split.pageBreaks,
+            rewrite: split.rewrite,
             previous, next: modelParagraphKey(original[index + 1]) });
           result.push(...split.parts);
           offset += split.parts.length;
@@ -1226,6 +1243,22 @@ function paragraphBoundaryPatches(path: string, source: string, nodes: HTML.Chil
   }
   const [element] = paragraphs;
   const start = locations[0]!.startTag!, end = locations[0]!.endTag!;
+  if (change.rewrite) {
+    // The model can merge identically marked runs whose publisher spans
+    // differ. Only duplicate a single, unambiguous chain of source tags.
+    let leaf: HTML.ChildNode = element;
+    while ('tagName' in leaf && leaf.childNodes.length === 1) leaf = leaf.childNodes[0];
+    if (!('value' in leaf) || !leaf.sourceCodeLocation) return;
+    const { startOffset: from, endOffset: to } = leaf.sourceCodeLocation;
+    if (sourceText(source.slice(from, to)).text !== change.text) return;
+    const [left, right] = change.rewrite;
+    const revised = preserveTextSpelling(source, from, to, escapeText(left + right));
+    const raw = sourceText(revised);
+    const cut = raw.offsets[left.length];
+    if (cut === undefined || raw.text !== left + right) return;
+    return [{ path, from, to, insert: revised.slice(0, cut) + source.slice(to, end.endOffset)
+      + pageBreakMarkup + source.slice(start.startOffset, from) + revised.slice(cut) }];
+  }
   // Use decoded text to locate the cut and raw source offsets to leave
   // character references, whitespace, and the original markup intact.
   function splitAt(parent: HTML.Element, remaining: number): { offset: number; close: string; open: string } | undefined {
