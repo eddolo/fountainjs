@@ -1,6 +1,7 @@
 import { compareVersionDocuments, versionContentFingerprint, type VersionChange } from 'fountainjs-editor/versions';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
+import { applyWords, wordEdits } from './recover-words';
 import { linkedContents } from './book-contents';
 import { chapterFootnotes, distinctPublicationFootnotes } from './publication-footnotes';
 import { inReadingOrder, readBook, schema, type Book, type BookSection } from './project';
@@ -140,6 +141,7 @@ export interface BlockChoice {
   saved: BookSection;
   current: BookSection;
   indices: ReadonlySet<number>;
+  words?: ReadonlyMap<number, ReadonlySet<number>>;
 }
 
 // The version diff pairs children in order, reporting unpaired top-level
@@ -192,6 +194,13 @@ function combineBlocks(choice: BlockChoice) {
   rows.forEach((row, index) => {
     const useSaved = indices.has(index);
     if (useSaved && row.edits.length) applied++;
+    const words = choice.words?.get(index);
+    if (useSaved && words) {
+      if (row.before === undefined || row.after === undefined) throw Error('Choose a matching paragraph.');
+      const before = saved.body.content![row.before], after = current.body.content![row.after];
+      content.push(applyWords(after, wordEdits(before, after), words));
+      return;
+    }
     const block = useSaved ? row.before : row.after;
     if (block !== undefined) content.push((useSaved ? saved : current).body.content![block]);
   });

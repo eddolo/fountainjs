@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { NodeJSON } from 'fountainjs-editor';
+import { applyWords, wordEdits } from './recover-words';
 import type { VersionChange } from 'fountainjs-editor/versions';
 import { contentsDestinations } from './book-contents';
 import { chapterComparison, type BlockChoice, contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
@@ -130,6 +132,44 @@ function describe(change: VersionChange, saved: BookSection) {
   </>;
 }
 
+function visibleWording(value: string) {
+  if (value.trim()) return value;
+  return Array.from(value, char => {
+    if (char === ' ') return 'space';
+    if (char === '\t') return 'tab';
+    if (char === '\n') return 'line break';
+    if (char === '\u00a0') return 'nonbreaking space';
+    return 'U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+  }).join(' · ');
+}
+
+function WordChoices({ saved, current, selected, change }: {
+  saved: NodeJSON; current: NodeJSON; selected?: ReadonlySet<number>; change: (words: Set<number>) => void;
+}) {
+  const edits = useMemo(() => wordEdits(saved, current), [saved, current]);
+  if (edits.length < 2) return null;
+  return <>
+    <details className="word-choices" open={selected?.size ? true : undefined}>
+      <summary>Choose wording ({edits.length} changes)</summary>
+      <p>Select the changes to take from the saved text. The rest stays as written in your draft.</p>
+      {edits.map(({ saved, current }, index) => <label key={index} className="recover-selection">
+        <input type="checkbox" checked={selected?.has(index) ?? false} onChange={event => {
+          const next = new Set(selected);
+          if (event.target.checked) next.add(index);
+          else next.delete(index);
+          change(next);
+        }} />
+        <span>{!saved ? <>Remove <bdi>{visibleWording(current)}</bdi></> :
+          <>{current ? <>Replace <bdi>{visibleWording(current)}</bdi> with </> : 'Insert '}saved <bdi>{visibleWording(saved)}</bdi></>}</span>
+      </label>)}
+    </details>
+    {selected && <div className="block-result">
+      <strong>In the copy</strong>{' '}
+      <bdi dir="auto">{schema.nodeFromJSON(applyWords(current, edits, selected)).textContent || 'Empty paragraph'}</bdi>
+    </div>}
+  </>;
+}
+
 function ChapterEdits({ saved, current, choice, choose }: {
   saved: BookSection; current: BookSection; choice?: BlockChoice; choose?: (choice: BlockChoice) => void;
 }) {
@@ -146,19 +186,27 @@ function ChapterEdits({ saved, current, choice, choose }: {
     <ol>{rows.slice(0, limit).map(({ index, before, after, edits }) => {
       const type = before === undefined ? current.body.content![after!].type : saved.body.content![before].type;
       const name = type.replaceAll('_', ' ');
+      const wording = choice?.words?.get(index);
+      const whole = choice?.indices.has(index) && !wording;
+      const pick = (checked: boolean, parts?: ReadonlySet<number>) => {
+        const indices = new Set(choice?.indices), words = new Map(choice?.words);
+        if (checked) indices.add(index);
+        else indices.delete(index);
+        if (parts?.size) words.set(index, parts);
+        else words.delete(index);
+        choose?.({ saved, current, indices, words });
+      };
       return <li key={index}>
         {choose && <label className="recover-selection">
-          <input type="checkbox" checked={choice?.indices.has(index) ?? false} onChange={event => {
-            const indices = new Set(choice?.indices);
-            if (event.target.checked) indices.add(index);
-            else indices.delete(index);
-            choose({ saved, current, indices });
-          }} />
+          <input type="checkbox" checked={!!whole} onChange={event => pick(event.target.checked)} />
           {before === undefined ? 'Remove current ' + name + ' ' + (after! + 1) + ' in the copy'
             : (after === undefined ? 'Bring back saved ' : 'Use saved ') + name + ' ' + (before + 1)}
         </label>}
         {edits.map(change => <div key={change.id}>{describe(change, saved)}</div>)}
-        {choice?.indices.has(index) && <div className="block-result">
+        {choose && !whole && before !== undefined && after !== undefined &&
+          <WordChoices saved={saved.body.content![before]} current={current.body.content![after]}
+            selected={wording} change={parts => pick(parts.size > 0, parts)} />}
+        {whole && <div className="block-result">
           <strong>In the copy</strong>{' '}
           {before === undefined ? 'Block removed' : <bdi dir="auto">
             {schema.nodeFromJSON(saved.body.content![before]).textContent || 'Saved ' + name}

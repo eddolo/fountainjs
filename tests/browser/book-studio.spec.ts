@@ -6932,6 +6932,42 @@ test('recovers a deleted chapter after reload without rolling back later edits o
   await expect(button('Arrival')).toHaveCount(0);
 });
 
+test('chooses wording from two tabs in a single bold paragraph', async ({ page, context }, info) => {
+  const editor = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await editor(page).click();
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.insertText('The cold wind reached the shore at dawn.');
+  await saved(page);
+  const other = await context.newPage();
+  await other.goto('book-studio.html');
+  await expect(editor(other)).toHaveText('The cold wind reached the shore at dawn.');
+  await selectRun(editor(page).locator('strong'), 'The ', 'cold', ' wind reached the shore at dawn.');
+  await page.keyboard.insertText('warm');
+  await saved(page);
+  await selectRun(editor(other).locator('strong'), 'The cold wind reached the shore at ', 'dawn', '.');
+  await other.keyboard.insertText('dusk');
+  const button = (name: string) => other.getByRole('button', { name, exact: true });
+  await button('Save as local copy').click();
+  await saved(other);
+  await button('Library').click();
+  await button('Combine with original').click();
+  await button('Show edits').click();
+  const dialog = other.getByRole('dialog', { name: 'Compare manuscript' });
+  await dialog.getByText('Choose wording (2 changes)').click();
+  await dialog.getByRole('checkbox', { name: 'Replace cold with saved warm' }).check();
+  await expect(dialog.locator('.block-result')).toHaveText('In the copy The warm wind reached the shore at dusk.');
+  await dialog.locator('.block-result').scrollIntoViewIfNeeded();
+  await dialog.screenshot({ path: info.outputPath('words.png') });
+  await button('Open combined copy (1)').click();
+  await expect(editor(other)).toHaveText('The warm wind reached the shore at dusk.');
+  await saved(other);
+  await other.reload();
+  await expect(editor(other).locator('strong')).toHaveText('The warm wind reached the shore at dusk.');
+  await expect(editor(page)).toHaveText('The warm wind reached the shore at dawn.');
+});
+
 test('combines formatted paragraphs from both tabs within one chapter', async ({ page, context }, info) => {
   const editor = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
