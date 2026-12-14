@@ -21,7 +21,8 @@ import { assertRetainedWireString } from './retained-wire';
 const VERSION = 'fountain-retained-document/3';
 const MAX_SPLIT_PLACEMENTS = 100_000;
 const leafIdentity = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
-const EMPTY_ATTRS: Attributes = Object.freeze({});
+const EMPTY_ATTRS = freezeAttributes({});
+const LEFT_ATTRS = freezeAttributes({ align: 'left' });
 const wrapperContent: ReadonlyMap<string, string> = new Map([
   ['blockquote', 'block+'], ['list_item', 'block+'], ['task_item', 'block+'],
   ['bullet_list', 'list_item+'], ['ordered_list', 'list_item+'], ['task_list', 'task_item+'],
@@ -224,14 +225,16 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
       && Object.hasOwn(serializer, 'value') && serializer.value === nativeMarkJSON;
   };
   const visit = (node: Node, depth: number): PortableBounds => {
-    const cached = reusable && standardSerialization() ? certified.bounds.get(node) : undefined;
-    if (cached) {
-      if ((nodes += cached.nodes) > 100_000 || depth + cached.height > 100 || (characters += cached.characters) > 10_000_000) throw new RangeError('Retained document is too large.');
-      return cached;
-    }
-    if (++nodes > 100_000 || depth > 100 || (characters += node.text?.length ?? 0) > 10_000_000) throw new RangeError('Retained document is too large.');
-    validateRetainedMetadata(node.attrs);
-    const unmarked = !node.marks.length && standardSerialization();
+    const standard = standardSerialization();
+    const cached = reusable && standard ? certified.bounds.get(node) : undefined;
+    if ((nodes += cached?.nodes ?? 1) > 100_000 || depth + (cached?.height ?? 0) > 100
+      || (characters += cached?.characters ?? node.text?.length ?? 0) > 10_000_000) throw new RangeError('Retained document is too large.');
+    if (cached) return cached;
+    // Only these exact model-owned frozen defaults have known wire values.
+    // Any host serializer or other metadata still takes the live path.
+    const known = standard && (node.attrs === EMPTY_ATTRS || node.attrs === LEFT_ATTRS);
+    if (!known) validateRetainedMetadata(node.attrs);
+    const unmarked = !node.marks.length && (known || standardSerialization());
     if (!unmarked) validateRetainedMetadata(serializeMarks(node));
     const keys = Object.keys(node.attrs);
     if (node.type.name.length > 200 || keys.length > 1_000 || keys.some(name => name.length > 200)) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
@@ -241,9 +244,9 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     // Host serializers, marks and attributes still require the full encoding.
     if (node.isText && (!unmarked || keys.length)) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
     let count = 1, text = node.text?.length ?? 0, height = 0;
-    let cacheable = reusable && standardSerialization() && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
+    let cacheable = reusable && (known && unmarked || standardSerialization()) && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
       && (node.text === undefined || typeof node.text === 'string')
-      && frozenJSON(node.attrs) && node.marks.every(mark => names.get(mark.type) === mark.type.name
+      && (known || frozenJSON(node.attrs)) && node.marks.every(mark => names.get(mark.type) === mark.type.name
         && Object.getPrototypeOf(mark) === ModelMark.prototype && Object.isFrozen(mark) && frozenJSON(mark.attrs));
     // Host serializers may mutate type names or global serialization behavior.
     // After one uncacheable value, keep the rest of this evaluation fully live.

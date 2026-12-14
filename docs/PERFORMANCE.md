@@ -108,6 +108,34 @@ for each 5,000-paragraph fixture described below.
 The high pair-to-pair variation limits confidence in the size of the gain.
 The measurement excludes applying the update and mounting the editor.
 
+## First edit after opening a saved default room
+
+The retained adapter recognizes the editor's shared frozen empty and
+left-alignment attributes by identity during portability checks. It still
+checks every occurrence against document bounds. Custom metadata, inherited
+JSON serializers and schema validation stay on the existing validation path.
+
+[Chromium 151 paired samples and build hashes](yjs-default-first-edit-9c2da48c.json)
+compare the adapter at `9c2da48c` with this change. Each run used stock
+Yjs V1 replay, two warmup pairs and ten measured pairs in alternating order.
+Both builds opened the same 5,000-paragraph snapshot (SHA-256 prefix
+`e1841bfb45fe`). The initial layout was forced before editing.
+
+| Median in ms | Previous first edit | Revised first edit | Previous opening through layout | Revised opening through layout |
+| --- | ---: | ---: | ---: | ---: |
+| Run 1 | 26.30 | 16.70 | 287.20 | 306.25 |
+| Run 2 | 21.00 | 17.70 | 272.35 | 260.55 |
+
+The revised first edit was faster in 15 of 20 pairs. Opening time varied
+in both directions. These measurements cover synchronous insertion at the
+end of the final paragraph, excluding subsequent layout and paint.
+
+To reproduce, keep a copy of the previous build's dist directory, build
+the candidate, then run
+`node scripts/compare-yjs-opening.mjs dist --mount --baseline=path/to/previous/dist`.
+Omit `--verified` for this comparison. The harness checks the model, rendered
+text, exact snapshot bytes, first edit, peer convergence and author undo.
+
 ## Reproducing the first edit in a large room
 
 Build the library, then run both commands from the repository root.

@@ -153,6 +153,28 @@ it('counts private format fields on unmarked text with custom attributes', () =>
   expect(() => validateRetainedDocument(build(999), schema)).toThrow('Too many retained text attributes');
 });
 
+it('rechecks shared default attributes when a host installs an inherited JSON serializer', () => {
+  const schema = new Schema({ nodes: { doc: { content: 'paragraph+' }, text: { group: 'inline' },
+    paragraph: { content: 'inline*', attrs: { align: { default: 'left' } } } } });
+  const paragraph = schema.node('paragraph', {}, [schema.text('Alpha')]);
+  const document = schema.node('doc', {}, [paragraph]);
+  validateRetainedDocument(document, schema);
+  const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
+  let error: unknown;
+  try {
+    Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value() {
+      return this === paragraph.attrs ? 'x'.repeat(1_000_001) : this;
+    } });
+    validateRetainedDocument(document, schema);
+  } catch (cause) { error = cause; }
+  finally {
+    if (previous) Object.defineProperty(Object.prototype, 'toJSON', previous);
+    else Reflect.deleteProperty(Object.prototype, 'toJSON');
+  }
+  expect(error).toBeInstanceOf(RangeError);
+  expect((error as Error).message).toContain('Retained node value is too large');
+});
+
 it('rechecks empty mark arrays when the host replaces their JSON serialization', () => {
   const schema = boundsSchema(), document = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Alpha')])]);
   validateRetainedDocument(document, schema);

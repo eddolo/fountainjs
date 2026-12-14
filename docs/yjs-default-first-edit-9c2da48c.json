@@ -1,0 +1,120 @@
+{
+  "bundle": "d1f3b5700fd4f62ef51e6a472bfa09e46c2e2d170cc908eaa0210cd291a1b6b1",
+  "baselineBundle": "35e059b88e9745c9cd743f2d62d5624db76dd24ead43b6c8b5c98870e4e30edf",
+  "harness": "b44e5ffa0cd91f0c98b9520f9bf0c71403f6a89c61a104819486d39ef05c4d8a",
+  "chromium": "151.0.7922.34",
+  "node": "v24.24.0",
+  "size": 5000,
+  "baseline": "9c2da48c",
+  "units": "ms",
+  "firstEditAfterWarmups": [
+    {
+      "samples": {
+        "baseline": [
+          25,
+          18.5,
+          27.8,
+          21.9,
+          36,
+          60.1,
+          25.9,
+          18.4,
+          34.3,
+          26.7
+        ],
+        "v1": [
+          15.1,
+          21.2,
+          21.5,
+          16.1,
+          16.1,
+          16.9,
+          20.6,
+          26.4,
+          13.3,
+          16.5
+        ]
+      },
+      "summary": {
+        "baseline": {
+          "bytes": 3618345,
+          "sha256": "e1841bfb45fe67d8aa46279ba65cfb7c41063c7de5f85bcd5d07c1f0495a7ab6",
+          "applyMs": 159.34999999403954,
+          "modelMs": 62.20000000298023,
+          "totalMs": 221.20000000298023,
+          "viewMs": 19.75,
+          "throughMountMs": 244.70000000298023,
+          "layoutMs": 38.5,
+          "throughLayoutMs": 287.20000000298023,
+          "firstEditMs": 26.299999997019768
+        },
+        "v1": {
+          "bytes": 3618345,
+          "sha256": "e1841bfb45fe67d8aa46279ba65cfb7c41063c7de5f85bcd5d07c1f0495a7ab6",
+          "applyMs": 181.25,
+          "modelMs": 69.65000000596046,
+          "totalMs": 246.20000000298023,
+          "viewMs": 19.299999997019768,
+          "throughMountMs": 267.00000001490116,
+          "layoutMs": 37.24999998509884,
+          "throughLayoutMs": 306.25,
+          "firstEditMs": 16.69999998807907
+        }
+      }
+    },
+    {
+      "samples": {
+        "baseline": [
+          15.2,
+          20.9,
+          21.1,
+          28,
+          18.6,
+          21.7,
+          16.6,
+          25,
+          33.7,
+          18.7
+        ],
+        "v1": [
+          16.7,
+          12.4,
+          20.9,
+          18.7,
+          14,
+          16.5,
+          12.6,
+          32.3,
+          24.3,
+          24.9
+        ]
+      },
+      "summary": {
+        "baseline": {
+          "bytes": 3618345,
+          "sha256": "e1841bfb45fe67d8aa46279ba65cfb7c41063c7de5f85bcd5d07c1f0495a7ab6",
+          "applyMs": 155.8500000089407,
+          "modelMs": 64.25,
+          "totalMs": 216.8500000089407,
+          "viewMs": 18.899999991059303,
+          "throughMountMs": 235.84999999403954,
+          "layoutMs": 36,
+          "throughLayoutMs": 272.3500000089407,
+          "firstEditMs": 21.00000001490116
+        },
+        "v1": {
+          "bytes": 3618345,
+          "sha256": "e1841bfb45fe67d8aa46279ba65cfb7c41063c7de5f85bcd5d07c1f0495a7ab6",
+          "applyMs": 147.40000000596046,
+          "modelMs": 60.44999998807907,
+          "totalMs": 205.6499999910593,
+          "viewMs": 21.599999994039536,
+          "throughMountMs": 226.5,
+          "layoutMs": 37.04999998211861,
+          "throughLayoutMs": 260.54999999701977,
+          "firstEditMs": 17.700000002980232
+        }
+      }
+    }
+  ]
+}
