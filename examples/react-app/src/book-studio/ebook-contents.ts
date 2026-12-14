@@ -1,16 +1,21 @@
 import type { NodeJSON } from 'fountainjs-editor';
-import { chapterDestinations } from './chapter-links';
+import { renderedLinkDestination } from '../../../../src/core/link-destination';
+import { openingBookmarks } from './book-contents';
 import type { Book } from './project';
 
 // Only replace content arrays on the export parts. The project, print layout
 // and original XHTML share the input nodes and must retain the typed references.
-export function ebookContents(book: Book, parts: { content: readonly NodeJSON[] }[]) {
-  const destinations = chapterDestinations(book, true);
+export function ebookContents(book: Book, parts: { id?: string; bookmark?: string; content: readonly NodeJSON[] }[],
+  duplicates: ReadonlySet<string>) {
+  const destinations = new Map(parts.map(part => [part.id, part.bookmark]));
   const titles = new Map<string, string>();
   const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').toLowerCase();
   for (const section of book.sections) {
-    const id = destinations.get(section.id);
-    if (id) titles.set('#' + id, normalize(section.title));
+    // Reimport converts generated chapter targets to EPUB opening anchors.
+    // Never infer a destination from a title alone or an interior bookmark.
+    for (const id of [destinations.get(section.id), ...openingBookmarks(section)]) {
+      if (id && !duplicates.has(id)) titles.set('#' + id, normalize(section.title));
+    }
   }
   let hidden = 0;
   function line(runs: readonly NodeJSON[]): readonly NodeJSON[] {
@@ -18,11 +23,14 @@ export function ebookContents(book: Book, parts: { content: readonly NodeJSON[] 
     if (runs.some(run => run.type !== 'text')) return runs;
     const linked = runs.findIndex(run => run.text?.trim());
     if (linked < 0) return runs;
-    const link = (run: NodeJSON) => run.marks?.find(mark => mark.type === 'link');
-    const href = link(runs[linked])?.attrs?.href;
-    if (typeof href !== 'string' || !titles.has(href)) return runs;
+    const link = (run: NodeJSON) => {
+      const attrs = run.marks?.find(mark => mark.type === 'link')?.attrs;
+      return typeof attrs?.href === 'string' ? renderedLinkDestination(attrs.href, attrs.htmlHref) : undefined;
+    };
+    const href = link(runs[linked]);
+    if (!href || !titles.has(href)) return runs;
     let end = linked;
-    while (end < runs.length && link(runs[end])?.attrs?.href === href) end++;
+    while (end < runs.length && link(runs[end]) === href) end++;
     const label = normalize(runs.slice(linked, end).map(run => run.text).join(''));
     const title = titles.get(href)!;
     if (label !== title && label !== title.replace(/^\d+[.)]\s+/u, '')) return runs;

@@ -8745,6 +8745,31 @@ test('keeps imported landscape Word paper and margins through preview, project a
   expect(document.textContent).toContain('Readings were taken along the east harbour.');
 });
 
+test('hides only page references to imported chapter openings in a rebuilt ebook', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'linked.epub', makeEPUB({
+    extraMarkup: '<p><a href="method.xhtml#procedure">Method</a> - pg.14<br/>Before field work</p>'
+      + '<p><a href="method.xhtml#detail">Method</a> - pg.15</p>'
+      + '<p><a href="method.xhtml#procedure">Different title</a> - pg.16</p>',
+    extraMethodMarkup: '<p id="detail">Detail inside the chapter</p>',
+  }));
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  await page.getByLabel('Hide print numbers after linked titles in ebooks').check();
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('rebuilt');
+  await expect(page.getByText(/Hidden print references: 1/)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Observations' });
+  const body = page.frameLocator('iframe[title="Published EPUB preview"]').locator('body');
+  await expect(body).toContainText('Before field work');
+  await expect(body).not.toContainText('pg.14');
+  await expect(body).toContainText('pg.15');
+  await expect(body).toContainText('pg.16');
+  await page.getByLabel('Hide print numbers after linked titles in ebooks').uncheck();
+  await expect(page.getByText(/Hidden print references:/)).toHaveCount(0);
+  await expect(body).toContainText('pg.14');
+});
+
 test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {
   await page.goto('book-studio.html');
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });

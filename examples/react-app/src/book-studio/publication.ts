@@ -693,7 +693,6 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   if (kind === 'epub') validateBookEPUB(book);
   validatePublication(book);
   const sections = parts(book, undefined, kind);
-  const hiddenNumbers = kind === 'epub' && book.hideEbookPageNumbers ? ebookContents(book, sections) : undefined;
   const authored = bookContents(book);
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);
@@ -713,6 +712,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   };
   const targets: ReviewLocations = new Map();
   const { duplicates, ambiguous } = chapterLinkReview(book);
+  const hiddenNumbers = kind === 'epub' && book.hideEbookPageNumbers ? ebookContents(book, sections, duplicates) : undefined;
   if (duplicates.size) {
     const warning = 'Multiple destinations share a bookmark. Ambiguous links are omitted. Use Check links and images before publishing.';
     warnings.push(warning);
