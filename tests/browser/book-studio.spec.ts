@@ -1040,7 +1040,7 @@ test('jumps between the writer and separate headings in a shared EPUB reading fi
   await expect(page.getByRole('article', { name: 'Observations' })).toBeVisible();
 });
 
-test('tracks the visible section while scrolling a shared EPUB file and can revisit a bookmark', async ({ page }) => {
+test('tracks the visible section while scrolling a shared EPUB file and can revisit a bookmark', async ({ page }, info) => {
   const { mimetype, ...files } = unzipSync(illustratedReport());
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
     .replace('<h2 id="observations">', '<h2 style="padding-bottom:1400px" id="observations">')
@@ -1061,6 +1061,18 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await expect(menu.locator('option:checked')).toHaveText('Conclusion');
   const highlighted = page.locator('.section-link[aria-current="page"] bdi');
   await expect(highlighted).toHaveText('Conclusion');
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  const published = page.frameLocator('iframe[title="Published EPUB preview"]');
+  for (const variant of ['rebuilt', 'kindle']) {
+    await edition.selectOption(variant);
+    await expect(published.getByRole('heading', { name: 'Conclusion' })).toBeInViewport();
+    await expect(highlighted).toHaveText('Conclusion');
+    await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  }
+  await edition.selectOption('imported');
+  await expect(frame.locator('#conclusion')).toBeInViewport();
+  await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  await page.screenshot({ path: info.outputPath('edition-chapter.png') });
   await menu.selectOption({ label: 'Observations' });
   await expect(heading).toBeInViewport();
   await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Observations');

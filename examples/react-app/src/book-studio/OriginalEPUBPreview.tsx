@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
-import { downloadFile, filename, type Book } from './project';
+import { downloadFile, filename, inReadingOrder, type Book } from './project';
+import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
 type Edition = 'edited' | 'imported' | 'rebuilt' | 'kindle';
@@ -24,6 +25,22 @@ type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   archive: ReturnType<typeof unpackOriginalEPUB>;
 } & ReturnType<typeof epubPreviewContents>;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+type Position = { index: number; hash?: string; entry?: number };
+
+function sectionPosition(source: PreviewSource, book: Book, id: string): Position | undefined {
+  const entry = source.contents.findIndex(item => item.sectionId === id && item.destination);
+  const target = source.contents[entry]?.destination;
+  if (target) return { ...target, entry };
+  const index = source.chapters.findIndex(path => source.sectionByFile.get(path) === id);
+  if (index < 0) return;
+  // A rebuilt file can still use the original chapter's opening anchor.
+  // A link to a later subheading in that file is not its chapter opening.
+  const section = source.result && inReadingOrder(book).find(item => item.id === id);
+  const hashes = section ? openingBookmarks(section).map(key => '#' + key) : [];
+  const opening = source.contents.findIndex(({ destination }) => destination?.index === index
+    && (!destination.hash || hashes.includes(destination.hash)));
+  return { index, entry: opening < 0 ? undefined : opening };
+}
 
 function PackagedCover({ cover }: { cover: Blob }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -58,7 +75,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
 }) {
   const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
   const selectedKindle = edition === 'kindle' ? kindle : undefined;
-  type Position = { index: number; hash?: string; entry?: number };
+  const pendingSection = useRef<string | undefined>(undefined);
   const [location, navigate] = useState<Position>({ index: 0 });
   const [scrolled, setScrolled] = useState<{ url: string; entry: number }>();
   const [repeat, setRepeat] = useState(0);
@@ -89,9 +106,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     onSection(sectionId || undefined);
     return () => onSection(undefined);
   }, [sectionId, onSection]);
-  const entryIndex = source?.contents.findIndex(item => item.sectionId === activeId && item.destination) ?? -1;
-  const destination = source?.contents[entryIndex]?.destination;
-  const activeIndex = source?.chapters.findIndex(path => source.sectionByFile.get(path) === activeId) ?? -1;
+  const destination = source && sectionPosition(source, book, activeId);
   useEffect(() => {
     const scan = new AbortController();
     const timer = setTimeout(() => void prepareEdition(book, edition, selectedKindle, scan.signal).then(result => {
@@ -99,7 +114,12 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       const archive = unpackOriginalEPUB(result.bytes);
       if (!result.chapters.length) throw Error('The EPUB has no reading files to preview.');
       const navigation = epubPreviewContents(archive, result.packagePath, result.chapters, result.boundContents, result.sectionByBookmark);
-      setPrepared({ book, edition, selectedKindle, source: { ...result, archive, ...navigation } });
+      const nextSource = { ...result, archive, ...navigation };
+      if (pendingSection.current) {
+        navigate(sectionPosition(nextSource, book, pendingSection.current) ?? { index: 0 });
+        pendingSection.current = undefined;
+      }
+      setPrepared({ book, edition, selectedKindle, source: nextSource });
     }).catch(error => {
       if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error) });
     }), edition === 'rebuilt' || edition === 'kindle' ? 200 : 0);
@@ -147,8 +167,12 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     <div className="print-layout-controls epub-preview-controls">
       <label>Edition <select value={edition} onChange={event => {
         const next = event.currentTarget.value as Edition;
-        if (next === 'rebuilt' || next === 'kindle' || edition === 'rebuilt' || edition === 'kindle')
-          setLocation({ index: 0 });
+        // The same chapter may be a fragment in one edition and a whole
+        // file in another. Keep the last known chapter during rapid switches.
+        const repackaged = next === 'rebuilt' || next === 'kindle' || edition === 'rebuilt' || edition === 'kindle';
+        // Preserve links inside a chapter when both editions share its XHTML.
+        if (source) pendingSection.current = repackaged || selectedEntry ? sectionId : undefined;
+        if (repackaged) setLocation({ index: 0 });
         setEdition(next);
       }}>
         {book.originalEPUB && <option value="edited">Edited EPUB</option>}
@@ -185,8 +209,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       }}>Download this EPUB</button>
     </div>
     {source && (source.chapters.length > 1 || sectionId || destination) && <div className="print-layout-controls epub-file-navigation">
-      {sectionId !== activeId && (activeIndex >= 0 || destination) &&
-        <button onClick={() => setLocation(destination ? { ...destination, entry: entryIndex } : { index: activeIndex })}>
+      {sectionId !== activeId && destination &&
+        <button onClick={() => setLocation(destination)}>
           Preview current section
         </button>}
       {source.chapters.length > 1 && <>
