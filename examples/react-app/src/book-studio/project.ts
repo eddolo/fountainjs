@@ -353,6 +353,13 @@ export function bookByline(book: Pick<Book, 'author' | 'additionalAuthors'>): st
   return [book.author, ...additionalAuthors(book)].filter(Boolean).join(', ');
 }
 
+export function kindleTitleCredits(book: Pick<Book, 'title' | 'author' | 'additionalAuthors'>): NodeJSON[] {
+  return [
+    { type: 'heading', attrs: { level: 1, align: 'center' }, content: [{ type: 'text', text: book.title }] },
+    { type: 'paragraph', attrs: { align: 'center' }, content: [{ type: 'text', text: bookByline(book) }] },
+  ];
+}
+
 export function newBook(): Book {
   return {
     format: 'fountain-book',

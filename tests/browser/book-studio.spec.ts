@@ -876,6 +876,61 @@ function illustratedReport() {
   return epub;
 }
 
+test('replaces a cover-only title page with book credits in Kindle files only', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const cover = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 1280;
+    const pen = canvas.getContext('2d')!;
+    pen.fillStyle = '#194a40';
+    pen.fillRect(0, 0, 800, 1280);
+    pen.fillStyle = 'white';
+    pen.font = '80px Georgia';
+    pen.fillText('Tidal atlas', 120, 320);
+    return canvas.toDataURL('image/jpeg');
+  });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'tidal-atlas', title: 'Tidal atlas', author: 'Mira Day',
+    additionalAuthors: 'Alex Hill', language: 'en', description: '', coverImage: cover,
+    sections: [
+      { id: 'title', kind: 'front', title: 'Title page', titlePage: true, body: { type: 'doc', content: [
+        { type: 'image_super', attrs: { src: cover, alt: 'Atlas front' } },
+      ] } },
+      { id: 'chapter', kind: 'chapter', title: 'Tides', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'High water at sunrise.' }] },
+      ] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'tidal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await button('EPUB preview').click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await edition.selectOption('kindle');
+  await expect(frame.getByRole('heading', { name: 'Tidal atlas' })).toBeVisible();
+  await expect(frame.getByRole('heading', { name: 'Tidal atlas' })).toHaveCSS('text-align', 'center');
+  await expect(frame.getByText('Mira Day, Alex Hill')).toHaveCSS('text-align', 'center');
+  await expect(frame.locator('img')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('credits.png') });
+  const pending = page.waitForEvent('download');
+  await button('Download Kindle files (ZIP)').click();
+  const file = info.outputPath('tidal.zip');
+  await (await pending).saveAs(file);
+  const bundle = unzipSync(await readFile(file));
+  expect(Buffer.from(bundle['cover.jpg']).toString('base64') === cover.split(',')[1]).toBe(true);
+  const epub = unzipSync(bundle['manuscript.epub']);
+  expect(strFromU8(epub['EPUB/chapter-1.xhtml'])).toContain('Mira Day, Alex Hill');
+  expect(strFromU8(epub['EPUB/chapter-1.xhtml'])).not.toContain('<img');
+  expect(strFromU8(epub['EPUB/chapter-2.xhtml'])).toContain('High water at sunrise.');
+  await edition.selectOption('rebuilt');
+  await expect(frame.getByRole('img', { name: 'Atlas front' })).toBeVisible();
+});
+
 test('keeps different title artwork unless explicitly skipped in Kindle downloads', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'illustrated.epub', illustratedReport());

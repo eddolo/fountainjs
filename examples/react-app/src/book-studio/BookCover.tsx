@@ -127,7 +127,7 @@ export function optionalKindleArtwork(body: NodeJSON) {
 // from the export, never surrounding text, navigation targets or linked images.
 export function kindleTitleBody(body: NodeJSON, artwork: NodeJSON): NodeJSON | undefined {
   const blocks = body.content;
-  if (!blocks || blocks.length < 2 || artwork.marks?.some(mark => mark.type === 'link')) return;
+  if (!blocks || artwork.marks?.some(mark => mark.type === 'link')) return;
   const index = blocks.findIndex(block =>
     (block === artwork && !block.content?.length && !block.attrs?.caption) ||
     (block.type === 'paragraph' && block.content?.includes(artwork) &&

@@ -19,6 +19,7 @@ import {
   bookExtensions,
   filename,
   bookByline,
+  kindleTitleCredits,
   hasEmptyStarter,
   inReadingOrder,
   newBook,
@@ -987,11 +988,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const kindleBody = useMemo(() => titlePage && artwork ? kindleTitleBody(titlePage.body, artwork)
     : optionalArtwork && skippedArtwork === optionalArtwork ? optionalArtwork.withoutImage : undefined,
     [titlePage, artwork, optionalArtwork, skippedArtwork]);
+  const creditsOnly = kindleBody?.content?.length === 0;
   const kindleBook = useMemo(() => {
     if (!titlePage || !kindleBody) return;
+    // Keep the original section ID and links when the cover was its only block.
+    const body = creditsOnly ? { ...kindleBody, content: kindleTitleCredits(book) } : kindleBody;
     return { ...book, sections: book.sections.map(section =>
-      section === titlePage ? { ...section, body: kindleBody } : section) };
-  }, [book, titlePage, kindleBody]);
+      section === titlePage ? { ...section, body } : section) };
+  }, [book, titlePage, kindleBody, creditsOnly]);
   const replaceSections = (changes: Replacement[], restore?: Map<string, EditorState>, coverImage?: string, kind: 'images' | 'title' | 'search' | 'numbers' | 'title-links' = 'search',
     metadataUpdate?: Pick<Book, 'title' | 'author'>) => {
     const latest = current.current;
@@ -2080,7 +2084,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               </label>
             </div>}
             {kindleBody && <>
-              {artwork && <small>Kindle displays the cover separately. Skip the repeated title-page image in this download only.</small>}
+              {creditsOnly ? <small>The Kindle edition uses your book title and author names in place of the title-page image. Your draft keeps the artwork.</small>
+                : artwork && <small>Kindle displays the cover separately. Skip the repeated title-page image in this download only.</small>}
               <button aria-disabled={busy} onClick={event => void exportBook('kindle', event.currentTarget)}>
                 Export Kindle EPUB with one cover
               </button>
