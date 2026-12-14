@@ -699,8 +699,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       const start = deletion.startPath ?? deletion.path, end = deletion.endPath ?? start;
       const boundary = paste.getRetainedSplit?.();
       const target = boundary?.textPath ?? paste.path;
-      if (start.length !== end.length ||
-          start.slice(0, -1).some((n, i) => n !== target[i]) ||
+      if (start.slice(0, -1).some((n, i) => n !== target[i]) ||
           (target.length === start.length
             ? target.at(-1) !== start.at(-1) || (boundary?.offset ?? paste.offset) !== deletion.from
             : target.length !== start.length - 1 || deletion.from))
@@ -721,8 +720,17 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         chains.every(chain => chain.at(-1)?.type === 'list_item' && chain.at(-2) === chains[0].at(-2));
       const cells = !siblings && chains.every(chain =>
         ['table_cell', 'table_header'].includes(chain.at(-1)?.type) && chain.at(-3) === chains[0].at(-3));
-      if (stop < index || (across && (
-          (!siblings && !items && !cells) ||
+      // The core can join across a quote boundary. The first block owns
+      // the surviving paragraph while the second contributes its text stream.
+      // Accept only the wrapper shape the core actually retained.
+      const quoteJoin = across && start.length !== end.length && !siblings && chains.every(chain =>
+        !chain.length || (chain.length === 1 && chain[0].type === 'blockquote')) &&
+        cleared.paths[index]?.join('.') === before.paths[index].join('.') &&
+        cleared.chains[index].length === chains[0].length &&
+        (!owner || cleared.chains[index][0].type === owner.type) &&
+        cleared.content.every((node, i) => i <= index || node === before.content[stop + i - index]);
+      if ((start.length !== end.length && !quoteJoin) || stop < index || (across && (
+          (!siblings && !items && !cells && !quoteJoin) ||
           cleared.childCount !== before.childCount - (cells ? 0 : stop - index) ||
           nonText(before.child(index)) || nonText(before.child(stop)) ||
           !before.content.slice(index, stop + 1).every(supported))))

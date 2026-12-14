@@ -514,6 +514,34 @@ for (const reverse of [false, true]) {
       check(true);
     }, directionalSeed);
   }
+  for (const intoQuote of [false, true]) for (const multi of [false, true]) {
+    const quote = text => ({ type: 'blockquote', content: text === 'yCD' ? [block(text), block('Continuation')] : [block(text)] });
+    const seed = [intoQuote ? block('ABx') : quote('ABx'), intoQuote ? quote('yCD') : block('yCD'), block('Tail')];
+    const start = intoQuote ? [0, 0] : [0, 0, 0], end = intoQuote ? [1, 0, 0] : [1, 0];
+    pair(reverse, (left, right, sync) => {
+      left.dispatch(left.createTransaction().setSelection(core.Selection.range(start, 2, end, 1)));
+      const first = { type: 'paragraph', content: [{ type: 'text', text: 'X', marks: [{ type: 'strong' }] }] };
+      const slice = left.state.schema.nodeFromJSON({ type: 'doc', content: multi ? [first, block('Y')] : [first] });
+      assert.ok(left.runCommandBatch(() => core.insertDocument(left, slice)));
+      assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
+      right.dispatch(right.createTransaction().insertText(end, 2, '!'));
+      const rest = intoQuote ? ['Continuation', 'Tail'] : ['Tail'];
+      const check = () => {
+        sync(multi && intoQuote ? ['AB', 'X', 'Y', 'C!D', ...rest] : [multi ? 'ABXYC!D' : 'ABXC!D', ...rest]);
+        assert.equal(left.state.doc.child(0).type.name, intoQuote ? 'paragraph' : 'blockquote');
+        const parent = intoQuote ? left.state.doc : left.state.doc.child(0);
+        assert.equal(parent.child(multi ? 1 : 0).child(multi ? 0 : 1).marks[0]?.type.name, 'strong');
+      };
+      check();
+      undo(left);
+      sync(['ABx', intoQuote ? 'yC!DContinuation' : 'yC!D', 'Tail']);
+      assert.equal(left.state.doc.child(intoQuote ? 1 : 0).type.name, 'blockquote');
+      redo(left);
+      check();
+      undo(right);
+      sync(multi && intoQuote ? ['AB', 'X', 'Y', 'CD', ...rest] : [multi ? 'ABXYCD' : 'ABXCD', ...rest]);
+    }, seed);
+  }
   if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {

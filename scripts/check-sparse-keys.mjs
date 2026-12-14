@@ -33,7 +33,8 @@ if (awarenessFixture) {
 const reviewImport = awarenessEntry ? "export * as protocol from 'virtual:awareness';" : discussion ? "import * as comments from './comments.js';export {comments};" : '';
 const rejoin = process.argv.includes('--rejoin');
 const emptyPaste = process.argv.includes('--empty-paste');
-const quotePaste = process.argv.includes('--quote-paste');
+const leaveQuote = process.argv.includes('--leave-quote-paste');
+const quotePaste = leaveQuote || process.argv.includes('--quote-paste');
 const cellPaste = process.argv.includes('--cell-paste');
 const listPaste = process.argv.includes('--list-paste');
 const crossPaste = cellPaste || listPaste || quotePaste || process.argv.includes('--cross-paste');
@@ -94,7 +95,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }) => {
+      ({ duplicate, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
@@ -117,6 +118,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                 : { type: 'bullet_list', content: items };
               return [wrapper, paragraph('Tail')];
             }
+            if (leaveQuote) return [{ type: 'blockquote', content: content.slice(0, 2) }, content[2], paragraph('Tail')];
             return quotePaste ? [{ type: 'blockquote', content }, paragraph('Tail')] : content;
           }
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
@@ -220,7 +222,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, cellPaste, listPaste }
+      { duplicate: retainedMove, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -1096,7 +1098,8 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await page.keyboard.press('Shift+End');
       // Windows Playwright WebKit drops event-authored clipboard payloads
       // even for a plain textarea. Exercise the actual handlers separately.
-      const bridge = engine === webkit && process.platform === 'win32';
+      // Keep the boundary comparison on the same event transport in all engines.
+      const bridge = leaveQuote || (engine === webkit && process.platform === 'win32');
       if (bridge)
         await page.evaluate(() => {
           window.clip = new DataTransfer();
@@ -1105,12 +1108,13 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             cancelable: true,
             clipboardData: window.clip,
           });
+          if (event.clipboardData !== window.clip) Object.defineProperty(event, 'clipboardData', { value: window.clip });
           document.activeElement.dispatchEvent(event);
           if (!window.clip.getData('text/html')) throw Error('Missing copied HTML');
         });
       else await page.keyboard.press('Control+c');
       await caret('b', multi ? 2 : 1, emptyPaste ? 0 : 2);
-      if (cellPaste || listPaste) {
+      if (cellPaste || listPaste || leaveQuote) {
         const selected = await page.evaluate(() => {
           const paragraphs = document.querySelectorAll('#b p');
           const selection = window.getSelection();
@@ -1142,9 +1146,9 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       }
       if (bridge)
         await page.evaluate(() => {
-          document.activeElement.dispatchEvent(
-            new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: window.clip })
-          );
+          const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: window.clip });
+          if (event.clipboardData !== window.clip) Object.defineProperty(event, 'clipboardData', { value: window.clip });
+          document.activeElement.dispatchEvent(event);
         });
       else await page.keyboard.press('Control+v');
       if (multi) {
@@ -1188,7 +1192,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             for (const id of ['a', 'b']) {
               const quote = page.locator('#' + id + ' blockquote');
               assert.equal(await quote.count(), 1);
-              assert.deepEqual(await quote.locator('p').allTextContents(), inside);
+              assert.deepEqual(await quote.locator('p').allTextContents(), leaveQuote && !pasted ? inside.slice(0, 2) : inside);
             }
           } else if (emptyPaste) {
             await sync(['First', 'Second', ...(pasted ? [typed ? merged : 'First', 'Second'] : ['!'])]);

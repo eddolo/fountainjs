@@ -1909,6 +1909,27 @@ Median editor creation measured 227.10 versus 205.25 ms, then 201.65 versus
 unchanged at 219.35 versus 219.00 ms. This avoids temporary allocations
 during initial creation. It does not reduce the records decoded on reopen.
 
+### Pasting across a quote boundary
+
+The compact experiment previously disconnected with `Paste does not match
+selected text` after a local paste crossed from a quote to a paragraph or
+back. The default adapter already handled this case. The experiment now
+checks the paragraph and wrapper retained by the core before joining the
+two text streams.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` and repeat with
+`--retained-paste`. Both directions cover bold inline and multi-paragraph
+paste, a concurrent edit in the suffix, author undo and redo, peer undo,
+and reopening after synchronization in both orders.
+
+Run `node scripts/check-sparse-keys.mjs dist --leave-quote-paste` and repeat
+with `--sparse`. Chromium 151, Firefox 153 and WebKit 26.5 passed the
+two-editor case leaving a quote with a multi-paragraph selection. These
+checks use the editor's copy and paste handlers with a shared DataTransfer
+and verify the rendered paragraphs, quote boundaries, formatting and peer
+typing through independent history. They do not exercise the OS clipboard.
+This repair changes only the private experiment and its diagnostics.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),
