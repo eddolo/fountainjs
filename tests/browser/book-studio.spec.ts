@@ -1006,6 +1006,37 @@ test('jumps between the writer and separate headings in a shared EPUB reading fi
   await expect(page.getByRole('article', { name: 'Observations' })).toBeVisible();
 });
 
+test('tracks the visible section while scrolling a shared EPUB file and can revisit a bookmark', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)
+    .replace('<h2 id="observations">', '<h2 style="padding-bottom:1400px" id="observations">')
+    .replace('<h2 id="conclusion">', '<h2 style="padding-bottom:1400px" id="conclusion">'));
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'scroll.epub', zipSync({ mimetype: [mimetype!, { level: 0 }], ...files }));
+  await expect(page.getByRole('article', { name: 'Creek discharge' })).toBeVisible();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('EPUB preview').click();
+  const menu = page.getByRole('combobox', { name: 'Contents', exact: true });
+  await menu.selectOption({ label: 'Observations' });
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  const heading = frame.locator('#observations');
+  await expect(heading).toBeInViewport();
+  await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Observations');
+  await heading.hover({ position: { x: 20, y: 20 } });
+  await page.mouse.wheel(0, 1800);
+  await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  const highlighted = page.locator('.section-link[aria-current="page"] bdi');
+  await expect(highlighted).toHaveText('Conclusion');
+  await menu.selectOption({ label: 'Observations' });
+  await expect(heading).toBeInViewport();
+  await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Observations');
+  await heading.hover({ position: { x: 20, y: 20 } });
+  await page.mouse.wheel(0, 1800);
+  await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  await button('Edit selected section').click();
+  await expect(page.getByRole('article', { name: 'Conclusion' })).toBeVisible();
+});
+
 test('previews and downloads the rebuilt and one-cover EPUB editions independently', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'illustrated.epub', illustratedReport());

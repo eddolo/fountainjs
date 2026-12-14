@@ -2,6 +2,8 @@ import { encodeBase64 } from '../../../../src/core/base64';
 
 const xhtml = 'http://www.w3.org/1999/xhtml';
 const origin = 'https://epub.invalid';
+const sectionAttribute = 'data-fountain-epub-section';
+export const epubPreviewSectionMessage = 'fountain-epub-section';
 const linkAttribute = 'data-fountain-epub-link';
 export const epubPreviewLinkMessage = 'fountain:epub-preview-link';
 export type EPUBPreviewLocation = { index: number; hash: string };
@@ -25,7 +27,8 @@ export function epubPreviewAddress(base: string, reference: string) {
   }
 }
 
-export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter: string, chapters: readonly string[]) {
+export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter: string, chapters: readonly string[],
+  sections: ReadonlyMap<string, number> = new Map()) {
   const parsed = new DOMParser().parseFromString(decoder.decode(archive[chapter]), 'application/xhtml+xml');
   const { documentElement: root, head } = parsed;
   if (root?.namespaceURI !== xhtml || root.localName !== 'html' || !head || !parsed.body) {
@@ -92,6 +95,7 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
     }
     if (name === 'style') element.textContent = css(element.textContent ?? '', chapter);
     element.removeAttribute(linkAttribute);
+    element.removeAttribute(sectionAttribute);
     for (const attr of Array.from(element.attributes)) {
       const key = attr.localName.toLowerCase();
       if (key === 'style') attr.value = css(attr.value, chapter);
@@ -117,9 +121,21 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
       }
     }
   }
+  // Only the preview copy gets markers. The bridge sees numeric menu positions,
+  // never book-supplied strings interpolated into executable code.
+  let tracksSections = false;
+  for (const [hash, entry] of sections) {
+    if (!hash.startsWith('#') || hash.length < 2) continue;
+    let id: string;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { continue; }
+    const target = parsed.getElementById(id);
+    if (!target || !parsed.body.contains(target)) continue;
+    target.setAttribute(sectionAttribute, String(entry));
+    tracksSections = true;
+  }
   const policy = parsed.createElementNS(xhtml, 'meta');
   policy.setAttribute('http-equiv', 'Content-Security-Policy');
-  const nonce = links.length ? encodeBase64(crypto.getRandomValues(new Uint8Array(16))) : undefined;
+  const nonce = links.length || tracksSections ? encodeBase64(crypto.getRandomValues(new Uint8Array(16))) : undefined;
   policy.setAttribute('content', "default-src 'none'; style-src 'unsafe-inline' data:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
     + (nonce ? `; script-src 'nonce-${nonce}'` : ''));
   head.prepend(policy);
@@ -134,9 +150,39 @@ export function epubPreviewDocument(archive: Record<string, Uint8Array>, chapter
       parent.postMessage({ type: '${epubPreviewLinkMessage}', link: Number(link.getAttribute('${linkAttribute}')) },
         ${JSON.stringify(window.location.origin === 'null' ? '*' : window.location.origin)});
     });`;
+    if (tracksSections) bridge.textContent += `
+      document.addEventListener('DOMContentLoaded', () => {
+        const markers = Array.from(document.querySelectorAll('[${sectionAttribute}]'));
+        let manual = false, scheduled = false, last;
+        // Let explicit contents jumps win even when a short final chapter
+        // cannot scroll all the way to the top of the viewport.
+        addEventListener('hashchange', () => { manual = false; last = undefined; });
+        for (const name of ['wheel', 'touchmove', 'pointerdown', 'keydown'])
+          addEventListener(name, () => { manual = true; }, { passive: true });
+        addEventListener('scroll', () => {
+          if (!manual || scheduled) return;
+          scheduled = true;
+          requestAnimationFrame(() => {
+            scheduled = false;
+            if (!manual) return;
+            let entry = -1;
+            const edge = innerHeight * 0.25;
+            for (const marker of markers) {
+              const rect = marker.getClientRects()[0];
+              if (!rect) continue;
+              if (rect.top > edge) break;
+              entry = Number(marker.getAttribute('${sectionAttribute}'));
+            }
+            if (entry === last) return;
+            last = entry;
+            parent.postMessage({ type: '${epubPreviewSectionMessage}', entry, hash: location.hash },
+              ${JSON.stringify(window.location.origin === 'null' ? '*' : window.location.origin)});
+          });
+        });
+      });`;
     policy.after(bridge);
   }
   // Drop the source doctype and processing instructions along with their
   // external references. The original package remains the downloadable file.
-  return { xhtml: '<!DOCTYPE html>' + new XMLSerializer().serializeToString(root), links };
+  return { xhtml: '<!DOCTYPE html>' + new XMLSerializer().serializeToString(root), links, tracksSections };
 }

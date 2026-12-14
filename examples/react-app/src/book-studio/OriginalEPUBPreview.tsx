@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { epubPreviewContents } from './epub-preview-contents';
-import { epubPreviewDocument, epubPreviewLinkMessage, type EPUBPreviewLocation } from './epub-preview-document';
+import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
 import { downloadFile, filename, type Book } from './project';
 import { publication, reviewExportArtwork } from './publication';
@@ -50,16 +50,20 @@ function PackagedCover({ cover }: { cover: Blob }) {
   </>;
 }
 
-export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit }: {
+export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit, onSection }: {
+  onSection: (id?: string) => void;
   activeId: string; edit: (section: string) => void;
   busy: boolean; clearReview: (trigger: HTMLButtonElement) => void;
   book: Book; kindle?: Book; download: (result: Published, name: string, trigger: HTMLButtonElement) => void;
 }) {
   const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
   const selectedKindle = edition === 'kindle' ? kindle : undefined;
-  const [location, setLocation] = useState<{ index: number; hash?: string; entry?: number }>({ index: 0 });
+  type Position = { index: number; hash?: string; entry?: number };
+  const [location, navigate] = useState<Position>({ index: 0 });
+  const [scrolled, setScrolled] = useState<{ url: string; entry: number }>();
+  const [repeat, setRepeat] = useState(0);
   const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; selectedKindle?: Book; source?: PreviewSource; error?: string }>();
-  const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; error?: string }>();
+  const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; tracksSections?: boolean; error?: string }>();
   const frame = useRef<HTMLIFrameElement>(null);
   const downloadButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -70,13 +74,24 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   const source = current?.source;
   const index = source?.chapters[location.index] ? location.index : 0;
   const chapter = source?.chapters[index];
-  const selectedEntry = source?.contents.find(item => item.destination?.index === index
+  const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
+  const observed = scrolled && scrolled.url === reading?.url ? scrolled.entry : undefined;
+  const setLocation = (next: Position) => {
+    // Revisit the same fragment after manual scrolling without navigating on every scroll.
+    if (observed !== undefined && next.index === index && next.hash === location.hash) setRepeat(n => n + 1);
+    setScrolled(undefined);
+    navigate(next);
+  };
+  const selectedEntry = observed !== undefined ? source?.contents[observed] : source?.contents.find(item => item.destination?.index === index
     && item.destination.hash === (location.hash ?? '') && item.sectionId);
   const sectionId = selectedEntry?.sectionId ?? (chapter && source?.sectionByFile.get(chapter));
+  useEffect(() => {
+    onSection(sectionId || undefined);
+    return () => onSection(undefined);
+  }, [sectionId, onSection]);
   const entryIndex = source?.contents.findIndex(item => item.sectionId === activeId && item.destination) ?? -1;
   const destination = source?.contents[entryIndex]?.destination;
   const activeIndex = source?.chapters.findIndex(path => source.sectionByFile.get(path) === activeId) ?? -1;
-  const reading = page?.source === source && page?.chapter === chapter ? page : undefined;
   useEffect(() => {
     const scan = new AbortController();
     const timer = setTimeout(() => void prepareEdition(book, edition, selectedKindle, scan.signal).then(result => {
@@ -93,9 +108,14 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   useEffect(() => {
     if (!source || !chapter) return;
     try {
-      const { xhtml, links } = epubPreviewDocument(source.archive, chapter, source.chapters);
+      const sections = new Map<string, number>();
+      source.contents.forEach(({ destination, sectionId }, entry) => {
+        if (sectionId && destination && source.chapters[destination.index] === chapter)
+          sections.set(destination.hash, entry);
+      });
+      const { xhtml, links, tracksSections } = epubPreviewDocument(source.archive, chapter, source.chapters, sections);
       const url = URL.createObjectURL(new Blob([xhtml], { type: 'application/xhtml+xml' }));
-      setPage({ source, chapter, url, links });
+      setPage({ source, chapter, url, links, tracksSections });
       return () => URL.revokeObjectURL(url);
     } catch (error) {
       setPage({ source, chapter, error: message(error) });
@@ -105,17 +125,24 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     if (location.hash && reading?.url) frame.current?.scrollIntoView({ block: 'nearest' });
   }, [location, reading?.url]);
   useEffect(() => {
-    if (!reading?.links?.length) return;
+    if (!reading?.links?.length && !reading?.tracksSections) return;
     const followLink = (event: MessageEvent) => {
       const { data } = event;
-      if (event.origin !== 'null' || event.source !== frame.current?.contentWindow
-        || data?.type !== epubPreviewLinkMessage || !Number.isInteger(data.link)) return;
+      if (event.origin !== 'null' || event.source !== frame.current?.contentWindow) return;
+      if (data?.type === epubPreviewSectionMessage && reading.tracksSections && reading.url
+        && data.hash === (location.hash === '#' ? '' : location.hash ?? '') && Number.isInteger(data.entry)) {
+        const item = reading.source.contents[data.entry];
+        if (data.entry === -1 || (item?.sectionId && item.destination?.index === index))
+          setScrolled({ url: reading.url, entry: data.entry });
+        return;
+      }
+      if (data?.type !== epubPreviewLinkMessage || !Number.isInteger(data.link)) return;
       const target = reading.links?.[data.link];
       if (target) setLocation(target);
     };
     window.addEventListener('message', followLink);
     return () => window.removeEventListener('message', followLink);
-  }, [reading]);
+  }, [reading, location, observed, index]);
   return <>
     <div className="print-layout-controls epub-preview-controls">
       <label>Edition <select value={edition} onChange={event => {
@@ -129,7 +156,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         <option value="rebuilt">Rebuilt EPUB</option>
         {(kindle || edition === 'kindle') && <option value="kindle">Kindle EPUB · one cover</option>}
       </select></label>
-      {!!source?.contents.length && <label>Contents <select value={location.entry ?? ''} onChange={event => {
+      {!!source?.contents.length && <label>Contents <select value={observed === -1 ? '' : observed ?? location.entry ?? ''} onChange={event => {
         const value = event.currentTarget.value;
         if (!value) {
           setLocation({ index: location.index, hash: '#' });
@@ -178,8 +205,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url
-        ? <iframe key={reading.url} ref={frame} className="preview" title={source?.result ? 'Published EPUB preview' : 'Original-layout EPUB preview'}
-          sandbox={reading.links?.length ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />
+        ? <iframe key={reading.url + ':' + repeat} ref={frame} className="preview" title={source?.result ? 'Published EPUB preview' : 'Original-layout EPUB preview'}
+          sandbox={reading.links?.length || reading.tracksSections ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />
         : <p className="preview-note" role="status">Preparing the EPUB preview…</p>}
   </>;
 }

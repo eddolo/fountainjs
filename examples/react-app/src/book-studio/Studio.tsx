@@ -532,7 +532,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   });
   const active = book.sections.find((s) => s.id === activeId) ?? book.sections[0];
   const ordered = inReadingOrder(book);
-  const activePosition = ordered.indexOf(active);
+  const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
+  const [previewSection, setPreviewSection] = useState<string>();
+  const outlineId = mode === 'epub' ? previewSection : active.id;
+  const activePosition = ordered.findIndex(section => section.id === outlineId);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useRef<HTMLElement>(null);
   const outlineToggle = useRef<HTMLButtonElement>(null);
@@ -576,8 +579,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('resize', schedule);
     };
-  }, [active.id, activePosition, book.title, outlineOpen]);
-  const [mode, setMode] = useState<'write' | 'pages' | 'preview' | 'epub'>('write');
+  }, [outlineId, activePosition, book.title, outlineOpen]);
   const [searchRequest, setSearchRequest] = useState<{ text?: string }>();
   const searchOrigin = useRef<'title' | 'body' | 'button'>('button');
   const findButton = useRef<HTMLButtonElement>(null);
@@ -1386,7 +1388,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           <button
             className="section-link"
             {...dragProps(s)}
-            aria-current={active.id === s.id ? 'page' : undefined}
+            aria-current={outlineId === s.id ? 'page' : undefined}
             onClick={() => go(s.id)}
           >
             <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>
@@ -1676,7 +1678,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
-              <OriginalEPUBPreview activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
+              <OriginalEPUBPreview onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview} download={(result, name, trigger) => {
                 if (busy || current.current !== book) return;
                 setPrepared(null);
                 offerDownload(result, name, trigger);
