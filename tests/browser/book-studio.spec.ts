@@ -6007,6 +6007,33 @@ test('starts a new page at a formatted caret in one undo step and resumes typing
   await expect(sheets.filter({ hasText: 'Heading South.' })).toHaveAttribute('data-fountain-page', String(north + 1));
 });
 
+test('retains publisher styles across a cursor page break on EPUB reopen', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'readings.epub', makeEPUB({
+    extraMarkup: '<p class="rule"><em>North bank. South bank.</em></p>',
+  }));
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await manuscript.getByText('North bank. South bank.', { exact: true }).click();
+  await page.keyboard.press('Home');
+  for (const _ of 'North bank. ') await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+Enter');
+  const marker = manuscript.locator('hr[data-fountain-page-break="true"]');
+  await expect(marker.locator('+ p')).toHaveText('South bank.');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads.' })).toBeVisible();
+  const file = info.outputPath('proof.epub');
+  await (await pending).saveAs(file);
+  const bytes = await readFile(file);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<p class="rule"><em>South bank.</em></p>');
+  await chooseEPUB(page, 'reopened.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(marker.locator('+ p')).toHaveText('South bank.');
+  await marker.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('proof.png') });
+});
+
 test('moves a page break in an imported book and reopens the original layout', async ({ page }, info) => {
   const marker = '<hr data-fountain-page-break="true" style="page-break-after:always"/>';
   const passage = '<p>First quote.</p>' + marker + '<p>Second quote.</p><p>Opening passage.</p>';

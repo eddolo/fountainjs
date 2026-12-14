@@ -53,8 +53,9 @@ interface SourceTextSpan { node: HTML.TextNode; from: number; to: number }
 interface ParagraphAddition { previous?: string; next?: string; markup: string }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphRemoval { previous?: string; next?: string; keys: readonly string[] }
+const pageBreakMarkup = '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>';
 type ParagraphBoundary = { previous?: string; next?: string } & (
-  { split: string; text: string; at: readonly number[] } | { join: readonly string[] }
+  { split: string; text: string; at: readonly number[]; pageBreaks: readonly number[] } | { join: readonly string[] }
 );
 interface ParagraphLocation {
   key: string;
@@ -573,13 +574,20 @@ function boundaryText(node: NodeJSON | undefined): string | undefined {
   if (text && !whiteText.test(text)) return text;
 }
 
-function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], index: number) {
+function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], index: number, allowBreaks = false) {
   const target = boundaryText(whole);
   if (!target) return;
   const { content: _content, ...props } = whole;
-  const parts: NodeJSON[] = [], ends: number[] = [];
+  const parts: NodeJSON[] = [], ends: number[] = [], pageBreaks: number[] = [];
   let length = 0;
   for (const paragraph of sequence.slice(index, index + 65)) {
+    // Ctrl+Enter splits one source paragraph. Keep the marker between its
+    // two styled halves without counting it as a source text character.
+    if (allowBreaks && paragraph.type === 'page_break' && parts.at(-1)?.type === 'paragraph') {
+      pageBreaks.push(length);
+      parts.push(paragraph);
+      continue;
+    }
     const text = boundaryText(paragraph);
     const { content: _part, ...partProps } = paragraph;
     if (!text || !same(props, partProps) || target.slice(length, length + text.length) !== text) return;
@@ -587,7 +595,7 @@ function adjoiningParagraphs(whole: NodeJSON, sequence: readonly NodeJSON[], ind
     length += text.length;
     if (length === target.length) {
       if (parts.length < 2 || !same(whole, canonical({ ...whole, content: parts.flatMap(part => part.content ?? []) }))) return;
-      return { parts, at: ends, text: target };
+      return { parts, at: ends, text: target, pageBreaks };
     }
     ends.push(length);
   }
@@ -605,12 +613,12 @@ function planParagraphBoundaries(before: NodeJSON, after: NodeJSON, changes: Par
   for (let index = 0; index < original.length; index++) {
     const node = original[index], next = updated[offset];
     if (next && !same(node, next) && boundaryText(node) && boundaryText(next)) {
-      const split = adjoiningParagraphs(node, updated, offset);
+      const split = adjoiningParagraphs(node, updated, offset, true);
       const join = split ? undefined : adjoiningParagraphs(next, original, index);
       if (split || join) {
         const previous = modelParagraphKey(original[index - 1]);
         if (split) {
-          changes.push({ split: modelParagraphKey(node)!, text: split.text, at: split.at,
+          changes.push({ split: modelParagraphKey(node)!, text: split.text, at: split.at, pageBreaks: split.pageBreaks,
             previous, next: modelParagraphKey(original[index + 1]) });
           result.push(...split.parts);
           offset += split.parts.length;
@@ -707,7 +715,7 @@ function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, ne
     .trim().replaceAll('<br>', '<br/>')
     // Only page breaks can emit an hr in the allowed blocks above. Match
     // the EPUB exporter's invisible rule and support older reading engines.
-    .replace(/<hr\b[^>]*>/gu, '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>')
+    .replace(/<hr\b[^>]*>/gu, pageBreakMarkup)
     .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
   if (invalidXMLText.test(markup)) throw Error('An added block cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
@@ -1217,6 +1225,7 @@ function paragraphBoundaryPatches(path: string, source: string, nodes: HTML.Chil
     const split = splitAt(element, prefix + offset);
     if (!split) return;
     patches.push({ path, from: split.offset, to: split.offset, insert: split.close + source.slice(end.startOffset, end.endOffset)
+      + (change.pageBreaks.includes(offset) ? pageBreakMarkup : '')
       + source.slice(start.startOffset, start.endOffset) + split.open });
   }
   return patches;

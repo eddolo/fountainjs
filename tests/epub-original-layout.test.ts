@@ -405,6 +405,26 @@ it('keeps an ambiguous text correction in the draft without choosing a duplicate
   expect(text).toContain(line);
 });
 
+it('preserves a cursor page break alongside a plain split in styled publisher XHTML', async () => {
+  const passage = '<p class="rule"><em>North.&#38; South.East.</em></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const body = book.sections[0].body;
+  const blocks = [...body.content!];
+  const at = blocks.findIndex(node => node.content?.[0]?.text === 'North.& South.East.');
+  const block = blocks[at]!, run = block.content![0]!;
+  const part = (text: string) => ({ ...block, content: [{ ...run, text }] });
+  blocks.splice(at, 1, part('North.'), { type: 'page_break' }, part('& South.'), part('East.'));
+  body.content = blocks;
+  const output = await exportOriginalLayoutEPUB(book);
+  const text = strFromU8(unzipSync(output)[firstChapter]!);
+  expect(text).toBe(strFromU8(unzipSync(source)[firstChapter]!).replace(passage,
+    '<p class="rule"><em>North.</em></p>'
+    + '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>'
+    + '<p class="rule"><em>&#38; South.</em></p><p class="rule"><em>East.</em></p>'));
+  expect((await project(output)).sections[0].body).toEqual(body);
+});
+
 it('uses the original neighbors to split only the selected repeated paragraph', async () => {
   const repeated = '<p class="rule"><em>Check A &#38; B twice.</em></p>';
   const source = makeEPUB({ extraMarkup: '<p>First reading.</p>' + repeated + '<p>Repeat the procedure.</p>'
