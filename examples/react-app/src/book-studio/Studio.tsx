@@ -52,7 +52,7 @@ import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSu
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
-import { wordTitleUpdate } from './word-front-matter';
+import { titlePageUpdate } from './title-page';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { Contributors } from './Contributors';
 import { BookCover, KindleCoverReview, kindleTitleBody, matchingArtwork, optionalKindleArtwork, replaceArtwork } from './BookCover';
@@ -978,9 +978,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const titlePage = book.sections.find(section => section.titlePage);
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
-  const titleUpdate = useMemo(() => wordTitleUpdate(book), [book]);
-  const detailsUpdate = useMemo(() => wordTitleUpdate(book, 'from-page'), [book]);
-  const wordPage = detailsUpdate ?? titleUpdate;
+  const titleUpdate = useMemo(() => titlePageUpdate(book), [book]);
+  const detailsUpdate = useMemo(() => titlePageUpdate(book, 'from-page'), [book]);
+  const printedPage = detailsUpdate ?? titleUpdate;
   const optionalArtwork = useMemo(() => titlePage && book.coverImage && !artwork
     ? optionalKindleArtwork(titlePage.body) : undefined, [titlePage?.body, book.coverImage, artwork]);
   const [skippedArtwork, setSkippedArtwork] = useState<typeof optionalArtwork>();
@@ -1791,9 +1791,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </label>
             {fieldMessage('additionalAuthors')}
             <Contributors book={book} apply={epubContributors => change({ ...current.current, epubContributors })} />
-            {wordPage && <>
-              <p>Word title page “{wordPage.title}” by {wordPage.author}
-                differs from Book details. Choose which version to keep. Matching running headers follow your choice.</p>
+            {printedPage && <>
+              <p>Title page “{printedPage.title}” by {printedPage.author}
+                differs from Book details. {detailsUpdate ? 'Choose which version to keep.' : 'Update the page to match your book details or keep it as written.'}
+                {book.wordPaper && ' Matching running headers follow your choice.'}</p>
               {titleUpdate && <button type="button" onClick={() => replaceSections(titleUpdate.plan().changes, undefined, undefined, 'title')}>
                 Update title page
               </button>}

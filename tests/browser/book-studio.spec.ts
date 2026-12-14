@@ -936,7 +936,28 @@ for (const padded of [false, true]) test('replaces a cover-only title page with 
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await expect(tabs.getByRole('button', { name: 'Tidal atlas', exact: true })).toHaveCount(2);
   await expect(page.getByRole('img', { name: 'Manuscript cover' })).toHaveAttribute('src', cover);
-  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText('Mira Day, Alex Hill');
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(manuscript).toContainText('Mira Day, Alex Hill');
+  if (padded) return;
+  await page.getByLabel('Book title', { exact: true }).fill('Tidal atlas revised');
+  await page.getByRole('textbox', { name: 'Additional authors' }).fill('Hill, Alex');
+  await expect(manuscript).toContainText('Mira Day, Alex Hill');
+  await expect(button('Use title page for book details')).toHaveCount(0);
+  await button('Update title page').click();
+  await expect(manuscript).toContainText('Mira Day, Hill, Alex');
+  await button('Undo title page update').click();
+  await expect(manuscript).toContainText('Mira Day, Alex Hill');
+  await button('Update title page').click();
+  const revised = page.waitForEvent('download');
+  await button('Download Kindle files (ZIP)').click();
+  const archive = unzipSync(unzipSync(await readFile(await (await revised).path()))['manuscript.epub']);
+  const titlePage = strFromU8(archive['EPUB/chapter-1.xhtml']);
+  expect(titlePage).toContain('Tidal atlas revised');
+  expect(titlePage).toContain('Mira Day, Hill, Alex');
+  expect(titlePage).toMatch(/text-align:\s*center/);
+  const metadata = strFromU8(archive[Object.keys(archive).find(path => path.endsWith('.opf'))!]);
+  expect(metadata.match(/<dc:creator\b/g)).toHaveLength(2);
+  expect(metadata).toContain('>Hill, Alex</dc:creator>');
 });
 
 test('keeps different title artwork unless explicitly skipped in Kindle downloads', async ({ page }, info) => {

@@ -1,5 +1,5 @@
 import { readChapter } from '../examples/react-app/src/book-studio/WordChapterImport';
-import { wordTitleUpdate } from '../examples/react-app/src/book-studio/word-front-matter';
+import { titlePageUpdate } from '../examples/react-app/src/book-studio/title-page';
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it } from 'vitest';
@@ -352,29 +352,51 @@ it('keeps distinct destinations for repeated headings through a Writer save', as
   expect(custom.sections.map(s => s.title)).toEqual(['Expedition report', 'Contents', 'Field work']);
 });
 
+it('keeps EPUB title bookmarks while updating a shared byline without guessing author boundaries', () => {
+  const book = newBook();
+  book.title = 'Updated title';
+  book.author = 'Lee, Robin';
+  book.additionalAuthors = 'Mira Day';
+  const bookmark = { type: 'html_anchor', attrs: { id: 'opening' } };
+  const page = section('front', 'Old title');
+  page.titlePage = page.titleFromHeading = true;
+  page.body = { type: 'doc', content: [
+    { type: 'heading', content: [bookmark, { type: 'text', text: 'Old title' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Robin' }] },
+  ] };
+  book.sections.unshift(page);
+  expect(titlePageUpdate(book, 'from-page')).toBeUndefined();
+  const { changes } = titlePageUpdate(book)!.plan();
+  expect(changes).toHaveLength(1);
+  const blocks = changes[0].after.body.content!;
+  expect(blocks[0].content).toEqual([bookmark, { type: 'text', text: book.title }]);
+  expect(blocks[1].content![0].text).toBe('Lee, Robin, Mira Day');
+  expect(page.body.content![0].content![1].text).toBe('Old title');
+});
+
 it('retains Word title styling and custom headers when applying revised book details', async () => {
   const open = (blob: Blob) => importManuscript(new File([blob], 'guide.docx'), new AbortController().signal);
   const book = await open(new Blob([new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'))]));
-  expect(wordTitleUpdate(book)).toBeUndefined();
+  expect(titlePageUpdate(book)).toBeUndefined();
   book.title = 'Coastal paths';
   book.author = 'Shore team';
   const header = (nodes: NodeJSON[]) => nodes.find(n => n.type === 'page_header' && n.attrs?.variant === 'even')!;
   const even = header(book.sections.flatMap(s => s.body.content ?? []));
   even.content![0].content![0].text = 'Private copy';
-  const update = wordTitleUpdate(book)!.plan();
+  const update = titlePageUpdate(book)!.plan();
   expect(update.headers).toBe(1);
   const original = book.sections[0].body.content![0];
   book.sections = book.sections.map(part => update.changes.find(change => change.before === part)?.after ?? part);
   expect(original.content![0].text).toBe('A field guide to the coast');
   expect(book.sections[0].body.content![0].content![0].marks).toEqual(original.content![0].marks);
-  expect(wordTitleUpdate(book)).toBeUndefined();
+  expect(titlePageUpdate(book)).toBeUndefined();
   const reopened = await open((await publication(book, 'docx')).blob);
   expect(reopened.title).toBe(book.title);
   expect(reopened.author).toBe(book.author);
   expect(header(reopened.sections.flatMap(s => s.body.content ?? [])).content![0].content![0].text).toBe('Private copy');
   book.author = 'Next author';
   book.sections[0].body.content![1].content![0].marks = [{ type: 'link', attrs: { href: 'https://example.org' } }];
-  expect(wordTitleUpdate(book)).toBeUndefined();
+  expect(titlePageUpdate(book)).toBeUndefined();
 });
 
 it('keeps separate Word publishing details through reopening without rewriting the printed page', async () => {
@@ -390,7 +412,7 @@ it('keeps separate Word publishing details through reopening without rewriting t
   expect(reopened).toMatchObject({ title: book.title, author: book.author, description: book.description, language: book.language });
   expect(reopened.sections[0].title).toBe('A field guide to the coast');
   expect(reopened.importReports?.[0].notes.join(' ')).toContain('Word properties differ');
-  expect(wordTitleUpdate(reopened)?.author).toBe('Survey team');
+  expect(titlePageUpdate(reopened)?.author).toBe('Survey team');
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
   const xml = strFromU8(files['docProps/core.xml']);
   for (const bad of [xml.replace('</dc:title>', '</dc:title><dc:title>Other</dc:title>'), 'x'.repeat(1024 * 1024 + 1)]) {
@@ -408,7 +430,7 @@ it('publishes the edited title page in Word metadata after adopting it', async (
   const page = book.sections[0];
   page.title = page.body.content![0].content![0].text = 'North coast';
   page.body.content![1].content![0].text = 'Shore team';
-  const update = wordTitleUpdate(book, 'from-page')!;
+  const update = titlePageUpdate(book, 'from-page')!;
   const { changes, headers } = update.plan();
   expect(headers).toBe(2);
   const revised = { ...book, title: update.title, author: update.author,
