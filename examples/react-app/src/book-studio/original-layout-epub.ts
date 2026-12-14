@@ -8,6 +8,7 @@ import { scanInvisibleCharacters } from 'fountainjs-editor/integrity';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
+import { wordingChanges } from './recover-words';
 import { readEPUB } from './import-manuscript';
 import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
@@ -1264,6 +1265,25 @@ function sourceText(raw: string, normalize = true) {
   return { text, offsets };
 }
 
+// A single model replacement can span independent corrections. Copy the
+// intervening XHTML from the source so entities and spacing keep their spelling.
+function preserveTextSpelling(source: string, start: number, end: number, insert: string) {
+  const raw = source.slice(start, end);
+  if (insert.includes('<') || !/[&\t\r\n]| {2}/u.test(raw)) return insert;
+  const { text, offsets } = sourceText(raw);
+  const changes = wordingChanges(text, decodeXML(insert));
+  if (changes.length < 2) return insert;
+  let cursor = 0, result = '';
+  for (const change of changes) {
+    const from = offsets[change.from], to = offsets[change.to];
+    if (from === undefined || to === undefined) return insert;
+    result += raw.slice(cursor, from) + escapeText(change.saved);
+    cursor = to;
+  }
+  result += raw.slice(cursor);
+  return result.includes(']]>') ? insert : result;
+}
+
 function locateTextPatch(
   path: string, source: string, node: HTML.TextNode, lookupStart: number, edit: LocalTextEdit,
   raw?: ReturnType<typeof sourceText>,
@@ -1290,7 +1310,7 @@ function locateTextPatch(
       fragments.push({ text, format });
     }
   } else {
-    fragments.push('format' in edit ? { text: source.slice(startXML, endXML), format: edit.format } : { text: edit.insert });
+    fragments.push('format' in edit ? { text: source.slice(startXML, endXML), format: edit.format } : { text: preserveTextSpelling(source, startXML, endXML, edit.insert) });
   }
   return { path, node, from: startXML, to: endXML, fragments };
 }

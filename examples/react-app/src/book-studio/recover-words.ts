@@ -13,7 +13,15 @@ export interface WordEdit {
 export function wordEdits(saved: NodeJSON, current: NodeJSON): WordEdit[] {
   if (typeof Intl.Segmenter !== 'function' || saved.type !== current.type ||
       !['paragraph', 'heading'].includes(current.type)) return [];
-  const before = saved.content ?? [], after = current.content ?? [];
+  return compareRuns(saved.content ?? [], current.content ?? []);
+}
+
+export function wordingChanges(original: string, updated: string) {
+  if (typeof Intl.Segmenter !== 'function') return [];
+  return compareRuns([{ type: 'text', text: updated }], [{ type: 'text', text: original }]);
+}
+
+function compareRuns(before: readonly NodeJSON[], after: readonly NodeJSON[]): WordEdit[] {
   if (before.length !== after.length) return [];
   const edits: WordEdit[] = [];
   let budget = 250_000;

@@ -2020,6 +2020,19 @@ it.each(['<em>&#8203;</em>', '<strong>i&#8203;d</strong>', '<span lang="en">&#82
       .replace(passage, passage.replace('&#8203;', '')));
   });
 
+it('preserves XHTML between separate wording changes in one imported paragraph', async () => {
+  const passage = '<p><span class="lead">The cold wind &#38;   sea at dawn.</span></p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(node => node.content?.[0]?.text?.startsWith('The cold'))!;
+  paragraph.content = [{ type: 'text', text: 'The warm wind & sea at dusk.' }];
+  const output = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(output)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(passage, passage.replace('cold', 'warm').replace('dawn', 'dusk')));
+  const reopened = await project(output);
+  expect(reopened.sections[0].body).toEqual(book.sections[0].body);
+});
+
 it('preserves separate publisher spans when removing a space and replacing an NBSP together', async () => {
   const passage = '<p><span class="lead">Rain&#8203;fall</span><!--source--><span lang="en"> at&#160;noon</span>.</p>';
   const source = makeEPUB({ extraMarkup: passage });
