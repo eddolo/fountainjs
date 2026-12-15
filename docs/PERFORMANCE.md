@@ -482,6 +482,37 @@ and the local entry was
 `d97b4fb4f757dc8760a4f7886e71ed51647375e30b6ad41ee9f5f7374f85c651`.
 These checks cover the two-paragraph upgrade fixture.
 
+### Reading repeated marks from the same saved room
+
+The reader recognizes the exact suffix of a validated single mark with
+empty attributes. It retains one such suffix in the text store. Each leaf
+keeps its own identity and receives a fresh frozen field object. The model
+still calls the mark factory for each run.
+
+Build the library at `c7680560` and at the current revision. Supply the
+earlier build directory as the baseline.
+
+```sh
+node scripts/compare-yjs-opening.mjs dist --baseline=path/to/earlier/dist --formatted --mount
+```
+
+[Paired Chromium results](yjs-bold-projection.json) use identical bytes
+for 5,000 bold paragraphs. The harness alternates build order, discards
+two warmup pairs and checks the re-encoded snapshot, model and rendered
+formatting. The first pair also checks peer synchronization and author undo.
+Medians in milliseconds were as follows.
+
+| Stage | Earlier build | With repeated mark recognition |
+| --- | ---: | ---: |
+| Apply snapshot | 125.40 | 134.05 |
+| Create model | 65.60 | 54.60 |
+| Open through layout | 261.15 | 254.50 |
+| First edit before layout | 15.10 | 14.60 |
+
+The reader change affects model creation. Snapshot application uses
+unchanged Yjs code and varied enough to offset much of the gain.
+This comparison measures two FountainJS builds and excludes network and paint.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

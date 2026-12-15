@@ -177,6 +177,7 @@ export class RetainedTextStore {
   private readonly owners: Y.Map<unknown>;
   private readonly styles: Y.Map<unknown>;
   private localStyles = new Map<string, number>();
+  private singleMark?: { suffix: string; name: string; order: string };
   private decodedStyles = new Map<string, { encoded: string; value: Readonly<Record<string, string>> }>();
   private destroyed = false;
 
@@ -216,13 +217,31 @@ export class RetainedTextStore {
     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
     // A plain seed has a distinct leaf per paragraph. Rebuild its two
     // fields directly instead of retaining a second map entry per leaf.
-    if (encoded.startsWith(plainPrefix) && encoded.endsWith(plainSuffix)) {
-      const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
-      if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: '[]' });
+    if (encoded.startsWith(plainPrefix)) {
+      if (encoded.endsWith(plainSuffix)) {
+        const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
+        if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: '[]' });
+      }
+      // Reuse only the exact canonical suffix of a validated empty mark.
+      // Every paragraph still gets its own wire identity and frozen fields.
+      const mark = this.singleMark;
+      if (mark && encoded.endsWith(mark.suffix)) {
+        const leaf = encoded.slice(plainPrefix.length, -mark.suffix.length);
+        if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: mark.order, [mark.name]: '{}' });
+      }
     }
     const cached = this.decodedStyles.get(key);
     if (cached?.encoded === encoded) return cached.value;
     const result = Object.freeze(orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
+    const keys = Object.keys(result), name = keys[2], order = result[ORDER];
+    if (keys.length === 3 && keys[0] === LEAF && keys[1] === ORDER && validId(result[LEAF])
+      && name.startsWith('m_') && result[name] === '{}' && order === '["' + name + '"]') {
+      // Attribute keys have already passed SAFE_ATTRIBUTE. Build the expected
+      // suffix from validated strings so escaped input cannot alter its shape.
+      const suffix = `","${ORDER}":${JSON.stringify(order)},"${name}":"{}"}`;
+      this.singleMark = { suffix, name, order };
+      return result;
+    }
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };
 
@@ -698,6 +717,6 @@ export class RetainedTextStore {
 
   destroy(): void {
     if (this.destroyed) return;
-    this.localStyles.clear(); this.decodedStyles.clear(); this.destroyed = true;
+    this.singleMark = undefined; this.localStyles.clear(); this.decodedStyles.clear(); this.destroyed = true;
   }
 }

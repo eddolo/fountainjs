@@ -611,6 +611,12 @@ export class RetainedDocumentStore {
     if (plainFields(fields, keys)) {
       return { leaf, attrs: EMPTY_ATTRS, marks: [] };
     }
+    // An exact empty mark can reuse its checked type. Give the host's
+    // mark factory a fresh attribute object on every run.
+    if (keys.length === 3 && keys[0] === LEAF && keys[1] === ORDER && fields[keys[2]] === '{}' && fields[ORDER] === '["' + keys[2] + '"]') {
+      const prior = checked.get(keys[2]);
+      if (prior?.[0] === '{}') return { leaf, attrs: EMPTY_ATTRS, marks: [{ type: prior[1], attrs: {} }] };
+    }
     const attrs: Attributes = Object.create(null), marks = new Map<string, MarkJSON>();
     const order: unknown = JSON.parse(fields[ORDER] ?? '[]');
     if (!Array.isArray(order) || order.some(key => typeof key !== 'string')) throw new Error('Invalid retained mark order.');

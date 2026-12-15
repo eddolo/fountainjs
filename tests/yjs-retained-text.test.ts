@@ -66,6 +66,38 @@ it('avoids a second index of plain leaf styles and keeps complex styles cached a
   } finally { store.destroy(); document.destroy(); }
 });
 
+it('shares only the canonical mark suffix and keeps each paragraph identity on replay', () => {
+  const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'marked');
+  const key = 'm_007300740072006f006e0067_0';
+  const entries = Array.from({ length: 100 }, (_, i) => ({
+    stream: 's' + i, id: 'p' + i, runs: [{ text: 'Line ' + i, attributes: {
+      [LEAF]: 'leaf' + i, [ORDER]: JSON.stringify([key]), [key]: '{}',
+    } }],
+  }));
+  try {
+    store.seed(entries);
+    const projected = store.projectMany(entries.map(entry => entry.id));
+    for (const { id, runs } of entries) {
+      expect(projected.get(id)?.runs).toEqual(runs);
+      expect(Object.isFrozen(projected.get(id)?.runs[0].attributes)).toBe(true);
+    }
+    expect(store['decodedStyles'].size).toBe(0);
+    const styles = doc.getMap<string>('marked:styles'), first = [...styles.keys()][0];
+    const original = styles.get(first)!;
+    const read = () => store.project('p0').runs[0].attributes;
+    styles.set(first, original.replace('leaf0', 'le\\u0061f0'));
+    expect(read()).toEqual(entries[0].runs[0].attributes);
+    styles.set(first, original.replace('leaf0', 'leaf0","extra":"yes'));
+    expect(read()).toEqual({ ...entries[0].runs[0].attributes, extra: 'yes' });
+    styles.set(first, original.replace('{}', '[]'));
+    expect(read()?.[key]).toBe('[]');
+    styles.set(first, original.replace('leaf0', 'bad"leaf'));
+    expect(read).toThrow();
+    styles.set(first, original);
+    expect(read()).toEqual(entries[0].runs[0].attributes);
+  } finally { store.destroy(); doc.destroy(); }
+});
+
 it('reads only exact plain styles directly and rejects an alias for another partition', () => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
   const attributes = { [LEAF]: 'leaf', [ORDER]: '[]' };

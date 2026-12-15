@@ -12,6 +12,7 @@ const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(
 const supplied = process.argv.includes('--supplied');
 if (supplied && !baseline) throw Error('Use --supplied with --verified and --baseline=path.');
 const verified = process.argv.includes('--verified');
+const formatted = process.argv.includes('--formatted');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
 const trusted = process.argv.includes('--trusted-v1');
@@ -22,7 +23,7 @@ const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 const stockPair = baseline && !verified;
 if (stockPair && (trusted || cache)) throw Error('Use --baseline with default V1 or --verified only.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--formatted', '--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -33,7 +34,7 @@ const author = seedOpeningRoom(source, () => {
     extension.createYjsCollaborationExtension({ document: source, user: { id: 'writer', name: 'writer', color: '#345678' } })]);
   return core.createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
     type: 'doc', content: Array.from({ length: size }, (_, i) => ({
-      type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
+      type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i, ...(formatted && { marks: [{ type: 'strong' }] }) }],
     })),
   } });
 });
@@ -105,7 +106,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: format === 'baseline' ? previous : code });
-    runs[format].push(await page.evaluate(async ({ format, size, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, formatted, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -195,6 +196,17 @@ try {
       if (editor.state.doc.childCount !== size || !editor.state.doc.content.every((n, i) => n.textContent === 'Paragraph ' + i)) {
         throw Error('Incomplete document');
       }
+      function checkBold() {
+        if (!formatted) return;
+        const blocks = mount && document.querySelectorAll('main p');
+        editor.state.doc.content.forEach((block, i) => {
+          const marks = block.child(0).marks;
+          if (block.childCount !== 1 || marks.length !== 1 || marks[0].type.name !== 'strong'
+            || (blocks && blocks[i]?.querySelector('strong,b')?.textContent !== block.textContent))
+            throw Error('Missing bold text at paragraph ' + i);
+        });
+      }
+      checkBold();
       if (compareBytes) {
         // Compare the same underlying Yjs history across both wire formats.
         const expected = format === 'v2' ? await bytes('v1') : input;
@@ -207,6 +219,7 @@ try {
       timings.firstEdit = performance.now() - editStart;
       if (editor.state.doc.child(last).textContent !== tail + '!') throw Error('First edit failed');
       if (mount && document.querySelectorAll('main p')[last]?.textContent !== tail + '!') throw Error('First edit missing in view');
+      checkBold();
       if (checkPeer) {
         const remote = new Y.Doc();
         Y.applyUpdate(remote, await bytes('v1'));
@@ -230,7 +243,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, formatted, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -242,5 +255,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: stockPair || verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, formatted, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }
