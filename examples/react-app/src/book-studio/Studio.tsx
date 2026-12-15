@@ -191,6 +191,13 @@ function useSessionLifetime(start: () => void | (() => void)) {
 
 export function Studio() {
   useLayoutEffect(restoreColumnWidths, []);
+  const [spellcheck, setSpellcheck] = useState(() => {
+    try { return localStorage.getItem('book-studio-spellcheck') !== 'off'; } catch { return true; }
+  });
+  function changeSpellcheck(enabled: boolean) {
+    setSpellcheck(enabled);
+    try { localStorage.setItem('book-studio-spellcheck', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
+  }
   const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
@@ -524,7 +531,7 @@ export function Studio() {
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
     {tabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
-      <Workspace session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
+      <Workspace spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
         chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? (trigger, canClose) => {
         activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
@@ -575,7 +582,8 @@ function PictureRepair({ issue, editor, find, finish }: {
   }}>Remove {target.label}</button>;
 }
 
-function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+  spellcheck: boolean; changeSpellcheck: (enabled: boolean) => void;
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
   activateOpenManuscript: (id: string) => boolean;
   chooseFiles: () => void; dropFiles: (files: File[]) => void; importFeedback: React.ReactNode;
@@ -1812,7 +1820,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 {fieldMessage('section')}
                 {!usesBodyHeading(active) && (
                   <input
-                    className="chapter-title"
+                    className="chapter-title" spellCheck={spellcheck}
                     aria-label="Section title" dir={active.direction ?? "auto"}
                     {...invalidField('section')}
                     value={active.title}
@@ -1827,7 +1835,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     }
                   />
                 )}
-                {editor && <BookWritingSurface key={active.id} book={book} deleted={deleted.current?.section} activeId={active.id} editor={editor} composer={composer} chapterNotes={{
+                {editor && <BookWritingSurface key={active.id} spellcheck={spellcheck} book={book} deleted={deleted.current?.section} activeId={active.id} editor={editor} composer={composer} chapterNotes={{
                   labels: footnoteLabels,
                   open: openOtherFootnote,
                   isShared: id => book.sections.some(section => {
@@ -1993,7 +2001,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           </details>
           <section>
             <h2>Section settings</h2>
-            <SectionLanguage key={active.id} section={active} bookLanguage={book.language} original={!!book.originalEPUB}
+            <SectionLanguage key={active.id} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} section={active} bookLanguage={book.language} original={!!book.originalEPUB}
               apply={settings => change({
                 ...current.current,
                 sections: current.current.sections.map(section => {

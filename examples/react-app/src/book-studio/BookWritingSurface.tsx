@@ -38,8 +38,8 @@ interface ChapterNoteNavigation {
   returnTo?: { id: string; open: () => void };
 }
 
-export function BookWritingSurface({ editor, composer, chapterNotes, book, deleted, activeId }: {
-  book: Book; deleted?: BookSection; activeId: string;
+export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes, book, deleted, activeId }: {
+  book: Book; deleted?: BookSection; activeId: string; spellcheck: boolean;
   editor: Editor;
   composer: RefObject<FountainEditorHandle | null>;
   chapterNotes: ChapterNoteNavigation;
@@ -48,6 +48,12 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
   const chartAction = tableChartAction(editor);
   const chart = selectedChart(editor);
   const bodyTitle = selection.path[0] === 0 && usesBodyHeading(book.sections.find(section => section.id === activeId)!);
+  // FountainEditor creates its view in a passive effect. Update that view
+  // in place so changing a preference keeps the selection and scroll position.
+  useEffect(() => {
+    const dom = composer.current?.view?.dom;
+    if (dom) dom.spellcheck = spellcheck;
+  }, [composer, editor, spellcheck]);
   const [inspecting, setInspecting] = useState(false);
   const [imageError, setImageError] = useState<string>();
   useEffect(() => {

@@ -540,6 +540,10 @@ If an imported link opens the wrong chapter, choose **Edit contents labels → C
 
 When a chapter move separates a subentry from its group, Studio moves that link to the nearest level that follows the reading order. Review the nesting change before downloading the EPUB or Word edition. The imported contents tree stays in the draft.
 
+Under **Section settings → Language and direction**, use **Check spelling as I write** to enable or disable browser spelling suggestions for manuscript text and section titles. Choose **Apply to section** to save. This preference applies to all manuscripts in this browser and stays out of project files and exports. If browser storage is unavailable, the preference lasts until you reload Studio. Suggestions depend on your browser settings and dictionaries.
+
+When your browser supplies a target word for a correction, Studio replaces that word even if the caret is elsewhere. Use **Undo** to restore the original spelling.
+
 In the development build, select a chapter or front matter item and open **Section settings → Language and direction**. Enter a language code such as `ar` or `pt-BR`, choose the reading direction, then select **Apply to section**. Leave the language blank to follow the book language. **Inherit** clears the direction override. **Detect from text** lets the reader determine the direction. Language and direction are independent.
 
 In **Book preview**, **Page layout** and **Export EPUB**, generated contents links carry each section’s language and direction, including custom labels. **Export Word document** also applies the section’s proofing language and fixed reading direction to these links. Choose a label in the same language as its section. When revising a Studio-generated EPUB, **Export EPUB with original layout** also updates the generated list after a section language or direction change. Publisher-authored navigation keeps its own language settings.

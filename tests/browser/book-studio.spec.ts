@@ -2725,6 +2725,61 @@ test('keeps bilingual contents links aligned with their chapters across EPUB rev
   await checkExport('Export EPUB with original layout', 'ar-EG', 'auto');
 });
 
+test('saves a targeted spelling correction and keeps browser spellcheck preferences out of the EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const original = makeEPUB({ extraMarkup: '<p>Beyond the <strong>grean</strong> field.</p><p>The next sentence.</p>' });
+  await chooseEPUB(page, 'field.epub', original);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const open = page.getByRole('button', { name: 'Language and direction', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Section language and direction' });
+  const check = dialog.getByRole('checkbox', { name: 'Check spelling as I write' });
+  await expect(writer).toContainText('Beyond the grean field.');
+  await expect(writer).toHaveAttribute('spellcheck', 'true');
+  await open.click();
+  await check.uncheck();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(writer).toContainText('Beyond the grean field.');
+  await expect(writer).toHaveAttribute('spellcheck', 'true');
+  await open.click();
+  await expect(check).toBeChecked();
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('spelling.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await writer.getByText('The next sentence.', { exact: true }).first().click();
+  await page.keyboard.press('End');
+  const correct = () => writer.evaluate(dom => {
+    const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode() && walker.currentNode.textContent !== 'grean') { /* Locate the formatted word. */ }
+    const target = new StaticRange({ startContainer: walker.currentNode, startOffset: 0, endContainer: walker.currentNode, endOffset: 5 });
+    const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true,
+      inputType: 'insertReplacementText', data: 'green', targetRanges: [target] });
+    if (!event.getTargetRanges().length) Object.defineProperty(event, 'getTargetRanges', { value: () => [target] });
+    dom.dispatchEvent(event);
+  });
+  await correct();
+  await expect(writer).toContainText('Beyond the green field.The next sentence.');
+  await page.keyboard.press('Control+z');
+  await expect(writer).toContainText('Beyond the grean field.');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(writer).toContainText('Beyond the green field.');
+  await open.click();
+  await check.uncheck();
+  await dialog.getByRole('button', { name: 'Apply to section' }).click();
+  await expect(writer).toHaveAttribute('spellcheck', 'false');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(writer).toContainText('Beyond the green field.');
+  await expect(writer).toHaveAttribute('spellcheck', 'false');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const revised = unzipSync(await readFile(await (await pending).path()));
+  expect(strFromU8(revised[firstChapter])).toBe(strFromU8(unzipSync(original)[firstChapter]).replace('grean', 'green'));
+  await open.click();
+  await check.check();
+  await dialog.getByRole('button', { name: 'Apply to section' }).click();
+  await expect(writer).toHaveAttribute('spellcheck', 'true');
+});
+
 test('authors section language and direction without changing the rest of the book', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Author', { exact: true }).fill('Field team');
