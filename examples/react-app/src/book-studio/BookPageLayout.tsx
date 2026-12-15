@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView, HTMLExporter, Selection, TableMap, type NodeJSON, type TextMatch } from 'fountainjs-editor';
+import { Editor, EditorState, HTMLExporter, renderNode, Selection, TableMap, type MountedNodeView, type NodeJSON, type TextMatch } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreviewSteps } from 'fountainjs-editor/pages/preview';
@@ -1054,20 +1054,40 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         };
         await yieldForPaint('Preparing manuscript…');
         const { document, flow } = bookPrintFlow(layoutBook);
+        // Page measurement only needs a static tree. Render into a detached
+        // root so progress updates never force layout of a partial manuscript.
+        // Keep document-wide paths and context for references and styles.
+        const rendered = iframe.ownerDocument.createElement('div');
+        rendered.className = 'fountain-editor';
+        // Use Studio's read-only NodeViews. In particular, table cell wrappers
+        // and image sizing must match Write when computing page breaks.
         const editor = new Editor(EditorState.create({ schema, doc: document }), undefined, false);
-        let view: EditorView | undefined;
-        let rendered: HTMLElement;
+        const nodeViews: MountedNodeView[] = [];
+        const context = { document, view: { editor }, nodeViews };
         try {
-          view = new EditorView(source, editor, { dropCursor: false });
-          // The read-only view has no custom NodeViews. Destroy detaches this
-          // tree and its listeners, so we can measure it without cloning a book.
-          rendered = view.dom;
+          let position = 0;
+          let batchStart = performance.now();
+          let lastProgress = batchStart - 200;
+          for (const [index, node] of document.content.entries()) {
+            rendered.appendChild(renderNode(node, [index], context, position));
+            position += node.nodeSize;
+            const now = performance.now();
+            if (now - batchStart >= 40) {
+              if (now - lastProgress >= 200) {
+                setPhase('Preparing manuscript… ' + Math.floor((index + 1) * 100 / document.childCount) + '%');
+                lastProgress = now;
+              }
+              await new Promise(resolve => setTimeout(resolve, 0));
+              signal.throwIfAborted();
+              batchStart = performance.now();
+            }
+          }
         } finally {
-          view?.destroy();
+          for (const { nodeView } of nodeViews) nodeView.destroy?.();
+          nodeViews.length = 0;
           editor.destroy();
         }
         resolveExternalAddresses(rendered, iframe.ownerDocument.baseURI);
-        source.replaceChildren(rendered);
         for (const textRun of rendered.querySelectorAll('[data-fountain-text-path]')) {
           if (!textRun.closest('[data-fountain-html-flow]')) textRun.classList.add('book-print-text-run');
         }
@@ -1098,6 +1118,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           block.dataset.editSection = edit.section;
           block.dataset.editBlock = [...path, text].join('.');
         }
+        source.replaceChildren(rendered);
         await yieldForPaint('Loading illustrations and fonts…');
         const unavailable = await waitForImages(rendered, signal);
         const artwork = rendered.querySelector<HTMLImageElement>('[data-book-page-kind="cover"] img');

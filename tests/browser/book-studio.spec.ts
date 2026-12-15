@@ -100,6 +100,8 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   const cover = pages.first().locator('[data-book-page-kind="cover"] img');
   await expect(cover).toBeVisible();
   await expect(pages.first()).not.toContainText('Volume I');
+  // Printed cells need the same content wrapper as the editor for sizing.
+  await expect(pages.locator('td > .fountain-table-cell__content').first()).toBeVisible();
   await expect(pages.nth(1)).toContainText('Volume I');
   await expect(pages.nth(1)).toContainText('Contents');
   expect(await cover.evaluate(image => {
