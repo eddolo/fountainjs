@@ -426,7 +426,7 @@ export function ConversionLab() {
       const parts: string[] = [];
       const failures = added.filter(entry => entry.error).length;
       if (pdfCount !== added.length) parts.push(`${added.filter(entry => entry.result).length} imported; ${failures} could not be imported.`);
-      if (pdfCount) parts.push(`${pdfCount} ${pdfCount === 1 ? 'PDF' : 'PDFs'} ready to open in PDF Workspace.`);
+      if (pdfCount) parts.push(`${pdfCount} ${pdfCount === 1 ? 'PDF' : 'PDFs'} ready to open in PDF Studio.`);
       setMessage(parts.join(' ') + ' No files were uploaded.');
     } finally { importing.current = false; setBusy(false); }
   }
@@ -434,7 +434,7 @@ export function ConversionLab() {
     <SiteHeader page="Demos" />
     <div className="lab-shell"><nav className="lab-breadcrumb" aria-label="Breadcrumb"><a href="./">Home</a><span> / </span><a href="./demos.html">Demos</a><span> / Conversion lab</span></nav><a href="./demos.html">← Back to demos</a><h1>Try your own documents.</h1><p className="lab-intro">Import, inspect, edit and reopen an export. A working conversion lab—not a guarantee of identical output.</p>
     <section className="lab-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void open(Array.from(event.dataTransfer.files)); }} aria-label="Local file import"><label>Drop files here, or choose files<input ref={fileChooser} aria-label="Choose documents" type="file" multiple disabled={busy} onChange={event => { void open(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label><p>Markdown · HTML · DOCX · EPUB · ODT · BPMN · Fountain JSON · PDF.</p><div className="lab-actions"><button disabled={busy || entries.length >= 8} onClick={() => void open([new File(['# Conversion check\n\nA paragraph with **bold text**.\n\n- [ ] Verify the export\n- [x] Keep the original\n'], 'sample.md', { type: 'text/markdown' })])}>Try a sample</button><button disabled={busy || !entries.length} onClick={clearSession}>Clear session</button></div></section>
-    <p><a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF Workspace</a> to fill forms or add text, highlights and drawn or scanned signatures to original PDF pages.</p>
+    <p><a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF Studio</a> to fill forms or add text, highlights and drawn or scanned signatures to original PDF pages.</p>
     <fieldset className="lab-import-options" disabled={busy}>
       <legend>Options for the next files</legend>
       <label className="lab-checkbox"><input type="checkbox" checked={commonMarkSourceReview} onChange={event => setCommonMarkSourceReview(event.target.checked)} /> Use CommonMark source review for Markdown, HTML and Fountain JSON</label>
@@ -453,7 +453,7 @@ export function ConversionLab() {
         <h2>{entry.file.name}</h2>
         {entry.error ? <p role="alert">{entry.error}</p> : <p>View the original pages and save your changes as a PDF copy.</p>}
         <div className="lab-actions">
-          {entry.pdf && !entry.error && <button type="button" onClick={() => openPDFWorkspace(entry.file)}>Open in PDF Workspace (new tab)</button>}
+          {entry.pdf && !entry.error && <button type="button" onClick={() => openPDFWorkspace(entry.file)}>Open in PDF Studio (new tab)</button>}
           <button type="button" onClick={() => download(entry.file, entry.file.name)}>Download untouched original</button>
         </div>
       </section>)}

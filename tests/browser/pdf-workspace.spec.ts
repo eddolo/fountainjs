@@ -411,7 +411,7 @@ test('protect a PDF annotation from replacement before blur and after a previous
   await annotation.dblclick();
   await expect(editor).toBeFocused();
   await editor.fill('Review complete');
-  await page.getByRole('heading', { name: 'PDF Workspace' }).click();
+  await page.getByRole('heading', { name: 'PDF Studio' }).click();
   await expect(editor).toHaveAttribute('contenteditable', 'false');
   await cancelReplacement();
   await expect(editor).toHaveText('Review complete');
@@ -444,7 +444,7 @@ test('passes a dropped PDF to its original-page workspace and keeps the existing
   await expect(page.getByRole('heading', { name: fileName, exact: true })).toBeVisible();
 
   const nextPage = context.waitForEvent('page');
-  await page.getByRole('button', { name: 'Open in PDF Workspace (new tab)', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in PDF Studio (new tab)', exact: true }).click();
   const pdf = await nextPage;
   const field = pdf.getByRole('textbox', { name: /reviewer/i });
   await expect(pdf.locator('.pdf-name')).toHaveText(fileName);
@@ -477,6 +477,18 @@ test('opens a Book Studio PDF in its own workspace while preserving the manuscri
   await page.keyboard.insertText('Manuscript draft');
   await expect(manuscript).toHaveText('Manuscript draft');
 
+  const switchApp = page.getByRole('link', { name: 'PDF Studio (opens in a new tab)' });
+  const studioPage = context.waitForEvent('page');
+  await switchApp.click();
+  const studio = await studioPage;
+  await expect(studio.getByRole('heading', { name: 'PDF Studio' })).toBeVisible();
+  await expect(studio.getByRole('link', { name: 'Book Studio (opens in a new tab)' })).toHaveAttribute('href', './book-studio.html');
+  const pdfChooser = studio.waitForEvent('filechooser');
+  await studio.getByRole('button', { name: 'Open PDF', exact: true }).click();
+  expect(await (await pdfChooser).element().getAttribute('accept')).toContain('.pdf');
+  await studio.close();
+  await expect(manuscript).toHaveText('Manuscript draft');
+
   const fileName = 'Book agreement #2.PDF';
   await expect(page.getByLabel('Open book project file')).toHaveAttribute('accept', /\.pdf/);
   const transfer = await page.evaluateHandle(({ bytes, name }) => {
@@ -486,7 +498,7 @@ test('opens a Book Studio PDF in its own workspace while preserving the manuscri
   }, { bytes: [...source], name: fileName });
   await manuscript.dispatchEvent('drop', { dataTransfer: transfer });
 
-  const openInWorkspace = page.getByRole('button', { name: 'Open in PDF Workspace', exact: true });
+  const openInWorkspace = page.getByRole('button', { name: 'Open in PDF Studio', exact: true });
   await expect(page.getByText(fileName, { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(openInWorkspace).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('book-studio-pdf-selected.png') });

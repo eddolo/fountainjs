@@ -35,7 +35,7 @@ opening the original file so its workspace uses the same policy on reopen.
 
 ### PDFs
 
-Drop or select a PDF, then choose **Open in PDF Workspace (new tab)**. The
+Drop or select a PDF, then choose **Open in PDF Studio (new tab)**. The
 workspace opens the original pages and lets you fill existing form fields,
 add text or highlights, and draw a signature. Choose **Add image** to place a
 scanned signature or stamp on the page. Download a PDF copy to keep the

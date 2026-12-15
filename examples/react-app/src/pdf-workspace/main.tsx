@@ -1,3 +1,4 @@
+import { StudioSwitch, StudioTrail } from '../StudioNavigation';
 /// <reference types="vite/client" />
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -383,8 +384,8 @@ function Workspace() {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDrop={drop}>
     <header className="workspace-heading">
-      <a href="./book-studio.html">← Book Studio</a>
-      <h1>PDF Workspace</h1>
+      <StudioTrail pdf />
+      <StudioSwitch to="book" />
       <button ref={openButton} type="button" disabled={fileBusy || saving} onClick={() => input.current?.click()}>Open PDF</button>
       <input ref={input} type="file" accept="application/pdf,.pdf" aria-label="Choose PDF file" hidden onChange={choose} />
       <span className="pdf-name">{opened?.file.name}</span>

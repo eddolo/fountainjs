@@ -1,3 +1,4 @@
+import { StudioSwitch, StudioTrail } from '../StudioNavigation';
 import { canRepairOpening, repairOpening } from './word-front-matter';
 import { SectionStream, type StreamCaret } from './SectionStream';
 import { pageBreakShortcut } from './page-break';
@@ -286,8 +287,8 @@ function LibraryHome({ db, open, children }: {
   };
   return <div className="studio-app">
     <header className="app-head">
-      <a className="brand" href="./"><b>F</b> FountainJS</a>
-      <span className="brand-rule">/</span><strong>Book Studio</strong>
+      <StudioTrail />
+      <StudioSwitch to="pdf" />
     </header>
     <main className="library-home" aria-label="Manuscript library">
       <h1 tabIndex={-1} ref={heading}>Your manuscripts</h1>
@@ -296,7 +297,6 @@ function LibraryHome({ db, open, children }: {
           request.current = null;
           open({ db, draft: fresh() }, true);
         }}>New manuscript</button>
-        <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
       </div>
       {children}
       {error && <p role="alert">{error}</p>}
@@ -674,8 +674,8 @@ export function Studio() {
     </div>}
     {!!pdfs.length && <div className={pdfs.length === 1 ? 'pdf-intake' : undefined}>{pdfs.map(({ id, file }) => <div className="notice pdf-selection" key={id}>
       <span role="status">PDF selected <strong>{file.name}</strong></span>
-      <button type="button" aria-label={pdfs.length > 1 ? 'Open ' + file.name + ' in PDF Workspace' : undefined}
-        onClick={() => openPDFWorkspace(file)}>Open in PDF Workspace</button>
+      <button type="button" aria-label={pdfs.length > 1 ? 'Open ' + file.name + ' in PDF Studio' : undefined}
+        onClick={() => openPDFWorkspace(file)}>Open in PDF Studio</button>
       <button type="button" onClick={() => setPDFs(previous => previous.filter(item => item.id !== id))}
         aria-label={pdfs.length > 1 ? 'Clear ' + file.name : 'Clear selected PDF'}>×</button>
     </div>)}</div>}
@@ -1925,11 +1925,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   return (
     <div className="studio-app">
       <header className="app-head">
-        <a className="brand" href="./">
-          <b>F</b> FountainJS
-        </a>
-        <span className="brand-rule">/</span>
-        <strong>Book Studio</strong>
+        <StudioTrail />
+        <StudioSwitch to="pdf" />
         <div className="file-bar">
           <span ref={saveState} tabIndex={-1} role="status" className="save-state" data-error={!!saveProblem}>
             {status === 'saved' ? (session.db ? 'Saved locally' : 'Autosave paused') : status === 'checking' ? 'Checking local draft…' : status === 'missing' ? 'Local draft missing' : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
@@ -1940,7 +1937,6 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             publish={() => checkButton.current?.focus()} />
           <button ref={libraryTrigger} data-manuscript-library aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
             onClick={listing}>Library</button>
-          <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
           <button data-save-project onClick={saveProject} aria-keyshortcuts="Control+S Meta+S"
             title="Download the current .fbook project (Ctrl+S or Command+S)">Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}

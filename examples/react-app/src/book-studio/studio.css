@@ -42,27 +42,6 @@ button:disabled,
   border-bottom: 1px solid var(--line);
   padding: 13px clamp(16px, 3vw, 48px);
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: inherit;
-  text-decoration: none;
-  font-weight: 700;
-}
-.brand b {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 33px;
-  border-radius: 5px;
-  background: var(--pine);
-  color: #fff;
-  font: 700 22px Georgia;
-}
-.brand-rule {
-  color: #a3aa9c;
-}
 .file-bar,
 .controls,
 .row,

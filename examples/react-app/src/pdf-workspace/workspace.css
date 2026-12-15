@@ -3,8 +3,11 @@ body { margin: 0; color: #24372f; background: #e7ece7; font: 15px/1.5 'Segoe UI'
 body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh; }
 .pdf-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; background: #fffefa; color-scheme: light; }
 .workspace-heading, .pdf-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px clamp(12px, 3vw, 32px); border-bottom: 1px solid #d7dacf; }
-.workspace-heading h1 { font-size: 18px; margin: 0 8px 0 0; }
-.workspace-heading a { color: #345b48; }
+.workspace-heading { background: #fffef9; padding: 13px clamp(16px, 3vw, 48px); gap: 8px; }
+.workspace-heading .studio-switch { margin-right: auto; }
+.workspace-heading .pdf-name:empty { display: none; }
+.workspace-heading .pdf-name { flex: 0 1 auto; max-width: 30vw; }
+.pdf-workspace .workspace-heading > button { font-size: 13px; padding: 6px 11px; border-radius: 6px; border-color: #d7dacf; }
 .pdf-name { flex: 1; min-width: 9rem; color: #4b5c51; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.workspace-heading, .pdf-tools, .pdf-empty, .pdf-password) button {
   font: inherit;
@@ -46,13 +49,9 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
     scrollbar-width: thin;
   }
   body:has(.pdf-workspace) .site-build-info > * { flex: none; }
-  .workspace-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding-block: 6px; }
-  .workspace-heading h1 { justify-self: end; margin: 0; font-size: 16px; }
-  .workspace-heading button { justify-self: start; min-height: 36px; }
-  .workspace-heading .download-pdf { grid-column: 2; grid-row: 2; justify-self: end; }
-  .workspace-heading .close-pdf { grid-column: 2; grid-row: 3; justify-self: end; }
-  .pdf-name:not(:empty) { grid-column: 1; grid-row: 3; min-width: 0; font-size: 12px; }
-  .pdf-name:empty { display: none; }
+  .workspace-heading { gap: 6px 8px; padding-block: 6px; }
+  .workspace-heading button { min-height: 36px; }
+  .workspace-heading .pdf-name { order: 1; flex-basis: 100%; min-width: 0; max-width: 100%; font-size: 12px; }
   .pdf-tools { gap: 5px; padding-block: 6px; }
   .pdf-tools fieldset { width: 100%; min-width: 0; }
   .pdf-tools legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -9718,10 +9718,10 @@ test('opens mixed manuscript batches from the picker and editor drop while keepi
   ]);
   await expect(tabs.getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText(/Could not open Lost chapter\.epub/u)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open review.pdf in PDF Workspace' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open maps.pdf in PDF Workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open review.pdf in PDF Studio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open maps.pdf in PDF Studio' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear maps.pdf', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open in PDF Workspace', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open in PDF Studio', exact: true })).toBeVisible();
   await tabs.getByRole('button', { name: 'Last notes', exact: true }).click();
   await expect(editor).toHaveText('The last note.');
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
@@ -11627,7 +11627,7 @@ test('closes the final manuscript to the library and reopens saved work without 
   await expect(next.locator('.library-home .library-entry')).toHaveCount(1);
   await next.close();
   await page.bringToFront();
-  await expect(home.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', './pdf-workspace.html');
+  await expect(page.getByRole('link', { name: 'PDF Studio (opens in a new tab)' })).toHaveAttribute('href', './pdf-workspace.html');
   await page.setViewportSize({ width: 390, height: 850 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('library-home.png') });

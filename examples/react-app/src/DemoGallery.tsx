@@ -21,7 +21,7 @@ function DemoGallery() {
           <div><h2>Try your own documents.</h2><p>Test document conversion or open a PDF to sign, annotate and fill forms on its original pages.</p></div>
           <div className="workflow-discovery-actions">
             <a href="./conversion-lab.html">Open the conversion lab ↗</a>
-            <a href="./pdf-workspace.html">Open PDF Workspace ↗</a>
+            <a href="./pdf-workspace.html">Open PDF Studio ↗</a>
           </div>
         </div>
         <p>TEN WORKING INTEGRATIONS</p>
