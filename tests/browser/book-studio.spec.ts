@@ -7120,6 +7120,32 @@ test('resize both sidebars and keep a usable writing area after reopening', asyn
   await expect.poll(() => width('.inspector')).toBe(initialRight + 44);
 });
 
+test('counts words and graphemes across manuscript bookmarks and direction spans', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[0]];
+  const text = (text: string) => ({ type: 'text', text });
+  book.sections[0].body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    text('Sun'), { type: 'html_anchor', attrs: { id: 'start' } }, text('ri'),
+    { type: 'html_anchor', attrs: { id: 'end' }, content: [text('se')] },
+    text(' Ca'), { type: 'inline_direction', attrs: { dir: 'ltr' }, content: [text('fe')] },
+    text('\u0301'), { type: 'hard_break' }, text('Bay'),
+  ] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Sunrise.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.locator('bdi').click();
+  await page.keyboard.press('Control+a');
+  const count = page.locator('.sheet .manuscript-count');
+  await expect(count).toHaveText('3 selected · 3 words here · 3 in book');
+  await count.click();
+  const dialog = page.getByRole('dialog', { name: 'Manuscript statistics' });
+  for (const label of ['Selection', 'Whole book']) {
+    await expect(dialog.getByRole('row', { name: new RegExp('^' + label) }).getByRole('cell')).toHaveText(['3', '15', '14']);
+  }
+});
+
 test('counts a whole chapter and only the selected table column in manuscript statistics', async ({ page }) => {
   const book = coastalNotesWithBrokenLinks();
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });

@@ -14,30 +14,30 @@ function countBody(body: NodeJSON | Node | Node[], language: string, range?: Sel
   }
   const graphemes = details && segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   let characters = 0, compact = 0, total = 0;
-  function visit(node: NodeJSON | Node, depth = 0, start = !!range, end = !!range) {
-    let text = '';
-    function flush() {
-      if (!text) return;
-      if (details && /^[\x20-\x7e]+$/u.test(text)) {
-        characters += text.length;
-        compact += text.replaceAll(' ', '').length;
-      } else if (details) {
-        const count = (part: string) => {
-          characters++;
-          if (!/^\s+$/u.test(part)) compact++;
-        };
-        if (graphemes) for (const part of graphemes.segment(text)) count(part.segment);
-        else for (const part of text) count(part);
-      }
-      if (segmenter) {
-        // Some Firefox builds report false for words ending in a combining
-        // accent and for Han text. Keep their boundaries and count letters.
-        for (const part of segmenter.segment(text)) {
-          if (part.isWordLike || /[\p{L}\p{Nd}]/u.test(part.segment)) total++;
-        }
-      } else total += text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu)?.length ?? 0;
-      text = '';
+  let text = '';
+  function flush() {
+    if (!text) return;
+    if (details && /^[\x20-\x7e]+$/u.test(text)) {
+      characters += text.length;
+      compact += text.replaceAll(' ', '').length;
+    } else if (details) {
+      const count = (part: string) => {
+        characters++;
+        if (!/^\s+$/u.test(part)) compact++;
+      };
+      if (graphemes) for (const part of graphemes.segment(text)) count(part.segment);
+      else for (const part of text) count(part);
     }
+    if (segmenter) {
+      // Some Firefox builds report false for words ending in a combining
+      // accent and for Han text. Keep their boundaries and count letters.
+      for (const part of segmenter.segment(text)) {
+        if (part.isWordLike || /[\p{L}\p{Nd}]/u.test(part.segment)) total++;
+      }
+    } else total += text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu)?.length ?? 0;
+    text = '';
+  }
+  function visit(node: NodeJSON | Node, depth = 0, start = !!range, end = !!range) {
     // Follow only the selected branches. Offsets apply at the two edge leaves.
     const children = node.content ?? [];
     const first = start ? range!.path[depth] : 0;
@@ -48,14 +48,20 @@ function countBody(body: NodeJSON | Node | Node[], language: string, range?: Sel
       if (child.text !== undefined) {
         text += child.text.slice(left ? range!.from : 0, right ? range!.to : undefined);
       } else {
-        flush();
+        // A bookmark or direction span may start inside a word or grapheme.
+        // Keep the shared text buffer across either edge of these wrappers.
+        const type = typeof child.type === 'string' ? child.type : child.type.name;
+        const inline = type === 'html_anchor' || type === 'inline_direction';
+        if (!inline) flush();
         if (child.content?.length) visit(child, depth + 1, left, right);
+        if (!inline) flush();
       }
     }
+  }
+  for (const root of Array.isArray(body) ? body : [body]) {
+    visit(root);
     flush();
   }
-  if (Array.isArray(body)) for (const cell of body) visit(cell);
-  else visit(body);
   return { words: total, characters, compact };
 }
 
