@@ -520,6 +520,54 @@ test('updates native MathML in the original EPUB layout without rewriting adjace
   if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('formula.png') });
 });
 
+test('keeps Studio EPUB equation source, reader MathML and accessible labels together across corrections', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'input.epub', makeEPUB({ extraMarkup: nativeMath }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const root = writer.locator('[data-fountain-math=inline]');
+  await expect(root.locator('math msqrt')).toHaveText('n');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  const download = async (name: string | RegExp) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+    return readFile(await (await pending).path());
+  };
+  const original = await download(/^Export EPUB \u2193$/);
+  const before = unzipSync(original);
+  const path = Object.keys(before).find(key => key.endsWith('.xhtml') && strFromU8(before[key]).includes('data-fountain-math="inline"'))!;
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await chooseEPUB(page, 'studio.epub', original);
+  await expect(tabs.getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await root.click();
+  const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+  await input.fill('\\sqrt{y}');
+  await input.press('Enter');
+  await writer.locator('[aria-label="Normalized depth formula"]').click();
+  await page.getByRole('button', { name: 'Edit equation', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Edit equation' });
+  await settings.getByLabel('Description (optional)').fill('Area & depth');
+  await settings.getByRole('button', { name: 'Save equation' }).click();
+  const revised = await download('Export EPUB with original layout');
+  const after = unzipSync(revised);
+  for (const key of Object.keys(before)) if (key !== path) expect(after[key]).toEqual(before[key]);
+  const corrected = strFromU8(after[path]);
+  const outsideEquations = (source: string) => source.replace(/<(span|div) [^>]*data-fountain-math="(?:inline|block)"[^>]*><math [\s\S]*?<\/math><\/\1>/gu, '');
+  expect(outsideEquations(corrected)).toBe(outsideEquations(strFromU8(before[path])));
+  expect(corrected).toContain('aria-label="Math expression: \\sqrt{y}"');
+  expect(corrected).toContain('alttext="\\sqrt{y}"');
+  expect(corrected).toContain('data-latex="\\sqrt{y}"');
+  expect(corrected).toContain('encoding="application/x-tex">\\sqrt{y}</annotation>');
+  expect(corrected).toMatch(/<msqrt>.*?>y<\/mi>/u);
+  expect(corrected).not.toContain('Normalized depth formula');
+  expect(corrected.match(/(?:alttext|aria-label)="Area &amp; depth"/gu)).toHaveLength(3);
+  await chooseEPUB(page, 'corrected.epub', revised);
+  await expect(tabs.getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(3);
+  await expect(root.locator('math msqrt')).toHaveText('y');
+  await expect(writer.locator('[aria-label="Area & depth"] math mfrac')).toHaveCount(1);
+  if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('formula.png') });
+});
+
 test('protects native MathML annotations when correcting an imported formula', async ({ page }) => {
   const extraMarkup = nativeMath.replace('<msqrt><mi>n</mi></msqrt>',
     '<semantics><msqrt><mi>n</mi></msqrt><annotation encoding="text/plain">Research note</annotation></semantics>');

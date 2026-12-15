@@ -2165,6 +2165,11 @@ function planEquations(body: NodeJSON, updated: NodeJSON, section: number, edits
   return changes.size ? project(body) : body;
 }
 
+function equationWrapper(node: HTML.Element) {
+  const parent = node.parentNode;
+  return parent && 'tagName' in parent && mathAttribute(parent, 'data-fountain-math') ? parent : undefined;
+}
+
 async function equationPatches(path: string, edits: EquationEdit[]): Promise<Patch[]> {
   const changes: Patch[] = [];
   const unsafe = () => Error('This equation cannot be updated safely in the original XHTML. Use Export EPUB instead.');
@@ -2173,22 +2178,36 @@ async function equationPatches(path: string, edits: EquationEdit[]): Promise<Pat
     const [node] = edit.matches;
     const location = node?.sourceCodeLocation;
     if (edit.matches.length !== 1 || !location?.startTag || !location.endTag) throw unsafe();
-    const parent = node.parentNode;
-    if (parent && 'tagName' in parent && mathAttribute(parent, 'data-fountain-math')) throw unsafe();
+    const wrapper = equationWrapper(node);
     const { latex, ariaLabel } = edit.after.attrs!;
     if (typeof latex !== 'string' || typeof ariaLabel !== 'string') throw unsafe();
-    if (ariaLabel !== edit.before.attrs?.ariaLabel) {
+    const update = (element: HTML.Element, name: string, value: string) => {
+      if (mathAttribute(element, name) === value) return;
+      const attr = element.sourceCodeLocation?.attrs?.[name];
+      if (!attr) throw unsafe();
+      changes.push({ path, from: attr.startOffset, to: attr.endOffset, insert: name + '="' + escapeAttribute(value) + '"' });
+    };
+    if (wrapper) {
+      // Studio reads the wrapper, while EPUB readers use the child MathML.
+      // Only rewrite a pair whose current source and labels agree.
+      const previous = edit.before.attrs!;
+      const kind = edit.before.type === 'inline_math' ? 'inline' : 'block';
+      if (mathAttribute(wrapper, 'data-fountain-math') !== kind || mathAttribute(node, 'display') !== kind
+        || wrapper.childNodes.length !== 1 || mathAttribute(wrapper, 'data-latex') !== previous.latex
+        || mathAttribute(wrapper, 'aria-label') !== (previous.ariaLabel || 'Math expression: ' + previous.latex)
+        || mathAttribute(node, 'alttext') !== (previous.ariaLabel || previous.latex)) throw unsafe();
+      update(wrapper, 'data-latex', latex);
+      update(wrapper, 'data-math-aria-label', ariaLabel);
+      update(wrapper, 'aria-label', ariaLabel || 'Math expression: ' + latex);
+      update(node, 'alttext', ariaLabel || latex);
+    } else if (ariaLabel !== edit.before.attrs?.ariaLabel) {
       const names = ['alttext', 'aria-label'].filter(name => mathAttribute(node, name) !== undefined);
       if (names.length === 2 && mathAttribute(node, 'alttext') !== mathAttribute(node, 'aria-label')) throw unsafe();
       if (!names.length) {
         const from = location.startTag.endOffset - 1;
         changes.push({ path, from, to: from, insert: ' alttext="' + escapeAttribute(ariaLabel) + '"' });
       }
-      for (const name of names) {
-        const attr = location.attrs?.[name];
-        if (!attr) throw unsafe();
-        changes.push({ path, from: attr.startOffset, to: attr.endOffset, insert: name + '="' + escapeAttribute(ariaLabel) + '"' });
-      }
+      for (const name of names) update(node, name, ariaLabel);
     }
     if (latex === edit.before.attrs?.latex) continue;
     // A source correction replaces the presentation subtree. Never discard
@@ -2215,7 +2234,12 @@ async function equationPatches(path: string, edits: EquationEdit[]): Promise<Pat
       if (!math || !('tagName' in math)) throw unsafe();
       const projected = readMathML(math);
       if (projected.latex !== latex || !projected.expression) throw unsafe();
-      edit.expression = projected.expression;
+      if (wrapper) {
+        const json = JSON.stringify(expression);
+        if (json.length > 65_536) throw unsafe();
+        update(wrapper, 'data-fountain-math-expression', json);
+      }
+      edit.expression = wrapper ? expression : projected.expression;
     } catch { throw unsafe(); }
   }
   return changes;
@@ -2278,8 +2302,10 @@ function findPatches(
   const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false, position = 0) => {
     if (equationEdits.length && 'tagName' in node && node.tagName === 'math') {
       const info = readMathML(node);
+      const wrapper = equationWrapper(node);
+      const label = wrapper ? mathAttribute(wrapper, 'data-math-aria-label') : info.label;
       for (const edit of equationEdits) {
-        if (edit.matches.length < 2 && info.latex === edit.before.attrs?.latex && info.label === edit.before.attrs?.ariaLabel) edit.matches.push(node);
+        if (edit.matches.length < 2 && info.latex === edit.before.attrs?.latex && label === edit.before.attrs?.ariaLabel) edit.matches.push(node);
       }
     }
     if ('tagName' in node && ignored.has(node.tagName)) return;
