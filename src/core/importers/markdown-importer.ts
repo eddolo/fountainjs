@@ -1611,6 +1611,11 @@ function inline(
   const emphasisDelimiters: EmphasisDelimiter[] = [];
   const retainBlocked = options.retainBlockedAutolinks === true && Boolean(schema.nodes.html_inert_anchor);
   const result: Node[] = [];
+  const appendLiteral = (value: string) => result.push(...textNodes(value, schema, inheritedMarks));
+  const appendAutolink = ({ label, href, title }: ReferenceDefinition & { readonly label: string }) => {
+    flush();
+    result.push(...textNodes(label, schema, [...inheritedMarks, schema.marks.link.create({ href, title })]));
+  };
   let plain = '';
   const flush = () => {
     if (plain && softBreaks) {
@@ -1694,11 +1699,7 @@ function inline(
         } catch { /* An incompatible schema keeps the original syntax literal. */ }
       }
       if (autolink && !autolink.blocked && schema.marks.link) {
-        flush();
-        result.push(...textNodes(autolink.label, schema, [
-          ...inheritedMarks,
-          schema.marks.link.create({ href: autolink.href, title: autolink.title }),
-        ]));
+        appendAutolink(autolink);
         index = autolink.end;
         continue;
       }
@@ -1748,12 +1749,12 @@ function inline(
                 alt: imageDescription(parsed.label, schema, references, options),
                 title: parsed.title,
               }, [], undefined, inheritedMarks));
-            } catch { result.push(...textNodes(text.slice(index, parsed.end), schema, inheritedMarks)); }
+            } catch { appendLiteral(text.slice(index, parsed.end)); }
           } else if (!parsed.image && schema.marks.link) {
             const mark = schema.marks.link.create({ href: parsed.href, title: parsed.title });
             result.push(...inline(parsed.label, schema, references, [...inheritedMarks, mark], htmlTokens, options, softBreaks));
           } else {
-            result.push(...textNodes(text.slice(index, parsed.end), schema, inheritedMarks));
+            appendLiteral(text.slice(index, parsed.end));
           }
           index = parsed.end;
           continue;
@@ -1763,11 +1764,7 @@ function inline(
     if (options.autolinkLiterals !== false && schema.marks.link && !inheritedMarks.some((mark) => mark.type.name === 'link')) {
       const extended = extendedWebAutolinkToken(text, index) ?? extendedContactAutolinkToken(text, index);
       if (extended) {
-        flush();
-        result.push(...textNodes(extended.label, schema, [
-          ...inheritedMarks,
-          schema.marks.link.create({ href: extended.href, title: '' }),
-        ]));
+        appendAutolink(extended);
         index = extended.end;
         continue;
       }
@@ -1815,18 +1812,22 @@ function inline(
     }
     if (text[index] === '$' && text[index + 1] !== '$' && schema.nodes.inline_math) {
       const end = matchingDelimiter(text, index + 1, '$');
-      if (end > index + 1 && !/^\s|\s$/.test(text.slice(index + 1, end))) {
+      const latex = end > index + 1 && text.slice(index + 1, end);
+      // A second price starts at the dollar in "$5-$8". Keep genuine
+      // expressions followed by digits (for example "$x$2") editable.
+      if (latex && !/^\s|\s$/.test(latex)
+        && !(/^\d[\d,.]*[-/–—]$/.test(latex) && /\d/.test(text[end + 1]))) {
         flush();
         try {
           result.push(schema.node(
             'inline_math',
-            { latex: text.slice(index + 1, end), ariaLabel: '' },
+            { latex, ariaLabel: '' },
             [],
             undefined,
             inheritedMarks,
           ));
         }
-        catch { result.push(...textNodes(text.slice(index, end + 1), schema, inheritedMarks)); }
+        catch { appendLiteral(text.slice(index, end + 1)); }
         index = end + 1;
         continue;
       }

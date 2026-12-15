@@ -7006,6 +7006,33 @@ test('edits Markdown chapters through the outline and publishes each heading onc
   await expect(editor.getByText('We arrived.', { exact: true })).toBeVisible();
 });
 
+test('keeps Markdown price ranges beside editable formulas across export and reopen', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  const price = 'A sample costs $5\u2013$8.';
+  await picker.setInputFiles({
+    name: 'Costs.md', mimeType: 'text/markdown',
+    buffer: Buffer.from(price + ' Use $x^2$ for the estimate.\n\n$$\n\\sqrt{n}\n$$'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText(price);
+  await expect(writer.locator('math msup')).toHaveText('x2');
+  await writer.locator('[data-fountain-math=inline]').click();
+  const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+  await input.fill('x^3');
+  await input.press('Enter');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Markdown', exact: true }).click();
+  const buffer = await readFile(await (await pending).path());
+  expect(buffer.toString()).toContain('$x^3$');
+  await picker.setInputFiles({ name: 'Reopened.md', mimeType: 'text/markdown', buffer });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Reopened', exact: true })).toBeVisible();
+  await expect(writer).toContainText(price);
+  await expect(writer.locator('[data-fountain-math=inline]')).toHaveCount(1);
+  await expect(writer.locator('math msup')).toHaveText('x3');
+  await expect(writer.locator('math msqrt')).toHaveText('n');
+});
+
 test('downloads edited Markdown and reopens the linked manuscript in a separate tab', async ({ page }) => {
   await page.goto('book-studio.html');
   const picker = page.getByLabel('Open book project file');

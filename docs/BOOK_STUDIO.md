@@ -178,6 +178,12 @@ Place the cursor in a paragraph and choose **Equation**. Enter LaTeX such as
 line, and optionally add a description for readers. Click an existing equation
 to edit its source. Typing or pasting prices in prose leaves the dollar signs alone.
 
+When opening Markdown, Studio recognizes `$x^2$` inline and a pair of
+`$$` lines around display math. Price ranges such as `$5–$8` stay literal.
+For other ambiguous dollar signs, escape each one as `\$` in the Markdown file.
+Keep a Studio project backup for accessible descriptions and imported formula
+structure that Markdown cannot store.
+
 **Book preview** renders supported expressions with MathML. Use **Export EPUB**
 to rebuild a book after changing equations. Supported formulas become native
 MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can

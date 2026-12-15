@@ -22,6 +22,15 @@ describe('literal text in canonical Markdown output', () => {
     expect(MarkdownImporter.parse(MarkdownExporter.export(document), schema).toJSON()).toEqual(document.toJSON());
   });
 
+  it.each(['$5-$8', '$10.50\u2013$12.99', '$1,000\u2014$2,000', '$5/$8'])(
+    'keeps the prices in %s literal beside real equations', range => {
+      const doc = MarkdownImporter.parse('Prices ' + range + ' and $5-3$ per $x$2.', schema);
+      expect(doc.child(0).child(0).text).toBe('Prices ' + range + ' and ');
+      expect(doc.child(0).content.filter(n => n.type.name === 'inline_math').map(n => n.attrs.latex)).toEqual(['5-3', 'x']);
+      expect(MarkdownImporter.parse(MarkdownExporter.export(doc), schema).toJSON()).toEqual(doc.toJSON());
+    },
+  );
+
   it('keeps actual links, code and math as their existing structured nodes', () => {
     const document = schema.node('doc', {}, [schema.node('paragraph', {}, [
       schema.text('writer@example.com', [schema.mark('link', { href: 'mailto:writer@example.com' })]),
