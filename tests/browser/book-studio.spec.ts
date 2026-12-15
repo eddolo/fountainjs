@@ -2170,6 +2170,48 @@ test('retains chapter language and reading direction through editing and EPUB ex
   await expect(manuscript).toContainText('Recorded.');
 });
 
+test('follows the selected EPUB edition direction with keyboard reading controls', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'survey.epub', makeEPUB());
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await page.getByLabel('EPUB page direction').selectOption('rtl');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('EPUB preview').click();
+  const controls = page.getByRole('group', { name: 'Reading file navigation' });
+  const previous = button('Previous file');
+  const next = button('Next file');
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  await expect(controls.getByRole('button').first()).toHaveAccessibleName('Next file');
+  await expect(frame.getByText('Five readings show', { exact: false })).toBeVisible();
+  await next.press('ArrowLeft');
+  await expect(previous).toBeFocused();
+  await expect(frame.getByText('Record the water depth.', { exact: false })).toBeVisible();
+  await expect(controls.getByRole('status')).toHaveText('File 2 of 2');
+  await expect(previous).toHaveCSS('outline-style', 'solid');
+  await controls.screenshot({ path: info.outputPath('rtl-files.png') });
+  await page.keyboard.press('ArrowRight');
+  await expect(next).toBeFocused();
+  await expect(previous).toBeDisabled();
+  await edition.focus();
+  await edition.selectOption('imported');
+  await expect(controls.getByRole('button').first()).toHaveAccessibleName('Previous file');
+  await expect(edition).toBeFocused();
+  await expect(frame.getByText('Five readings show', { exact: false })).toBeVisible();
+  await expect(next).toBeEnabled();
+  await next.press('ArrowRight');
+  await expect(previous).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(previous).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(next).toBeFocused();
+  await expect(controls.getByRole('status')).toHaveText('File 1 of 2');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('changes EPUB page turns without reversing chapters or changing text direction', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const original = makeEPUB();

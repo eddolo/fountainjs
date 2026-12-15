@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { kindleArchive } from './kindle-files';
 import { belowRecommendedCoverSize, matchingArtwork } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
@@ -7,6 +7,52 @@ import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout
 import { PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
+
+function ReadingFileControls({ index, count, rtl, move }: {
+  index: number; count: number; rtl: boolean; move: (index: number) => void;
+}) {
+  const group = useRef<HTMLDivElement>(null);
+  const restore = useRef(false);
+  const last = count - 1;
+  const turn = (next: number) => {
+    if (next === index || next < 0 || next > last) return;
+    // At a boundary the focused button may become disabled. Keep keyboard
+    // navigation in this group without moving focus on a contents-menu jump.
+    restore.current = !!group.current?.contains(document.activeElement);
+    move(next);
+  };
+  useLayoutEffect(() => {
+    if (restore.current && (index === 0 || index === last)) {
+      group.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+    }
+    restore.current = false;
+  }, [index, last]);
+  const control = (left: boolean) => {
+    const forward = left === rtl;
+    const name = forward ? 'Next file' : 'Previous file';
+    return <button disabled={forward ? index === last : index === 0}
+      aria-keyshortcuts={left ? 'ArrowLeft' : 'ArrowRight'}
+      onClick={() => turn(index + (forward ? 1 : -1))}>
+      {left && <span aria-hidden="true">&larr; </span>}{name}{!left && <span aria-hidden="true"> &rarr;</span>}
+    </button>;
+  };
+  return <div className="epub-file-controls" ref={group} role="group" aria-label="Reading file navigation"
+    onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+      switch (event.key) {
+        case 'ArrowLeft': turn(index + (rtl ? 1 : -1)); break;
+        case 'ArrowRight': turn(index + (rtl ? -1 : 1)); break;
+        case 'Home': turn(0); break;
+        case 'End': turn(last); break;
+        default: return;
+      }
+      event.preventDefault();
+    }}>
+    {control(true)}
+    <span role="status">File {index + 1} of {count}</span>
+    {control(false)}
+  </div>;
+}
 
 type Edition = 'kindle-layout' | 'edited' | 'repaired' | 'imported' | 'rebuilt' | 'kindle';
 type Published = Awaited<ReturnType<typeof publication>>;
@@ -271,11 +317,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         <button onClick={() => setLocation(destination)}>
           Preview current section
         </button>}
-      {source.chapters.length > 1 && <>
-        <button disabled={!index} onClick={() => setLocation({ index: index - 1 })}>Previous file</button>
-        <span role="status">File {index + 1} of {source.chapters.length}</span>
-        <button disabled={index === source.chapters.length - 1} onClick={() => setLocation({ index: index + 1 })}>Next file</button>
-      </>}
+      {source.chapters.length > 1 && <ReadingFileControls index={index} count={source.chapters.length}
+        rtl={source.direction === 'rtl'} move={index => setLocation({ index })} />}
       {sectionId && <button onClick={() => edit(sectionId)}>
         {selectedEntry ? 'Edit selected section' : 'Edit this section'}
       </button>}

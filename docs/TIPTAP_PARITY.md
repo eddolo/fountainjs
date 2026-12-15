@@ -11,7 +11,7 @@ point buttons and tracked-change labels in a mounted view. Version history
 can localize its controls and generated comparison labels through the same
 catalog. The React outline and live counts also support English and Hebrew.
 Changing locale preserves heading targets, navigation, and editor history.
-The development EPUB adapter and Book Studio retain [page progression](EPUB.md) separately from section language and paragraph direction. The browser tests inspect exported package data. Actual page-turn gestures in device readers remain unverified.
+The development EPUB adapter and Book Studio retain [page progression](EPUB.md) separately from section language and paragraph direction. The browser tests inspect exported package data. Chromium, Firefox and WebKit at 390 CSS pixels verify that the preview’s arrow keys follow the selected edition and that focus stays on an available button at each end. Actual page-turn gestures in device readers remain unverified.
 
 Additional catalogs and localization of other supplied panels remain
 open under PROD-04.
