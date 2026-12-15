@@ -1,10 +1,34 @@
-import { applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
+import { createID, applyUpdate, applyUpdateV2, UpdateDecoderV1, type Doc } from 'yjs';
 
 // Only for isolated input owned by the replay operation. The decoder
 // and its bounded table die with this update. Never share offsets across
 // buffers or use this on a provider's mutable input.
 export class CheckpointDecoder extends UpdateDecoderV1 {
   private readonly slots = new Array<{ offset: number; length: number; value: string } | undefined>(256);
+
+  // Read both unsigned varints locally. A fifth byte above 15 would
+  // overflow 32 bits. Leave the cursor untouched for wider or truncated
+  // references so stock Yjs handles them with its usual limits and errors.
+  override readLeftID() {
+    const decoder = this.restDecoder;
+    let pos = decoder.pos, client: number | undefined;
+    let value = 0;
+    for (let shift = 0; shift <= 28; shift += 7) {
+      const byte = decoder.arr[pos++];
+      if (shift === 28 && byte > 15) break;
+      value |= (byte & 127) << shift;
+      if (byte < 128) {
+        if (client !== undefined) {
+          decoder.pos = pos;
+          return createID(client, value >>> 0);
+        }
+        client = value >>> 0;
+        value = 0;
+        shift = -7;
+      }
+    }
+    return super.readLeftID();
+  }
 
   // Yjs V1 stores embeds and format values as JSON strings. Reuse only
   // the string (including repeated null resets), never a parsed object.

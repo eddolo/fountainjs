@@ -12,8 +12,8 @@ import { ReplaceStep } from '../core/transaction/replace-step';
 import { ReplaceTextRangeStep } from '../core/transaction/replace-text-range-step';
 import { ReplaceTextStep } from '../core/transaction/replace-text-step';
 import { getNodeAtPath, getTextLeaves, replaceNodeAtPath } from '../core/transaction/path';
-import { RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
-import { LEAF, ORDER, RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
+import { requireStructuralCompaction, RetainedNodeStore, retainedNameKey as nameKey, retainedKeyName as keyName, validateRetainedMetadata, type RetainedNodeProjection, type RetainedNodeSeed } from './retained-nodes';
+import { checkRetainedFormatCapacity, LEAF, ORDER, RetainedTextStore, validateRetainedTextFormat, type RetainedTextRun, type RetainedTextPartition } from './retained-text';
 import { planRetainedNodeStarts, planRetainedText, type RetainedTextPlan } from './retained-mapping';
 import { retainedMapExceeds } from './retained-map-capacity';
 import { assertRetainedWireString } from './retained-wire';
@@ -1036,7 +1036,7 @@ export class RetainedDocumentStore {
     const reserveFormat = (id: Origin, keys: readonly string[]) => {
       const target = typeof id === 'string' ? formatKeys.get(id) ?? new Set<string>() : provisional.get(id)!.keys;
       for (const key of keys) target.add(key);
-      if (target.size > 1_000) throw new RangeError('Too many retained text attributes. Compact the room or reduce the formatting transaction before retrying.');
+      checkRetainedFormatCapacity(target.size);
       if (typeof id === 'string') formatKeys.set(id, target);
     };
     const addGrowth = (id: Origin, amount: number) => {
@@ -1138,7 +1138,7 @@ export class RetainedDocumentStore {
       origins = nextOrigins;
     }
     this.nodes.checkCapacity(nodes, placements);
-    if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS - cuts)) throw new RangeError('Retained structural pools need compaction before this transaction.');
+    if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS - cuts)) requireStructuralCompaction();
     this.text.checkCapacity(partitions, streams, styles, [], formatKeys, growth);
   }
 

@@ -45,6 +45,28 @@ was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
 the same content. These local timings exclude network and paint. A single
 programmatic edit cannot establish sustained typing performance.
 
+## Replaying references in large V1 snapshots
+
+The isolated V1 decoder reads a client and clock as two unsigned 32-bit
+integers when both fit. Wider and incomplete references go to stock Yjs
+from the original cursor. This affects trusted snapshot and checkpoint
+replay. It leaves the wire format and ordinary provider delivery unchanged.
+
+[Two Chromium 151 runs](yjs-reference-decoder-3ed9e1ed.json) compared the
+previous decoder at `3ed9e1ed` with the new decoder inside the same build.
+To reproduce, use the V1 placement comparison below with `3ed9e1ed` as the
+baseline. Each run used ten alternating pairs after two warmups and identical
+5,000-paragraph snapshots. Times are independent medians in milliseconds.
+
+| Run | Prior replay | New replay | Prior through layout | New through layout |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 64.45 | 63.15 | 157.45 | 157.35 |
+| 2 | 65.20 | 63.45 | 156.90 | 156.60 |
+
+The new decoder applied the update sooner in 15 of 20 pairs. Median time
+through layout was effectively unchanged. This comparison excludes the
+public loader's snapshot copy and does not measure Tiptap.
+
 ## First and second edits after reopening a room
 
 Run `node scripts/compare-yjs-seed.mjs 7d9c9951 --reopen --edits` in this

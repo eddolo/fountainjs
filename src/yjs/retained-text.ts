@@ -14,6 +14,10 @@ const MAX_ATTRIBUTES = 1_000;
 const MAX_ATTRIBUTE_LENGTH = 1_000_000;
 const MAX_PROVENANCE = 2_000_000;
 
+export function checkRetainedFormatCapacity(count: number): void {
+  if (count > MAX_ATTRIBUTES) throw new RangeError('Too many retained text attributes. Compact the room or reduce the formatting transaction before retrying.');
+}
+
 /** A native undo can delete only redundant provenance resets after another
  * author deletes the associated text. Check the surviving wire attributes. */
 export function removesOnlyDuplicateProvenance(transaction: Y.Transaction): boolean {
@@ -545,7 +549,7 @@ export class RetainedTextStore {
         const raw = operation.attributes ?? {}, keys = new Set(Object.keys(raw).filter(key => key !== PROVENANCE));
         for (const key of Object.keys(decodeAttributes(raw, this.style))) keys.add(key);
         for (const key of reservation.keys) keys.add(key);
-        if (keys.size > MAX_ATTRIBUTES) throw new RangeError('Too many retained text attributes. Compact the room or reduce the formatting transaction before retrying.');
+        checkRetainedFormatCapacity(keys.size);
       }
       if (characters + reservation.growth > MAX_TEXT) throw new RangeError('Retained text stream needs compaction before this transaction.');
     }

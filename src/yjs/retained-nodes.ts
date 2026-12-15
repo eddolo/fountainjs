@@ -9,6 +9,14 @@ const SEED_TOKEN = 's';
 const MAX_NODES = 100_000;
 const MAX_REFERENCES = 1_000_000;
 
+export function requireStructuralCompaction(): never {
+  throw new RangeError('Retained structural pools need compaction before this transaction.');
+}
+
+function checkReferences(count: number): void {
+  if (count > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+}
+
 function invalidRetainedNode(message: string): never { throw new Error(message); }
 
 /** Compact private node, placement and text IDs without discarding UUID bits. */
@@ -131,14 +139,19 @@ export class RetainedNodeStore {
 
   private valid(): void {
     if (this.metadata.get('version') !== VERSION) invalidRetainedNode('Unsupported retained node representation.');
-    if (retainedMapExceeds(this.nodes, MAX_NODES) || retainedMapExceeds(this.identities, MAX_REFERENCES)) throw new RangeError('Retained node pool is too large.');
+    this.checkPoolCapacity(0, 0, false);
+  }
+
+  private checkPoolCapacity(nodes: number, references: number, transaction = true): void {
+    if (retainedMapExceeds(this.nodes, MAX_NODES - nodes) || retainedMapExceeds(this.identities, MAX_REFERENCES - references)) {
+      if (transaction) requireStructuralCompaction();
+      throw new RangeError('Retained node pool is too large.');
+    }
   }
 
   /** Conservative transaction reservation, including duplicate physical slots. */
   checkCapacity(nodes: number, references: number): void {
-    if (retainedMapExceeds(this.nodes, MAX_NODES - nodes) || retainedMapExceeds(this.identities, MAX_REFERENCES - references)) {
-      throw new RangeError('Retained structural pools need compaction before this transaction.');
-    }
+    this.checkPoolCapacity(nodes, references);
     let slots = this.rootChildren.length;
     for (const value of this.nodes.values()) if (value instanceof Y.Map) {
       const children = value.get('children'); if (children instanceof Y.Array) slots += children.length;
@@ -192,7 +205,7 @@ export class RetainedNodeStore {
     let references = 0, structs = 0;
     const scan = (parent: string, children: Y.Array<unknown>) => {
       references += children.length;
-      if (references > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+      checkReferences(references);
       const values = this.readReferences(children);
       if (!values.some(reference => missing.has(reference.id))) return;
       const items = Y.getTypeChildren(children);
@@ -234,7 +247,7 @@ export class RetainedNodeStore {
   }
 
   private readReferences(array: Y.Array<unknown>): readonly Reference[] {
-    if (array.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+    checkReferences(array.length);
     return array.toArray().map(value => this.readReference(value));
   }
 
@@ -382,7 +395,7 @@ export class RetainedNodeStore {
 
   create(value: RetainedNodeValue, parent = ROOT, index = this.liveChildren(parent).length): string {
     const nodeId = this.fresh();
-    if (retainedMapExceeds(this.nodes, MAX_NODES - 1) || retainedMapExceeds(this.identities, MAX_REFERENCES - 1)) throw new RangeError('Retained node pool is too large.');
+    this.checkPoolCapacity(1, 1, false);
     const prepared = this.prepare(value);
     const target = this.placementTarget(nodeId, parent, index);
     this.document.transact(() => {
@@ -395,12 +408,10 @@ export class RetainedNodeStore {
     const prepared = values.map(value => this.prepare(value));
     const ids = prepared.map(() => this.fresh());
     if (new Set(ids).size !== ids.length || ids.some(id => this.identities.has(id))) invalidRetainedNode('ID factory must supply fresh retained identities.');
-    if (retainedMapExceeds(this.nodes, MAX_NODES - ids.length) || retainedMapExceeds(this.identities, MAX_REFERENCES - ids.length)) {
-      throw new RangeError('Retained structural pools need compaction before this transaction.');
-    }
+    this.checkPoolCapacity(ids.length, ids.length);
     const siblings = this.liveChildren(parent), index = before ? siblings.indexOf(before) : -1;
     const target = this.placementTarget('', parent, index < 0 ? siblings.length : index);
-    if (target.array.length + ids.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+    checkReferences(target.array.length + ids.length);
     this.document.transact(() => {
       const references = ids.map((id, index) => {
         this.nodes.set(id, this.createRecord(prepared[index]));
@@ -566,7 +577,7 @@ export class RetainedNodeStore {
       let displacedChild = false;
       // Most paragraphs own a single text field. Avoid materializing the
       // reference and ID arrays, but never index a long Y.Array repeatedly.
-      if (array.length > MAX_REFERENCES) throw new RangeError('Too many retained child references.');
+      checkReferences(array.length);
       const values = array.length > 1 ? array.toArray() : undefined;
       for (let i = 0; i < array.length; i++) {
         const reference = this.readReference(values ? values[i] : array.get(0));

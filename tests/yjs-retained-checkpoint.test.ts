@@ -529,6 +529,37 @@ it('preserves alternating owner and style maps and distinguishes literal null te
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('matches stock V1 references and cursor positions at width boundaries and on truncation', () => {
+  const encode = (value: number) => {
+    const bytes: number[] = [];
+    while (value >= 128) {
+      bytes.push(128 + value % 128);
+      value = Math.floor(value / 128);
+    }
+    return [...bytes, value];
+  };
+  const check = (bytes: number[]) => {
+    const decode = (Decoder: typeof Y.UpdateDecoderV1) => {
+      const input = { arr: Uint8Array.of(17, ...bytes), pos: 1 };
+      const reader = new Decoder(input);
+      try {
+        const id = reader.readLeftID();
+        return [id, input.pos];
+      } catch (error) { return [(error as Error).message, input.pos]; }
+    };
+    expect(decode(CheckpointDecoder)).toEqual(decode(Y.UpdateDecoderV1));
+  };
+  const edges = [0, 1, 127, 128, 16383, 16384, 2 ** 21, 2 ** 28 - 1, 2 ** 28, 2 ** 31,
+    2 ** 32 - 1, 2 ** 32, Number.MAX_SAFE_INTEGER];
+  for (const client of edges) for (const clock of edges) {
+    const bytes = [...encode(client), ...encode(clock)];
+    check([...bytes, 42]);
+    for (let length = 0; length < bytes.length; length++) check(bytes.slice(0, length));
+  }
+  check([128, 0, 128, 0]);
+  check(Array(12).fill(255));
+});
+
 it('matches stock V1 JSON values, failures and cursor positions for style triples and near misses', () => {
   for (const json of [
     '[0,0,0]', '[123456789,60009,60008]', '[4294967295,9999999999,9999999999]',
