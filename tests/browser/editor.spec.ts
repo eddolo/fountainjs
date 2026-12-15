@@ -5898,6 +5898,20 @@ for (const sample of ['Bold text', 'Mixed formatting']) {
     await bold.click();
     await page.keyboard.press('Control+z');
     await expect(bold).toHaveText('Paragraph 1');
+    if (sample === 'Mixed formatting') {
+      await page.setViewportSize({ width: 1280, height: 1050 });
+      const italic = first.locator('em');
+      await italic.click();
+      await page.keyboard.type('xyz');
+      const changed = await italic.innerText();
+      expect(changed).toMatch(/^.+xyz.+$/);
+      expect(changed.replace('xyz', '')).toBe('revised draft');
+      await expect(first).toHaveText('Paragraph 1 — Review the ' + changed + ' before sharing.');
+      await panel.getByRole('button', { name: 'Check current snapshot' }).click();
+      await expect(status).toContainText('Both readers matched', { timeout: 30000 });
+      await expect(italic).toHaveText(changed);
+      await expect(bold).toHaveText('Paragraph 1');
+    }
   });
 }
 

@@ -1605,6 +1605,45 @@ it.each([false, true])('matches a fresh projection on both peers inside a quote 
   }
 });
 
+it('updates only the edited run and shifts following anchors on both peers', () => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'First', marks: [{ type: 'strong' }] },
+    { type: 'text', text: ' and ' },
+    { type: 'text', text: 'second', marks: [{ type: 'em' }] },
+    { type: 'text', text: ' remain' },
+  ] }] });
+  const { left, right } = pair;
+  const stores = [left.store, right.store];
+  const spies = stores.map(store => vi.spyOn(store as unknown as { normalizeFrame: () => unknown }, 'normalizeFrame'));
+  const held = stores.map(store => store.textAnchor([0, 3], 3, 1));
+  const full = new RetainedDocumentStore(right.doc, 'candidate', right.editor.state.schema, factory('mixed-control'));
+  let received = right.store.projectedDocument!;
+  const remote = (tx: Y.Transaction) => { if (!tx.local) received = right.store.readAfterRemote(tx); };
+  right.doc.on('afterTransaction', remote);
+  try {
+    for (const [index, from, to, text] of [[0, 1, 1, '👩‍💻'], [2, 1, 3, ''], [1, 2, 3, 'new'], [3, 2, 2, 'X']] as const) {
+      const before = received;
+      const vector = Y.encodeStateVector(right.doc);
+      left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep([0, index], from, to, text)));
+      left.apply();
+      Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, vector));
+      expect(received.toJSON()).toEqual(full.read().toJSON());
+      expect(received.toJSON()).toEqual(left.editor.getJSON());
+      for (let i = 0; i < 4; i++) {
+        if (i !== index) expect(received.child(0).child(i)).toBe(before.child(0).child(i));
+        for (const store of stores) {
+          const point = store.textAnchor([0, i], 1, 1);
+          expect(full.resolveTextAnchor(point)).toEqual({ path: [0, i], offset: 1 });
+        }
+      }
+      stores.forEach((store, i) => expect(store.resolveTextAnchor(held[i])).toEqual({ path: [0, 3], offset: index === 3 ? 4 : 3 }));
+    }
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  } finally {
+    right.doc.off('afterTransaction', remote); spies.forEach(spy => spy.mockRestore()); full.destroy(); pair.destroy();
+  }
+});
+
 it('rechecks a whole marked run when a peer changes only its formatting and then undoes it', () => {
   const pair = peers({ type: 'doc', content: [
     { type: 'paragraph', content: [{ type: 'text', text: 'Alpha', marks: [{ type: 'strong' }] }] },

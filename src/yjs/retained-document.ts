@@ -739,18 +739,26 @@ export class RetainedDocumentStore {
   }
 
   private projectTextEdit(frame: ProjectionFrame, partition: RetainedTextPartition, current: () => boolean, local?: Node): Node | undefined {
-    const model = this.model, root = frame.projection.root, entries = singleEntry(this.partitionPaths.get(partition.id));
+    const model = this.model, root = frame.projection.root, entries = partitionEntries(this.partitionPaths.get(partition.id));
     const proof = this.textProjection;
     if (!model || proof?.model !== model || this.graph !== root || !entries) return;
-    const { path, binding } = entries;
-    // The initial projection checked this entire run. Reuse its marks only
-    // when the incoming run retains every wire field, including mark order.
-    const prior = frame.partitions.get(partition.id)!.runs[0];
-    const run = partition.runs[0];
-    if (partition.runs.length !== 1 || prior.attributes?.[LEAF] !== binding.leaf ||
-        !same(prior.attributes, run.attributes)) return;
-    const next = run.text;
-    if (!next || binding.from || binding.modelFrom) return;
+    // Every run must still own one leaf in the same order. A formatting
+    // change, a merge or a second changed leaf requires full normalization.
+    const previous = frame.partitions.get(partition.id)!.runs;
+    if (previous.length !== entries.length || partition.runs.length !== entries.length) return;
+    let changed = -1, offset = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const { binding, bindings } = entries[i], prior = previous[i], run = partition.runs[i];
+      if (bindings.length !== 1 || binding.modelFrom || binding.from !== offset || binding.length !== prior.text.length
+        || !run.text || prior.attributes?.[LEAF] !== binding.leaf || !same(prior.attributes, run.attributes)) return;
+      if (prior.text !== run.text) {
+        if (changed >= 0) return;
+        changed = i;
+      }
+      offset += binding.length;
+    }
+    const index = changed < 0 ? 0 : changed;
+    const { path, binding } = entries[index], prior = previous[index], next = partition.runs[index].text;
     // Recheck the live factory rules. Mutable host defaults, accessors and
     // extension validators continue through the complete normalizer.
     if (!this.sameFactories(proof)) return;
@@ -763,7 +771,14 @@ export class RetainedDocumentStore {
     if (rootType.spec.validate && !rootType.spec.validate(replacement)) throw new Error(`Invalid node invariant: ${root.type}`);
     if (!local) this.schema.validate(replacement);
     if (this.frame !== frame || this.model !== model || !current()) return;
-    if (binding.length !== next.length) this.updateBinding(entries, [{ ...binding, length: next.length }]);
+    const delta = next.length - binding.length;
+    if (delta) {
+      this.updateBinding(entries[index], [{ ...binding, length: next.length }]);
+      for (let i = index + 1; i < entries.length; i++) {
+        const later = entries[i].binding;
+        this.updateBinding(entries[i], [{ ...later, from: later.from + delta }]);
+      }
+    }
     this.model = local ?? replacement;
     proof.model = this.model;
     return replacement;
@@ -919,9 +934,10 @@ export class RetainedDocumentStore {
         if (child.type !== 'text') { append(visit(child)); continue; }
         newGroups?.set(child.id, { parent: raw.id, value: child });
         const partition = partitions.get(child.id)!;
-        if (partition.runs.length !== 1 || !partition.runs[0].text) factories = undefined;
+        if (!partition.runs.length) factories = undefined;
         let offset = 0;
         for (const run of partition.runs) {
+          if (!run.text) factories = undefined;
           const decoded = this.decode(run, checked);
           appendText(run.text, decoded.attrs, decoded.marks, decoded.leaf,
             [{ id: child.id, from: offset, length: run.text.length, modelFrom: 0, leaf: decoded.leaf }]);
@@ -955,8 +971,10 @@ export class RetainedDocumentStore {
       const ordered = this.orderedChildren(raw, partitions, placements);
       const fragments = projectChildren(raw, ordered);
       const type = this.schema.nodes[raw.type], marks = (raw.marks ?? []).map(mark => this.schema.markFromJSON(mark));
-      // A different child count can indicate merged text or a hidden boundary.
-      if (raw.type !== type.name || marks.length || fragments.length !== ordered.length) factories = undefined;
+      // A single text partition may expand to several differently styled
+      // leaves. A merged leaf cannot be addressed by one run.
+      if (raw.type !== type.name || marks.length || fragments.length < ordered.length ||
+          (factories && fragments.some(child => child.bindings && child.bindings.length !== 1))) factories = undefined;
       recordFactory(type, raw === projection.root);
       const specs = type.spec.attrs;
       // Decoded attributes are own data fields on an inert bag. Keep factory
@@ -1201,16 +1219,25 @@ export class RetainedDocumentStore {
     // Every binding comes from a checked text partition with a layout.
     if (!binding || binding.modelFrom || binding.length !== original.nodeSize) return;
     const frame = this.frameCurrent ? this.frame : undefined;
-    // A trailing model leaf may be only the last format run of its partition
-    // after marks were added/removed. Prove only appending there: replacement
-    // and cross-leaf boundary affinity still belong to general reconciliation.
-    if (binding.from && (!frame || from !== original.nodeSize || to !== from
+    // Strictly interior edits have no ambiguity about which run owns
+    // the insertion. Keep boundary affinity with general reconciliation
+    // except for an append at the end of the final model leaf.
+    const interior = frame && from > 0 && to < original.nodeSize;
+    if (!interior && binding.from && (!frame || from !== original.nodeSize || to !== from
       || getNodeAtPath(this.model!, path.slice(0, -1)).childCount - 1 !== path.at(-1))) return;
     const proof = frame ? this.text.prepareNativeProjection(binding.id, shared) : undefined;
     const desired = format(original, binding.leaf), partition = proof?.partition ?? this.text.project(binding.id);
     // Read the actual partition before writing. Incomplete bindings, mixed
     // formats or pending foreign text must not be treated as one native leaf.
-    if (binding.from) {
+    if (interior && partition.runs.length > 1) {
+      let offset = 0;
+      const run = partition.runs.find(value => {
+        if (offset === binding.from) return true;
+        offset += value.text.length;
+        return false;
+      });
+      if (!run || run.text !== original.text || !same(run.attributes ?? {}, desired)) return;
+    } else if (binding.from) {
       const last = partition.runs.at(-1);
       if (!last || binding.from + binding.length !== partition.to - partition.from
         || last.text !== original.text || !same(last.attributes ?? {}, desired)) return;

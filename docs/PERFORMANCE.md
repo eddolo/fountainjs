@@ -512,6 +512,35 @@ both directions with the published beta.9 package and the new local
 CommonJS Yjs entry
 `e9c50165ada4c6194cd7ba4ef360fe074917aa495e798fbce71aea093d141419`.
 
+### Typing inside mixed-format paragraphs
+
+An edit strictly inside a run can use its existing offset when the stored
+text and formatting match. If there is still a one-to-one mapping from
+runs to leaves and just one text value changed, both peers can update that
+leaf and shift the offsets of subsequent runs in the partition. Changes
+to formatting, ambiguous run boundaries and merged leaves retain the
+general reconciliation path.
+
+On Node 24.24.0, the mixed sample above was reopened from the same V1
+snapshot on both builds (SHA-256
+`19dd7f08948cbfa617d4d9f568a9d7491c8088ebf2727e8aee888ffec5b7f0e8`).
+In the [sample reader](../examples/react-app/src/snapshot-readers.ts),
+use `connect` on the restored document. Measure nine separate synchronous
+calls to `editor.dispatch(editor.createTransaction().insertText([2499, 2], 3, 'X'))`.
+This inserts into the italic word in paragraph 2,500. Verify the changed
+text after each call and reopen the final snapshot with both readers.
+
+| Build | Nine dispatch times in order (ms) | Median (ms) |
+| --- | --- | ---: |
+| 9484e87b | 529.50, 459.93, 419.85, 408.03, 381.74, 376.52, 390.70, 365.56, 372.18 | 390.70 |
+| With run offsets | 26.74, 4.79, 2.15, 2.46, 3.20, 1.77, 1.71, 1.51, 1.85 | 2.15 |
+
+These are two local sequences including the first edit. They exclude
+rendering and network delivery. For the keyboard workflow, run the browser
+test matching `formatted large room.*Mixed formatting`. It edits the bold
+text, checks the snapshot, undoes the edit, types inside the italic run
+and checks both readers again.
+
 ### Reading repeated marks from the same saved room
 
 The reader recognizes the exact suffix of a validated single mark with

@@ -318,8 +318,10 @@ binding started at a nonzero offset, so it failed the original native proof.
 The repair in `src/yjs/retained-document.ts` verifies that the final model
 leaf occupies the entire last wire run of the partition, then translates an
 append to its physical offset. It uses the existing stream refresh, capacity
-reservation and observer checks. Interior edits and ambiguous boundaries
-continue through general reconciliation.
+reservation and observer checks. At that point interior edits and ambiguous
+boundaries continued through general reconciliation. The later
+[mixed-format typing check](PERFORMANCE.md#typing-inside-mixed-format-paragraphs)
+covers strictly interior edits separately.
 
 Both installed packages passed all semantic checks in the back-to-back,
 12-cycle run at 1,000 paragraphs on the same Windows host with Yjs 13.6.32.
