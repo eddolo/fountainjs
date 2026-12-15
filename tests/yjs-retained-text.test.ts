@@ -66,12 +66,13 @@ it('avoids a second index of plain leaf styles and keeps complex styles cached a
   } finally { store.destroy(); document.destroy(); }
 });
 
-it('shares only the canonical mark suffix and keeps each paragraph identity on replay', () => {
+it.each(['{}', JSON.stringify({ href: '/guide', title: 'A "quote" in 日本語' })])(
+  'shares only the canonical mark suffix and keeps each paragraph identity on replay (%s)', payload => {
   const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'marked');
   const key = 'm_007300740072006f006e0067_0';
   const entries = Array.from({ length: 100 }, (_, i) => ({
     stream: 's' + i, id: 'p' + i, runs: [{ text: 'Line ' + i, attributes: {
-      [LEAF]: 'leaf' + i, [ORDER]: JSON.stringify([key]), [key]: '{}',
+      [LEAF]: 'leaf' + i, [ORDER]: JSON.stringify([key]), [key]: payload,
     } }],
   }));
   try {
@@ -89,12 +90,30 @@ it('shares only the canonical mark suffix and keeps each paragraph identity on r
     expect(read()).toEqual(entries[0].runs[0].attributes);
     styles.set(first, original.replace('leaf0', 'leaf0","extra":"yes'));
     expect(read()).toEqual({ ...entries[0].runs[0].attributes, extra: 'yes' });
-    styles.set(first, original.replace('{}', '[]'));
+    styles.set(first, original.replace(JSON.stringify(payload), JSON.stringify('[]')));
     expect(read()?.[key]).toBe('[]');
     styles.set(first, original.replace('leaf0', 'bad"leaf'));
     expect(read).toThrow();
     styles.set(first, original);
     expect(read()).toEqual(entries[0].runs[0].attributes);
+  } finally { store.destroy(); doc.destroy(); }
+});
+
+it('retains decoded styles for distinct destinations across full reads', () => {
+  const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'links');
+  const key = 'm_006c0069006e006b_0';
+  const entries = Array.from({ length: 10 }, (_, i) => ({
+    stream: 's' + i, id: 'p' + i, runs: [{ text: 'Line ' + i, attributes: {
+      [LEAF]: 'leaf' + i, [ORDER]: JSON.stringify([key]), [key]: JSON.stringify({ href: '/page/' + i }),
+    } }],
+  }));
+  try {
+    store.seed(entries);
+    const ids = entries.map(entry => entry.id);
+    const first = store.projectMany(ids);
+    const second = store.projectMany(ids);
+    for (const entry of entries) expect(second.get(entry.id)?.runs).toEqual(entry.runs);
+    expect(second.get('p4')?.runs[0].attributes).toBe(first.get('p4')?.runs[0].attributes);
   } finally { store.destroy(); doc.destroy(); }
 });
 

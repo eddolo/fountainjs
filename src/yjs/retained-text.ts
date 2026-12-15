@@ -177,7 +177,7 @@ export class RetainedTextStore {
   private readonly owners: Y.Map<unknown>;
   private readonly styles: Y.Map<unknown>;
   private localStyles = new Map<string, number>();
-  private singleMark?: { suffix: string; name: string; order: string };
+  private singleMark?: { suffix: string; name: string; order: string; payload: string };
   private decodedStyles = new Map<string, { encoded: string; value: Readonly<Record<string, string>> }>();
   private destroyed = false;
 
@@ -222,12 +222,12 @@ export class RetainedTextStore {
         const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
         if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: '[]' });
       }
-      // Reuse only the exact canonical suffix of a validated empty mark.
+      // Reuse only the exact canonical suffix of a validated mark.
       // Every paragraph still gets its own wire identity and frozen fields.
       const mark = this.singleMark;
       if (mark && encoded.endsWith(mark.suffix)) {
         const leaf = encoded.slice(plainPrefix.length, -mark.suffix.length);
-        if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: mark.order, [mark.name]: '{}' });
+        if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: mark.order, [mark.name]: mark.payload });
       }
     }
     const cached = this.decodedStyles.get(key);
@@ -235,12 +235,16 @@ export class RetainedTextStore {
     const result = Object.freeze(orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
     const keys = Object.keys(result), name = keys[2], order = result[ORDER];
     if (keys.length === 3 && keys[0] === LEAF && keys[1] === ORDER && validId(result[LEAF])
-      && name.startsWith('m_') && result[name] === '{}' && order === '["' + name + '"]') {
+      && name.startsWith('m_') && result[name].length <= 4096 && order === '["' + name + '"]') {
       // Attribute keys have already passed SAFE_ATTRIBUTE. Build the expected
       // suffix from validated strings so escaped input cannot alter its shape.
-      const suffix = `","${ORDER}":${JSON.stringify(order)},"${name}":"{}"}`;
-      this.singleMark = { suffix, name, order };
-      return result;
+      const payload = result[name];
+      const suffix = `","${ORDER}":${JSON.stringify(order)},"${name}":${JSON.stringify(payload)}}`;
+      // Keep the per-clock cache for changing destinations. A document
+      // full of distinct links should not reparse all of them on every read.
+      const changed = this.singleMark && this.singleMark.suffix !== suffix;
+      this.singleMark = { suffix, name, order, payload };
+      if (!changed || payload === '{}') return result;
     }
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };

@@ -611,6 +611,39 @@ The reader change affects model creation. Snapshot application uses
 unchanged Yjs code and varied enough to offset much of the gain.
 This comparison measures two FountainJS builds and excludes network and paint.
 
+### Opening a room with repeated links
+
+The text store now also recognizes a repeated single mark with serialized
+attributes up to 4,096 UTF-16 code units. This limit applies only to reuse.
+Longer values still use the general reader. The suffix must match exactly,
+including JSON escapes. The model still validates the destination on each
+run, and distinct destinations retain their individual cache entries.
+
+Build `e4127a4d` separately and run the following with the new build.
+
+```sh
+node scripts/compare-yjs-opening.mjs dist --baseline=path/to/earlier/dist --linked --mount
+```
+
+[Chromium results](yjs-linked-projection.json) use the same snapshot in
+both builds. All 5,000 paragraphs link to `/guide` with title `Source`.
+The harness checks the destination, title and visible text before and
+after editing the last paragraph. It also verifies the original snapshot
+bytes and exercises peer synchronization and author undo in the first pair.
+
+Independent medians in milliseconds across ten pairs after two warmups.
+
+| Stage | e4127a4d | Repeated link recognition |
+| --- | ---: | ---: |
+| Apply snapshot | 121.60 | 123.20 |
+| Create model | 79.15 | 68.95 |
+| Open through layout | 281.75 | 279.75 |
+| First edit before layout | 40.50 | 41.65 |
+
+This case measures a repeated destination. The plain-text opening gap
+against Tiptap remains open. The change affects model creation and leaves
+Yjs snapshot application unchanged.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in
