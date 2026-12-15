@@ -4,6 +4,7 @@ import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
+import { clipboardText } from '../../../../src/core/clipboard-text';
 import { manuscriptStarts } from './chapter-starts';
 import { referenceBookmarks } from './chapter-links';
 import { referenceHref, referenceTargets } from './ebook-contents';
@@ -16,7 +17,7 @@ import { CustomPaperDialog } from './CustomPaperDialog';
 import { RunningHeadersDialog } from './RunningHeadersDialog';
 import { hasRunningPageNumbers, printedNumber } from './page-numbering';
 import { PageNumbersDialog } from './PageNumbersDialog';
-import { incompleteArtwork } from './book-images';
+import { incompleteArtwork, previewBlock } from './book-images';
 import { paperbackMarginCheck } from './paperback';
 
 const unitsPerMillimetre = 96 / 25.4;
@@ -643,6 +644,17 @@ function printedPassage(flow: PrintFlow, range: Range) {
   for (let i = first.index; i <= last.index; i++) {
     const { node } = flow[i];
     if (node.type === 'page_break') continue;
+    if (i > first.index && i < last.index) {
+      // Complete blocks come from the reading order. A table may have many
+      // sheet fragments and repeated header rows, but only one source node.
+      if (!['paragraph', 'heading', 'table', 'image_super', 'blockquote', 'bullet_list',
+        'ordered_list', 'task_list', 'code_block', 'horizontal_rule'].includes(node.type)) return;
+      // Print-only bookmarks are destinations in the source book. A paste
+      // into that book must not introduce a second copy of their IDs.
+      const block = previewBlock(node);
+      blocks.push(block.content ? { ...block, content: block.content.filter(run => run.type !== 'html_anchor') } : block);
+      continue;
+    }
     if (node.type !== 'paragraph' && node.type !== 'heading') return;
     const content: NodeJSON[] = [];
     let offset = 0;
@@ -655,7 +667,7 @@ function printedPassage(flow: PrintFlow, range: Range) {
       if (text) content.push({ ...run, text });
       offset += run.text.length;
     }
-    if (content.length || (i !== first.index && i !== last.index)) blocks.push({ ...node, content });
+    if (content.length) blocks.push({ ...node, content });
   }
   return blocks.length ? blocks : undefined;
 }
@@ -698,7 +710,8 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   const sameSheet = sheet && sheet === end?.closest('[data-fountain-page]');
   const visibleBody = sameSheet && start?.closest('.fountain-page-preview__content')?.contains(range.endContainer)
     && !Array.from(sheet.querySelectorAll('.fountain-page-preview__clip')).some(clip => range.intersectsNode(clip));
-  if (whole || (!event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
+  const passage = !whole && sheet ? printedPassage(flow, range) : undefined;
+  if (whole || (!passage && !event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
     event?.preventDefault();
     const text = whole ? reading.innerText : selection.toString();
     try {
@@ -713,20 +726,20 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
     }
     return;
   }
-  if (event && (sameSheet || reading?.contains(range.commonAncestorContainer))) return;
+  if (!passage && event && (sameSheet || reading?.contains(range.commonAncestorContainer))) return;
   if (!output?.contains(range.commonAncestorContainer)) return;
   event?.preventDefault();
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
-  const target = block && manuscriptSelection(book, block, range);
-  const section = book.sections.find(item => item.id === block?.dataset.editSection);
-  const content = section && target ? selectedRuns(section.body, target) : printedPassage(flow, range);
+  const target = !passage && block && manuscriptSelection(book, block, range);
+  const section = target && book.sections.find(item => item.id === block?.dataset.editSection);
+  const content = passage ?? (section && target ? selectedRuns(section.body, target) : undefined);
   if (!content) {
-    notice('Copy stopped. Select consecutive paragraphs and headings, or copy complex content from Write.');
+    notice('Copy stopped. Start and end in body text, or copy this selection from Write.');
     return;
   }
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
-    const text = fragment.content.map(item => item.textContent).join('\n');
+    const text = clipboardText(fragment);
     if (!event) {
       await navigator.clipboard.writeText(text);
       notice('Selected text copied.');

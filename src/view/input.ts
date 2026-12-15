@@ -1,3 +1,4 @@
+import { clipboardText } from '../core/clipboard-text';
 import { batchPosition, filePosition } from './file-batch';
 import { caretRangeAtPoint } from './caret-range';
 import {
@@ -87,41 +88,6 @@ interface PendingNativeRichPaste {
   readonly selection: AnySelection;
   readonly text: string | undefined;
   readonly timeout: ReturnType<typeof setTimeout>;
-}
-
-function clipboardText(node: Node, render?: (node: Node, serialize: (child: Node) => string) => string | undefined): string {
-  const serialize = (child: Node) => clipboardText(child, render);
-  const custom = render?.(node, serialize);
-  if (custom !== undefined) return custom;
-  if (node.isText) return node.text ?? '';
-  const childText = () => node.content.map(serialize).join('');
-  switch (node.type.name) {
-    case 'doc': return node.content.map(serialize).join('\n');
-    case 'hard_break': return '\n';
-    case 'horizontal_rule': return '---';
-    case 'blockquote': return node.content.map(serialize).join('\n')
-      .split('\n').map((line) => `> ${line}`).join('\n');
-    case 'bullet_list': return node.content.map((item) => (
-      `- ${item.type.name === 'task_item' ? item.attrs.checked === 'inapplicable' ? '[~] ' : item.attrs.checked ? '[x] ' : '[ ] ' : ''}${serialize(item).split('\n').join('\n  ')}`
-    )).join('\n');
-    case 'ordered_list': {
-      const start = Number(node.attrs.start ?? 1);
-      return node.content.map((item, index) => (
-        `${start + index}. ${item.type.name === 'task_item' ? item.attrs.checked === 'inapplicable' ? '[~] ' : item.attrs.checked ? '[x] ' : '[ ] ' : ''}${serialize(item).split('\n').join('\n   ')}`
-      )).join('\n');
-    }
-    case 'task_list': return node.content.map((item) => (
-      `${item.type.name === 'task_item' ? item.attrs.checked === 'inapplicable' ? '[~]' : item.attrs.checked ? '[x]' : '[ ]' : '-'} ${serialize(item).split('\n').join('\n    ')}`
-    )).join('\n');
-    case 'list_item': case 'task_item':
-    case 'definition_list': case 'definition_term': case 'definition_description': case 'html_container': case 'direction_scope':
-      return node.content.map(serialize).join('\n');
-    case 'table': return node.content.map(serialize).join('\n');
-    case 'table_row': return node.content.map(serialize).join('\t');
-    case 'table_header': case 'table_cell': return node.content.map(serialize).join('\n');
-    case 'paragraph': case 'heading': case 'code_block': case 'figcaption': case 'inline_direction': return childText();
-    default: return node.textContent;
-  }
 }
 
 function selectedTextDocument(document: Node, selection: Selection): Node | null {

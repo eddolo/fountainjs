@@ -6830,18 +6830,22 @@ test('edits visible text across two sheets of the same paragraph without copying
   }
 });
 
-test('copies across chapter headings in reverse without silently dropping a table', async ({ page, browserName }) => {
+test('copies across chapter headings in reverse and pastes a split table and image once', async ({ page, browserName }) => {
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
-  const table = { type: 'table', content: [{ type: 'table_row', content: [
-    { type: 'table_cell', content: [paragraph('One')] }, { type: 'table_cell', content: [paragraph('Two')] },
-  ] }] };
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const rows = Array.from({ length: 44 }, (_, index) => ['Site ' + index, 'Count ' + (index + 1)]);
+  const table = { type: 'table', content: rows.map(row => ({ type: 'table_row', content: row.map(text =>
+    ({ type: 'table_cell', content: [paragraph(text)] })) })) };
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'islands', title: 'Islands', author: 'Team',
     language: 'en', description: '',
     sections: [
       { id: 'east', kind: 'chapter', title: 'East', body: { type: 'doc', content: [paragraph('Leaving port.')] } },
       { id: 'west', kind: 'chapter', title: 'West', body: { type: 'doc', content: [
-        paragraph('Landing at dawn.'), table, paragraph('Returning home.'),
+        paragraph('Landing at dawn.'), table, { type: 'image_super', attrs: { src, alt: 'West coast' } }, paragraph('Returning home.'),
+      ] } },
+      { id: 'north', kind: 'chapter', title: 'North', body: { type: 'doc', content: [
+        paragraph('Before'), { type: 'image_super', attrs: { src, alt: 'Small map', width: '48px' } }, paragraph('After'),
       ] } },
     ],
   };
@@ -6854,7 +6858,7 @@ test('copies across chapter headings in reverse without silently dropping a tabl
   await button('Page layout').click();
   const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
   const output = frame.locator('#book-page-output');
-  await expect(output.locator('[data-fountain-page] [data-edit-section="west"][data-edit-block="2.0"]')).toBeAttached();
+  await expect(output.locator('[data-fountain-page] [data-edit-section="west"][data-edit-block="3.0"]')).toBeAttached();
   const select = (index: number) => output.evaluate((root, index) => {
     const point = (id: string, block: number) => root.querySelector(
       '[data-fountain-page] [data-edit-section="' + id + '"][data-edit-block="' + block + '.0"] .book-print-text-run',
@@ -6876,10 +6880,33 @@ test('copies across chapter headings in reverse without silently dropping a tabl
   } }));
   await button('Copy text').click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
-  await select(2);
+  await output.evaluate(root => {
+    const [first, last] = root.querySelectorAll('[data-fountain-page] [data-edit-section="north"] .book-print-text-run');
+    if (first.closest('[data-fountain-page]') !== last.closest('[data-fountain-page]')) throw Error('Expected one sheet');
+    root.ownerDocument.getSelection()!.setBaseAndExtent(first.firstChild!, 2, last.firstChild!, 3);
+  });
   await button('Copy text').click();
-  await expect(page.getByText(/Copy stopped/)).toBeVisible();
-  await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'fore\n[Image: Small map]\nAft');
+  await expect(output.locator('[data-fountain-page] table').nth(1)).toBeAttached();
+  await select(3);
+  const passage = ['port.', 'West', 'Landing at dawn.', ...rows.map(row => row.join('\t')), '[Image: West coast]', 'Returni'].join('\n');
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', passage);
+  if (browserName === 'chromium') {
+    await select(3);
+    await page.keyboard.press('ControlOrMeta+c');
+    await button('Write').click();
+    const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+    await writer.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(writer.locator('table')).toHaveCount(1);
+    await expect(writer.locator('tr')).toHaveCount(rows.length);
+    await expect(writer.locator('td')).toHaveText(rows.flat());
+    await expect(writer.locator('img[alt="West coast"]')).toHaveAttribute('src', src);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(writer).toHaveText('Leaving port.');
+  }
 });
 
 test('edits consecutive paragraphs across automatic page turns but keeps manual breaks intact', async ({ page }, info) => {
