@@ -42,6 +42,35 @@ it('exports plain and rich picture captions in Studio type while retaining autho
   }
 });
 
+it('uses the EPUB preview line box for uniform Word text without replacing explicit paragraph fonts', async () => {
+  const book = newBook();
+  const bytes = makeEPUB();
+  await readEPUB(new File([Uint8Array.from(bytes)], 'study.epub'), book, false);
+  book.author = 'Field team';
+  book.originalEPUB = { name: 'study.epub', base64: Buffer.from(bytes).toString('base64') };
+  const run = (text: string, size: string) => ({ type: 'text', text, marks: [
+    { type: 'font_family', attrs: { family: 'Arial' } }, { type: 'font_size', attrs: { size } },
+  ] });
+  const layout = { unit: 'pt', lineHeight: 1.15, lineHeightUnit: 'multiple', lineHeightRule: 'auto' };
+  const chapter = section('chapter', 'Results');
+  chapter.body = { type: 'doc', content: [
+    { type: 'paragraph', attrs: { layout }, content: [run('Uniform', '11pt')] },
+    { type: 'paragraph', attrs: { layout }, content: [run('Pixels', '16px')] },
+    { type: 'paragraph', attrs: { layout }, content: [run('Mixed', '11pt'), run(' sizes', '14pt')] },
+    { type: 'paragraph', attrs: { layout: { ...layout, fontFamily: 'Calibri', fontSize: 15 } }, content: [run('Explicit', '11pt')] },
+  ] };
+  book.sections.push(chapter);
+  const before = JSON.stringify(chapter);
+  const { blob } = await publication(book, 'docx');
+  const doc = importDOCX(await blob.arrayBuffer(), schema).document;
+  const font = (text: string) => doc.content.find(node => node.textContent === text)?.attrs.layout;
+  expect(font('Uniform')).toMatchObject({ fontFamily: 'Arial', fontSize: 11 });
+  expect(font('Pixels')).toMatchObject({ fontFamily: 'Arial', fontSize: 12 });
+  expect(font('Mixed sizes')).toMatchObject({ fontSize: 13 });
+  expect(font('Explicit')).toMatchObject({ fontFamily: 'Calibri', fontSize: 15 });
+  expect(JSON.stringify(chapter)).toBe(before);
+});
+
 it('combines adjacent EPUB padding once in Word, preserving ordinary margins and page boundaries', async () => {
   const paragraph = (text: string, spacingBefore: number, spacingAfter: number, innerSpacing?: string, pageBreakBefore = false): NodeJSON =>
     ({ type: 'paragraph', attrs: { layout: { unit: 'pt', spacingBefore, spacingAfter, innerSpacing, pageBreakBefore } },

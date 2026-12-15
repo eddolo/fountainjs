@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView, HTMLExporter, Selection, type NodeJSON, type ParagraphLayout, type TextMatch } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, HTMLExporter, Selection, type NodeJSON, type TextMatch } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
@@ -8,7 +8,7 @@ import { chapterDestinations } from './chapter-links';
 import type { Replacement } from './BookSearch';
 import { replacePassages } from './replace-passages';
 import { missingContentsLinks } from './book-contents';
-import { bookPrintFlow, markInvalidDestinations, printLinkTargets, type ReviewTarget } from './publication';
+import { importedParagraphFont, bookPrintFlow, markInvalidDestinations, printLinkTargets, type ReviewTarget } from './publication';
 import { bookPaper, bookPrintSetup, originalWordPaperLabel, schema, usesBodyHeading, type Book, type BookSection, type BookPageNumbering, type BookPrintSize, type CustomBookPaper } from './project';
 import { CustomPaperDialog } from './CustomPaperDialog';
 import { RunningHeadersDialog } from './RunningHeadersDialog';
@@ -190,26 +190,6 @@ async function waitForImages(root: HTMLElement, signal: AbortSignal) {
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', finish);
-  }
-}
-
-function applyImportedParagraphFont(element: HTMLElement, node: NodeJSON) {
-  const layout = node.attrs?.layout as ParagraphLayout | undefined;
-  if (node.type !== 'paragraph' || layout?.lineHeightUnit !== 'multiple') return;
-  // EPUB import can carry a paragraph's uniform font on its text runs. Match
-  // the source line box before measuring the sheet without changing the draft.
-  const runs = node.content?.filter(run => run.type === 'text') ?? [];
-  const textRuns = runs.filter(run => run.text?.trim());
-  const sample = textRuns.length ? textRuns : runs;
-  for (const [mark, attribute, style] of [
-    ['font_size', 'size', 'fontSize'], ['font_family', 'family', 'fontFamily'],
-  ] as const) {
-    if (layout[style] !== undefined) continue;
-    const value = sample[0]?.marks?.find(item => item.type === mark)?.attrs?.[attribute];
-    if (typeof value === 'string' && (style === 'fontFamily' || /^\d+(?:\.\d+)?(?:pt|px)$/u.test(value))
-      && sample.every(run => run.marks?.find(item => item.type === mark)?.attrs?.[attribute] === value)) {
-      element.style[style] = value;
-    }
   }
 }
 
@@ -792,7 +772,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           if (item?.section) block.dataset.bookPrintSection = item.section;
           if (item?.lang && !block.lang) block.lang = item.lang;
           if (item?.dir && !block.dir) block.dir = item.dir;
-          if (item && layoutBook.originalEPUB) applyImportedParagraphFont(block, item.node);
+          if (item && layoutBook.originalEPUB) Object.assign(block.style, importedParagraphFont(item.node));
         }
         markInvalidDestinations(rendered, true);
         // Page clones retain the source path even when earlier rows or list items

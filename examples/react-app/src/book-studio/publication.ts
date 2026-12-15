@@ -267,6 +267,28 @@ function wordGaps(blocks: NodeJSON[]) {
   return blocks;
 }
 
+export function importedParagraphFont(node: NodeJSON) {
+  const font: { fontFamily?: string; fontSize?: string } = {};
+  const layout = node.attrs?.layout as ParagraphLayout | undefined;
+  if (node.type !== 'paragraph' || layout?.lineHeightUnit !== 'multiple') return font;
+  // EPUB import can carry a paragraph's uniform font on its text runs. Match
+  // the source line box before measuring the sheet without changing the draft.
+  const runs = node.content?.filter(run => run.type === 'text') ?? [];
+  const textRuns = runs.filter(run => run.text?.trim());
+  const sample = textRuns.length ? textRuns : runs;
+  for (const [mark, attribute, style] of [
+    ['font_size', 'size', 'fontSize'], ['font_family', 'family', 'fontFamily'],
+  ] as const) {
+    if (layout[style] !== undefined) continue;
+    const value = sample[0]?.marks?.find(item => item.type === mark)?.attrs?.[attribute];
+    if (typeof value === 'string' && (style === 'fontFamily' || /^\d+(?:\.\d+)?(?:pt|px)$/u.test(value))
+      && sample.every(run => run.marks?.find(item => item.type === mark)?.attrs?.[attribute] === value)) {
+      font[style] = value;
+    }
+  }
+  return font;
+}
+
 function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], afterTable = false, header = false): NodeJSON {
   const direction = node.attrs?.dir ?? inherited;
   const dir = direction === 'ltr' || direction === 'rtl' ? direction : undefined;
@@ -349,7 +371,17 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
     const { measureWordTables } = await import('./word-table-widths');
     await measureWordTables(content, bodyWidth);
   }
-  for (const [index, block] of content.entries()) {
+  for (let [index, block] of content.entries()) {
+    // A larger paragraph default than the visible runs expands the line box
+    // when Word returns the manuscript, even when every run is unchanged.
+    if (book.originalEPUB && block.type === 'paragraph') {
+      const { fontFamily, fontSize } = importedParagraphFont(block);
+      const points = fontSize && parseFloat(fontSize) * (fontSize.endsWith('px') ? .75 : 1);
+      const size = points && points >= 1 && points <= 384 ? points : undefined;
+      if (fontFamily || size) block = { ...block, attrs: { ...block.attrs, layout: {
+        ...block.attrs?.layout as ParagraphLayout, ...(fontFamily && { fontFamily }), ...(size && { fontSize: size }),
+      } } };
+    }
     content[index] = wordParagraphs(block, directions[index], content[index - 1]?.type === 'table');
   }
   const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...wordGaps(content), ...stories] });
