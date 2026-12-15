@@ -306,10 +306,11 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
       item.leadsIntoHeading = !!next?.titleFromHeading && readingFiles.get(item.id) === readingFiles.get(next.id);
     }
   });
-  await restoreBookCharts(book, notes);
+  const pictures = await restoreBookCharts(book, notes);
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
   return { notes: [...notes], inferredCover: !!original && !result.coverImage, generatedContents: !!front,
     packagePath: result.packagePath, chapters: result.chapters,
+    chartPictures: inReadingOrder(book).map(item => pictures.get(item.id) ?? []),
     sectionPaths: inReadingOrder(book).map(item => readingFiles.get(item.id)!) };
 }
 

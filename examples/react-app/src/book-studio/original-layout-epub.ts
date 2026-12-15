@@ -1,3 +1,5 @@
+import { renderChartPicture } from './epub-charts';
+import { decodeBase64 } from '../../../../src/core/base64';
 import { epubStyleSources, epubStylesheetLimit, visitEPUBStyles } from '../../../../src/epub/styles';
 import { indentDeclarations, readerMarginMarker, refreshIndents } from './epub-margins';
 import { decodeXML } from 'entities/decode';
@@ -1894,7 +1896,33 @@ function patchLinkDestinations(
   return patches;
 }
 
+// Put verified chart blocks back into the same order as the XHTML so the
+// regular table, image and text checks can run against the original markup.
+async function chartLayout(before: NodeJSON, after: NodeJSON, pictures: NodeJSON[], replacements: Set<NodeJSON>) {
+  const charts = (body: NodeJSON) => body.content?.filter(block => block.type === 'bar_chart') ?? [];
+  const originals = charts(before), updated = charts(after);
+  if (originals.length !== pictures.length || updated.length !== pictures.length)
+    throw Error('Use Export EPUB to add or remove charts.');
+  const images = pictures.slice();
+  let root: ReturnType<typeof schema.nodeFromJSON> | undefined;
+  for (const [index, chart] of updated.entries()) {
+    if (same(originals[index], chart)) continue;
+    const warnings: string[] = [];
+    const image = await renderChartPicture(schema.nodeFromJSON(chart), root ??= schema.nodeFromJSON(after), warnings);
+    if (warnings.length) throw Error(warnings.join(' ') + ' Use Export EPUB.');
+    images[index] = image.toJSON();
+    replacements.add(images[index]);
+  }
+  function expand(body: NodeJSON, items: NodeJSON[]) {
+    let index = 0;
+    return { ...body, content: body.content?.flatMap(block => block.type === 'bar_chart'
+      ? [...(block.content ?? []), items[index++]] : [block]) };
+  }
+  return { before: expand(before, pictures), after: expand(after, images) };
+}
+
 interface IllustrationEdit {
+  chart?: string;
   original: string;
   image?: string;
   alt?: string;
@@ -1913,7 +1941,8 @@ interface IllustrationPlan {
 
 // A single reading file can supply several Studio sections. Count every image
 // in file order, including unedited uses of the same underlying resource.
-function planIllustrations(before: NodeJSON, after: NodeJSON, plan: IllustrationPlan, resources: Map<string, string>) {
+function planIllustrations(before: NodeJSON, after: NodeJSON, plan: IllustrationPlan, resources: Map<string, string>,
+  replacements: Set<NodeJSON>, shared: Set<unknown>) {
   const images: NodeJSON[] = [];
   const isImage = (node: NodeJSON) => node.type === 'image_super' || node.type === 'inline_image';
   const scan = (node: NodeJSON) => {
@@ -1950,8 +1979,11 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
       }
       if (src !== image) {
         if (!isBookIllustration(image)) throw Error('Choose a JPEG, PNG, GIF or WebP up to 4 MiB for original-layout image replacement.');
-        edit.image = image;
-        resources.set(image, '');
+        if (replacements.has(next) && !shared.has(src)) edit.chart = image;
+        else {
+          edit.image = image;
+          resources.set(image, '');
+        }
       }
       if (alt !== label) {
         if (typeof label !== 'string' || /[\r\n\t]/u.test(label)) throw Error('Enter single-line alternative text for original-layout export.');
@@ -2042,6 +2074,11 @@ function illustrationPatches(
         patches.push({ path, from: start + 1, to: attr.endOffset - 1, insert });
       }
     };
+    if (edit.chart) {
+      const png = decodeBase64(edit.chart.slice(edit.chart.indexOf(',') + 1));
+      if (!key || !png || !/\.png$/iu.test(key)) throw mismatch();
+      archive[key] = png;
+    }
     if (edit.image) {
       if (element.attrs.some(attr => attr.name === 'srcset') ||
         (element.parentNode && 'tagName' in element.parentNode && element.parentNode.tagName === 'picture')) {
@@ -2424,9 +2461,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const read = async (bytes: Uint8Array<ArrayBuffer>, sourceLinks?: readonly ExternalLink[]) => {
     const copy = newBook();
     copy.title = original.name.replace(/\.epub$/i, '');
-    const { chapters, packagePath, sectionPaths, inferredCover, generatedContents } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
+    const { chapters, packagePath, sectionPaths, chartPictures, inferredCover, generatedContents } = await readEPUB(new File([bytes], original.name, { type: mime }), copy, false);
     if (legacySpacing) copy.sections.forEach(section => projectLegacySpacing(section.body));
-    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, inferredCover, generatedContents,
+    return { state: snapshot(copy, sourceLinks), chapters, packagePath, sectionPaths, chartPictures, inferredCover, generatedContents,
       contents: copy.contents, openings: inReadingOrder(copy).map(openingBookmarks) };
   };
   const bytes = originalEPUBBytes(original);
@@ -2575,6 +2612,24 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   let labels = previousContents && book.contents && !same(previousContents, book.contents)
     ? { before: previousContents, after: linkedContents(book)! } : undefined;
   const settings = labels ? { ...current.settings, contents: previousContents } : current.settings;
+  const layouts = new Map<number, Awaited<ReturnType<typeof chartLayout>>>();
+  const replacements = new Set<NodeJSON>();
+  const sharedPictures = new Set<unknown>(), seen = new Set<unknown>([source.state.coverImage]);
+  function countPictures(node: NodeJSON) {
+    const src = node.attrs?.src;
+    if (typeof src === 'string') {
+      if (seen.has(src)) sharedPictures.add(src);
+      seen.add(src);
+    }
+    node.content?.forEach(countPictures);
+  }
+  if (source.chartPictures.some(items => items.length))
+    for (const section of source.state.sections) countPictures(section.body);
+  for (const [index, pictures] of source.chartPictures.entries()) {
+    if (!pictures.length || !originalOrder[index]) continue;
+    pictures.forEach(countPictures);
+    layouts.set(index, await chartLayout(source.state.sections[index].body, originalOrder[index].body, pictures, replacements));
+  }
   if (!same(source.state.settings, settings) || source.state.sections.length !== current.sections.length
     || !source.state.sections.every(({ body, language, direction, ...section }, index) => {
       const { body: updated, language: nextLanguage, direction: nextDirection, ...props } = originalOrder[index];
@@ -2627,7 +2682,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       }
       const plan = illustrations.get(path) ?? { count: 0, edits: new Map() };
       illustrations.set(path, plan);
-      const original = planIllustrations(body, updated, plan, resources);
+      const { before, after } = layouts.get(index) ?? { before: body, after: updated };
+      const original = planIllustrations(before, after, plan, resources, replacements, sharedPictures);
       const local = byPath.get(path) ?? chapterEdits();
       const capture = <T>(global: T[], chapter: T[]) => {
         const start = global.length;
@@ -2637,8 +2693,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
         capture(edits, local.edits), capture(additions, local.additions), capture(blankRemovals, local.blankRemovals),
         capture(removals, local.removals), capture(styles, local.styles), capture(boundaries, local.boundaries),
       ];
-      const withoutBlanks = planBlankRemovals(original, updated, blankRemovals);
-      if (!collectSection(withoutBlanks, updated, edits, additions, styles, removals, boundaries))
+      const withoutBlanks = planBlankRemovals(original, after, blankRemovals);
+      if (!collectSection(withoutBlanks, after, edits, additions, styles, removals, boundaries))
         throw failure(index, 'These edits cannot be applied safely to the original layout. Use Export EPUB to rebuild the book from your draft.');
       for (const captureChanges of collectChanges) captureChanges();
       if (plan.edits.size || Object.values(local).some(items => items.length)) byPath.set(path, local);

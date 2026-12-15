@@ -1,6 +1,4 @@
-import { chartPNG } from './epub-charts';
-import { exportChartImage } from 'fountainjs-editor/charts';
-import { encodeBase64 } from '../../../../src/core/base64';
+import { renderChartPicture } from './epub-charts';
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
 import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
@@ -931,11 +929,8 @@ async function epubCharts(root: import('fountainjs-editor').Node, warnings: stri
   const images = new Map<Block, Block>();
   for (const chart of charts) {
     const title = chart.content[0]?.type.name === 'paragraph' ? chart.child(0).textContent : '';
-    const alt = (title || String(chart.attrs.kind) + ' chart') + '. Values in the accompanying table.';
     try {
-      const png = await exportChartImage(chart, 'png', document, root);
-      const src = 'data:image/png;base64,' + encodeBase64(await chartPNG(chart, alt, new Uint8Array(await png.arrayBuffer()), warnings));
-      images.set(chart, root.type.schema.node('image_super', { src, alt }));
+      images.set(chart, await renderChartPicture(chart, root, warnings));
     } catch (error) {
       throw Error('Could not draw ' + (title || 'a chart') + ' for EPUB. ' +
         (error instanceof Error ? error.message : '') + ' Check its values or choose Keep as table.');

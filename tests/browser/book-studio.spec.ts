@@ -541,15 +541,15 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await expect(figure).toBeVisible();
   await figure.getByText('12', { exact: true }).first().dblclick();
   await page.keyboard.insertText('17');
-  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   if (info.project.name === 'chromium') await figure.screenshot({ path: info.outputPath('chart.png') });
   await button('Book preview').click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
-  await expect(preview.locator('[data-fountain-chart-plot] [role=img]')).toContainText(/May .*17/);
+  await expect(preview.locator('[data-fountain-chart-plot] [role=img]')).toContainText(/May \u00b7 17(?!\d)/);
   await button('Page layout').click();
   const layout = page.frameLocator('iframe[title="Manuscript page layout"]');
   const sheet = layout.locator('[data-fountain-page]').filter({ hasText: 'April' });
-  await expect(sheet.locator('[data-fountain-chart-plot]')).toContainText(/May .*17/);
+  await expect(sheet.locator('[data-fountain-chart-plot]')).toContainText(/May \u00b7 17(?!\d)/);
   if (info.project.name === 'chromium') {
     await sheet.screenshot({ path: info.outputPath('page.png') });
     const print = await page.context().newPage();
@@ -583,30 +583,49 @@ test('publishes an editable table chart in Word and a readable graph with data i
   });
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: 'Results', exact: true }).first().click();
-  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await expect(editor.locator('table')).toHaveCount(1);
   await chooseEPUB(page, 'Results.epub', epubBytes);
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(3);
-  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await expect(editor.locator('table')).toHaveCount(1);
   await expect(editor.locator('img')).toHaveCount(0);
-  const may = figure.locator('td').filter({ hasText: '17' });
+  const may = figure.getByText('17', { exact: true }).first();
   const before = await may.boundingBox();
   await may.dblclick();
   expect((await may.boundingBox())!.y).toBeCloseTo(before!.y, 0);
   await page.keyboard.insertText('23');
-  await expect(figure.getByRole('img')).toContainText(/May .*23/);
+  await expect(figure.locator('td').filter({ hasText: /^23$/ })).toHaveCount(1);
+  await expect(figure.getByRole('img')).toContainText(/May \u00b7 23(?!\d)/);
+
+  const readingFile = Object.keys(epub).find(path => path.endsWith('.xhtml') && strFromU8(epub[path]) === chapter)!;
+  const pngPath = Object.keys(epub).find(path => path.endsWith('.png'))!;
+  await page.getByRole('combobox', { name: 'Chart type' }).selectOption('line');
+  const pendingLayout = page.waitForEvent('download');
+  await button('Export EPUB with original layout').click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const revisedBytes = await readFile(await (await pendingLayout).path());
+  const revised = unzipSync(revisedBytes);
+  expect(Object.keys(revised).sort()).toEqual(Object.keys(epub).sort());
+  expect(Object.keys(epub).filter(path => !Buffer.from(epub[path]).equals(revised[path])).sort()).toEqual([readingFile, pngPath].sort());
+  if (info.project.name === 'chromium') await writeFile(info.outputPath('updated.png'), revised[pngPath]);
+  await chooseEPUB(page, 'Edited.epub', revisedBytes);
+  await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(4);
+  expect(strFromU8(revised[readingFile])).toContain('>23<');
+  expect(strFromU8(revised[readingFile])).toContain('line chart. Values in the accompanying table.');
+  const line = editor.locator('figure[data-fountain-chart="line"]');
+  await expect(line.getByRole('img').getByText('2. May \u00b7 23', { exact: true })).toBeVisible();
+  await expect(line.locator('td').filter({ hasText: /^23$/ })).toHaveCount(1);
 
   // An external editor changes the table without refreshing the picture.
-  const readingFile = Object.keys(epub).find(path => path.endsWith('.xhtml') && strFromU8(epub[path]) === chapter)!;
   const modified = chapter.replace('>17<', '>99<');
   expect(modified).not.toBe(chapter);
   const { mimetype, ...rest } = epub;
   await chooseEPUB(page, 'Independent edit.epub', zipSync({
     mimetype: [mimetype, { level: 0 }], ...rest, [readingFile]: strToU8(modified),
   }));
-  await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(4);
+  await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(5);
   await expect(editor.locator('table')).toContainText('99');
   await expect(editor.locator('img')).toHaveCount(1);
   await expect(editor.locator('[data-fountain-chart]')).toHaveCount(0);

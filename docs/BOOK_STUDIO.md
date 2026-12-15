@@ -292,6 +292,8 @@ Standard EPUB export includes a PNG and the data table so readers can inspect th
 
 On reopening a standard Studio EPUB, Studio can rebuild an editable chart from a top-level table followed by its matching graph. Studio stores chart settings and a checksum in the PNG. It uses the visible table for the numbers. A changed table, image, caption or title can prevent recovery. In that case the table and picture remain separate. Check **Import notes** if Studio finds mismatched recovery data. An image optimizer or publishing service can strip the settings entirely. Older exports and unmarked images stay ordinary images.
 
+After editing a recovered chart, **Export EPUB with original layout** updates the table and redraws the picture. Studio checks the result by reopening it before download. Use **Export EPUB** for structural changes such as adding or removing charts.
+
 Keep the Studio project for the most reliable editing copy. The checksum detects changes and does not certify who created the book. Recovery needs browser support for Web Crypto and does not restore remote data connections.
 
 ## Add illustrations

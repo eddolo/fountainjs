@@ -1,4 +1,4 @@
-import { exportChartSVG } from 'fountainjs-editor/charts';
+import { exportChartImage, exportChartSVG } from 'fountainjs-editor/charts';
 import type { Node, NodeJSON } from 'fountainjs-editor';
 import { decodeBase64, encodeBase64 } from '../../../../src/core/base64';
 import { schema, type Book } from './project';
@@ -81,7 +81,16 @@ async function restore(blocks: NodeJSON[], image: NodeJSON, source: string) {
   return true;
 }
 
+export async function renderChartPicture(chart: Node, root: Node, warnings: string[]) {
+  const title = chart.content[0]?.type.name === 'paragraph' ? chart.child(0).textContent : '';
+  const alt = (title || String(chart.attrs.kind) + ' chart') + '. Values in the accompanying table.';
+  const png = await exportChartImage(chart, 'png', document, root);
+  const src = prefix + encodeBase64(await chartPNG(chart, alt, new Uint8Array(await png.arrayBuffer()), warnings));
+  return root.type.schema.node('image_super', { src, alt });
+}
+
 export async function restoreBookCharts(book: Book, notes: Set<string>) {
+  const pictures = new Map<string, NodeJSON[]>();
   for (const section of book.sections) {
     const blocks: NodeJSON[] = [];
     for (const block of section.body.content ?? []) {
@@ -90,6 +99,8 @@ export async function restoreBookCharts(book: Book, notes: Set<string>) {
           new TextDecoder().decode(decodeBase64(source.slice(prefix.length, prefix.length + 56))?.subarray(offset + 4, offset + 8)) === tag) {
         try {
           if (await restore(blocks, block, source)) {
+            if (!pictures.has(section.id)) pictures.set(section.id, []);
+            pictures.get(section.id)!.push(block);
             notes.add('Restored an editable chart from its matching image and table.');
             continue;
           }
@@ -100,4 +111,5 @@ export async function restoreBookCharts(book: Book, notes: Set<string>) {
     }
     section.body = { ...section.body, content: blocks };
   }
+  return pictures;
 }
