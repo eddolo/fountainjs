@@ -808,6 +808,38 @@ function selectedRuns(body: NodeJSON, target: Selection) {
   });
 }
 
+function passageText(fragment: ReturnType<typeof schema.nodeFromJSON>) {
+  return clipboardText(fragment, (node, serialize) => {
+    if (node.type.name === 'table') return tableClipboardText(TableMap.create(node), serialize);
+    if (node.type.name === 'image_super') {
+      const alt = String(node.attrs.alt ?? '').trim();
+      const caption = (node.content.map(serialize).join('') || String(node.attrs.caption ?? '')).trim();
+      if (alt && caption && caption !== alt) return node.textContent + '\n' + caption;
+    }
+  });
+}
+
+function manuscriptText(reading: HTMLElement, flow: PrintFlow) {
+  // innerText omits generated list markers and collapses merged cells. Keep
+  // rendered text for other blocks, including generated references and notes.
+  const parts: string[] = [];
+  for (const block of reading.children) {
+    const path = block.getAttribute('data-fountain-source-path');
+    const node = path && /^\d+$/.test(path) ? flow[Number(path)]?.node : undefined;
+    if (node?.type === 'page_break') continue;
+    if (node && ['ordered_list', 'bullet_list', 'task_list', 'blockquote', 'table', 'image_super'].includes(node.type)) {
+      const text = passageText(schema.nodeFromJSON(previewBlock(node)));
+      if (text) {
+        parts.push(text);
+        continue;
+      }
+    }
+    const text = (block as HTMLElement).innerText;
+    if (text) parts.push(text);
+  }
+  return parts.join('\n\n');
+}
+
 // A native cross-sheet copy includes clipped lines and running text. Only
 // serialize the verified source runs, leaving the user's selection untouched.
 async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice: (message: string) => void, event?: ClipboardEvent) {
@@ -841,8 +873,8 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   }
   if (whole || (!passage && !event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
     event?.preventDefault();
-    const text = whole ? reading.innerText : selection.toString();
     try {
+      const text = whole ? manuscriptText(reading, flow) : selection.toString();
       if (!text.trim()) throw Error();
       if (event) {
         if (!event.clipboardData) throw Error();
@@ -867,9 +899,7 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   }
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
-    const text = clipboardText(fragment, (node, serialize) => {
-      if (node.type.name === 'table') return tableClipboardText(TableMap.create(node), serialize);
-    });
+    const text = passageText(fragment);
     if (!event) {
       await navigator.clipboard.writeText(text);
       notice('Selected text copied.');

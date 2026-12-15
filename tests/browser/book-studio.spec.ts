@@ -7039,6 +7039,12 @@ test('copies from a quote into a list across a printed page break', async ({ pag
       { type: 'page_break' },
       { type: 'bullet_list', content: ['First', 'Last word', 'Outside'].map(text => ({ type: 'list_item', content: [paragraph(text)] })) },
       { type: 'ordered_list', attrs: { start: 6 }, content: ['Skip', 'Take two', 'Third item'].map(text => ({ type: 'list_item', content: [paragraph(text)] })) },
+      { type: 'table', content: [{ type: 'table_row', content: [
+        { type: 'table_cell', attrs: { colspan: 2 }, content: [paragraph('Route')] },
+        { type: 'table_cell', content: [paragraph('Length')] },
+      ] }] },
+      { type: 'image_super', attrs: { alt: 'Path through trees', caption: 'Figure 1. Forest trail',
+        src: 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64') } },
     ] } }],
   };
   await page.goto('book-studio.html');
@@ -7058,6 +7064,14 @@ test('copies from a quote into a list across a printed page break', async ({ pag
   });
   await page.getByRole('button', { name: 'Copy text', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', '> here\n- First\n- Last');
+  await output.locator('[data-fountain-page] blockquote p').first().click();
+  await page.keyboard.press('Control+a');
+  await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', [
+    'Extract', 'Team', 'Contents', 'Walk', 'Walk', '> Skip this\n> Start here',
+    '- First\n- Last word\n- Outside', '6. Skip\n7. Take two\n8. Third item', 'Route\t\tLength',
+    '[Image: Path through trees]\nFigure 1. Forest trail',
+  ].join('\n\n'));
   if (browserName === 'webkit' && process.platform === 'win32') return;
   const copied = await output.evaluate(root => {
     const items = root.querySelectorAll('[data-fountain-page] ol li p span');
