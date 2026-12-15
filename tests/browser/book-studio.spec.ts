@@ -8631,7 +8631,7 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   expect(errors).toEqual([]);
 });
 
-test('pairs renamed and repeated chapters for comparison without saving the matches', async ({ page }, info) => {
+async function compareChapterFiles(page: Page, saved: [string, string][], current: [string, string][]) {
   const file = (name: string, chapters: [string, string][]) => {
     const book: Book = {
       id: name, title: 'Station notes', author: 'Field team', format: 'fountain-book', version: 1, language: 'en', description: '',
@@ -8643,8 +8643,8 @@ test('pairs renamed and repeated chapters for comparison without saving the matc
   };
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles([
-    file('old', [['Notes', 'First reading.'], ['Notes', 'Use the west sensor.']]),
-    file('new', [['Notes', 'First reading.'], ['Field notes', 'Use the east sensor.']]),
+    file('old', saved),
+    file('new', current),
   ]);
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await tabs.getByRole('button').filter({ hasText: 'new.fbook' }).click();
@@ -8653,6 +8653,38 @@ test('pairs renamed and repeated chapters for comparison without saving the matc
   await compare.click();
   const dialog = page.getByRole('dialog', { name: 'Compare manuscript', exact: true });
   const chapters = dialog.locator('section');
+  return { dialog, chapters, compare };
+}
+
+test('corrects swapped title matches without reusing a saved chapter', async ({ page }) => {
+  const { dialog, chapters, compare } = await compareChapterFiles(page,
+    [['Morning', 'Record the west sensor.'], ['Evening', 'Check the gate.']],
+    [['Evening', 'Record the east sensor.'], ['Morning', 'Check the gate.']]);
+  const unpair = dialog.getByRole('button', { name: 'Unpair' });
+  await expect(unpair).toHaveCount(2);
+  await unpair.first().click();
+  await unpair.click();
+  await expect(chapters).toHaveCount(4);
+  const match = dialog.getByRole('button', { name: 'Match saved section' });
+  const select = dialog.getByRole('combobox', { name: 'Saved section', exact: true });
+  await match.first().click();
+  await select.selectOption({ label: '1. Morning · Record the west sensor.' });
+  await expect(chapters.first().locator('del')).toHaveText('west');
+  await expect(chapters.first().locator('ins')).toHaveText('east');
+  await match.click();
+  await expect(select.locator('option:enabled')).toHaveCount(1);
+  await select.selectOption({ label: '2. Evening · Check the gate.' });
+  await expect(chapters).toHaveCount(2);
+  await expect(chapters.last()).toContainText('Previously “Evening”');
+  await dialog.getByRole('button', { name: 'Close comparison' }).click();
+  await compare.click();
+  await expect(dialog.getByText(/Matched by title with saved section/)).toHaveCount(2);
+});
+
+test('pairs renamed and repeated chapters for comparison without saving the matches', async ({ page }, info) => {
+  const { dialog, chapters, compare } = await compareChapterFiles(page,
+    [['Notes', 'First reading.'], ['Notes', 'Use the west sensor.']],
+    [['Notes', 'First reading.'], ['Field notes', 'Use the east sensor.']]);
   const second = chapters.filter({ hasText: 'Field notes' });
   await expect(chapters).toHaveCount(4);
   await second.getByRole('button', { name: 'Match saved section' }).click();
@@ -8703,6 +8735,15 @@ test('compares two independently imported EPUB editions without changing either 
   await expect(dialog.locator('section del')).toHaveText('west');
   await expect(dialog.locator('section ins')).toHaveText('east');
   if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('comparison.png') });
+  await expect(dialog).toContainText('Matched by title');
+  await dialog.getByRole('button', { name: 'Unpair' }).click();
+  await expect(dialog.locator('section')).toHaveCount(2);
+  await expect(dialog.locator('section').first()).toContainText('Added');
+  await expect(dialog.locator('section').last()).toContainText('Removed');
+  await dialog.getByRole('button', { name: 'Match saved section' }).click();
+  await dialog.getByRole('combobox', { name: 'Saved section', exact: true }).selectOption({ index: 1 });
+  await expect(dialog.locator('section del')).toHaveText('west');
+  await expect(dialog.locator('section ins')).toHaveText('east');
   await page.keyboard.press('Escape');
   await expect(compare).toBeFocused();
   await library.getByRole('button', { name: 'Close', exact: true }).click();
