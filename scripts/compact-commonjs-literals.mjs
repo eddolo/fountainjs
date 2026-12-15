@@ -60,7 +60,8 @@ function shareableUse(node, parent, moduleBindings, code, esm) {
 // Match only the bundler's simple, top-level live-binding exports.
 const forwardingGetter = /^Object\.defineProperty\(exports,\s*('[\w$]+'|"[\w$]+"),\s*\{\s*enumerable:\s*true,\s*(get(?:\s*:\s*function)?\s*\(\)\s*\{\s*return\s+[\w$]+;?\s*\}),?\s*\}\);?$/u;
 
-function compactBundleLiterals(code, privateChunk, esm, isolated = false) {
+function compactBundleLiterals(code, privateChunk, esm, isolated = false, target) {
+  const edited = target ?? new MagicString(code);
   const tree = parseAst(code);
   const moduleBindings = new Set(['exports', 'module', 'require', 'Object', 'Reflect']);
   for (const statement of tree.body) {
@@ -88,7 +89,6 @@ function compactBundleLiterals(code, privateChunk, esm, isolated = false) {
       else if (Array.isArray(child)) for (const item of child) if (item?.type) visit(item, node);
     }
   }
-  const edited = new MagicString(code);
   const getters = new Map();
   if (privateChunk) for (const statement of tree.body) {
     if (statement.type !== 'ExpressionStatement') continue;
@@ -130,12 +130,13 @@ function compactBundleLiterals(code, privateChunk, esm, isolated = false) {
       : tree.body[first].start;
     edited.appendLeft(start, `\nconst ${bindings.join(',')};\n`);
   }
+  if (target) return; // The enclosing export pass emits the combined source map.
   return { code: edited.toString(), map: edited.generateMap({ hires: true, ...(esm && { source: 'chunk' }) }) };
 }
 
 /** Share repeated string values and member names within each CommonJS chunk. */
-export function compactCommonJsLiterals(code, privateChunk = false) {
-  return compactBundleLiterals(code, privateChunk, false);
+export function compactCommonJsLiterals(code, privateChunk = false, edited) {
+  return compactBundleLiterals(code, privateChunk, false, false, edited);
 }
 
 /** Share safe ESM string literals while leaving member and export names static. */

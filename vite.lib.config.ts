@@ -9,6 +9,9 @@ const optionalRootChunks = ['ai-document-tools', 'ai-conversation', 'ai-generate
 
 function deferCommonJsRootExports(code: string) {
   const edited = new MagicString(code);
+  // Module reads and exports stay static, so both passes can share the
+  // original offsets and one source map.
+  compactCommonJsLiterals(code, false, edited);
   for (const chunk of optionalRootChunks) {
     const declaration = new RegExp(`^const (\\w+) = require\\(['"]\\./${chunk}\\.cjs['"]\\);$`, 'm').exec(code);
     if (!declaration) throw new Error(`Missing direct CommonJS re-export chunk ${chunk}.`);
@@ -77,9 +80,19 @@ export default defineConfig({
             if (chunk.fileName !== 'emoji-data.cjs') return compactCommonJsLiterals(code, !chunk.isEntry && !chunk.isDynamicEntry);
           }
           if (options.format !== 'es') return;
-          // An unreferenced entry cannot be called through a static cycle
-          // within the bundle while its literal aliases are uninitialized.
-          const isolated = chunk.isEntry && !Object.values(meta.chunks).some(other => other.imports.includes(chunk.fileName));
+          // Hoisted functions can run before their literal aliases initialize
+          // in a cycle. Permit sharing if there is no inbound edge to an
+          // entry or no static path back from its imports. Treat unknown
+          // and external imports as potential paths back to this chunk.
+          const importing = new Set<string>();
+          const selfContained = (name: string): boolean => {
+            if (name === chunk.fileName || !Object.hasOwn(meta.chunks, name)) return false;
+            if (importing.has(name)) return true;
+            importing.add(name);
+            return meta.chunks[name].imports.every(selfContained);
+          };
+          const isolated = chunk.isEntry && !Object.values(meta.chunks).some(other => other.imports.includes(chunk.fileName))
+            || chunk.imports.every(selfContained);
           const compacted = chunk.fileName === 'emoji-data.js' ? undefined : compactEsmLiterals(code, isolated);
           const output = await minify({ [compacted ? 'chunk' : chunk.fileName]: compacted?.code ?? code }, {
             module: true,
