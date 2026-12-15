@@ -843,7 +843,8 @@ function manuscriptText(reading: HTMLElement, flow: PrintFlow) {
 
 // A native cross-sheet copy includes clipped lines and running text. Only
 // serialize the verified source runs, leaving the user's selection untouched.
-async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice: (message: string) => void, event?: ClipboardEvent) {
+async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice: (message: string) => void, destination: ClipboardEvent | 'text' | 'formatted') {
+  const event = typeof destination === 'string' ? undefined : destination;
   const selection = owner.getSelection();
   if (event?.defaultPrevented) return;
   if (!selection?.rangeCount || selection.isCollapsed) {
@@ -872,7 +873,11 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
     notice('Unable to copy this selection safely. Copy it from Write instead.');
     return;
   }
-  if (whole || (!passage && !event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
+  if (destination === 'formatted' && (whole || reading?.contains(range.commonAncestorContainer))) {
+    notice('Use Copy text for the full manuscript or reading view. To keep formatting, select a passage on the pages.');
+    return;
+  }
+  if (whole || (!passage && destination === 'text' && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
     event?.preventDefault();
     try {
       const text = whole ? manuscriptText(reading, flow) : selection.toString();
@@ -901,7 +906,14 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
     const text = passageText(fragment);
-    if (!event) {
+    if (destination === 'formatted') {
+      const html = HTMLExporter.export(fragment, { document: false });
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }),
+      })]);
+      notice('Selected passage copied with formatting.');
+    } else if (!event) {
       await navigator.clipboard.writeText(text);
       notice('Selected text copied.');
     } else {
@@ -911,7 +923,8 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
       notice('');
     }
   } catch {
-    notice('Unable to copy this passage from the preview. Copy it from Write instead.');
+    notice(destination === 'formatted' ? 'Formatted copy unavailable. Try Copy text or copy from Write.'
+      : 'Unable to copy this passage from the preview. Copy it from Write instead.');
   }
 }
 
@@ -1003,6 +1016,18 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const canRetry = shown?.book === book && shown.missingImages.length > 0;
   const [visibleText, setVisibleText] = useState<HTMLElement>();
   const [editNotice, setEditNotice] = useState('');
+  const [needsCopyButtons, setNeedsCopyButtons] = useState(false);
+  useEffect(() => {
+    if (!owner) return;
+    // Some browsers suppress even parent-installed listeners inside the
+    // script-free print frame. Never relax the sandbox to enable shortcuts.
+    let delivered = false;
+    const probe = () => { delivered = true; };
+    owner.addEventListener('fountain-copy-probe', probe);
+    owner.dispatchEvent(new Event('fountain-copy-probe'));
+    owner.removeEventListener('fountain-copy-probe', probe);
+    setNeedsCopyButtons(!delivered);
+  }, [owner]);
   useEffect(() => {
     setEditNotice('');
     if (!current?.pages) return;
@@ -1403,10 +1428,13 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
       <button disabled={!current?.pages} title="Copy the selected manuscript text without page numbers or running headers"
-        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice)}>Copy text</button>
+        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'text')}>Copy text</button>
+      <button disabled={!current?.pages} title="Copy selected body text with formatting across pages"
+        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'formatted')}>Copy formatted</button>
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
+    {needsCopyButtons && <p className="preview-note">Use the copy buttons above. Keyboard shortcuts can repeat text across pages in this browser.</p>}
     {undoReferences && <div className="preview-note"><button onClick={() => finishReview(undoReferences())}>{undoTitleLinks ? 'Undo title links' : 'Undo page number updates'}</button></div>}
     {!!current?.references?.length && applyReferences && <ReferenceReview book={book} entries={current.references}
       summaryRef={referenceSummary} apply={(...args) => finishReview(applyReferences(...args))} editText={editText} />}

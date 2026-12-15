@@ -7329,14 +7329,37 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
     return { handled: event.defaultPrevented, text: data.getData('text/plain'),
       paragraphs: Array.from(html.querySelectorAll('p'), p => p.textContent), bold: html.querySelector('strong')?.textContent };
   });
-  // Windows WebKit does not dispatch synthetic copy events inside this sandbox.
-  const events = info.project.name !== 'webkit' || process.platform !== 'win32';
+  const events = await page.evaluate(() => {
+    const doc = document.querySelector<HTMLIFrameElement>('iframe[title="Manuscript page layout"]')!.contentDocument!;
+    const listener = (event: Event) => event.preventDefault();
+    doc.addEventListener('copy', listener);
+    const heard = !doc.dispatchEvent(new ClipboardEvent('copy', { cancelable: true }));
+    doc.removeEventListener('copy', listener);
+    return heard;
+  });
+  if (!events) {
+    expect(info.project.name).toBe('webkit');
+    await expect(page.getByText(/Keyboard shortcuts can repeat text/)).toBeVisible();
+  }
   const copyButton = page.getByRole('button', { name: 'Copy text', exact: true });
   const acrossBreak = [first.slice(8), 'Overnight stop.', last, 'After'];
   if (events) expect(await copy()).toEqual({ handled: true, text: acrossBreak.join('\n'), paragraphs: acrossBreak, bold: 'Overnight stop.' });
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
     writeText: async (text: string) => { document.body.dataset.copied = text; },
+    write: async ([item]: ClipboardItem[]) => {
+      const text = await (await item.getType('text/plain')).text();
+      const html = new DOMParser().parseFromString(await (await item.getType('text/html')).text(), 'text/html');
+      document.body.dataset.formatted = JSON.stringify({ text, paragraphs: Array.from(html.querySelectorAll('p'), p => p.textContent),
+        bold: html.querySelector('strong')?.textContent });
+    },
   } }));
+  const checkFormatted = async (parts: string[]) => {
+    await page.getByRole('button', { name: 'Copy formatted', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-formatted', JSON.stringify({
+      text: parts.join('\n'), paragraphs: parts, bold: 'Overnight stop.',
+    }));
+  };
+  await checkFormatted(acrossBreak);
   await copyButton.click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', acrossBreak.join('\n'));
   await edit.click();
@@ -7348,6 +7371,7 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
   });
   const paragraphs = [first.slice(8), 'Overnight stop.', last.slice(0, -4)];
   if (events) expect(await copy()).toEqual({ handled: true, text: paragraphs.join('\n'), paragraphs, bold: 'Overnight stop.' });
+  await checkFormatted(paragraphs);
   await copyButton.click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', paragraphs.join('\n'));
   await expect(page.getByText(/Selected text copied/)).toBeVisible();
