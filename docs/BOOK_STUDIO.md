@@ -402,6 +402,8 @@ Undo history lasts for the current session. Save a named version before a major 
 
 ## Manuscripts and backups
 
+If the local library cannot open at startup, Studio keeps new work in memory. Select **Reconnect library** to retry without reloading. Studio attempts to save all open manuscripts, including background tabs. Check each save status before leaving. Your earlier saved manuscripts are available under **Library** once storage returns.
+
 **Saved locally** applies to the active manuscript. If another open manuscript fails to save or conflicts with a newer draft, choose **Review unsaved draft** above the workspace. Use **Retry local save** after a storage error or **Save as local copy** to keep both versions after a conflict. Keep the window open until the save succeeds or download a project backup.
 
 If local saving fails with multiple manuscripts open, you can still close a tab safely. Choose **Save project file**, then **Check project backup** and select the downloaded `.fbook`. Studio opens the file locally and compares its contents with the current draft. Choose **Close backed-up tab** only after it matches. Any further edit requires a fresh check. The browser library keeps its previous version, so reopen the downloaded file to resume. If a deleted section is still recoverable, restore it first to include it in your backup. The project file excludes undo history and named versions.

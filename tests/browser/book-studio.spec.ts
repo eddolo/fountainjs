@@ -9200,6 +9200,63 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('reconnects the library without losing active, background or previously stored drafts', async ({ page }, info) => {
+  const title = page.getByLabel('Book title', { exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = page.locator('.save-state');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('book-studio.html');
+  await title.fill('Earlier project');
+  await editor.fill('Preserve the stored edition.');
+  await expect(saved).toHaveText('Saved locally');
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test-open-failed')) return;
+    sessionStorage.setItem('test-open-failed', 'yes');
+    const open = IDBFactory.prototype.open;
+    let attempts = 0;
+    IDBFactory.prototype.open = function (name, ...args) {
+      if (name === 'fountain-book-studio' && ++attempts <= 2) throw Error('Temporary storage error');
+      return open.call(this, name, ...args);
+    };
+  });
+  await page.reload();
+  await title.fill('New field notes');
+  await editor.fill('Background draft');
+  await expect(saved).toHaveText('Local save failed');
+  const reconnect = button('Reconnect library');
+  await reconnect.click();
+  await expect(page.getByText(/Could not reconnect/)).toBeVisible();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Appendix.txt', mimeType: 'text/plain', buffer: Buffer.from('Original appendix'),
+  });
+  await expect(editor).toHaveText('Original appendix');
+  await editor.fill('Current draft');
+  await expect(saved).toHaveText('Local save failed');
+  await expect(page.getByRole('alert')).toContainText('All 2 open manuscripts are unsaved');
+  if (info.project.name === 'chromium') {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: info.outputPath('disconnected.png') });
+  }
+  await reconnect.click();
+  await expect(reconnect).toHaveCount(0);
+  await expect(saved).toHaveText('Saved locally');
+  await expect(button('Review unsaved draft')).toHaveCount(0);
+  await expect(editor).toHaveText('Current draft');
+  await button('Undo').click();
+  await expect(editor).toHaveText('Original appendix');
+  await button('Redo').click();
+  await expect(editor).toHaveText('Current draft');
+  await expect(saved).toHaveText('Saved locally');
+  await page.reload();
+  await expect(editor).toHaveText('Current draft');
+  await tabs.getByRole('button', { name: 'New field notes' }).click();
+  await expect(editor).toHaveText('Background draft');
+  await button('Library').click();
+  await page.getByRole('region', { name: 'Manuscript library' }).getByText('Earlier project', { exact: true }).click();
+  await expect(editor).toHaveText('Preserve the stored edition.');
+});
+
 test('closes a storage-disabled tab only after checking a current project backup', async ({ page }, info) => {
   await page.addInitScript(() => {
     const open = IDBFactory.prototype.open;

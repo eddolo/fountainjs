@@ -162,6 +162,13 @@ export class DraftWriter {
   private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
   constructor(private db: IDBDatabase | null, private revision: number, readonly origin: Pick<Draft, 'copyKind' | 'recoverySourceId' | 'importedFrom'> = {}) {}
+  // A disconnected session starts with a fresh ID and revision zero.
+  // Reattach once and keep the usual revision check on its first write.
+  connect(db: IDBDatabase) {
+    if (this.db) return false;
+    this.db = db;
+    return true;
+  }
   async newerDraft(id: string) {
     if (!this.db) return;
     const saved = await readDraft(this.db, id);

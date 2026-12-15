@@ -224,7 +224,23 @@ export function Studio() {
     setSpellcheck(enabled);
     try { localStorage.setItem('book-studio-spellcheck', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
   }
-  const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
+  const [workspaceTabs, setTabs] = useState<ManuscriptTab[]>([]);
+  const [reconnected, setReconnected] = useState<IDBDatabase>();
+  const [connecting, setConnecting] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
+  // An import started while disconnected can finish after reconnection.
+  // Supply the connection to those sessions too, without remounting editors.
+  const tabs = useMemo(() => reconnected ? workspaceTabs.map(tab =>
+    tab.session && !tab.session.db ? { ...tab, session: { ...tab.session, db: reconnected } } : tab
+  ) : workspaceTabs, [workspaceTabs, reconnected]);
+  async function reconnect() {
+    if (connecting || reconnected) return;
+    setConnecting(true);
+    setConnectionError('');
+    try { setReconnected(await openLibrary()); }
+    catch { setConnectionError('Could not reconnect to local storage.'); }
+    finally { setConnecting(false); }
+  }
   const hints = useMemo(() => tabHints(tabs), [tabs]);
   // A recovery copy changes its book ID but stays in the same mounted tab.
   // These warnings belong to the live workspace, never to stored tab hints.
@@ -255,6 +271,7 @@ export function Studio() {
   }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
+  const connected = !!activeManuscript?.session?.db;
   useEffect(() => { setBackgroundImport(undefined); }, [active]);
   useEffect(() => {
     // Inactive editors stay mounted in detached portals. Route shortcuts
@@ -480,14 +497,14 @@ export function Studio() {
     };
   });
   useEffect(() => {
-    if (active) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
-  }, [active]);
+    if (active && connected) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
+  }, [active, connected]);
   useEffect(() => {
-    if (!active || !tabs.length) return;
+    if (!active || !connected || !tabs.length) return;
     try {
       sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title, copyKind, importedFrom }) => ({ id, title, copyKind, importedFrom })) }));
     } catch { /* Optional preference. */ }
-  }, [active, tabs]);
+  }, [active, tabs, connected]);
   const updateTab = useCallback((previousId: string, { id, title }: Book) => {
     setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title, copyKind: id !== previousId ? 'recovery' : tab.copyKind } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
@@ -495,6 +512,14 @@ export function Studio() {
   const unsaved = tabs.filter(tab => tab.id !== active && saveProblems.has(tab.key));
   const firstIssue = unsaved[0];
   const importFeedback = <>
+    {!connected && <div className="notice library-reconnect">
+      <span role="alert">
+        {connecting ? 'Opening the local library…' : connectionError || 'Local storage is unavailable.'}{' '}
+        {tabs.length === 1 ? 'This manuscript is unsaved.' : 'All ' + tabs.length + ' open manuscripts are unsaved.'}{' '}
+        Reconnect to save your work here or download a project file for each manuscript.
+      </span>
+      <button type="button" disabled={connecting} onClick={reconnect}>Reconnect library</button>
+    </div>}
     {opening && <div className="notice">
       <span role="status">Opening {opening.name}{opening.count > 1 ? ` (${opening.position} of ${opening.count})` : ''}…</span>{' '}
       <button onClick={() => {
@@ -579,7 +604,7 @@ export function Studio() {
         {hints.get(id) && <small aria-hidden="true" id={'edition-' + key} title={hints.get(id)}><bdi>{hints.get(id)}</bdi></small>}
       </button>)}
     </nav>}
-    {firstIssue && <div role="alert" className="notice background-save-warning">
+    {connected && firstIssue && <div role="alert" className="notice background-save-warning">
       <span>{saveProblems.get(firstIssue.key) === 'conflict' ? 'Draft conflict in ' : 'Local save failed for '}
         <strong><bdi>{firstIssue.title.trim() || 'Untitled manuscript'}</bdi></strong>
         {hints.get(firstIssue.id) && <> (<bdi>{hints.get(firstIssue.id)}</bdi>)</>}.
@@ -735,7 +760,7 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
     reported.current = !!saveProblem;
     reportSave(tabKey, saveProblem);
   }, [status, saveProblem, tabKey, reportSave]);
-  const [notice, setNotice] = useState<string | PublicationSectionError>(session.error ?? session.versionNotice ?? '');
+  const [notice, setNotice] = useState<string | PublicationSectionError>((session.db && session.error) || session.versionNotice || '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const [recoverySource, setRecoverySource] = useState<DraftListing>();
   const libraryRead = useRef<symbol | null>(null);
@@ -1195,6 +1220,11 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
     change({ ...latest, ...metadataUpdate, sections, coverImage: coverImage ?? latest.coverImage }, place);
     return true;
   };
+  useLayoutEffect(() => {
+    if (!session.db || !writer.current?.connect(session.db)) return;
+    setLibrary(null);
+    save(current.current);
+  }, [session.db, save]);
   useSessionLifetime(() => {
     if (!session.draft.revision) save(current.current);
     const cache = editors.current;
@@ -1657,7 +1687,7 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
       {importFeedback}
       {close && saveProblem && <VerifyProjectBackup book={book} hasDeleted={!!deletedSection}
         close={trigger => close(trigger, () => current.current === book && !deleted.current)} />}
-      {saveIssue && <div className="notice" role="alert">
+      {session.db && saveIssue && <div className="notice" role="alert">
         {saveIssue}{' '}
         <button onClick={() => setSaveIssue('')} aria-label="Dismiss save message">×</button>
       </div>}
