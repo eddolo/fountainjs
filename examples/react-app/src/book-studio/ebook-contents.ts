@@ -4,18 +4,14 @@ import { manuscriptStarts } from './chapter-starts';
 import { openingBookmarks } from './book-contents';
 import type { Book } from './project';
 
-// Only replace content arrays on the export parts. The project, print layout
-// and original XHTML share the input nodes and must retain the typed references.
-export function ebookContents(book: Book, parts: { id?: string; bookmark?: string; content: readonly NodeJSON[] }[],
+export function referenceTargets(book: Book, destinations: ReadonlyMap<string | undefined, string | undefined>,
   duplicates: ReadonlySet<string>) {
-  const destinations = new Map(parts.map(part => [part.id, part.bookmark]));
-  const titles = new Map<string, string>();
-  const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').toLowerCase();
+  const titles = new Map<string, { title: string; chapter: string; paragraph?: number }>();
   for (const section of book.sections) {
     // Reimport converts generated chapter targets to EPUB opening anchors.
     // Never infer a destination from a title alone or an interior bookmark.
     for (const id of [destinations.get(section.id), ...openingBookmarks(section)]) {
-      if (id && !duplicates.has(id)) titles.set('#' + id, normalize(section.title));
+      if (id && !duplicates.has(id)) titles.set('#' + id, { title: section.title, chapter: section.id });
     }
   }
   // On reimport the EPUB adapter assigns package-wide bookmark IDs. Only
@@ -27,26 +23,37 @@ export function ebookContents(book: Book, parts: { id?: string; bookmark?: strin
       const id = anchor.attrs?.id;
       if (typeof id === 'string' && !duplicates.has(id)
         && (id.startsWith('fjs-start-') || /^epub-bookmark-[1-9]\d{0,5}$/u.test(id))) {
-        titles.set('#' + id, normalize(title));
+        titles.set('#' + id, { title, chapter: section.id, paragraph: index });
       }
     }
   }
+  return titles;
+}
+
+export function referenceHref(run: NodeJSON) {
+  const attrs = run.marks?.find(mark => mark.type === 'link')?.attrs;
+  return typeof attrs?.href === 'string' ? renderedLinkDestination(attrs.href, attrs.htmlHref) : undefined;
+}
+
+// Only replace content arrays on the export parts. The project, print layout
+// and original XHTML share the input nodes and must retain the typed references.
+export function ebookContents(book: Book, parts: { id?: string; bookmark?: string; content: readonly NodeJSON[] }[],
+  duplicates: ReadonlySet<string>) {
+  const destinations = new Map(parts.map(part => [part.id, part.bookmark]));
+  const titles = referenceTargets(book, destinations, duplicates);
+  const normalize = (text: string) => text.trim().replace(/\s+/gu, ' ').toLowerCase();
   let hidden = 0;
   function line(runs: readonly NodeJSON[]): readonly NodeJSON[] {
     // Never drop objects, external citations, or links surrounding the number.
     if (runs.some(run => run.type !== 'text')) return runs;
     const linked = runs.findIndex(run => run.text?.trim());
     if (linked < 0) return runs;
-    const link = (run: NodeJSON) => {
-      const attrs = run.marks?.find(mark => mark.type === 'link')?.attrs;
-      return typeof attrs?.href === 'string' ? renderedLinkDestination(attrs.href, attrs.htmlHref) : undefined;
-    };
-    const href = link(runs[linked]);
+    const href = referenceHref(runs[linked]);
     if (!href || !titles.has(href)) return runs;
     let end = linked;
-    while (end < runs.length && link(runs[end]) === href) end++;
+    while (end < runs.length && referenceHref(runs[end]) === href) end++;
     const label = normalize(runs.slice(linked, end).map(run => run.text).join(''));
-    const title = titles.get(href)!;
+    const title = normalize(titles.get(href)!.title);
     if (label !== title && label !== title.replace(/^\d+[.)]\s+/u, '')) return runs;
     const tail = runs.slice(end);
     if (tail.some(run => run.marks?.some(mark => !styles.has(mark.type)))) return runs;

@@ -5,7 +5,8 @@ import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { manuscriptStarts } from './chapter-starts';
-import { chapterDestinations } from './chapter-links';
+import { referenceBookmarks } from './chapter-links';
+import { referenceHref, referenceTargets } from './ebook-contents';
 import type { Replacement } from './BookSearch';
 import { replacePassages } from './replace-passages';
 import { missingContentsLinks } from './book-contents';
@@ -380,7 +381,8 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
     }
   }
 
-  let bookmarks: ReturnType<typeof chapterDestinations> | undefined;
+  let bookmarks: ReturnType<typeof referenceBookmarks> | undefined;
+  let targets: ReturnType<typeof referenceTargets> | undefined;
   const entries = [];
   const seen = new Set<string>();
   for (const page of pages) {
@@ -410,26 +412,38 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
         if (!title) continue;
         const matches = destinations.get(normalize(title));
         const destination = matches?.size === 1 ? matches.values().next().value : undefined;
-        const expected = destination?.page;
+
         const end = start + text.trimEnd().length;
         const selection = textOffsets(section.body, path, block, end - match[1].length, end);
         const target = destination?.chapter;
         const from = start + text.indexOf(title);
         const paragraph = destination?.paragraph;
-        const label = target && (paragraph !== undefined || target !== section.id) && textOffsets(section.body, path, block, from, from + title.length);
+        const label = textOffsets(section.body, path, block, from, from + title.length);
+        const runs = label && node?.content?.slice(label.path.at(-1)!, label.endPath.at(-1)! + 1);
+        const suffix = label && selection && node?.content?.slice(label.endPath.at(-1)! + 1, selection.endPath.at(-1)! + 1);
+        const linkedSuffix = suffix?.find(run => referenceHref(run) !== undefined);
         let link;
-        if (label && target) {
-          const runs = node?.content?.slice(label.path.at(-1)!, label.endPath.at(-1)! + 1);
-          if (runs?.every(run => run.type === 'text' && !run.marks?.some(mark => mark.type === 'link'))) {
-            if (paragraph !== undefined) link = { label, target, paragraph };
-            else {
-              bookmarks ??= chapterDestinations(book, false);
-              const bookmark = bookmarks.get(target);
-              if (bookmark) link = { label, bookmark };
-            }
+        let warning;
+        // A reused title can match a different chapter after renaming. Never
+        // offer its page for a citation or for a link to another destination.
+        if (linkedSuffix) warning = 'Check linked page reference';
+        else if (runs?.some(run => run.marks?.some(mark => mark.type === 'link'))) {
+          bookmarks ??= referenceBookmarks(book);
+          targets ??= referenceTargets(book, bookmarks.destinations, bookmarks.duplicates);
+          const href = referenceHref(runs[0]);
+          const linked = href && runs.every(run => referenceHref(run) === href) ? targets.get(href) : undefined;
+          if (!linked) warning = 'Check link destination';
+          else if (linked.chapter !== target || linked.paragraph !== paragraph) warning = 'Linked to ' + linked.title;
+        } else if (label && target && (paragraph !== undefined || target !== section.id)) {
+          if (paragraph !== undefined) link = { label, target, paragraph };
+          else {
+            bookmarks ??= referenceBookmarks(book);
+            const bookmark = bookmarks.destinations.get(target);
+            if (bookmark) link = { label, bookmark };
           }
         }
-        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, possible: paragraph !== undefined, link });
+        const expected = warning || !label ? undefined : destination?.page;
+        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, warning, label: linkedSuffix ? selection : label, possible: !warning && paragraph !== undefined, link });
       }
     }
   }
@@ -552,7 +566,7 @@ function ReferenceReview({ book, entries, apply, editText }: {
       <button className="primary" disabled={!selected.size} onClick={update}>{linking ? 'Link selected titles' : 'Update selected numbers'} ({selected.size})</button>
     </div>}
     {error && <p role="alert">{error}</p>}
-    <ul>{entries.map(({ key, title, written, expected, possible, section, selection }) => <li key={key}>
+    <ul>{entries.map(({ key, title, written, expected, warning, label, possible, section, selection }) => <li key={key}>
       {eligible.has(key) && <input type="checkbox" aria-label={(linking ? 'Link title for ' : 'Update page number for ') + title}
         checked={selected.has(key)} onChange={event => {
           const next = new Set(selected);
@@ -561,7 +575,9 @@ function ReferenceReview({ book, entries, apply, editText }: {
           setSelected(next);
         }} />}
       <bdi>{title}</bdi>
-      <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}{possible && ' · Possible chapter start'}</span>
+      <span>{written} {warning ? '· ' + warning : expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}{possible && ' · Possible chapter start'}</span>
+      {warning && label && <button aria-label={'Review link for ' + title}
+        onClick={() => editText(section, label)}>Review link</button>}
       {selection && <button aria-label={'Edit page number for ' + title}
         onClick={() => editText(section, selection)}>Edit</button>}
     </li>)}</ul>

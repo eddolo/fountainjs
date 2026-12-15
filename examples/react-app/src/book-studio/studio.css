@@ -498,7 +498,7 @@ button:disabled,
   padding: 6px 2px;
 }
 .typed-references bdi { flex: 1 1 12rem; overflow-wrap: anywhere; }
-.typed-references span { font-variant-numeric: tabular-nums; }
+.typed-references span { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .paperback-check {
   padding: 8px 12px;
   border-inline-start: 2px solid var(--line);

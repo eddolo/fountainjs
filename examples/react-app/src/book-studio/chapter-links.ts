@@ -160,6 +160,11 @@ export function hasIncomingLinks(book: Book, sectionId: string) {
   return [...removed].some(key => key && references.has(key));
 }
 
+export function referenceBookmarks(book: Book) {
+  const inventory = linkInventory(book);
+  return { destinations: sectionTargets(book, false, inventory), duplicates: inventory.duplicates };
+}
+
 export function chapterDestinations(book: Book, referencedOnly: boolean) {
   return sectionTargets(book, referencedOnly, linkInventory(book));
 }

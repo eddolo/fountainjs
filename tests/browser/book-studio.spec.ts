@@ -10354,6 +10354,50 @@ test('reviews typed numbers for possible chapter starts on their own pages', asy
   await expect(published.locator('body')).toContainText('2. High tide');
 });
 
+test('keeps a renamed chapter link out of corrections for a reused title', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const entry = (title: string, href: string) => ({ type: 'paragraph', content: [
+    { type: 'text', text: title, marks: [{ type: 'link', attrs: { href } }] },
+    { type: 'text', text: ' - pg.9' },
+  ] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'rename', title: 'Voyages', author: 'Editor',
+    language: 'en', description: '', omitPrintContents: true, sections: [
+      { id: 'list', kind: 'front', title: 'Contents', body: { type: 'doc', content: [
+        entry('Departure', '#fjs-chapter-first'), entry('Arrival', '#fjs-chapter-last'),
+        entry('Arrival', 'https://example.com/arrival'),
+        { type: 'paragraph', content: [{ type: 'text', text: 'Arrival - ' },
+          { type: 'text', text: 'pg.8', marks: [{ type: 'link', attrs: { href: 'https://example.com/page' } }] }] },
+      ] } },
+      ...['first', 'second', 'last'].map((id, i) => ({
+        id, kind: 'chapter' as const, title: ['Departure', 'Crossing', 'Arrival'][i],
+        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Travel notes' }] }] },
+      })),
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'voyages.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Departure').click();
+  await page.getByLabel('Section title', { exact: true }).fill('Setting sail');
+  await button('Crossing').click();
+  await page.getByLabel('Section title', { exact: true }).fill('Departure');
+  await button('Page layout').click();
+  const review = page.locator('.typed-references');
+  await review.locator('summary').click();
+  await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await expect(review.locator('li').first()).toContainText('Linked to Setting sail');
+  await review.getByText('Select all corrections').click();
+  await review.getByText('Update selected numbers (1)').click();
+  const list = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page="2"] p');
+  await expect(list).toHaveText(['Departure - pg.9', 'Arrival - pg.5', 'Arrival - pg.9', 'Arrival - pg.8']);
+  await review.locator('summary').click();
+  await review.getByRole('button', { name: 'Review link for Departure' }).click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Departure');
+});
+
 test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {
   await page.goto('book-studio.html');
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
