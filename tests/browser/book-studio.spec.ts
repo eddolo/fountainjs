@@ -2848,11 +2848,25 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await menu.selectOption({ label: 'Observations' });
   const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
   const heading = frame.locator('#observations');
+  const scrollToConclusion = async () => {
+    await heading.hover({ position: { x: 20, y: 20 } });
+    const conclusion = frame.locator('#conclusion');
+    const top = () => conclusion.evaluate(node => node.getBoundingClientRect().top);
+    // Firefox can cap a single wheel gesture to less than one viewport.
+    // Follow the actual page position independently of the contents menu.
+    for (let i = 0; i < 6; i++) {
+      const before = await top();
+      if (before <= 0) break;
+      await page.mouse.wheel(0, 400);
+      await expect.poll(top).toBeLessThan(before);
+    }
+    await expect.poll(top).toBeLessThanOrEqual(0);
+    await expect(conclusion).toBeInViewport();
+    await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  };
   await expect(heading).toBeInViewport();
   await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Observations');
-  await heading.hover({ position: { x: 20, y: 20 } });
-  await page.mouse.wheel(0, 1800);
-  await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  await scrollToConclusion();
   const highlighted = page.locator('.section-link[aria-current="page"] bdi');
   await expect(highlighted).toHaveText('Conclusion');
   const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
@@ -2870,9 +2884,7 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await menu.selectOption({ label: 'Observations' });
   await expect(heading).toBeInViewport();
   await expect(page.locator('.section-link[aria-current="page"] bdi')).toHaveText('Observations');
-  await heading.hover({ position: { x: 20, y: 20 } });
-  await page.mouse.wheel(0, 1800);
-  await expect(menu.locator('option:checked')).toHaveText('Conclusion');
+  await scrollToConclusion();
   await button('Edit selected section').click();
   await expect(page.getByRole('article', { name: 'Conclusion' })).toBeVisible();
 });

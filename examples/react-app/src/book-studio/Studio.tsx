@@ -1207,15 +1207,22 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
             view.focus();
             view.scrollSelectionIntoView();
-            requestAnimationFrame(() => {
+            // Bringing a distant result into view mounts preceding stream chunks
+            // through IntersectionObserver. Measure again after their first layout.
+            const revealMatch = () => {
               const native = window.getSelection();
-              if (!native?.rangeCount || !view.dom.contains(native.anchorNode) || !editor.state.selection.eq(selection)) return;
+              if (!view.dom.isConnected || !native?.rangeCount || !view.dom.contains(native.anchorNode) || !editor.state.selection.eq(selection)) return;
               const bounds = native.getRangeAt(0).getBoundingClientRect();
               const bar = sheet.current?.closest('.writing')?.querySelector('.book-search');
+              if (!bar) return;
               const top = (bar?.getBoundingClientRect().height ?? 0) + 12;
               if (bounds.top < top || bounds.bottom > window.innerHeight - 12) {
                 window.scrollBy(0, bounds.top - Math.max(top, (window.innerHeight + top - bounds.height) / 2));
               }
+            };
+            requestAnimationFrame(() => {
+              revealMatch();
+              requestAnimationFrame(revealMatch);
             });
           }
         }
@@ -1491,11 +1498,13 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     }
   }, [book.id, active.id]);
   // Resolve section navigation before a more precise jump restores the caret.
-  const scrollToSection = useRef<string | undefined>(undefined);
+  // The saved section may be thousands of pixels below the first preview.
+  // Wait for the manuscript portal to attach before consuming the initial jump.
+  const scrollToSection = useRef<string | undefined>(ordered[0] !== active ? active.id : undefined);
   useLayoutEffect(() => {
-    if (scrollToSection.current !== active.id || mode !== 'write') return;
+    if (scrollToSection.current !== active.id || mode !== 'write' || !sheet.current?.isConnected) return;
     scrollToSection.current = undefined;
-    if (!jump) sheet.current?.scrollIntoView({ block: 'start' });
+    if (!jump) sheet.current.scrollIntoView({ block: 'start' });
   });
   const go = (id: string, openWriter = mode !== 'pages', scrollToStart = true) => {
     if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
