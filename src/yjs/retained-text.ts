@@ -208,15 +208,17 @@ export class RetainedTextStore {
   }
 
   private readonly style = (client: number, clock: number): Readonly<Record<string, string>> => {
-    const key = `${client}:${clock}`, encoded = this.styles.get(key), cached = this.decodedStyles.get(key);
+    const key = `${client}:${clock}`, encoded = this.styles.get(key);
     if (typeof encoded !== 'string' || encoded.length > MAX_PROVENANCE) throw new Error('Missing retained format provenance definition.');
+    // A plain seed has a distinct leaf per paragraph. Rebuild its two
+    // fields directly instead of retaining a second map entry per leaf.
+    if (encoded.startsWith(plainPrefix) && encoded.endsWith(plainSuffix)) {
+      const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
+      if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: '[]' });
+    }
+    const cached = this.decodedStyles.get(key);
     if (cached?.encoded === encoded) return cached.value;
-    // Only accept the exact canonical plain style. Escapes, additional
-    // marks and older field orders still go through full JSON validation.
-    const leaf = encoded.slice(plainPrefix.length, -plainSuffix.length);
-    const result = Object.freeze(validId(leaf) && encoded.startsWith(plainPrefix) && encoded.endsWith(plainSuffix)
-      ? { [LEAF]: leaf, [ORDER]: '[]' }
-      : orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
+    const result = Object.freeze(orderedStyle(validateRetainedTextFormat(JSON.parse(encoded))));
     this.decodedStyles.set(key, { encoded, value: result }); return result;
   };
 
@@ -277,11 +279,12 @@ export class RetainedTextStore {
         if (!current) throw new Error('Retained characters need a partition boundary.');
         const format = decodeAttributes(operation.attributes, this.style, formats);
         const previous = current.runs.at(-1), keys = Object.keys(format);
-        if (previous && Object.keys(previous.attributes ?? {}).length === keys.length && keys.every(key => previous.attributes?.[key] === format[key])) {
-          current.runs[current.runs.length - 1] = Object.freeze({ text: previous.text + operation.insert,
-            ...(keys.length ? { attributes: Object.freeze(format) } : {}) });
-        } else current.runs.push(Object.freeze({ text: operation.insert,
-          ...(keys.length ? { attributes: Object.freeze(format) } : {}) }));
+        const merge = previous && Object.keys(previous.attributes ?? {}).length === keys.length
+          && keys.every(key => previous.attributes?.[key] === format[key]);
+        current.runs[current.runs.length - (merge ? 1 : 0)] = Object.freeze({
+          text: merge ? previous.text + operation.insert : operation.insert,
+          ...(keys.length ? { attributes: Object.freeze(format) } : {}),
+        });
         position += operation.insert.length; characters += operation.insert.length;
       } else {
         const id = partitionId(operation.insert);

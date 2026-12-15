@@ -45,6 +45,25 @@ was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
 the same content. These local timings exclude network and paint. A single
 programmatic edit cannot establish sustained typing performance.
 
+## Retained room memory after opening
+
+Run `node scripts/compare-yjs-seed.mjs d51643c6 --reopen --heap` with Playwright
+Chromium installed. The harness bundles the current source twice, substituting
+the baseline retained document, adapter and text modules in the control.
+It checks the same V1 bytes and mounted HTML, edits the last paragraph and
+checks all 5,000 paragraphs in the model and DOM. Each fresh page keeps
+the editor, view and Yjs document alive during two garbage collections.
+The sample measures JavaScript heap in that page after the edit. It excludes
+native DOM memory and does not measure peak allocation.
+
+[Ten alternating pairs in Chromium 151](yjs-room-heap-d51643c6.json) after
+two warm-up pairs gave median heap readings of 29,873,396 bytes before and
+29,655,574 bytes after removing the redundant decoded-style cache entries
+for plain leaves. Complex styles still use the cache. Median model creation
+was 49.80 and 49.75 ms, and total opening through mount was 131.25 and
+133.80 ms respectively. These results show a modest memory saving on this
+fixture. They do not establish faster opening or parity with Tiptap.
+
 ## Retained stream counts
 
 On reopening 5,000 plain paragraphs the stream-count index now holds zero

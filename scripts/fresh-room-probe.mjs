@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh') => {
+window.probe = async (structured = false, mode = 'fresh', retain = false) => {
   const bytes = mode === 'reopen'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
   const content = bytes ? undefined : {
@@ -52,6 +52,12 @@ window.probe = async (structured = false, mode = 'fresh') => {
   const wire = await crypto.subtle.digest('SHA-256', update);
   const html = Array.from(new Uint8Array(wire)).join(',') + view.dom.innerHTML;
   editor.dispatch(editor.createTransaction().insertText([4999, 0], 14, '!'));
-  if (view.dom.lastElementChild.textContent !== 'Paragraph 4999!') throw Error('edit failed');
+  const edited = view.dom.querySelectorAll(':scope > p');
+  if (editor.state.doc.childCount !== 5000 || edited.length !== 5000 ||
+      getCollaborationState(editor).status !== 'connected' || [...edited].some((node, i) => {
+        const expected = 'Paragraph ' + i + (i === 4999 ? '!' : '');
+        return node.textContent !== expected || editor.state.doc.child(i).textContent !== expected;
+      })) throw Error('edit failed');
+  if (retain) window.retainedProbe = { editor, view, doc };
   return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, html };
 };

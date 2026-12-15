@@ -41,6 +41,31 @@ it('reads a compact single run with the same offsets and formatting as a stream 
   } finally { delta.mockRestore(); store.destroy(); document.destroy(); }
 });
 
+it('avoids a second index of plain leaf styles and keeps complex styles cached across room reads', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
+  try {
+    const entries = Array.from({ length: 200 }, (_, i) => ({
+      stream: 'stream' + i, id: 'field' + i,
+      runs: [{ text: 'Paragraph ' + i, attributes: { [LEAF]: 'leaf' + i, [ORDER]: '[]' } }],
+    }));
+    store.seed(entries);
+    const ids = entries.map(entry => entry.id);
+    const before = store.projectMany(ids);
+    expect(store['decodedStyles'].size).toBe(0);
+    const styles = document.getMap<string>('seed:styles');
+    const key = [...styles.keys()][0];
+    const original = styles.get(key)!;
+    const marked = { ...JSON.parse(original), strong: '{}' };
+    styles.set(key, JSON.stringify(marked));
+    const first = store.project('field0').runs[0].attributes;
+    expect(first).toEqual(marked);
+    expect(store.project('field0').runs[0].attributes).toBe(first);
+    expect(store['decodedStyles'].size).toBe(1);
+    styles.set(key, original);
+    expect(store.projectMany(ids)).toEqual(before);
+  } finally { store.destroy(); document.destroy(); }
+});
+
 it('reads only exact plain styles directly and rejects an alias for another partition', () => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
   const attributes = { [LEAF]: 'leaf', [ORDER]: '[]' };

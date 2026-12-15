@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 const reopen = process.argv.includes('--reopen');
+const heap = process.argv.includes('--heap');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const structured = process.argv.includes('--structured');
 const revision = process.argv[2] || '24c98be1';
@@ -64,15 +65,24 @@ try {
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
       const { html: markup, ...timing } = await page.evaluate(
-        ([enabled, load]) => window.probe(enabled, load ? 'reopen' : 'fresh'), [structured, reopen],
+        ([enabled, load, retain]) => window.probe(enabled, load ? 'reopen' : 'fresh', retain), [structured, reopen, heap],
       );
+      // Sample after the timed opening and first edit. Use a fresh page
+      // per trial and explicitly retain the editor through both collections.
+      if (heap) {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('HeapProfiler.collectGarbage');
+        await cdp.send('HeapProfiler.collectGarbage');
+        timing.heapBytes = (await cdp.send('Runtime.getHeapUsage')).usedSize;
+        await cdp.detach();
+      }
       if (html && html !== sha(markup)) throw Error('Room bytes or DOM changed');
       html = sha(markup);
       if (i >= 2) results[key].push(timing);
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, snapshot: snapshot && sha(snapshot),
+    revision, structured, reopen, heap, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),
