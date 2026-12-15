@@ -8052,7 +8052,7 @@ test('keeps a caption and its verse on the same A5 page with one undo', async ({
   await dialog.getByRole('button', { name: 'Apply spacing' }).click();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
-  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'River songs.docx is ready in your downloads.' })).toBeVisible();
   const word = importDOCX(await readFile(await (await pending).path()), bookStudioSchema).document;
   const saved = (text: string) => word.content.find(block => block.textContent.startsWith(text))?.attrs.layout;
   expect(saved('Song of the river')).toMatchObject({ spacingBefore: 2, keepWithNext: true, keepLinesTogether: false });
@@ -12026,7 +12026,15 @@ test('inspects Kindle cover lettering at actual size and returns to the cover pi
   await expect(dialog).toContainText('640 × 960 px');
   await expect(dialog).toContainText('River team');
   await expect(art).toHaveAttribute('src', image);
-  await expect.poll(() => art.evaluate(img => img.clientHeight)).toBeLessThan(960);
+  const expectFitted = async () => {
+    await expect.poll(() => art.evaluate(img => {
+      const view = img.parentElement!;
+      return img.clientHeight > 0 && img.clientHeight < 960
+        && Math.abs(img.clientWidth - img.clientHeight * 640 / 960) <= 1
+        && view.scrollWidth === view.clientWidth && view.scrollHeight === view.clientHeight;
+    })).toBe(true);
+  };
+  await expectFitted();
   await dialog.screenshot({ path: info.outputPath('fit.png') });
   await button('Actual size').click();
   await expect(art).toHaveCSS('width', '640px');
@@ -12036,6 +12044,7 @@ test('inspects Kindle cover lettering at actual size and returns to the cover pi
   await page.setViewportSize({ width: 390, height: 844 });
   await inspect.click();
   await expect(button('Actual size')).toHaveAttribute('aria-pressed', 'false');
+  await expectFitted();
   await button('Actual size').click();
   await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await expect.poll(() => dialog.locator('.cover-view').evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(200);

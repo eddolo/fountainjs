@@ -44,8 +44,11 @@ export function KindleCoverReview({ image, title, byline, settings }: {
     {size === null ? <small>Choose a readable JPEG or PNG before publishing.</small>
       : issue ? <small>Store cover · {issue}</small>
       : small && <small>Below the recommended store size of 1,600 × 2,560 px. Check the lettering at actual size.</small>}
-    <button type="button" aria-haspopup={size ? 'dialog' : undefined} onClick={() => {
+    <button type="button" aria-haspopup={size ? 'dialog' : undefined} onClick={event => {
       if (!size) return settings();
+      // WebKit can leave focus on the previous control after a pointer click.
+      // Give the native dialog the right return target for Close and Escape.
+      event.currentTarget.focus({ preventScroll: true });
       setActual(false);
       dialog.current?.showModal();
     }}>{size ? 'Inspect Kindle cover' : 'Go to cover settings'}</button>
