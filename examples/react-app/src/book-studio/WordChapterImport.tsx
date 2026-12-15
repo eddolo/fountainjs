@@ -1,3 +1,4 @@
+import { wordArchiveMiB, wordImportLimits } from './word-limits';
 import { useEffect, useRef, useState } from 'react';
 import { schema, section, type BookSection } from './project';
 
@@ -9,10 +10,9 @@ interface WordChapter {
 }
 
 export async function readChapter(file: File): Promise<WordChapter> {
-  const maxArchiveBytes = 25 * 1024 * 1024;
-  if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
+  if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
   const { importDOCX } = await import('fountainjs-editor/docx');
-  const result = importDOCX(await file.arrayBuffer(), schema, { maxArchiveBytes });
+  const result = importDOCX(await file.arrayBuffer(), schema, wordImportLimits);
   const changes = new Set(result.report.issues.map((issue) => issue.message));
   if (result.comments.length) {
     changes.add(

@@ -1,3 +1,4 @@
+import { wordMediaBytes } from './word-limits';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
@@ -204,6 +205,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx') {
       ),
     });
     const result = exportDOCX(doc, {
+      maxMediaBytes: wordMediaBytes,
       title: book.title,
       creator: book.author,
       description: book.description,
