@@ -505,7 +505,8 @@ function linkReviewedTitles(book: Book, entries: Reference[]): Replacement[] {
   return changes;
 }
 
-function ReferenceReview({ book, entries, apply, editText }: {
+function ReferenceReview({ book, entries, apply, editText, summaryRef }: {
+  summaryRef: React.Ref<HTMLElement>;
   book: Book; entries: Reference[]; apply: (source: Book, changes: Replacement[], kind: 'title-links' | 'numbers') => boolean;
   editText: (section: string, selection: Selection) => void;
 }) {
@@ -552,7 +553,7 @@ function ReferenceReview({ book, entries, apply, editText }: {
     setError('Could not apply these changes. Review the layout again or edit the entries individually.');
   };
   return <details className="preview-note typed-references">
-    <summary>Review typed page numbers ({entries.filter(item => item.expected !== item.written).length} of {entries.length} to check)</summary>
+    <summary ref={summaryRef}>Review typed page numbers ({entries.filter(item => item.expected !== item.written).length} of {entries.length} to check)</summary>
     <p>Compare each title with its printed page. Select corrections to change the manuscript, or choose Edit to open the number in Write.</p>
     {entries.some(entry => entry.link) && <button onClick={() => {
       setLinking(!linking);
@@ -688,6 +689,17 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const retryButton = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const restoreRetryFocus = useRef(false);
+  const referenceSummary = useRef<HTMLElement>(null);
+  const restoreReviewFocus = useRef(false);
+  // The review and its Undo button can disappear while repaginating. Keep a
+  // stable keyboard position until the new summary is ready or the user leaves.
+  const finishReview = (changed: boolean) => {
+    if (changed) {
+      status.current?.focus({ preventScroll: true });
+      restoreReviewFocus.current = true;
+    }
+    return changed;
+  };
   const [settings, setSettings] = useState<{ kind: 'paper' | 'numbers' | 'headers'; trigger: HTMLElement }>();
   const [owner, setOwner] = useState<Document>();
   const [zoom, setZoom] = useState('page');
@@ -703,6 +715,13 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const size = book.printSize ?? (book.wordPaper ? 'word' : 'a4');
   const shown = result?.owner === owner ? result : undefined;
   const current = shown?.book === book && shown.attempt === attempt ? shown : undefined;
+  useLayoutEffect(() => {
+    if (!current || !restoreReviewFocus.current) return;
+    restoreReviewFocus.current = false;
+    if (status.current && status.current.ownerDocument.activeElement === status.current) {
+      referenceSummary.current?.focus();
+    }
+  }, [current]);
   const canRetry = shown?.book === book && shown.missingImages.length > 0;
   const [visibleText, setVisibleText] = useState<HTMLElement>();
   const [editNotice, setEditNotice] = useState('');
@@ -1040,7 +1059,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     {settings?.kind === 'headers' && <RunningHeadersDialog book={book} apply={changeHeaders} close={closeSettings} />}
     {settings?.kind === 'numbers' && <PageNumbersDialog book={book} apply={changeNumbering} close={closeSettings} />}
     <div className="preview-note print-navigation">
-      <p role="status" ref={status} tabIndex={-1}>{current
+      <p role="status" ref={status} tabIndex={-1} onBlur={() => { restoreReviewFocus.current = false; }}>{current
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice,
           book.omitPrintContents && 'Check any page numbers you typed in your contents. They stay as written.', editNotice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
@@ -1051,9 +1070,9 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
-    {undoReferences && <div className="preview-note"><button onClick={undoReferences}>{undoTitleLinks ? 'Undo title links' : 'Undo page number updates'}</button></div>}
+    {undoReferences && <div className="preview-note"><button onClick={() => finishReview(undoReferences())}>{undoTitleLinks ? 'Undo title links' : 'Undo page number updates'}</button></div>}
     {!!current?.references?.length && applyReferences && <ReferenceReview book={book} entries={current.references}
-      apply={applyReferences} editText={editText} />}
+      summaryRef={referenceSummary} apply={(...args) => finishReview(applyReferences(...args))} editText={editText} />}
     {book.printScope === 'interior' && <div className="preview-note paperback-check">
       <p>The separate cover sheet is excluded from the PDF and Word export.</p>
       <div aria-live="polite">{current?.paperback && <>

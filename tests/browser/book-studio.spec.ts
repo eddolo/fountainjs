@@ -10427,20 +10427,23 @@ test('reviews typed contents numbers without guessing between repeated titles', 
   await expect(review.locator('li span')).toHaveText(['10 → 3', '4 (matches)', '9 · No unique match', '8 · No unique match']);
   await expect(review.getByRole('checkbox')).toHaveCount(1);
   await review.getByRole('button', { name: 'Select all corrections' }).click();
-  await review.getByRole('button', { name: 'Update selected numbers (1)' }).click();
+  await review.getByRole('button', { name: 'Update selected numbers (1)' }).press('Enter');
+  await expect(review.locator('summary')).toBeFocused();
   await expect(review.locator('summary')).toContainText('2 of 4 to check');
   const list = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]').nth(1);
   await expect(list.locator('strong')).toContainText('Departure - pg.3');
   await expect(list).toContainText('The first voyage.');
   await expect(list).toContainText('Interlude ... p.9');
-  await page.getByRole('button', { name: 'Undo page number updates' }).click();
+  await page.getByRole('button', { name: 'Undo page number updates' }).press('Enter');
+  await expect(review.locator('summary')).toBeFocused();
   await expect(review.locator('summary')).toContainText('3 of 4 to check');
   await expect(list.locator('strong')).toContainText('Departure - pg.10');
   await review.locator('summary').click();
   await review.getByRole('button', { name: 'Link titles to chapters' }).click();
   await expect(review.getByRole('checkbox')).toHaveCount(2);
   await review.getByRole('checkbox', { name: 'Link title for Departure' }).check();
-  await review.getByRole('button', { name: 'Link selected titles (1)' }).click();
+  await review.getByRole('button', { name: 'Link selected titles (1)' }).press('Enter');
+  await expect(review.locator('summary')).toBeFocused();
   const link = list.locator('a[href]');
   await expect(link).toHaveText('Departure');
   await expect.poll(() => link.evaluate(anchor => anchor.ownerDocument.getElementById(
@@ -10461,7 +10464,8 @@ test('reviews typed contents numbers without guessing between repeated titles', 
   await expect(published.locator('body')).toContainText('Arrival — page 4');
   await layout.click();
   await expect(list).toContainText('Departure - pg.10');
-  await page.getByRole('button', { name: 'Undo title links' }).click();
+  await page.getByRole('button', { name: 'Undo title links' }).press('Enter');
+  await expect(review.locator('summary')).toBeFocused();
   await expect(list.locator('strong')).toHaveText('Departure - pg.10');
   await expect(link).toHaveCount(0);
   await review.locator('summary').click();
