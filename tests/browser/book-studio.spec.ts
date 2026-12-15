@@ -6,7 +6,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
@@ -15,6 +15,53 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   ]);
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
 }
+
+test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const root = writer.locator('[data-fountain-math=inline]');
+  await expect(root.locator('math msqrt')).toHaveText('n');
+  await expect(writer.locator('math mfrac')).toHaveCount(1);
+  await root.click();
+  const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+  await input.fill('\\sqrt{x}');
+  await input.press('Enter');
+  await expect(root.locator('math msqrt')).toHaveText('x');
+  await writer.getByText('Normalize the samples', { exact: false }).first().click();
+  await page.getByRole('button', { name: 'Equation', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Insert equation' });
+  await dialog.getByLabel('LaTeX source').fill('z^3');
+  await expect(dialog.locator('math msup')).toHaveText('z3');
+  await dialog.getByLabel('Placement').selectOption('block');
+  await dialog.getByRole('button', { name: 'Insert equation' }).click();
+  await expect(writer.locator('math msup').filter({ hasText: 'z3' })).toHaveCount(1);
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await writer.getByText('Normalize the samples', { exact: false }).first().click();
+  await page.keyboard.press('End');
+  await page.getByRole('button', { name: 'Equation', exact: true }).click();
+  await expect(dialog.getByLabel('Placement')).toHaveValue('inline');
+  await dialog.getByLabel('LaTeX source').fill('a_1');
+  await dialog.getByRole('button', { name: 'Insert equation' }).click();
+  await expect(writer.locator('math msub')).toHaveText('a1');
+  await writer.getByText('Normalize the samples', { exact: false }).first().click();
+  await writer.locator('math mfrac').evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: info.outputPath('equations.png') });
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.locator('math msqrt')).toHaveText('x');
+  await expect(preview.locator('math mfrac')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  const pending = page.waitForEvent('download', { timeout: 12000 });
+  await page.getByRole('button', { name: /^Export EPUB \u2193$/ }).click();
+  const bytes = await readFile(await (await pending).path());
+  await chooseEPUB(page, 'edited.epub', bytes);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(2);
+  await expect(writer.locator('math msqrt')).toHaveText('x');
+  await expect(writer.locator('math msub')).toHaveText('a1');
+  await expect(writer.locator('math msup').filter({ hasText: 'z3' })).toHaveCount(1);
+  await expect(writer.locator('[aria-label="Normalized depth formula"] math mfrac')).toHaveCount(1);
+});
 
 async function selectRun(target: Locator, before: string, selected: string, after: string) {
   await expect(target).toBeVisible();

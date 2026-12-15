@@ -4,6 +4,7 @@ import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookm
 import { ebookContents } from './ebook-contents';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
+import { renderLabHTMLMath } from '../conversion-html-math';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
@@ -464,6 +465,12 @@ export function markInvalidDestinations(doc: Document | HTMLElement, printing: b
   }
 }
 
+function previewSection(body: NodeJSON) {
+  const doc = schema.nodeFromJSON({ ...body, content: body.content?.filter(node => !isRunningTemplate(node)).map(previewBlock) });
+  const html = HTMLExporter.export(doc, { document: false });
+  return renderLabHTMLMath(html, doc).html;
+}
+
 export function previewHTML(book: Book) {
   const links = chapterDestinations(book, true);
   const sections = outlinedSections(book);
@@ -501,7 +508,7 @@ export function previewHTML(book: Book) {
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
-        HTMLExporter.export(schema.nodeFromJSON({ ...s.body, content: s.body.content?.filter(node => !isRunningTemplate(node)).map(previewBlock) }), { document: false }) +
+        previewSection(s.body) +
         '</section>'
     );
   const original = originalTitlePage(book);
@@ -712,6 +719,10 @@ export async function reviewExportArtwork(
 }
 
 export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
+  const needsMath = (node: NodeJSON): boolean =>
+    ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
+  const resolveMath = book.sections.some(section => needsMath(section.body))
+    ? (await import('../mathjax-docx')).compileTeXForDOCX : undefined;
   if (kind === 'epub') validateBookEPUB(book);
   validatePublication(book);
   const sections = parts(book, undefined, kind);
@@ -747,6 +758,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds, languages, romanFrontMatterBlocks } = wordDocument(book, sections, authored);
     const result = exportDOCX(document, {
+      resolveMath: resolveMath ? node => resolveMath(String(node.attrs.latex), node.type.name === 'math_block') : undefined,
       proofingLanguage: book.language,
       blockProofingLanguages: languages,
       romanFrontMatterBlocks,
@@ -852,6 +864,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     for (const i of groups[index] ?? []) recordOmission(omitted, sections[i].id, source);
   };
   const result = exportEPUB(doc, {
+    resolveMath,
     onUnresolvedLink: collect(omittedLinks),
     onOmittedImage: collect(omittedImages),
     coverImage: book.coverImage,

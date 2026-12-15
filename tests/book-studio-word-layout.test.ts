@@ -13,6 +13,24 @@ import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/pape
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 
+it('exports authored equations as editable Word math and reopens them alongside literal currency', async () => {
+  const chapter = section('chapter', 'Measurements');
+  chapter.body = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Prices $5 and $8. ' }, { type: 'inline_math', attrs: { latex: '\\sqrt{x}' } }] },
+    { type: 'math_block', attrs: { latex: '\\frac{a}{b}' } },
+  ] };
+  const book = { ...newBook(), title: 'Survey', author: 'Team', sections: [chapter] };
+  const { blob } = await publication(book, 'docx');
+  const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+  expect(xml).toContain('<m:rad>');
+  expect(xml).toContain('<m:f>');
+  const reopened = await importManuscript(new File([blob], 'survey.docx'), new AbortController().signal);
+  const bodies = reopened.sections.map(s => JSON.stringify(s.body)).join('');
+  expect(bodies).toContain('Prices $5 and $8.');
+  expect(bodies).toContain('"inline_math"');
+  expect(bodies).toContain('"math_block"');
+});
+
 it('retains manual breaks and spacer lines without adding a blank chapter page in print or Word', async () => {
   const first = section('chapter', 'Arrival'), second = section('chapter', 'Departure');
   first.body = { type: 'doc', content: [

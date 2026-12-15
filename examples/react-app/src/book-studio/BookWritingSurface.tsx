@@ -8,6 +8,7 @@ import { checkIllustration } from './book-images';
 import { ChapterLink } from './ChapterLink';
 import { usesBodyHeading, type Book, type BookSection } from './project';
 import { breakAtCursor, canBreakAtCursor } from './page-break';
+import { Equation } from './Equation';
 import { ParagraphSpacing } from './ParagraphSpacing';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
@@ -190,6 +191,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
         extraActions: <>
           <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
+          <Equation editor={editor} focusEditor={focusEditor} />
           <FountainToolbarButton actionId="inspect-text" label="Inspect text" aria-haspopup="dialog"
             title="Inspect Unicode, reveal invisible characters or review cleanup" onAction={() => setInspecting(true)} />
           <FountainToolbarButton actionId="page-break-at-cursor" label="Start new page here" aria-keyshortcuts="Control+Enter Meta+Enter"

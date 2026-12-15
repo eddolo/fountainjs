@@ -171,6 +171,19 @@ The EPUB includes a linked contents page after the title page. It also identifie
 
 Each chapter and front-matter section gets its own reading file in the EPUB. The title page, packaging files and embedded images also count toward the 1,200-file archive limit. Text-heavy and image-heavy books can reach the byte or document-structure limits first. The editable `.fbook` preserves the full project if export reaches a limit.
 
+## Write equations
+
+Place the cursor in a paragraph and choose **Equation**. Enter LaTeX such as
+`\sqrt{x}` without dollar signs. Check the preview, choose inline or a separate
+line, and optionally add a description for readers. Click an existing equation
+to edit its source. Typing or pasting prices in prose leaves the dollar signs alone.
+
+**Book preview** renders supported expressions with MathML. Use **Export EPUB**
+to rebuild a book after changing equations. Supported formulas become native
+MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can
+fall back to source. Check export warnings and inspect the result in your
+target reader before publishing.
+
 ## Add illustrations
 
 In **Write**, drop image files onto a paragraph to place them after it. Studio embeds the images in the manuscript in the order received from the browser. You can also paste image files or choose **Upload image**. Each embedded file can be up to 8 MiB. Studio checks PNG, JPEG, GIF and WebP files before inserting or replacing an illustration. If the check fails, the original image and its description stay in place. If a file fails during a drop or paste, earlier images stay in place. Retry the failed file and any files that followed it.

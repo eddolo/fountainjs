@@ -1,16 +1,23 @@
 import { rasterType } from '../../../../src/core/raster-type';
-import { composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
+import katex from 'katex';
+import { createMathExtension, createKaTeXRenderer, composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
 import type { Credit } from './epub-credits';
 import { bookImageSpec } from './book-images';
 
 const [core, ...extensions] = StarterKit.extensions;
+export const renderEquation = createKaTeXRenderer(katex, { output: 'mathml', strict: 'error', maxExpand: 1000, maxSize: 20 });
 export const bookExtensions = [{ ...core, nodes: {
   ...core.nodes,
   image_super: bookImageSpec(core.nodes!.image_super),
   inline_image: bookImageSpec(core.nodes!.inline_image),
-} }, ...extensions, HTMLAnchorExtension, PagesExtension];
+} }, ...extensions, HTMLAnchorExtension, PagesExtension,
+  createMathExtension({
+    inputRules: false, pasteRules: false,
+    renderer: renderEquation,
+  }),
+];
 export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {
