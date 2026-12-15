@@ -6,6 +6,7 @@
 // --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
 // --layout also measures through synchronous browser layout before and after the edit.
 // Synthetic rooms only. The XML control can lose concurrent edits.
+// --sparse --layout --manuscript=local.epub compares the imported spine bodies.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -46,10 +47,34 @@ const formats = {
   ...(!trusted && { [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy') }),
 };
 const hash = (data) => createHash('sha256').update(data).digest('hex');
-const size = 5000;
-function open(adapter, document, id, content) {
+const manuscript = process.argv.find(arg => arg.startsWith('--manuscript='))?.slice('--manuscript='.length);
+let body, proof, extensions = [];
+function canonical(model) {
+  return JSON.stringify(model, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+}
+if (manuscript) {
+  if (!sparse || !layout || fixture || chapters || formatted) throw Error('Use --sparse --layout with a manuscript');
+  const { EPUBChapterExtension, importEPUB } = await load('epub');
+  extensions = [core.HTMLAnchorExtension, (await load('pages')).PagesExtension];
+  const kit = core.composeExtensions([...core.StarterKit.extensions, ...extensions, EPUBChapterExtension]);
+  const result = importEPUB(readFileSync(manuscript), new core.Schema(kit.schema));
+  body = { type: 'doc', content: result.document.content.flatMap(chapter => chapter.toJSON().content) };
+  // Choose a real prose leaf near the end. Keep both expected models outside the timed work.
+  const edited = structuredClone(body);
+  const index = edited.content.findLastIndex(n => n.type === 'paragraph' && n.content?.some(c => c.text));
+  if (index < 0) throw Error('No manuscript paragraph for the edit');
+  const leaf = edited.content[index].content.findLastIndex(c => c.text);
+  const target = edited.content[index].content[leaf];
+  const offset = target.text.length;
+  target.text += '!';
+  proof = { index, leaf, offset, issues: result.issues.length, before: hash(canonical(body)), after: hash(canonical(edited)) };
+}
+const size = body?.content.length ?? 5000;
+function open(adapter, document, id, content, extra = []) {
   const kit = core.composeExtensions([
     ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
+    ...extra,
     adapter.createYjsCollaborationExtension({ document, user: { id, name: id, color: '#345678' } }),
   ]);
   const editor = core.createEditor({ schema: kit.schema, plugins: kit.plugins, content });
@@ -114,7 +139,7 @@ const snapshots = {},
   results = {};
 for (const [name, adapter] of Object.entries(formats)) {
   const source = new Y.Doc();
-  const writer = seedOpeningRoom(source, () => open(adapter, source, 'writer', paragraphs(size)));
+  const writer = seedOpeningRoom(source, () => open(adapter, source, 'writer', body ?? paragraphs(size), extensions));
   const data = (snapshots[name] = snapshot(Y.encodeStateAsUpdate(source)));
   results[name] = {
     bytes: data.length,
@@ -165,6 +190,7 @@ const bundle = await build({
             (fixture ? "export {tip} from 'virtual:tip';" : '') +
             "import * as core from './index.js'; export {core}; export * as Y from 'yjs'; export * as retained from './yjs.js'; export * as xml from './yjs-legacy.js'; export " +
             open.toString() +
+            (manuscript ? "; import {PagesExtension} from './pages.js'; export const extra = [core.HTMLAnchorExtension, PagesExtension]; export " + canonical.toString() : '') +
             (sparse
               ? ";import * as Y from 'yjs'; export const sparse = " + sparseSource() + ';'
               : '')
@@ -223,14 +249,15 @@ try {
       const page = await browser.newPage();
       const timer = setTimeout(() => void browser.close(), 60_000).unref();
       await page.route('**/*', (route) =>
-        route.request().url().endsWith('/data')
+        route.request().url() === 'https://room.invalid/data'
           ? route.fulfill({ body: Buffer.from(snapshots[name]), contentType: 'application/octet-stream' })
           : route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' })
       );
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: code });
+      if (manuscript) await page.addStyleTag({ path: resolve(dist, 'styles.css') });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, chapters, v2, layout, checkSync }) => {
+        async ({ name, size, formatted, chapters, v2, layout, proof, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
@@ -278,11 +305,36 @@ try {
             doc.destroy();
             return { apply: applied - start, modelAndMount: end - applied, total: end - start, firstEdit, ...rendering };
           }
-          const editor = open(adapter, doc, 'reader');
+          const editor = open(adapter, doc, 'reader', undefined, window.probe.extra);
           const ready = performance.now();
           const view = new core.EditorView(host, editor);
           const end = performance.now();
           measureLayout(start, end, 'open');
+          if (proof) {
+            const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest(
+              'SHA-256', new TextEncoder().encode(value)
+            )), n => n.toString(16).padStart(2, '0')).join('');
+            const verify = async expected => {
+              if (core.getCollaborationState(editor).status !== 'connected' ||
+                  await digest(window.probe.canonical(editor.getJSON())) !== expected)
+                throw Error('Manuscript model mismatch or disconnected editor');
+            };
+            await verify(proof.before);
+            const text = host.textContent;
+            if (!text || editor.state.doc.childCount !== size) throw Error('Missing manuscript');
+            const editStart = performance.now();
+            editor.dispatch(editor.createTransaction().insertText([proof.index, proof.leaf], proof.offset, '!'));
+            const edited = performance.now();
+            measureLayout(editStart, edited, 'edit');
+            await verify(proof.after);
+            if (host.textContent.length !== text.length + 1) throw Error('Manuscript edit missing from view');
+            const rendered = await digest(host.textContent);
+            view.destroy();
+            editor.destroy();
+            doc.destroy();
+            return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start,
+              firstEdit: edited - editStart, ...rendering, rendered };
+          }
           const check = (suffix) => {
             const list = host.querySelectorAll('p,h2');
             if (list.length !== size || editor.state.doc.childCount !== size) throw Error('Incomplete page');
@@ -399,8 +451,13 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit, ...rendering };
         },
-        { name, size, formatted, chapters, v2, layout, checkSync: (sparse || trusted) && pair === 0 }
+        { name, size, formatted, chapters, v2, layout, proof, checkSync: (sparse || trusted) && pair === 0 }
       );
+      if (proof) {
+        results.retained.rendered ??= timing.rendered;
+        assert.equal(timing.rendered, results.retained.rendered);
+        delete timing.rendered;
+      }
       results[name].runs.push(timing);
       clearTimeout(timer);
       await page.close();
@@ -418,7 +475,7 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, layout, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
+      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2
     )

@@ -2037,6 +2037,35 @@ were 11,664,649 bytes standard and 4,744,415 bytes compact. These are sample
 sizes for one manuscript. The check starts after EPUB import and excludes
 package metadata, visual layout, opening latency and live room migration.
 
+### Opening a formatted manuscript
+
+Run `node scripts/compare-yjs-formats.mjs dist --sparse --layout --manuscript=local.epub`.
+Use a trusted local EPUB with supported blocks. The harness flattens spine
+bodies into a single editor with the package stylesheet. It checks both full
+models against the imported body before and after a direct insertion near the
+end, checks the visible text length change and compares rendered text hashes.
+The report contains hashes and counts. Keep it local for private manuscripts.
+
+Chromium 151.0.7922.34 on the same 2,089-block sample, milliseconds, medians
+of ten alternating pairs after two discarded pairs per run. Deterministic seed
+IDs differ from the transfer check above. Each adapter's snapshot hash matched
+across both runs.
+
+| Run | Adapter | Apply update | Build model | Open through layout | First insert through layout |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Before | Standard | 179.25 | 238.70 | 694.05 | 196.80 |
+| Before | Compact | 96.50 | 566.90 | 1023.05 | 16.20 |
+| After | Standard | 154.15 | 207.95 | 619.75 | 181.60 |
+| After | Compact | 80.65 | 110.35 | 464.35 | 15.60 |
+
+The compact projection scanned the layout map once per paragraph. Counting
+once per projection removed that repeated work. The standard control also
+varied between runs. In the final run compact opened faster in all ten
+measured pairs. Timing covers synchronous layout and excludes import, network,
+paint and image decoding completion. This measures one document in the editor
+harness. Book Studio startup, Tiptap performance on this book and production
+migration safety remain separate questions.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),

@@ -444,7 +444,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         blocks.set(id + '/align', [a.align, a.alignExplicit === true]);
       }
     }
-    function projectBlock(id, content, styled) {
+    function projectBlock(id, content, styled, hasLayout) {
       if (!styled) return { type: 'paragraph', content };
       const source = blocks.get(id + '/code');
       const fields = source ?? blocks.get(id + '/image');
@@ -463,7 +463,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         dir = blocks.get(id + '/dir');
       const align = blocks.get(id + '/align');
       const attrs = {};
-      const layout = layouts.size && readLayout(id);
+      const layout = hasLayout && readLayout(id);
       if (layout) attrs.layout = layout;
       const nodeId = blocks.get(id + '/nodeId');
       if (nodeId != null) attrs.nodeId = nodeId;
@@ -1482,13 +1482,16 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
     function read(transaction) {
       ids = order();
-      const styled = blocks.size > 0 || layouts.size > 0;
+      // Y.Map.size scans all live entries. Count once per projection so a
+      // manuscript with layout on every paragraph stays linear here.
+      const hasLayout = layouts.size > 0;
+      const styled = hasLayout || blocks.size > 0;
       const content = ids.map((id) => {
         const stream = streamOf(id);
         if (!groups.has(id) && !parts.has(id) && stream?._hasFormatting === false && stream.length) {
-          return projectBlock(id, [{ type: 'text', text: stream.toString() }], styled);
+          return projectBlock(id, [{ type: 'text', text: stream.toString() }], styled, hasLayout);
         }
-        return projectBlock(id, fragmentsOf(id).map(projectRun), styled);
+        return projectBlock(id, fragmentsOf(id).map(projectRun), styled, hasLayout);
       });
       // Independent deletions can leave no visible block. Give every peer
       // a local caret without creating a shared paragraph on each read.
