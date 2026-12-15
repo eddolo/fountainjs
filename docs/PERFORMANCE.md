@@ -24,6 +24,27 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Matched collaboration opening on 8f732984
+
+Run `pnpm build` followed by
+`node scripts/compare-yjs-formats.mjs dist --trusted-v1 --layout --tiptap=path/to/fixture`.
+Use the [pinned comparison dependencies](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md).
+[Chromium 151 measurements](yjs-matched-8f732984.json) cover 5,000 plain paragraphs
+in the model and DOM, checked again after inserting a character at the end.
+Each column is a separate median in milliseconds across ten measured runs.
+
+| Adapter | Apply snapshot | Open through mount | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS with stock Yjs replay | 138.85 | 218.45 | 256.20 | 20.85 |
+| FountainJS with trusted V1 replay | 71.00 | 148.80 | 186.70 | 24.50 |
+| Tiptap 2.27.3 | 19.75 | 57.20 | 86.55 | 11.90 |
+
+Both FountainJS runs replayed identical bytes. The trusted loader reduced opening
+time in this run but requires a trusted snapshot. The remaining replay gap alone
+was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
+the same content. These local timings exclude network and paint. A single
+programmatic edit cannot establish sustained typing performance.
+
 ## Retained stream counts
 
 On reopening 5,000 plain paragraphs the stream-count index now holds zero
