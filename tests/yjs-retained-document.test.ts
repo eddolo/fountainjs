@@ -1350,6 +1350,35 @@ it('retains character formats when typing is undone and redone after a concurren
   } finally { manager.destroy(); pair.destroy(); }
 });
 
+for (const reverse of [false, true]) it.each([false, true])(`keeps both insertion styles at a shared run boundary (reverse exchange: ${reverse}, reverse IDs: %s)`, reverseIDs => {
+  const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'AA', marks: [{ type: 'strong' }] },
+    { type: 'text', text: 'BB', marks: [{ type: 'em' }] },
+  ] }] }, reverseIDs);
+  const { left, right } = pair;
+  const histories = [left, right].map(peer => new Y.UndoManager([...peer.store.scope], { captureTimeout: 0 }));
+  function verify(expected: string) {
+    pair.sync(reverse);
+    const a = left.store.read(), b = right.store.read();
+    expect(a.toJSON()).toEqual(b.toJSON());
+    expect(a.child(0).textContent).toMatch(/^AA(?:XY|YX|X|Y)?BB$/);
+    expect([...a.child(0).textContent].sort().join('')).toBe(expected);
+    for (const leaf of a.child(0).content) {
+      const marks = leaf.marks.map(mark => mark.type.name);
+      for (const ch of leaf.text!) expect(marks).toEqual(['AX'.includes(ch) ? 'strong' : 'em']);
+    }
+  }
+  try {
+    left.editor.dispatch(left.editor.createTransaction().insertText([0, 0], 2, 'X')); left.apply();
+    right.editor.dispatch(right.editor.createTransaction().insertText([0, 1], 0, 'Y')); right.apply();
+    verify('AABBXY');
+    histories[0].undo(); verify('AABBY');
+    histories[1].undo(); verify('AABB');
+    histories[0].redo(); verify('AABBX');
+    histories[1].redo(); verify('AABBXY');
+  } finally { histories.forEach(history => history.destroy()); pair.destroy(); }
+});
+
 for (const reverse of [false, true]) it.each([false, true])(`preserves the actual mixed-leaf insertion style after full deletion (reverse exchange: ${reverse}, reverse IDs: %s)`, reverseIDs => {
   const pair = peers({ type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'AA' }, { type: 'text', text: 'BBBB', attrs: { source: 'middle' }, marks: [{ type: 'em' }] },

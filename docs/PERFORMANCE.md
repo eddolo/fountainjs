@@ -514,8 +514,9 @@ CommonJS Yjs entry
 
 ### Typing inside mixed-format paragraphs
 
-An edit strictly inside a run can use its existing offset when the stored
-text and formatting match. If there is still a one-to-one mapping from
+An edit inside a run can use its existing offset when the stored text and
+formatting match. At the boundary between two styles in the same partition,
+both sides share a physical offset. The targeted leaf supplies the style. If there is still a one-to-one mapping from
 runs to leaves and just one text value changed, both peers can update that
 leaf and shift the offsets of subsequent runs in the partition. Changes
 to formatting, ambiguous run boundaries and merged leaves retain the
@@ -540,6 +541,26 @@ rendering and network delivery. For the keyboard workflow, run the browser
 test matching `formatted large room.*Mixed formatting`. It edits the bold
 text, checks the snapshot, undoes the edit, types inside the italic run
 and checks both readers again.
+
+### Continuing to type at a formatting boundary
+
+On the same input and host, insert one character after the last italic
+letter and before the following regular text. Use the same nine calls
+with offset `13 + i` for `i` from 0 through 8. Both loaders reproduced the
+edited JSON and each run's saved snapshot. Local synchronous dispatch
+times in milliseconds were as follows.
+
+| Build | Nine dispatch times in order | Median |
+| --- | --- | ---: |
+| 9c0ff4d3 | 506.71, 460.37, 498.21, 399.34, 396.54, 374.56, 374.21, 373.55, 387.72 | 396.54 |
+| With shared boundary offsets | 25.52, 6.21, 2.44, 2.10, 2.12, 1.79, 1.66, 1.58, 1.83 | 2.10 |
+
+The two-author test in `tests/yjs-retained-document.test.ts` inserts at the
+same position from opposite sides of a bold/italic boundary. It checks
+each character's formatting through independent undo and redo in both
+delivery orders. The fragment tests compare the actual update bytes
+with general reconciliation and keep ambiguous cross-partition edits on
+that path. Browser timing, network and room opening are outside this measurement.
 
 ### Reading repeated marks from the same saved room
 

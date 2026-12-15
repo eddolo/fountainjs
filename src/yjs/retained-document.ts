@@ -1219,29 +1219,22 @@ export class RetainedDocumentStore {
     // Every binding comes from a checked text partition with a layout.
     if (!binding || binding.modelFrom || binding.length !== original.nodeSize) return;
     const frame = this.frameCurrent ? this.frame : undefined;
-    // Strictly interior edits have no ambiguity about which run owns
-    // the insertion. Keep boundary affinity with general reconciliation
-    // except for an append at the end of the final model leaf.
-    const interior = frame && from > 0 && to < original.nodeSize;
-    if (!interior && binding.from && (!frame || from !== original.nodeSize || to !== from
-      || getNodeAtPath(this.model!, path.slice(0, -1)).childCount - 1 !== path.at(-1))) return;
+    if (!frame && binding.from) return;
     const proof = frame ? this.text.prepareNativeProjection(binding.id, shared) : undefined;
     const desired = format(original, binding.leaf), partition = proof?.partition ?? this.text.project(binding.id);
-    // Read the actual partition before writing. Incomplete bindings, mixed
-    // formats or pending foreign text must not be treated as one native leaf.
-    if (interior && partition.runs.length > 1) {
-      let offset = 0;
-      const run = partition.runs.find(value => {
-        if (offset === binding.from) return true;
-        offset += value.text.length;
-        return false;
-      });
-      if (!run || run.text !== original.text || !same(run.attributes ?? {}, desired)) return;
-    } else if (binding.from) {
-      const last = partition.runs.at(-1);
-      if (!last || binding.from + binding.length !== partition.to - partition.from
-        || last.text !== original.text || !same(last.attributes ?? {}, desired)) return;
-    } else if (partition.runs.map(run => run.text).join('') !== original.text
+    // Match the live run's offset, text and formatting before writing.
+    if (frame && partition.runs.length > 1) {
+      // The step chose a specific leaf. At a style boundary inside this
+      // partition both neighbors refer to the same physical offset. At a
+      // partition edge another sibling can own a different insertion anchor.
+      if (!from && !binding.from && path.at(-1) !== 0) return;
+      if (to === original.nodeSize && binding.from + to === partition.to - partition.from &&
+        getNodeAtPath(this.model!, path.slice(0, -1)).childCount - 1 !== path.at(-1)) return;
+      let offset = 0, index = 0;
+      while (offset < binding.from && index < partition.runs.length) offset += partition.runs[index++].text.length;
+      const run = partition.runs[index];
+      if (offset !== binding.from || !run || run.text !== original.text || !same(run.attributes ?? {}, desired)) return;
+    } else if (binding.from || partition.runs.map(run => run.text).join('') !== original.text
       || partition.runs.some(run => !same(run.attributes ?? {}, desired))) return;
     return { binding, frame, proof, desired, from: binding.from + from, to: binding.from + to };
   }

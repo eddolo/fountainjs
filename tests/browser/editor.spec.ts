@@ -5907,9 +5907,15 @@ for (const sample of ['Bold text', 'Mixed formatting']) {
       expect(changed).toMatch(/^.+xyz.+$/);
       expect(changed.replace('xyz', '')).toBe('revised draft');
       await expect(first).toHaveText('Paragraph 1 — Review the ' + changed + ' before sharing.');
+      // Walk from inside the italic run to its final character, then
+      // continue typing where the regular text begins.
+      for (let i = changed.indexOf('xyz') + 3; i < changed.length; i++) await page.keyboard.press('ArrowRight');
+      await page.keyboard.type('!!');
+      await expect(italic).toHaveText(changed + '!!');
+      await expect(first).toHaveText('Paragraph 1 — Review the ' + changed + '!! before sharing.');
       await panel.getByRole('button', { name: 'Check current snapshot' }).click();
       await expect(status).toContainText('Both readers matched', { timeout: 30000 });
-      await expect(italic).toHaveText(changed);
+      await expect(italic).toHaveText(changed + '!!');
       await expect(bold).toHaveText('Paragraph 1');
     }
   });

@@ -321,7 +321,7 @@ append to its physical offset. It uses the existing stream refresh, capacity
 reservation and observer checks. At that point interior edits and ambiguous
 boundaries continued through general reconciliation. The later
 [mixed-format typing check](PERFORMANCE.md#typing-inside-mixed-format-paragraphs)
-covers strictly interior edits separately.
+covers interior edits and verified style boundaries separately.
 
 Both installed packages passed all semantic checks in the back-to-back,
 12-cycle run at 1,000 paragraphs on the same Windows host with Yjs 13.6.32.

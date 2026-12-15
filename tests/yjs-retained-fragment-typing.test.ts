@@ -67,6 +67,11 @@ it.each(['X', '👩‍💻e\u0301\u200B'])('appends %j to the final wire run wit
 });
 
 it.each([
+  { name: 'partial run prefix', path: [0, 1], from: 0, to: 0, text: 'X' },
+  { name: 'following model leaf', path: [0, 0], from: 5, to: 5, text: 'X' },
+  { name: 'leading run prefix', path: [0, 0], from: 0, to: 0, text: 'X' },
+  { name: 'delete across the last letters', path: [0, 0], from: 3, to: 5, text: '' },
+  { name: 'replace leading letters', path: [0, 1], from: 0, to: 2, text: 'Ω' },
   { name: 'partial run interior', path: [0, 1], from: 2, to: 2, text: 'X' },
   { name: 'partial run deletion', path: [0, 1], from: 1, to: 3, text: '' },
   { name: 'partial run replacement', path: [0, 1], from: 2, to: 4, text: '💡' },
@@ -91,20 +96,6 @@ it.each([
       expect(pair.store.read().toJSON()).toEqual(a.doc.toJSON());
     }
     compare();
-  } finally { resolve.mockRestore(); direct.destroy(); general.destroy(); }
-});
-
-it.each([
-  { name: 'partial run prefix', path: [0, 1], from: 0, to: 0, text: 'X' },
-  { name: 'following model leaf', path: [0, 0], from: 5, to: 5, text: 'X' },
-])('leaves $name to the general path', row => {
-  const direct = fixture('format'), general = fixture('format'), resolve = vi.spyOn(direct.store.text, 'resolve');
-  try {
-    const a = direct.transaction().step(new ReplaceTextStep(row.path, row.from, row.to, row.text));
-    const b = general.transaction().step(new GeneralTextStep(row.path, row.from, row.to, row.text));
-    expect(direct.store.apply(a).toJSON()).toEqual(a.doc.toJSON()); general.store.apply(b);
-    expect(resolve).toHaveBeenCalled();
-    expect(Y.encodeStateAsUpdate(direct.document)).toEqual(Y.encodeStateAsUpdate(general.document));
   } finally { resolve.mockRestore(); direct.destroy(); general.destroy(); }
 });
 
