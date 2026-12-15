@@ -4,7 +4,7 @@ import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
-import { chapterNumber, possibleChapterStarts } from './SectionHeadings';
+import { manuscriptStarts } from './chapter-starts';
 import { chapterDestinations } from './chapter-links';
 import type { Replacement } from './BookSearch';
 import { replacePassages } from './replace-passages';
@@ -351,7 +351,7 @@ function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: n
 // for review without rewriting text or trusting an ambiguous chapter title.
 function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Map<string, BookSection>) {
   const normalize = (title: string) => title.trim().replace(/\s+/gu, ' ').toLowerCase();
-  type Destination = { page: string; chapter?: string };
+  type Destination = { page: string; chapter: string; paragraph?: number };
   const destinations = new Map<string, Map<string, Destination>>();
   function register(title: string, id: string, destination: Destination) {
     const full = normalize(title);
@@ -364,16 +364,7 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
   // Imported chapter starts can still be paragraphs. Use their own printed
   // pages, never a link to the enclosing chapter's first page.
   const starts = new Map<string, string>();
-  const chapters = book.sections.filter(section => section.kind === 'chapter');
-  for (const [i, section] of chapters.entries()) {
-    const start = chapterNumber(section.title);
-    const end = chapterNumber(chapters[i + 1]?.title ?? '');
-    if (start === undefined || end === undefined || end <= start + 1) continue;
-    const candidates = possibleChapterStarts(section.body.content ?? [], start, end, block =>
-      block.type === 'paragraph' && block.content?.every(n => n.type === 'text' || n.type === 'html_anchor')
-        ? block.content.map(n => n.text).join('') : undefined);
-    for (const { index, title } of candidates) starts.set(section.id + ':' + index, title);
-  }
+  for (const { section, index, title } of manuscriptStarts(book)) starts.set(section.id + ':' + index, title);
   for (const page of pages) {
     const number = page.dataset.printedNumber ?? page.dataset.fountainPage!;
     for (const element of page.querySelectorAll<HTMLElement>('[data-book-print-section]')) {
@@ -385,7 +376,7 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
       if (path.length !== 2) continue;
       const key = block.dataset.editSection + ':' + path[0];
       const title = starts.get(key);
-      if (title) register(title, 'paragraph:' + key, { page: number });
+      if (title) register(title, 'paragraph:' + key, { page: number, chapter: block.dataset.editSection!, paragraph: Number(path[0]) });
     }
   }
 
@@ -424,17 +415,21 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
         const selection = textOffsets(section.body, path, block, end - match[1].length, end);
         const target = destination?.chapter;
         const from = start + text.indexOf(title);
-        const label = target && target !== section.id && textOffsets(section.body, path, block, from, from + title.length);
+        const paragraph = destination?.paragraph;
+        const label = target && (paragraph !== undefined || target !== section.id) && textOffsets(section.body, path, block, from, from + title.length);
         let link;
         if (label && target) {
           const runs = node?.content?.slice(label.path.at(-1)!, label.endPath.at(-1)! + 1);
           if (runs?.every(run => run.type === 'text' && !run.marks?.some(mark => mark.type === 'link'))) {
-            bookmarks ??= chapterDestinations(book, false);
-            const bookmark = bookmarks.get(target);
-            if (bookmark) link = { label, bookmark };
+            if (paragraph !== undefined) link = { label, target, paragraph };
+            else {
+              bookmarks ??= chapterDestinations(book, false);
+              const bookmark = bookmarks.get(target);
+              if (bookmark) link = { label, bookmark };
+            }
           }
         }
-        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, possible: !!destination && !target, link });
+        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, possible: paragraph !== undefined, link });
       }
     }
   }
@@ -445,9 +440,18 @@ type Reference = ReturnType<typeof typedReferences>[number];
 
 function linkReviewedTitles(book: Book, entries: Reference[]): Replacement[] {
   const changes: Replacement[] = [];
+  // Allocate once per selected paragraph, including repeated references.
+  const anchors = new Map<string, Map<number, string>>();
+  for (const { link } of entries) {
+    if (!link || link.paragraph === undefined) continue;
+    const blocks = anchors.get(link.target) ?? new Map<number, string>();
+    if (!blocks.has(link.paragraph)) blocks.set(link.paragraph, 'fjs-start-' + crypto.randomUUID());
+    anchors.set(link.target, blocks);
+  }
   for (const before of book.sections) {
     const labels = entries.filter(entry => entry.section === before.id);
-    if (!labels.length) continue;
+    const blocks = anchors.get(before.id);
+    if (!labels.length && !blocks) continue;
     const doc = schema.nodeFromJSON(before.body);
     const tr = EditorState.create({ schema, doc }).createTransaction();
     // Mark from the end so splitting a styled run leaves earlier paths intact.
@@ -456,7 +460,9 @@ function linkReviewedTitles(book: Book, entries: Reference[]): Replacement[] {
       const { path, endPath, from, to } = link.label;
       const parent = path.slice(0, -1);
       const block = parent.reduce((node, index) => node.child(index), doc);
-      const mark = schema.mark('link', { href: '#' + link.bookmark, target: '_self' });
+      const bookmark = link.paragraph === undefined ? link.bookmark : anchors.get(link.target)?.get(link.paragraph);
+      if (!bookmark) throw Error('Missing destination.');
+      const mark = schema.mark('link', { href: '#' + bookmark, target: '_self' });
       let actual = '';
       for (let i = endPath.at(-1)!; i >= path.at(-1)!; i--) {
         const run = block.child(i);
@@ -468,8 +474,19 @@ function linkReviewedTitles(book: Book, entries: Reference[]): Replacement[] {
       }
       if (actual !== title) throw Error('Title changed.');
     }
-    schema.validate(tr.doc);
-    changes.push({ before, after: { ...before, body: tr.doc.toJSON() }, count: labels.length });
+    // Add destinations after marking so the original text paths remain valid.
+    let body = tr.doc.toJSON();
+    if (blocks) {
+      const content = [...(body.content ?? [])];
+      for (const [index, id] of blocks) {
+        const block = content[index];
+        if (block?.type !== 'paragraph') throw Error('Chapter start changed.');
+        content[index] = { ...block, content: [{ type: 'html_anchor', attrs: { id } }, ...(block.content ?? [])] };
+      }
+      body = { ...body, content };
+    }
+    schema.validate(schema.nodeFromJSON(body));
+    changes.push({ before, after: { ...before, body }, count: labels.length });
   }
   return changes;
 }
@@ -528,7 +545,7 @@ function ReferenceReview({ book, entries, apply, editText }: {
       setSelected(new Set());
       setError('');
     }}>{linking ? 'Back to page numbers' : 'Link titles to chapters'}</button>}
-    {linking && <p>Choose titles to link in the manuscript and its exports. Existing links and ambiguous titles are skipped. Printed numbers stay as written.</p>}
+    {linking && <p>Choose titles to link in the manuscript and its exports. Possible chapter starts get a bookmark at the paragraph. Existing links and ambiguous titles are skipped. Printed numbers stay as written.</p>}
     {!!eligible.size && <div className="reference-actions">
       <button onClick={() => setSelected(selected.size === eligible.size ? new Set() : eligible)}>
         {selected.size === eligible.size ? 'Clear selection' : linking ? 'Select all unlinked titles' : 'Select all corrections'}</button>

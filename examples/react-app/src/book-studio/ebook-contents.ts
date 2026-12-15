@@ -1,5 +1,6 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
+import { manuscriptStarts } from './chapter-starts';
 import { openingBookmarks } from './book-contents';
 import type { Book } from './project';
 
@@ -15,6 +16,14 @@ export function ebookContents(book: Book, parts: { id?: string; bookmark?: strin
     // Never infer a destination from a title alone or an interior bookmark.
     for (const id of [destinations.get(section.id), ...openingBookmarks(section)]) {
       if (id && !duplicates.has(id)) titles.set('#' + id, normalize(section.title));
+    }
+  }
+  // Only reviewed, still identifiable paragraph starts can stand in for chapters.
+  for (const { section, index, title } of manuscriptStarts(book)) {
+    for (const anchor of section.body.content![index].content ?? []) {
+      if (anchor.type !== 'html_anchor') break;
+      const id = anchor.attrs?.id;
+      if (typeof id === 'string' && id.startsWith('fjs-start-') && !duplicates.has(id)) titles.set('#' + id, normalize(title));
     }
   }
   let hidden = 0;

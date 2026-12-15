@@ -10313,8 +10313,28 @@ test('reviews typed numbers for possible chapter starts on their own pages', asy
     '9 → 4 · Possible chapter start', '8 · No unique match', '7 → 5',
   ]);
   await review.getByRole('button', { name: 'Link titles to chapters' }).click();
-  await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await expect(review.getByRole('checkbox')).toHaveCount(2);
   await expect(review.getByRole('checkbox', { name: 'Link title for Return' })).toBeVisible();
+  await review.getByRole('checkbox', { name: 'Link title for High tide' }).check();
+  await review.getByRole('button', { name: 'Link selected titles (1)' }).click();
+  const layout = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const link = layout.locator('[data-fountain-page="2"] a[href]');
+  await expect(link).toHaveText('High tide');
+  const id = (await link.getAttribute('href'))!.slice(1);
+  await expect(layout.locator('[data-fountain-page="4"] p:has([id="' + id + '"])')).toHaveText('2. High tide');
+  await page.getByLabel('Hide print numbers after linked titles in ebooks').check();
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  await expect(page.getByText(/Hidden print references: 1/)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Contents' });
+  const published = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await expect(published.locator('body')).toContainText('Low tide - pg.8');
+  await published.getByRole('link', { name: 'High tide' }).click();
+  await expect(published.locator('body')).toContainText('2. High tide');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo title links' }).click();
+  await expect(layout.locator('[data-fountain-page="4"]')).toContainText('2. High tide');
+  await expect(layout.locator('#' + id)).toHaveCount(0);
+  await expect(link).toHaveCount(0);
 });
 
 test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {

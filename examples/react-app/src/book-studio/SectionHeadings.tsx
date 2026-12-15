@@ -1,3 +1,4 @@
+import { chapterNumber, possibleChapterStarts } from './chapter-starts';
 import { useMemo, useState } from 'react';
 import type { Editor } from 'fountainjs-editor';
 import { useFountainState } from 'fountainjs-editor/react';
@@ -7,25 +8,6 @@ interface Props {
   editor: Editor;
   language: string;
   jump: (path: readonly number[]) => void;
-}
-
-export function chapterNumber(title: string) {
-  const prefix = /^\s*(?:chapter\s+)?([0-9]{1,4})(?:[.):–—-]\s+|\s+[–—-]\s+)(?=\S)/iu.exec(title);
-  return prefix ? Number(prefix[1]) : undefined;
-}
-
-export function possibleChapterStarts<T>(blocks: readonly T[], start: number, end: number, paragraph: (block: T) => string | undefined) {
-  const matches: { title: string; index: number }[] = [];
-  for (const [index, block] of blocks.entries()) {
-    if (!index) continue;
-    const title = paragraph(block)?.trim();
-    if (!title) continue;
-    const number = chapterNumber(title);
-    if (number === undefined || number <= start || number >= end) continue;
-    if (title.length > 512 || number !== start + matches.length + 1) return [];
-    matches.push({ title, index });
-  }
-  return matches.length === end - start - 1 ? matches : [];
 }
 
 // Some EPUBs mix heading elements with visually styled chapter paragraphs.
