@@ -333,11 +333,9 @@ export class RetainedTextStore {
     text.insertEmbed(0, { [MARKER]: id }, {});
     for (const run of runs) if (run.text) {
       const format = run.attributes;
-      // There is no prior active format in a fresh single plain run. Its
-      // checked style definition already contains the leaf ID and empty order.
-      const plain = runs.length === 1 && format[ORDER] === '[]' && Object.keys(format).length === 2
-        && Object.hasOwn(format, LEAF) && Object.hasOwn(format, ORDER);
-      text.insert(text.length, run.text, { ...(plain ? {} : encodeAttributes(format)), [PROVENANCE]: this.provenance(format, styles) });
+      // In a fresh single run no adjacent formatting can leak in. The
+      // immutable provenance already carries every mark and attribute.
+      text.insert(text.length, run.text, { ...(runs.length === 1 ? {} : encodeAttributes(format)), [PROVENANCE]: this.provenance(format, styles) });
     }
   }
 

@@ -451,6 +451,37 @@ using the same command, harness and snapshot hashes, the default adapter's
 median first edit through layout took 16.75 ms. Opening took 297.05 ms.
 Tiptap measured 10.25 ms and 101 ms respectively.
 
+### Storing a single initial style
+
+For a new text stream containing one formatted run, the initial style
+definition already holds the marks, order and attributes. The writer now
+omits the duplicate inline format records. Later overrides and multi-run
+seeds keep their existing representation. Existing snapshots stay unchanged.
+
+The [next Chromium run](yjs-bold-onestyle.json) used the same harness
+and the same Tiptap and compact inputs. The default adapter went from
+120,010 records and 5,124,437 bytes to 90,010 records and 3,958,345 bytes.
+Median opening through layout measured 290.65 ms, with 18.95 ms for the
+first edit. Tiptap measured 110.2 ms and 11.9 ms. The reduction in storage
+is clear. The timing differences between the two most recent FountainJS
+runs are too small to establish a further speedup.
+
+To check both directions, build locally and provide a separate project
+with npm `fountainjs-editor@0.5.0-beta.9` and `yjs@13.6.32` installed.
+
+```sh
+node scripts/verify-retained-room-upgrade.mjs path/to/published . --bold
+node scripts/verify-retained-room-upgrade.mjs . path/to/published --bold
+```
+
+Both seed directions passed offline edits, duplicate delivery, independent
+undo and redo, and reopen. Both packages report the same version. The
+published CommonJS Yjs entry SHA-256 was
+`9ac5d519e38c7e1e5c59f01d6a3260841fa733bb8c38d3eec5af271ceec6dbb0`
+and the local entry was
+`d97b4fb4f757dc8760a4f7886e71ed51647375e30b6ad41ee9f5f7374f85c651`.
+These checks cover the two-paragraph upgrade fixture.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

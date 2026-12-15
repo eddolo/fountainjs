@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const bold = process.argv.includes('--bold');
 const source = { type: 'doc', attrs: { run_id: 'river-07' }, content: [
-  { type: 'paragraph', attrs: { align: 'left' }, content: [{ type: 'text', text: 'North' }] },
+  { type: 'paragraph', attrs: { align: 'left' }, content: [{ type: 'text', text: 'North', ...(bold ? { marks: [{ type: 'strong' }] } : {}) }] },
   { type: 'paragraph', attrs: { align: 'center' }, content: [
     { type: 'text', text: 'Gauge ' },
     { type: 'text', text: 'ready', marks: [{ type: 'strong' }] },
@@ -47,6 +49,7 @@ function runPeer(project, input) {
     }
     return {
       version: require('fountainjs-editor/package.json').version,
+      entry: createHash('sha256').update(readFileSync(require.resolve('fountainjs-editor/yjs'))).digest('hex'),
       room: Buffer.from(Y.encodeStateAsUpdate(room)).toString('base64'),
       vector: Buffer.from(Y.encodeStateVector(room)).toString('base64'), delta,
     };
@@ -57,7 +60,7 @@ function runPeer(project, input) {
 }
 
 function peer(project, user, data) {
-  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--peer', project], {
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--peer', project, ...(bold ? ['--bold'] : [])], {
     input: JSON.stringify({ user, ...data }), encoding: 'utf8', timeout: 30000,
   });
   if (child.error) throw child.error;
@@ -100,5 +103,7 @@ if (process.argv[2] === '--peer') {
     });
     peer(projects[other], 'reader', { initial: expected(0, 1), room: merged.room, expected: expected(0, 1) });
   }
+  if (bold) console.log('Bold seed %s bytes. Yjs entry SHA-256 in seed and peer order %s %s',
+    Buffer.from(seeded.room, 'base64').length, seeded.entry, offline[1].entry);
   console.log('Verified retained-room reopen, mixed-version edits, duplicate delivery and author undo/redo between %s and %s.', offline[0].version, offline[1].version);
 }

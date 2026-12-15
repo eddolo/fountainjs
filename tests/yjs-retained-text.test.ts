@@ -275,10 +275,13 @@ it('seeds identical wire provenance to sequential creation and reuses those defi
   } finally { left.destroy(); right.destroy(); a.destroy(); b.destroy(); }
 });
 
-it.each([false, true])('reconstructs a fresh plain run through concurrent split, format and author undo (bulk: %s)', bulk => {
+it.each([[false, false], [false, true], [true, false], [true, true]])(
+  'reconstructs a single run through concurrent split, formatting and author undo (bulk %s, initially bold %s)', (bulk, bold) => {
   const source = new Y.Doc(), replica = new Y.Doc(), origin = {};
   const left = new RetainedTextStore(source, 'plain');
-  const format = { [LEAF]: 'leaf', [ORDER]: '[]' };
+  const plainStyle = { [LEAF]: 'leaf', [ORDER]: '[]', ...(bold ? { a_lang: '"fr"' } : {}) };
+  const boldStyle = { ...plainStyle, [ORDER]: '["strong"]', strong: '{}' };
+  const format = bold ? boldStyle : plainStyle;
   const runs = [{ text: 'Alpha', attributes: format }];
   if (bulk) left.seed([{ stream: 'stream', id: 'first', runs }]);
   else left.create('stream', 'first', runs);
@@ -296,18 +299,23 @@ it.each([false, true])('reconstructs a fresh plain run through concurrent split,
     expect(right.project('first').runs).toEqual(runs);
 
     left.split('first', 'second', 3);
-    const marked = { [ORDER]: '["strong"]', strong: '{}' };
-    right.format('first', 0, 5, marked);
+    const changed = bold ? plainStyle : boldStyle;
+    right.format('first', 0, 5, { [ORDER]: changed[ORDER], strong: bold ? null : '{}' });
     exchange();
     expect(left.partitions('stream').map(partition => partition.runs)).toEqual(
-      ['Alp', 'ha'].map(text => [{ text, attributes: { ...format, ...marked } }]));
+      ['Alp', 'ha'].map(text => [{ text, attributes: changed }]));
     history.undo();
     exchange();
     expect(left.partitions('stream').map(partition => partition.runs)).toEqual(
       ['Alp', 'ha'].map(text => [{ text, attributes: format }]));
     history.redo();
     exchange();
-    expect(left.project('second').runs[0].attributes?.strong).toBe('{}');
+    expect(left.project('second').runs[0].attributes).toEqual(changed);
+    const reopened = new Y.Doc();
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(source));
+    const restored = new RetainedTextStore(reopened, 'plain');
+    try { expect(restored.partitions('stream')).toEqual(left.partitions('stream')); }
+    finally { restored.destroy(); reopened.destroy(); }
   } finally { history.destroy(); left.destroy(); right.destroy(); source.destroy(); replica.destroy(); }
 });
 
