@@ -615,9 +615,11 @@ button:disabled,
   .writing-pages { position: static; }
   .writing-pages > .preview { height: max(440px, 65dvh); }
 }
-.stream-page { padding: clamp(24px, 4vw, 64px); margin-block: 20px !important; }
+.stream-page { position: relative; padding: clamp(24px, 4vw, 64px); margin-block: 20px !important; }
 .stream-page .stream-body { border: 0; box-shadow: none; padding: 0; cursor: text; font: 17px/1.75 Georgia, serif; color: #26362e; }
 .stream-body > div { display: flow-root; }
+.stream-selection { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: .32; }
+.stream-selection span { position: absolute; background: Highlight; forced-color-adjust: none; }
 .stream-edit { margin-bottom: 1rem; }
 .writing-layout .fountain-editor img { max-width: 100%; height: auto; object-fit: contain; }
 .writing-layout .fountain-editor table { max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; box-sizing: border-box; }

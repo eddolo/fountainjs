@@ -173,6 +173,68 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   await expect(page.locator('.sheet strong').filter({ hasText: 'referXence' })).toHaveCount(1);
 });
 
+test('dragging text in a neighboring chapter keeps the selected words and direction', async ({ page }) => {
+  const chapter = (title: string) => [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: title }] },
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'A quiet ' },
+      { type: 'text', marks: [{ type: 'strong' }], text: 'river flows' },
+    ] },
+  ];
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [...chapter('Spring'), ...chapter('Summer')] });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'seasons.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc).bytes) });
+  for (const backward of [true, false]) {
+    const next = backward ? 'Summer' : 'Spring';
+    const stream = page.locator('.stream-page').filter({ has: page.getByRole('button', { name: 'Edit ' + next, exact: true }) });
+    const paragraph = stream.locator('p').filter({ hasText: 'A quiet river flows' });
+    await paragraph.scrollIntoViewIfNeeded();
+    const points = await paragraph.evaluate(element => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      return [2, 5].map(offset => {
+        const range = document.createRange();
+        range.setStart(walker.nextNode()!, offset);
+        range.collapse(true);
+        const box = range.getBoundingClientRect();
+        return { x: box.left, y: box.top + box.height / 2 };
+      });
+    });
+    const [from, to] = backward ? points.reverse() : points;
+    if (backward) {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(2, from.y, { steps: 5 });
+      await page.mouse.up();
+      await expect(stream).toBeVisible();
+      await expect(stream.locator('.stream-selection span')).toHaveCount(0);
+    }
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    const highlight = await stream.locator('.stream-selection span').evaluateAll(spans => {
+      const bounds = spans.map(span => span.getBoundingClientRect());
+      return [Math.min(...bounds.map(rect => rect.left)), Math.max(...bounds.map(rect => rect.right))];
+    });
+    expect(Math.abs(highlight[0] - Math.min(from.x, to.x))).toBeLessThan(2);
+    expect(Math.abs(highlight[1] - Math.max(from.x, to.x))).toBeLessThan(2);
+    if (backward) await paragraph.screenshot({ path: test.info().outputPath('drag-preview.png') });
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => {
+      const selection = getSelection()!;
+      if (!selection.rangeCount || !selection.anchorNode?.parentElement?.closest('.sheet')) return null;
+      const range = selection.getRangeAt(0);
+      return { text: selection.toString(), backward: selection.anchorNode === range.endContainer };
+    })).toEqual({ text: 'quiet river', backward });
+    await page.keyboard.type('lake');
+    const body = page.locator('.sheet p').filter({ hasText: 'A lake flows' });
+    await expect(body).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('.sheet p').filter({ hasText: 'A quiet river flows' })).toHaveCount(1);
+  }
+});
+
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),

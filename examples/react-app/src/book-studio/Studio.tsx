@@ -3,7 +3,7 @@ import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { composeExtensions, createEditor, EditorState, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, createEditor, EditorState, RangeSelection, Selection, textPointToPosition, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
@@ -1206,13 +1206,22 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         const { doc } = editor.state;
         const { caret } = jump;
         if (caret) {
-          const run = caret.path.reduce<typeof doc | undefined>((node, index) => node?.content[index], doc);
-          if (run?.isText && run.text === caret.text && caret.offset <= run.text.length) {
-            selectText(editor, caret.path, caret.offset);
+          const matches = (point: StreamCaret) => {
+            const run = point.path.reduce<typeof doc | undefined>((node, index) => node?.content[index], doc);
+            return run?.isText && run.text === point.text && point.offset <= run.text.length;
+          };
+          if (matches(caret) && (!caret.anchor || matches(caret.anchor))) {
+            const selection = caret.anchor
+              ? new RangeSelection(doc, textPointToPosition(doc, caret.anchor.path, caret.anchor.offset),
+                textPointToPosition(doc, caret.path, caret.offset))
+              : Selection.cursor(caret.path, caret.offset);
+            editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));
             view.focus();
             const native = view.dom.ownerDocument.getSelection();
             if (native?.rangeCount && view.dom.contains(native.anchorNode)) {
-              const rect = native.getRangeAt(0).getBoundingClientRect();
+              const focus = native.getRangeAt(0).cloneRange();
+              focus.collapse(selection instanceof RangeSelection && selection.backward);
+              const rect = focus.getBoundingClientRect();
               if (rect.height) window.scrollBy(0, rect.top + rect.height / 2 - caret.y);
               else view.scrollSelectionIntoView();
             } else view.scrollSelectionIntoView();
