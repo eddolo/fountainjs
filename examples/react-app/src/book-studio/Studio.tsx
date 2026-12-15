@@ -49,7 +49,7 @@ import { ImportedContents } from './ImportedContents';
 import { chapterNumber } from './chapter-starts';
 import { ChapterGaps, SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
-import { WordChapterImport } from './WordChapterImport';
+import { WordChapterImport, type WordReview } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
@@ -70,7 +70,7 @@ const writingKit = composeExtensions([core, InvisibleCharacterExtension, ...othe
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
-type SessionData = { db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
+type SessionData = { wordReview?: WordReview; db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; copyKind?: Draft['copyKind'] };
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'copyKind'>[] };
@@ -354,10 +354,11 @@ export function Studio() {
               manuscript = await archive.read(selected);
             }
           }
-          const book = await importManuscript(manuscript, signal, pictures);
+          let wordReview: WordReview | undefined;
+          const book = await importManuscript(manuscript, signal, pictures, review => { wordReview = review; });
           if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
-          const id = stage({ db, draft: fresh(book) });
+          const id = stage({ db, draft: fresh(book), wordReview });
           firstImported ??= id;
         } catch (error) {
           if (!signal.aborted) report(file.name, errorText(error));
@@ -1693,7 +1694,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
               ＋ Add chapter
             </button>
-            <WordChapterImport insert={append} emptyStarter={hasEmptyStarter(book)} />
+            <WordChapterImport initialReview={session.wordReview} insert={append} emptyStarter={hasEmptyStarter(book)} />
           </div>
         </section>
         <ColumnDivider side="left" controls={'binder-' + book.id} />

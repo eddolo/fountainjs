@@ -556,6 +556,12 @@ To open a complete book, drop the DOCX on **Drop or open manuscripts or PDFs**. 
 
 If another application changes the artwork or removes bookmarks, check the cover and chapter boundaries. Extra prose added to the contents list stays editable in the manuscript. Check for a duplicate contents page before exporting. Page breaks can move with fonts and paragraph spacing. Keep the original project file for the retained EPUB source and Studio settings.
 
+### Read feedback from a Word file
+
+Expand **Word comments** before adding a chapter, or choose **Read Word feedback** in the left column after opening a DOCX or adding a chapter. Expand the comments under each filename to see the original quoted passage when available, authors, replies and resolution status. These are read-only snapshots in plain text. Editing the manuscript does not move the quotes or update Word.
+
+Keep the original DOCX. Closing the manuscript or reloading Studio clears the feedback. Only the thread count goes into the import notes. Comment text and reviewer names stay out of the saved project and publication.
+
 ### Add Word chapters to an existing book
 
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. This option follows Heading 1 even if the file contains Studio bookmarks. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.

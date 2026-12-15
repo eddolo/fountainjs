@@ -520,6 +520,47 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('reviews imported Word comments without saving feedback in the book', async ({ page }, info) => {
+  const file = 'tests/fixtures/native-docx/thread-review.docx';
+  await page.goto('book-studio.html');
+  const chapter = page.getByLabel('Word chapter file');
+  const pending = page.getByRole('dialog', { name: 'Review Word import' });
+  const read = page.getByRole('button', { name: 'Read Word feedback' });
+  const feedback = page.getByRole('dialog', { name: 'Imported Word feedback' });
+  const inspect = async (dialog: Locator) => {
+    await dialog.getByText('Word comments (2)', { exact: true }).click();
+    const thread = dialog.getByRole('list', { name: 'Word comment threads' }).getByRole('listitem').first();
+    for (const text of ['Resolved', 'stayed cold', 'Mina Park', 'Please include the trip date.', 'Nora Chen', 'Temperature log attached.']) {
+      await expect(thread).toContainText(text);
+    }
+  };
+  await chapter.setInputFiles(file);
+  await inspect(pending);
+  await pending.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(read).toHaveCount(0);
+  await chapter.setInputFiles(file);
+  await pending.getByRole('button', { name: 'Add to manuscript' }).click();
+  await read.click();
+  await inspect(feedback);
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('review.png') });
+  await feedback.getByRole('button', { name: 'Close' }).click();
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('heading', { name: 'thread-review', exact: true, level: 1 })).toBeVisible();
+  await read.click();
+  await inspect(feedback);
+  await page.keyboard.press('Escape');
+  await expect(feedback).toBeHidden();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const saved = await readFile(await (await download).path(), 'utf8');
+  expect(saved).toContain('stayed cold');
+  expect(saved).toContain('2 review thread');
+  expect(saved).not.toMatch(/Mina Park|Please include the trip date|Temperature log attached/u);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Import Word chapter' })).toBeVisible();
+  await expect(read).toHaveCount(0);
+});
+
 test('keeps EPUB and appended Word conversion notes with the saved project', async ({ page }, info) => {
   const source = makeEPUB({ extraMarkup:
     '<p>A missing illustration: <img src="https://example.invalid/field-map.png" alt="Map of the field site"/></p>' });

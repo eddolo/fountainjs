@@ -1,11 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
+import type { DOCXImportResult } from 'fountainjs-editor/docx';
 import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
 import { chaptersByHeading } from './chapters-by-heading';
 import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
-interface WordChapter {
+export interface WordReview {
+  filename: string;
+  comments: DOCXImportResult['comments'];
+}
+
+function messageText(node: NodeJSON): string {
+  if (node.type === 'hard_break') return '\n';
+  return node.text ?? node.content?.map(messageText).join(node.type === 'doc' ? '\n' : '') ?? '';
+}
+
+function ReviewThreads({ review }: { review: WordReview }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!review.comments.length) return null;
+  return (
+    <details className="word-feedback" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>Word comments ({review.comments.length})</summary>
+      {expanded && <>
+        <p>Original feedback, shown as plain text. Comments stay in the Word file and disappear here when you close or reload this tab.</p>
+        <ol aria-label="Word comment threads">
+          {review.comments.map(thread => (
+            <li key={thread.id}>
+              <strong>{thread.resolved ? 'Resolved' : 'Open'}</strong>
+              {thread.anchor.quote && <blockquote dir="auto">{thread.anchor.quote}</blockquote>}
+              {thread.comments.map(message => (
+                <p key={message.id} dir="auto"><bdi>{message.author.name}</bdi><br />
+                  {typeof message.content === 'string' ? message.content : messageText(message.content)}
+                </p>
+              ))}
+            </li>
+          ))}
+        </ol>
+      </>}
+    </details>
+  );
+}
+
+interface WordChapter extends WordReview {
   source?: Uint8Array;
   firstChapter?: number;
   defaultLanguage?: string;
@@ -14,7 +51,6 @@ interface WordChapter {
   chapter: BookSection;
   byHeading: BookSection[];
   changes: string[];
-  filename: string;
 }
 
 export function wordImportNotes(result: WordChapter, split: boolean) {
@@ -104,6 +140,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
     mixedSections,
     chapter,
     byHeading,
+    comments: result.comments,
     changes: [...changes],
     filename: file.name,
   };
@@ -111,11 +148,15 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
 
 export function WordChapterImport({
   insert,
+  initialReview,
   emptyStarter,
 }: {
   insert: (chapters: BookSection[], useStarter: boolean, report: BookImportReport) => void;
+  initialReview?: WordReview;
   emptyStarter: boolean;
 }) {
+  const [reviews, setReviews] = useState<WordReview[]>(() => initialReview ? [initialReview] : []);
+  const feedback = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState<WordChapter>();
@@ -161,6 +202,17 @@ export function WordChapterImport({
       <button disabled={reading} onClick={() => input.current?.click()}>
         {reading ? 'Reading document…' : 'Import Word chapter'}
       </button>
+      {!!reviews.length && <>
+        <button onClick={() => feedback.current?.showModal()}>Read Word feedback</button>
+        <dialog ref={feedback} aria-label="Imported Word feedback">
+          <h2>Imported Word feedback</h2>
+          {reviews.map((review, index) => <section key={index}>
+            <strong><bdi>{review.filename}</bdi></strong>
+            <ReviewThreads review={review} />
+          </section>)}
+          <button onClick={() => feedback.current?.close()}>Close</button>
+        </dialog>
+      </>}
       {error && <p role="alert">{error}</p>}
       {pending && (
         <dialog ref={dialog} aria-label="Review Word import" onCancel={() => setPending(undefined)}>
@@ -184,6 +236,7 @@ export function WordChapterImport({
               ))}
             </ol>
           )}
+          <ReviewThreads review={pending} />
           {notes.length > 0 && (
             <details>
               <summary>Review conversion notes ({notes.length})</summary>
@@ -209,6 +262,8 @@ export function WordChapterImport({
             onClick={() => {
               insert(split ? pending.byHeading : [pending.chapter], emptyStarter && useStarter,
                 { filename: pending.filename, notes });
+              const { filename, comments } = pending;
+              if (comments.length) setReviews(previous => [...previous, { filename, comments }]);
               setPending(undefined);
             }}
           >
