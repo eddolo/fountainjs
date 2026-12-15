@@ -4,6 +4,7 @@ import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
+import { chapterNumber, possibleChapterStarts } from './SectionHeadings';
 import { chapterDestinations } from './chapter-links';
 import type { Replacement } from './BookSearch';
 import { replacePassages } from './replace-passages';
@@ -350,17 +351,41 @@ function textOffsets(body: NodeJSON, path: number[], block: HTMLElement, from: n
 // for review without rewriting text or trusting an ambiguous chapter title.
 function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Map<string, BookSection>) {
   const normalize = (title: string) => title.trim().replace(/\s+/gu, ' ').toLowerCase();
-  const destinations = new Map<string, Map<string, string>>();
+  type Destination = { page: string; chapter?: string };
+  const destinations = new Map<string, Map<string, Destination>>();
+  function register(title: string, id: string, destination: Destination) {
+    const full = normalize(title);
+    for (const key of [full, full.replace(/^\d+[.)]\s+/u, '')]) {
+      const matches = destinations.get(key) ?? new Map<string, Destination>();
+      if (!matches.has(id)) matches.set(id, destination);
+      destinations.set(key, matches);
+    }
+  }
+  // Imported chapter starts can still be paragraphs. Use their own printed
+  // pages, never a link to the enclosing chapter's first page.
+  const starts = new Map<string, string>();
+  const chapters = book.sections.filter(section => section.kind === 'chapter');
+  for (const [i, section] of chapters.entries()) {
+    const start = chapterNumber(section.title);
+    const end = chapterNumber(chapters[i + 1]?.title ?? '');
+    if (start === undefined || end === undefined || end <= start + 1) continue;
+    const candidates = possibleChapterStarts(section.body.content ?? [], start, end, block =>
+      block.type === 'paragraph' && block.content?.every(n => n.type === 'text' || n.type === 'html_anchor')
+        ? block.content.map(n => n.text).join('') : undefined);
+    for (const { index, title } of candidates) starts.set(section.id + ':' + index, title);
+  }
   for (const page of pages) {
+    const number = page.dataset.printedNumber ?? page.dataset.fountainPage!;
     for (const element of page.querySelectorAll<HTMLElement>('[data-book-print-section]')) {
       const section = sections.get(element.dataset.bookPrintSection!);
-      if (!section) continue;
-      const title = normalize(section.title);
-      for (const key of [title, title.replace(/^\d+[.)]\s+/u, '')]) {
-        const matches = destinations.get(key) ?? new Map<string, string>();
-        if (!matches.has(section.id)) matches.set(section.id, page.dataset.printedNumber ?? page.dataset.fountainPage!);
-        destinations.set(key, matches);
-      }
+      if (section) register(section.title, 'chapter:' + section.id, { page: number, chapter: section.id });
+    }
+    if (starts.size) for (const block of page.querySelectorAll<HTMLElement>('p[data-edit-block]')) {
+      const path = block.dataset.editBlock!.split('.');
+      if (path.length !== 2) continue;
+      const key = block.dataset.editSection + ':' + path[0];
+      const title = starts.get(key);
+      if (title) register(title, 'paragraph:' + key, { page: number });
     }
   }
 
@@ -393,10 +418,11 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
         const title = text.slice(0, match.index).trim().replace(/(?:[-–—]|\.{2,})$/u, '').trimEnd();
         if (!title) continue;
         const matches = destinations.get(normalize(title));
-        const expected = matches?.size === 1 ? matches.values().next().value : undefined;
+        const destination = matches?.size === 1 ? matches.values().next().value : undefined;
+        const expected = destination?.page;
         const end = start + text.trimEnd().length;
         const selection = textOffsets(section.body, path, block, end - match[1].length, end);
-        const target = matches?.size === 1 ? matches.keys().next().value : undefined;
+        const target = destination?.chapter;
         const from = start + text.indexOf(title);
         const label = target && target !== section.id && textOffsets(section.body, path, block, from, from + title.length);
         let link;
@@ -408,7 +434,7 @@ function typedReferences(book: Book, pages: readonly HTMLElement[], sections: Ma
             if (bookmark) link = { label, bookmark };
           }
         }
-        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, link });
+        entries.push({ key: id + ':' + end, title, section: section.id, selection, written: match[1], expected, possible: !!destination && !target, link });
       }
     }
   }
@@ -509,7 +535,7 @@ function ReferenceReview({ book, entries, apply, editText }: {
       <button className="primary" disabled={!selected.size} onClick={update}>{linking ? 'Link selected titles' : 'Update selected numbers'} ({selected.size})</button>
     </div>}
     {error && <p role="alert">{error}</p>}
-    <ul>{entries.map(({ key, title, written, expected, section, selection }) => <li key={key}>
+    <ul>{entries.map(({ key, title, written, expected, possible, section, selection }) => <li key={key}>
       {eligible.has(key) && <input type="checkbox" aria-label={(linking ? 'Link title for ' : 'Update page number for ') + title}
         checked={selected.has(key)} onChange={event => {
           const next = new Set(selected);
@@ -518,7 +544,7 @@ function ReferenceReview({ book, entries, apply, editText }: {
           setSelected(next);
         }} />}
       <bdi>{title}</bdi>
-      <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}</span>
+      <span>{written} {expected === written ? '(matches)' : expected ? '→ ' + expected : '· No unique match'}{possible && ' · Possible chapter start'}</span>
       {selection && <button aria-label={'Edit page number for ' + title}
         onClick={() => editText(section, selection)}>Edit</button>}
     </li>)}</ul>

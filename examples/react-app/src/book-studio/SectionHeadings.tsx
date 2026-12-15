@@ -14,6 +14,20 @@ export function chapterNumber(title: string) {
   return prefix ? Number(prefix[1]) : undefined;
 }
 
+export function possibleChapterStarts<T>(blocks: readonly T[], start: number, end: number, paragraph: (block: T) => string | undefined) {
+  const matches: { title: string; index: number }[] = [];
+  for (const [index, block] of blocks.entries()) {
+    if (!index) continue;
+    const title = paragraph(block)?.trim();
+    if (!title) continue;
+    const number = chapterNumber(title);
+    if (number === undefined || number <= start || number >= end) continue;
+    if (title.length > 512 || number !== start + matches.length + 1) return [];
+    matches.push({ title, index });
+  }
+  return matches.length === end - start - 1 ? matches : [];
+}
+
 // Some EPUBs mix heading elements with visually styled chapter paragraphs.
 // Offer jumps only for an unambiguous sequence between two numbered titles.
 export function ChapterGaps({ editor, language, jump, start, end, split }: Props & {
@@ -21,18 +35,9 @@ export function ChapterGaps({ editor, language, jump, start, end, split }: Props
 }) {
   const { doc, selection } = useFountainState(editor)!;
   const selected = selection.kind === 'text' && selection.isCollapsed ? selection.path[0] : undefined;
-  const candidates = useMemo(() => {
-    const matches: { title: string; index: number }[] = [];
-    for (const [index, block] of doc.content.entries()) {
-      if (!index || block.type.name !== 'paragraph' || block.content.some(n => !n.isText && n.type.name !== 'html_anchor')) continue;
-      const title = block.textContent.trim();
-      const number = chapterNumber(title);
-      if (number === undefined || number <= start || number >= end) continue;
-      if (title.length > 512 || number !== start + matches.length + 1) return [];
-      matches.push({ title, index });
-    }
-    return matches.length === end - start - 1 ? matches : [];
-  }, [doc, start, end]);
+  const candidates = useMemo(() => possibleChapterStarts(doc.content, start, end, block =>
+    block.type.name === 'paragraph' && block.content.every(n => n.isText || n.type.name === 'html_anchor')
+      ? block.textContent : undefined), [doc, start, end]);
   if (!candidates.length) return null;
   return <details className="section-headings chapter-gaps">
     <summary>Possible chapter starts ({candidates.length})</summary>

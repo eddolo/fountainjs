@@ -10286,6 +10286,37 @@ test('hides only page references to imported chapter openings in a rebuilt ebook
   await expect(body).toContainText('pg.14');
 });
 
+test('reviews typed numbers for possible chapter starts on their own pages', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'gap-list', title: 'Tides', author: 'Editor',
+    language: 'en', description: '', omitPrintContents: true, sections: [
+      { id: 'list', kind: 'front', title: 'Contents', body: { type: 'doc', content: [
+        paragraph('High tide - pg.9'), paragraph('Low tide - pg.8'), paragraph('Return - pg.7'),
+      ] } },
+      { id: 'start', kind: 'chapter', title: '1. Departure', body: { type: 'doc', content: [
+        paragraph('Travel notes'), { type: 'page_break' }, paragraph('2. High tide'), paragraph('3. Low tide'),
+      ] } },
+      { id: 'end', kind: 'chapter', title: '4. Return', body: { type: 'doc', content: [paragraph('Home')] } },
+      { id: 'extra', kind: 'back', title: 'Low tide', body: { type: 'doc', content: [paragraph('Notes')] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'tides.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const review = page.locator('.typed-references');
+  await review.locator('summary').click();
+  await expect(review.locator('li span')).toHaveText([
+    '9 → 4 · Possible chapter start', '8 · No unique match', '7 → 5',
+  ]);
+  await review.getByRole('button', { name: 'Link titles to chapters' }).click();
+  await expect(review.getByRole('checkbox')).toHaveCount(1);
+  await expect(review.getByRole('checkbox', { name: 'Link title for Return' })).toBeVisible();
+});
+
 test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {
   await page.goto('book-studio.html');
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
