@@ -520,6 +520,46 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('edits a pie chart title without flattening formatted text or moving the table caret', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Readers.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Results\n\n| Region | Readers |\n| --- | --- |\n| North | 60 |\n| South | 40 |'),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('North', { exact: true }).click();
+  await button('Chart this table').click();
+  await page.getByRole('combobox', { name: 'Chart type' }).selectOption('pie');
+  const pie = editor.locator('figure[data-fountain-chart="pie"]');
+  const settings = page.getByRole('dialog', { name: 'Chart settings' });
+  const input = settings.getByLabel('Chart title');
+  await pie.getByText('60', { exact: true }).first().dblclick();
+  await button('Chart settings').click();
+  await expect(settings.getByLabel('Minimum')).toHaveCount(0);
+  await input.fill('Regional readership');
+  await button('Apply settings').click();
+  await page.keyboard.insertText('65');
+  await expect(editor.getByRole('heading')).toHaveText('Results');
+  await expect(pie.locator('td').filter({ hasText: /^65$/ })).toHaveCount(1);
+  await button('Chart settings').click();
+  await input.clear();
+  await button('Apply settings').click();
+  await expect(pie.getByText('Regional readership', { exact: true })).toHaveCount(0);
+  await button('Undo').click();
+  const title = pie.getByText('Regional readership', { exact: true }).first();
+  await title.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Control+b');
+  await expect(pie.locator('strong')).toHaveText('R');
+  await button('Chart settings').click();
+  await expect(input).toHaveAttribute('readonly', '');
+  await button('Apply settings').click();
+  await expect(pie.locator('strong')).toHaveText('R');
+  await expect(pie.locator('td').filter({ hasText: /^65$/ })).toHaveCount(1);
+});
+
 test('publishes an editable table chart in Word and a readable graph with data in EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
@@ -544,6 +584,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await page.keyboard.insertText('17');
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await button('Chart settings').click();
+  await settings.getByLabel('Chart title').fill('Orders by month');
   await button('Add shaded range').click();
   const band = settings.getByRole('group', { name: 'Shaded range 1' });
   await expect(band.getByLabel('Label')).toBeFocused();
@@ -567,6 +608,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await guides();
   await button('Undo').click();
   await expect(editor.locator('[data-chart-reference-band], [data-chart-reference-line]')).toHaveCount(0);
+  await expect(figure.locator('p').filter({ hasText: 'Orders by month' })).toHaveCount(0);
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await button('Redo').click();
   await guides();
@@ -609,6 +651,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   expect(wordPlot).toContain('<c:v>17</c:v>');
   expect(wordPlot).toContain('<a:gradFill');
   expect(wordPlot).toContain('Baseline');
+  expect(wordPlot).toContain('Orders by month');
   if (info.project.name === 'chromium') await writeFile(info.outputPath('ranges.docx'), word);
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'Reviewed.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: word,
@@ -618,6 +661,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await expect(editor.locator('table')).toHaveCount(1);
   await guides();
+  await expect(figure.locator('[data-fountain-chart-source]')).toContainText('Orders by month');
   await chooseEPUB(page, 'Results.epub', epubBytes);
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(3);
@@ -626,6 +670,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await expect(editor.locator('img')).toHaveCount(0);
   await guides();
   const may = figure.getByText('17', { exact: true }).first();
+  await may.evaluate(element => element.scrollIntoView({ block: 'center' }));
   const before = await may.boundingBox();
   await may.dblclick();
   expect((await may.boundingBox())!.y).toBeCloseTo(before!.y, 0);
@@ -637,6 +682,8 @@ test('publishes an editable table chart in Word and a readable graph with data i
   const pngPath = Object.keys(epub).find(path => path.endsWith('.png'))!;
   await page.getByRole('combobox', { name: 'Chart type' }).selectOption('line');
   await button('Chart settings').click();
+  await expect(settings.getByLabel('Chart title')).toHaveValue('Orders by month');
+  await settings.getByLabel('Chart title').fill('Revised orders');
   await settings.getByLabel('Category axis').fill('Month');
   await settings.getByLabel('Value axis').fill('Orders');
   await settings.getByLabel('Minimum').fill('30');
@@ -666,6 +713,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await expect(editor.locator('[data-chart-target-line]')).toBeVisible();
   await button('Undo').click();
   await expect(editor.locator('[data-chart-target-line]')).toHaveCount(0);
+  await expect(editor.locator('[data-fountain-chart-source]')).toContainText('Orders by month');
   await expect(editor.locator('figure[data-fountain-chart="line"]')).toBeVisible();
   await button('Redo').click();
   await expect(editor.locator('[data-chart-target-line]')).toBeVisible();
@@ -680,12 +728,13 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await chooseEPUB(page, 'Edited.epub', revisedBytes);
   await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(4);
   expect(strFromU8(revised[readingFile])).toContain('>23<');
-  expect(strFromU8(revised[readingFile])).toContain('line chart. Values in the accompanying table.');
+  expect(strFromU8(revised[readingFile])).toContain('Revised orders. Values in the accompanying table.');
   const line = editor.locator('figure[data-fountain-chart="line"]');
   await expect(line.getByRole('img').getByText('2. May \u00b7 23', { exact: true })).toBeVisible();
   await expect(line.locator('td').filter({ hasText: /^23$/ })).toHaveCount(1);
 
   await expect(line.getByRole('img')).toContainText('Weekly goal');
+  await expect(line.locator('[data-fountain-chart-source]')).toContainText('Revised orders');
   await line.getByText('23', { exact: true }).last().click();
   await button('Chart settings').click();
   await expect(settings.getByLabel('Value axis')).toHaveValue('Orders');

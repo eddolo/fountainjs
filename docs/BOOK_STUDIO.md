@@ -286,6 +286,8 @@ keeps the reported fallback in the file and leaves the manuscript untouched.
 
 Click a cell and choose **Chart this table**. Use the first column for categories and the remaining columns for numbers. Use **Chart type** to choose **Bar chart**, **Column chart**, **Line chart** or **Pie chart**. A pie needs one numeric series with nonnegative values and a positive total. Edit the cells to change the graph. **Keep as table** removes the plot and retains the data.
 
+To name any chart, including a pie chart, click a cell and open **Chart settings**. Enter a **Chart title** and choose **Apply settings**. The title becomes an editable paragraph above the table. Clear the field to remove a plain title. Edit titles with mixed formatting or multiple lines directly in the manuscript to keep their formatting. The title appears in the exported Word chart and EPUB picture.
+
 For a bar, column or line chart, click a data cell and choose **Chart settings**. Name the category and value axes, set the minimum, maximum and tick interval, or choose **Use automatic scale**. To draw a reference line, enter a **Target value** and an optional label. **Remove target** clears both. Check the preview, then choose **Apply settings**. One undo restores the previous settings. **Cancel** or Escape discards the draft.
 
 Use **Add shaded range** for an interval such as expected sales from 5 to 10. Use **Add reference line** for a single value such as a zero baseline. You can combine up to six of these guides with a target. Choose **Remove** within a guide to delete it. The preview updates before you apply changes.
