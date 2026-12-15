@@ -224,12 +224,16 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     return !('toJSON' in Object.prototype) && !('toJSON' in Array.prototype) && !!serializer
       && Object.hasOwn(serializer, 'value') && serializer.value === nativeMarkJSON;
   };
+  // During a synchronous walk, summary hits and unmarked model defaults
+  // run no host serialization. Recheck after any other metadata, and at
+  // the start of every call (including reentrant validation).
+  let plain = false;
   const visit = (node: Node, depth: number): PortableBounds => {
-    const standard = standardSerialization();
+    const standard = plain || standardSerialization();
     const cached = reusable && standard ? certified.bounds.get(node) : undefined;
     if ((nodes += cached?.nodes ?? 1) > 100_000 || depth + (cached?.height ?? 0) > 100
       || (characters += cached?.characters ?? node.text?.length ?? 0) > 10_000_000) throw new RangeError('Retained document is too large.');
-    if (cached) return cached;
+    if (cached) { plain = true; return cached; }
     // Only these exact model-owned frozen defaults have known wire values.
     // Any host serializer or other metadata still takes the live path.
     const known = standard && (node.attrs === EMPTY_ATTRS || node.attrs === LEFT_ATTRS);
@@ -242,7 +246,8 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     if (typeof node.text === 'string') assertRetainedWireString(node.text);
     // Plain text produces just a bounded leaf ID and the empty mark order.
     // Host serializers, marks and attributes still require the full encoding.
-    if (node.isText && (!unmarked || keys.length)) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
+    const encodeText = node.isText && (!unmarked || keys.length);
+    if (encodeText) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
     let count = 1, text = node.text?.length ?? 0, height = 0;
     let cacheable = reusable && (known && unmarked || standardSerialization()) && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
       && (node.text === undefined || typeof node.text === 'string')
@@ -251,6 +256,7 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     // Host serializers may mutate type names or global serialization behavior.
     // After one uncacheable value, keep the rest of this evaluation fully live.
     if (!cacheable) reusable = false;
+    plain = cacheable && known && unmarked && !encodeText;
     for (const child of node.content) {
       const bounds = visit(child, depth + 1); count += bounds.nodes; text += bounds.characters; height = Math.max(height, bounds.height + 1);
       cacheable &&= bounds.cacheable;

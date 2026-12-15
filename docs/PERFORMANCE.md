@@ -45,6 +45,27 @@ was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
 the same content. These local timings exclude network and paint. A single
 programmatic edit cannot establish sustained typing performance.
 
+## First and second edits after reopening a room
+
+Run `node scripts/compare-yjs-seed.mjs 7d9c9951 --reopen --edits` in this
+checkout. In fresh Chromium pages the probe loads identical V1 bytes,
+verifies that opening preserved the update, then inserts two characters
+at the end of paragraph 5,000 in separate transactions. It checks every
+paragraph in both the model and DOM after the edits. Timings cover
+synchronous dispatch and exclude forced layout, paint and transport.
+
+A walk over 5,000 plain paragraphs now inspects the mark serializer
+descriptor once instead of once per node (10,001 inspections). This
+applies to unmarked model defaults and cached immutable subtrees.
+Custom metadata still receives live checks. Each call starts fresh.
+
+[Ten alternating pairs in Chromium 151](yjs-edit-7d9c9951.json) measured
+median first edits of 60.30 ms before and 59.35 ms after the change.
+Second edits measured 9.35 and 9.00 ms respectively. First edits were
+faster in six pairs and slower in four. The variation exceeds the median
+difference. The reduction in descriptor checks is covered by a unit test,
+and the end-to-end performance gap remains open.
+
 ## Retained room memory after opening
 
 Run `node scripts/compare-yjs-seed.mjs d51643c6 --reopen --heap` with Playwright

@@ -235,6 +235,34 @@ it('keeps live host-array serialization outside the portable summary cache', () 
   expect(() => validateRetainedDocument(document, schema)).toThrow('Retained node value is too large.');
 });
 
+it('checks serializer eligibility once for a plain walk and again after a host change', () => {
+  const schema = boundsSchema();
+  const paragraphs = Array.from({ length: 5000 }, (_, i) => schema.node('paragraph', {}, [schema.text(String(i))]));
+  const doc = schema.node('doc', {}, paragraphs);
+  const spy = vi.spyOn(Object, 'getOwnPropertyDescriptor');
+  const checks = () => spy.mock.calls.filter(([object, key]) => object === ModelMark.prototype && key === 'toJSON').length;
+  try {
+    validateRetainedDocument(doc, schema);
+    expect(checks()).toBe(1);
+    spy.mockClear();
+    validateRetainedDocument(doc.copy([...paragraphs, schema.node('leaf')]), schema);
+    expect(checks()).toBe(1);
+  } finally { spy.mockRestore(); }
+  const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'toJSON');
+  class HostArray extends Array<number> {
+    toJSON() {
+      Object.defineProperty(Array.prototype, 'toJSON', { configurable: true, value: () => 'x'.repeat(1_000_001) });
+      return [];
+    }
+  }
+  const changed = doc.copy([paragraphs[0], schema.node('box', { values: new HostArray() }), paragraphs[1]]);
+  try { expect(() => validateRetainedDocument(changed, schema)).toThrow('Retained node value is too large.'); }
+  finally {
+    if (descriptor) Object.defineProperty(Array.prototype, 'toJSON', descriptor);
+    else Reflect.deleteProperty(Array.prototype, 'toJSON');
+  }
+});
+
 it('keeps later cached nodes live when a host serializer changes their type name', () => {
   const schema = boundsSchema(), type = schema.nodes.leaf as { name: string }, originalName = type.name;
   let armed = false;
