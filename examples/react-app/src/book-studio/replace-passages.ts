@@ -1,15 +1,27 @@
 import type { Node, TextMatch } from 'fountainjs-editor';
 
+import type { WritingPlace } from './library';
+
+export type PassageCursor = { original: WritingPlace; mapped?: WritingPlace };
+
 // The preview receives a reading-order subset of findText results from this
 // exact snapshot. Work in original coordinates, copying each ancestor once.
 // Live editor transactions and history are still staged by replaceSections.
 export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor: string | ((hit: TextMatch) => string),
-  positions?: Map<TextMatch, TextMatch>): Node {
+  positions?: Map<TextMatch, TextMatch>, cursor?: PassageCursor): Node {
   if (!hits.length) return doc;
   const invalid = () => { throw Error('The manuscript changed. Review the matches again.'); };
-  const visit = (parent: Node, path: readonly number[], first: number, last: number): Node => {
+  const visit = (parent: Node, path: readonly number[], first: number, last: number, track?: PassageCursor): Node => {
     const depth = path.length;
     const content: Node[] = [];
+    const target = track?.original.path[depth];
+    // The input index follows the original tree. The output path follows
+    // surviving runs, including any ancestors shifted by earlier edits.
+    const remember = (at: number) => {
+      if (!track || track.mapped) return;
+      track.mapped = { section: track.original.section, offset: at,
+        path: [...path, content.length, ...track.original.path.slice(depth + 1)] };
+    };
     let written = 0;
     let child = 0, offset = 0;
     let pieces: string[] = [];
@@ -19,12 +31,19 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor:
       // A previous cross-run edit drops an empty suffix, including one
       // emptied by another deletion in the same review.
       if (value || !continuation) content.push(node.withText(value));
+      else if (track?.mapped?.path[depth] === content.length && content.at(-1)?.isText) {
+        // Two adjacent deletions can remove this continuation entirely.
+        // Its former start is now the end of the previous surviving text.
+        track.mapped = { section: track.original.section, path: [...path, content.length - 1],
+          offset: content.at(-1)!.nodeSize };
+      }
       pieces = [];
       written = 0;
     };
     const flush = () => {
       const node = parent.child(child);
       const tail = node.text?.slice(offset);
+      if (track && child === target) remember(written + track.original.offset - offset);
       // A cross-run edit consumes its ending run when there is no suffix.
       if (pieces.length) {
         pieces.push(tail ?? '');
@@ -43,7 +62,7 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor:
         if (start !== end || offset || pieces.length) invalid();
         let next = i + 1;
         while (next < last && hits[next].path[depth] === start) next++;
-        content.push(visit(parent.child(start), [...path, content.length], i, next));
+        content.push(visit(parent.child(start), [...path, content.length], i, next, target === start ? track : undefined));
         child++;
         i = next;
         continue;
@@ -56,6 +75,11 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor:
       const from = written + hit.from - offset;
       const replacement = typeof valueFor === 'string' ? valueFor : valueFor(hit);
       written = from + replacement.length;
+      if (track && target !== undefined && start <= target && target <= end) {
+        const at = track.original.offset;
+        if (target === start && at <= hit.from) remember(from + at - hit.from);
+        else if (target < end || at <= hit.to) remember(written);
+      }
       if (positions) {
         const target = [...path, content.length];
         positions.set(hit, { path: target, endPath: target, from, to: written, text: replacement });
@@ -72,5 +96,5 @@ export function replacePassages(doc: Node, hits: readonly TextMatch[], valueFor:
     while (child < parent.childCount) flush();
     return parent.copy(content);
   };
-  return visit(doc, [], 0, hits.length);
+  return visit(doc, [], 0, hits.length, cursor);
 }

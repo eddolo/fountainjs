@@ -4439,6 +4439,39 @@ test('imports publisher spacing and indents as editable values matching the sour
   await proof.close();
 });
 
+test('keeps Last edit through book replacements, batch undo and reload', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await writer.fill('Rose met Rose by the sea.');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.insertText(' at dawn');
+  await expect(writer).toHaveText('Rose met Rose by the sea at dawn.');
+  await button('Find in book').click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const replace = async () => {
+    await search.getByLabel('Search manuscript').fill('Rose');
+    await search.getByRole('button', { name: 'Replace in book…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+    await dialog.getByLabel('Replace with').fill('Rosalind');
+    await dialog.getByRole('button', { name: 'Review changes' }).click();
+    await dialog.getByRole('button', { name: 'Replace all' }).click();
+    await expect(writer).toHaveText('Rosalind met Rosalind by the sea at dawn.');
+  };
+  await replace();
+  await button('Undo replacements').click();
+  await button('Last edit').click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.focusOffset)).toBe('Rose met Rose by the sea at dawn'.length);
+  await replace();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Last edit').click();
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText(' today');
+  await expect(writer).toHaveText('Rosalind met Rosalind by the sea at dawn today.');
+});
+
 test('resumes a saved text edit in a fresh tab without exporting the position', async ({ page, context }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {

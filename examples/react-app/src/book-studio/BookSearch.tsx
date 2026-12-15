@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { countTextMatches, findText, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
-import { replacePassages } from './replace-passages';
+import type { WritingPlace } from './library';
+import { replacePassages, type PassageCursor } from './replace-passages';
 import { hiddenCharacters, revealHidden } from './hidden-characters';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
@@ -14,7 +15,7 @@ export function titleMatches(title: string, query: string, options: SearchOption
   return findText(schema.node('paragraph', {}, [schema.text(title)]), query, options);
 }
 
-export type Replacement = { before: BookSection; after: BookSection; count: number };
+export type Replacement = { before: BookSection; after: BookSection; count: number; place?: WritingPlace };
 
 type Match = ReturnType<typeof findText>[number];
 type Review = Replacement & {
@@ -114,7 +115,7 @@ function PassagePreview({ section, title = false, toggle }: {
 
 // Always use the original offsets. Skipping a match must also undo any length
 // change it contributed, without shifting later matches or rewriting other chapters.
-function prepareSection(before: BookSection, titles: Match[], passages: Match[], replacement: string,
+function prepareSection(before: BookSection, titles: Match[], passages: Match[], replacement: string, place?: WritingPlace,
   skipped = new Set<Match>(), doc = schema.nodeFromJSON(before.body)): Review {
   let title = before.title;
   for (let i = titles.length - 1; i >= 0; i--) {
@@ -123,20 +124,21 @@ function prepareSection(before: BookSection, titles: Match[], passages: Match[],
   }
   const body = passages.filter(hit => !skipped.has(hit));
   const positions = new Map<Match, Match>();
-  if (body.length) doc = replacePassages(doc, body, replacement, positions);
+  const cursor: PassageCursor | undefined = place?.section === before.id ? { original: place } : undefined;
+  if (body.length) doc = replacePassages(doc, body, replacement, positions, cursor);
   schema.validate(doc);
   if (usesBodyHeading(before) && body.some(hit => hit.path[0] === 0)) title = doc.child(0).textContent.trim();
   const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
-  return { before, after, titles, passages, positions, skipped, included: true, count: titles.length + passages.length - skipped.size };
+  return { before, after, place: cursor?.mapped, titles, passages, positions, skipped, included: true, count: titles.length + passages.length - skipped.size };
 }
 
-function planChanges(book: Book, query: string, replacement: string, options: SearchOptions) {
+function planChanges(book: Book, query: string, replacement: string, options: SearchOptions, place?: WritingPlace) {
   const changes: Review[] = [];
   for (const before of inReadingOrder(book)) {
     const titles = usesBodyHeading(before) ? [] : titleMatches(before.title, query, options).filter(hit => hit.text !== replacement);
     const doc = schema.nodeFromJSON(before.body);
     const body = findText(doc, query, options).filter(hit => hit.text !== replacement);
-    if (titles.length || body.length) changes.push(prepareSection(before, titles, body, replacement, new Set(), doc));
+    if (titles.length || body.length) changes.push(prepareSection(before, titles, body, replacement, place, new Set(), doc));
   }
   return changes;
 }
@@ -213,7 +215,8 @@ function MatchBrowser({ entries, query, options, initial, select, dismiss }: {
   </dialog>;
 }
 
-export function BookSearch({ book, open, close, apply, undo, pending, request }: {
+export function BookSearch({ book, open, close, apply, undo, pending, request, place }: {
+  place?: WritingPlace;
   request: { text?: string };
   pending: boolean;
   apply: (changes: Replacement[]) => boolean;
@@ -317,7 +320,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
     try {
       if (!selected?.length || invalidTitle) return;
       // Keep preview ranges out of the manuscript's undo history.
-      const changes = selected.map(({ before, after, count }) => ({ before, after, count }));
+      const changes = selected.map(({ before, after, count, place }) => ({ before, after, count, place }));
       if (reviewedSections.current !== book.sections || !apply(changes)) {
         throw Error('The manuscript changed. Review the matches again.');
       }
@@ -392,7 +395,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
         if (plan) { summary.current?.focus(); return; }
         setError('');
         try {
-          const changes = planChanges(book, query, replacement, options);
+          const changes = planChanges(book, query, replacement, options, place);
           if (!changes.length) setError('All matches already have this spelling.');
           else { reviewedSections.current = book.sections; setPlan(changes); }
         } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to prepare replacements.'); }
@@ -412,7 +415,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request }:
               const skipped = new Set(hit ? item.skipped : []);
               if (hit && !skipped.delete(hit)) skipped.add(hit);
               try {
-                const next = prepareSection(before, item.titles, item.passages, replacement, skipped);
+                const next = prepareSection(before, item.titles, item.passages, replacement, place, skipped);
                 setPlan(plan.map(entry => entry === item ? next : entry));
                 setError('');
               } catch (reason) {

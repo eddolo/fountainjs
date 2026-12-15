@@ -764,6 +764,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   const pendingHistory = useRef(new WeakMap<NodeJSON, EditorState>());
   const [replacements, setReplacements] = useState<{
     changes: Replacement[];
+    place?: WritingPlace;
     kind: 'images' | 'title' | 'search' | 'numbers' | 'title-links';
     details?: { before: Pick<Book, 'title' | 'author'>; after: Pick<Book, 'title' | 'author'> };
     originals: Map<string, EditorState>;
@@ -1033,8 +1034,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
       editors.current.delete(prior.id);
     }
     const details = metadataUpdate && { before: { title: latest.title, author: latest.author }, after: metadataUpdate };
-    setReplacements(restore || coverImage ? undefined : { changes, originals, kind, details });
-    change({ ...latest, ...metadataUpdate, sections, coverImage: coverImage ?? latest.coverImage });
+    const previous = lastEdit.current;
+    // Undo restores the original position unless writing continued in another chapter.
+    const place = restore
+      ? (!previous || previous.section === replacements?.place?.section ? replacements?.place : undefined)
+      : changes.find(item => item.before.id === previous?.section)?.place;
+    setReplacements(restore || coverImage ? undefined : { changes, originals, kind, details,
+      place: previous && originals.has(previous.section) ? previous : undefined });
+    change({ ...latest, ...metadataUpdate, sections, coverImage: coverImage ?? latest.coverImage }, place);
     return true;
   };
   useSessionLifetime(() => {
@@ -1682,7 +1689,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>
             </div>}
           </div>
-          {mode === 'write' && searchRequest && <BookSearch request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
+          {mode === 'write' && searchRequest && <BookSearch place={lastEdit.current} request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
             undo={replacements?.kind === 'search' && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
             open={hit => {
             if (searchOrigin.current !== 'button') searchOrigin.current = hit.title ? 'title' : 'body';
