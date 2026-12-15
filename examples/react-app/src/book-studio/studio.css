@@ -203,7 +203,9 @@ button:disabled,
 .chapter-import details { margin: 10px 0; }
 .chapter-import ul, .chapter-import ol { max-height: 16rem; overflow: auto; padding-inline-start: 1.5rem; }
 .chapter-import .word-feedback ol { max-height: none; overflow: visible; }
-.word-feedback summary { cursor: pointer; font-weight: 600; color: var(--pine); }
+.word-revisions { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
+.word-revisions li { white-space: pre-wrap; margin-bottom: 6px; }
+.word-revisions summary, .word-feedback summary { cursor: pointer; font-weight: 600; color: var(--pine); }
 .word-feedback li { padding-block: 8px; border-top: 1px solid var(--line); }
 .word-feedback blockquote { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--pine); }
 .word-feedback li p, .word-feedback blockquote { white-space: pre-wrap; line-height: 1.5; }

@@ -354,6 +354,23 @@ it('rebuilds bilingual contents with the same direction after reopening Word', a
   expect(entry?.attrs.dir).toBe('rtl');
 });
 
+it('restores the earlier Word formatting without changing the proposed chapter', async () => {
+  const source = readFileSync('tests/fixtures/native-docx/format-review.docx');
+  const result = await readChapter(new File([Uint8Array.from(source)], 'vials.docx'));
+  expect(result.earlier?.edits).toEqual([expect.stringContaining('Changed formatting by Mina Park')]);
+  const styles = (body: NodeJSON) => {
+    const marks: string[] = [];
+    schema.nodeFromJSON(body).descendants(node => {
+      if (node.text === 'sterile vials') marks.push(...node.marks.map(mark => mark.type.name));
+    });
+    return marks;
+  };
+  expect(styles(result.chapter.body)).toEqual(expect.arrayContaining(['em', 'strong']));
+  const earlier = styles(result.earlier!.chapter.chapter.body);
+  expect(earlier).toContain('em');
+  expect(earlier).not.toContain('strong');
+});
+
 it('keeps split and whole-document Word direction choices independent', async () => {
   const doc = schema.node('doc', {}, [
     schema.node('heading', { level: 1, dir: 'rtl' }, [schema.text('المياه')]),

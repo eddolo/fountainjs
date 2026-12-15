@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
-import type { NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, Schema, type NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
 import { chaptersByHeading } from './chapters-by-heading';
-import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
+import { bookExtensions, isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
 export interface WordReview {
   filename: string;
@@ -43,6 +43,8 @@ function ReviewThreads({ review }: { review: WordReview }) {
 }
 
 interface WordChapter extends WordReview {
+  reviewWarning?: string;
+  earlier?: { chapter: WordChapter; edits: string[] };
   source?: Uint8Array;
   firstChapter?: number;
   defaultLanguage?: string;
@@ -91,6 +93,50 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   const { importDOCX } = await import('fountainjs-editor/docx');
   const source = new Uint8Array(await file.arrayBuffer());
   const result = importDOCX(source, schema, { maxArchiveBytes });
+  const current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined);
+  // Only reparse chapters with native review data. Ordinary books don't need
+  // the review extension, and no review marks enter the writing schema.
+  const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
+    code === 'accepted-insertion' || code === 'omitted-deletion' || code.includes('revision');
+  if (wholeManuscript || !result.report.issues.some(revision)) return current;
+  const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
+  try {
+    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedDocument } =
+      await import('fountainjs-editor/tracked-changes');
+    const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });
+    const reviewSchema = new Schema(composeExtensions([...bookExtensions, review]).schema);
+    const tracked = importDOCX(source, reviewSchema, { maxArchiveBytes });
+    if (!tracked.report.issues.some(revision)) {
+      const edits = findTrackedSuggestions(tracked.document);
+      // Keep one-to-one source block coordinates for language and section metadata.
+      if (edits.length && edits.every(edit => !edit.paragraphBoundary && !edit.insertedNodes?.length &&
+          !edit.deletedNodes?.length && ['insert', 'delete', 'markChange'].includes(edit.type))) {
+        // Run-level decisions are independent across blocks. Avoid walking
+        // the whole manuscript once per reviewer edit.
+        const before = tracked.document.copy(tracked.document.content.map(block =>
+          resolveTrackedDocument(tracked.document.copy([block]), 'reject').child(0)));
+        if (!findTrackedSuggestions(before).length && before.childCount === result.document.childCount) {
+          const document = schema.nodeFromJSON(before.toJSON());
+          const earlier = prepareChapter(file, { ...tracked, document }, false);
+          earlier.changes.unshift('Imported the chapter before tracked edits. The original Word file retains the review history.');
+          current.changes.unshift('Imported the chapter with tracked edits applied. The original Word file retains the review history.');
+          current.earlier = { chapter: earlier, edits: edits.map(edit => {
+            const action = edit.type === 'delete' ? 'Deleted' : edit.type === 'insert' ? 'Inserted' : 'Changed formatting';
+            return action + ' by ' + edit.user.name + ' \u2014 ' + (edit.replacedText || edit.text || 'Line break');
+          }) };
+          return current;
+        }
+      }
+    }
+  } catch {
+    // A failed optional reconstruction must leave the standard import available.
+  }
+  current.reviewWarning = unavailable;
+  current.changes.unshift(unavailable);
+  return current;
+}
+
+function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source?: Uint8Array): WordChapter {
   const changes = new Set(result.report.issues.map((issue) => issue.message));
   if (result.comments.length) {
     changes.add(
@@ -133,7 +179,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   restoreDirection(chapter);
   byHeading.forEach(restoreDirection);
   return {
-    source: wholeManuscript ? source : undefined,
+    source,
     firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
     mixedChapter,
@@ -159,26 +205,29 @@ export function WordChapterImport({
   const feedback = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [pending, setPending] = useState<WordChapter>();
+  const [proposal, setProposal] = useState<WordChapter>();
+  const [beforeEdits, setBeforeEdits] = useState(false);
+  const pending = beforeEdits && proposal?.earlier ? proposal.earlier.chapter : proposal;
   const [reading, setReading] = useState(false);
   const [split, setSplit] = useState(false);
   const [useStarter, setUseStarter] = useState(true);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!pending) return;
+    if (!proposal) return;
     const review = dialog.current!;
     review.showModal();
     return () => review.close();
-  }, [pending]);
+  }, [proposal]);
   const choose = async (file?: File) => {
     if (!file) return;
+    setBeforeEdits(false);
     setReading(true);
     setError('');
-    setPending(undefined);
+    setProposal(undefined);
     setSplit(false);
     setUseStarter(true);
     try {
-      setPending(await readChapter(file));
+      setProposal(await readChapter(file));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not read this Word document.');
     } finally {
@@ -215,7 +264,7 @@ export function WordChapterImport({
       </>}
       {error && <p role="alert">{error}</p>}
       {pending && (
-        <dialog ref={dialog} aria-label="Review Word import" onCancel={() => setPending(undefined)}>
+        <dialog ref={dialog} aria-label="Review Word import" onCancel={() => setProposal(undefined)}>
           <h2>{pending.filename}</h2>
           <p>
             {split
@@ -223,6 +272,19 @@ export function WordChapterImport({
               : 'Add the document body as one editable chapter.'}{' '}
             Published pages use the book’s layout.
           </p>
+          {pending.reviewWarning && <p role="note">{pending.reviewWarning}</p>}
+          {proposal?.earlier && <fieldset className="word-revisions">
+            <legend>Tracked changes</legend>
+            <label><input type="radio" name="word-version" checked={!beforeEdits}
+              onChange={() => { setBeforeEdits(false); setSplit(false); }} /> Apply tracked edits</label>
+            <label><input type="radio" name="word-version" checked={beforeEdits}
+              onChange={() => { setBeforeEdits(true); setSplit(false); }} /> Use wording before edits</label>
+            <details>
+              <summary>Review edits ({proposal.earlier.edits.length})</summary>
+              <ul>{proposal.earlier.edits.map((edit, index) => <li dir="auto" key={index}>{edit}</li>)}</ul>
+            </details>
+            <p>Only the selected version enters the book. The Word file stays unchanged.</p>
+          </fieldset>}
           {pending.byHeading.length > 0 && (
             <label>
               <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />
@@ -264,12 +326,12 @@ export function WordChapterImport({
                 { filename: pending.filename, notes });
               const { filename, comments } = pending;
               if (comments.length) setReviews(previous => [...previous, { filename, comments }]);
-              setPending(undefined);
+              setProposal(undefined);
             }}
           >
             Add to manuscript
           </button>
-          <button onClick={() => setPending(undefined)}>Cancel import</button>
+          <button onClick={() => setProposal(undefined)}>Cancel import</button>
         </dialog>
       )}
     </div>

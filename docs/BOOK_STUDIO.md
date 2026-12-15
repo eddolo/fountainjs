@@ -562,6 +562,12 @@ Expand **Word comments** before adding a chapter, or choose **Read Word feedback
 
 Keep the original DOCX. Closing the manuscript or reloading Studio clears the feedback. Only the thread count goes into the import notes. Comment text and reviewer names stay out of the saved project and publication.
 
+### Choose a version of a reviewed Word chapter
+
+In **Import Word chapter**, expand **Review edits** to inspect the author and affected text for supported insertions, deletions and formatting changes. **Apply tracked edits** is the default. **Use wording before edits** restores the earlier text and supported formatting for the whole chapter. Choose the version before splitting by heading. Changing versions clears the split selection so you can check the headings again.
+
+Only the selected version becomes editable. Keep the original DOCX for individual decisions and review history. If Studio detects a revision it cannot reverse, including structural changes, it warns you and withholds the earlier version. Opening a DOCX as a whole manuscript still uses the standard import and records conversion notes.
+
 ### Add Word chapters to an existing book
 
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. This option follows Heading 1 even if the file contains Studio bookmarks. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.

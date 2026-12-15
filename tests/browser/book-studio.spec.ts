@@ -520,6 +520,50 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('chooses the earlier or proposed Word chapter without leaking discarded edits', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = 'tests/fixtures/native-docx/sample-revisions.docx';
+  const dialog = page.getByRole('dialog', { name: 'Review Word import' });
+  const original = 'Keep the chilled bottles and the old labels.';
+  const proposed = 'Keep the sealed, chilled bottles and the labels.';
+  for (const earlier of [true, false]) {
+    await page.getByLabel('Word chapter file').setInputFiles(file);
+    await expect(dialog.getByLabel('Apply tracked edits')).toBeChecked();
+    await dialog.getByText('Review edits (2)').click();
+    await expect(dialog.getByText(/Deleted by Mina Park .*old/)).toBeVisible();
+    await expect(dialog.getByText(/Inserted by Mina Park .*sealed/)).toBeVisible();
+    if (earlier) await dialog.getByLabel('Use wording before edits').check();
+    if (earlier && info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('edits.png') });
+    await dialog.getByRole('button', { name: 'Add to manuscript' }).click();
+    const body = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+    await expect(body).toContainText(earlier ? original : proposed);
+    await expect(body).not.toContainText(earlier ? proposed : original);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save project file' }).click();
+    const project: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    const chapter = project.sections.at(-1)!;
+    expect(bookStudioSchema.nodeFromJSON(chapter.body).textContent).toContain(earlier ? original : proposed);
+    expect(JSON.stringify(project)).not.toMatch(/Mina Park|docx-revision-/u);
+  }
+});
+
+test('warns instead of offering a partial earlier Word chapter', async ({ page }) => {
+  const parts = unzipSync(await readFile('tests/fixtures/native-docx/sample-revisions.docx'));
+  const body = 'word/document.xml';
+  const xml = strFromU8(parts[body]!);
+  parts[body] = strToU8(xml.replace('<w:body>', '<w:body><w:p><w:ins w:id="111"><w:r><w:t>Uncredited</w:t></w:r></w:ins></w:p>'));
+  await page.goto('book-studio.html');
+  await page.getByLabel('Word chapter file').setInputFiles({
+    name: 'partial.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(zipSync(parts)),
+  });
+  const dialog = page.getByRole('dialog', { name: 'Review Word import' });
+  await expect(dialog.getByRole('note')).toContainText('Check tracked changes in Word');
+  await expect(dialog.getByLabel('Use wording before edits')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).not.toContainText('Uncredited');
+});
+
 test('reviews imported Word comments without saving feedback in the book', async ({ page }, info) => {
   const file = 'tests/fixtures/native-docx/thread-review.docx';
   await page.goto('book-studio.html');
