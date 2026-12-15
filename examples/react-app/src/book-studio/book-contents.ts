@@ -2,7 +2,7 @@ import { contentsLinkInventory } from './chapter-links';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
-import { inReadingOrder, schema, validateXMLDetails, type PublicationXML, type Book, type BookSection } from './project';
+import { hasVisibleText, inReadingOrder, schema, validateXMLDetails, type PublicationXML, type Book, type BookSection } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
   readonly sectionIndex?: number;
@@ -128,36 +128,38 @@ export function linkedContents(book: Book) {
 }
 
 export class ContentsLabelError extends Error {
-  constructor(readonly key: string, readonly offset: number, character: string) {
-    const code = character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
-    super('Replace or delete U+' + code + ' in the ' + (key === 'heading' ? 'contents heading' : 'label for entry ' + key) + '.');
+  constructor(readonly key: string, readonly offset?: number, character?: string) {
+    const label = key === 'heading' ? 'contents heading' : 'label for entry ' + key;
+    super(character ? 'Replace or delete U+' + character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')
+      + ' in the ' + label + '.' : 'Enter visible text for the ' + label + '.');
   }
 }
 
-export function contentsLabelError(key: string, value: string) {
+export function contentsLabelError(key: string, value: string, checkVisibility = true) {
   const match = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u.exec(value);
   if (match) return new ContentsLabelError(key, match.index, match[0]);
+  if (checkVisibility && value.trim() && !hasVisibleText(value)) return new ContentsLabelError(key);
 }
 
-export function validateBookXML(book: Book, format: PublicationXML, draft = book) {
+export function validateBookXML(book: Book, format: PublicationXML, draft = book, original?: Book['contents']) {
   validateXMLDetails(book, format, draft);
   const contents = linkedContents(book);
   if (!contents) return;
   // Use the imported order and numbering shown in the labels dialog, even
   // after chapters have moved or several links share the same destination.
-  const check = (key: string, value: string) => {
-    const error = contentsLabelError(key, value);
+  const check = (key: string, value: string, prior?: string) => {
+    const error = contentsLabelError(key, value, value !== prior);
     if (error) throw error;
   };
-  const visit = (entries: readonly EPUBContentsEntry[], prefix: string) => {
+  const visit = (entries: readonly EPUBContentsEntry[], prefix: string, prior?: readonly EPUBContentsEntry[]) => {
     entries.forEach((entry, index) => {
       const key = prefix + (index + 1);
-      check(key, entry.label);
-      visit(entry.children, key + '.');
+      check(key, entry.label, prior?.[index]?.label);
+      visit(entry.children, key + '.', prior?.[index]?.children);
     });
   };
-  check('heading', contents.title);
-  visit(contents.entries, '');
+  check('heading', contents.title, original?.title);
+  visit(contents.entries, '', original?.entries);
 }
 
 export function bookContents(book: Book) {

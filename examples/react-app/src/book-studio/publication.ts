@@ -14,7 +14,7 @@ import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookXML, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
-import { additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { hasVisibleText, additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
 
 const generatedDir = (text: string, direction?: BookSection['direction']) =>
@@ -395,10 +395,6 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   for (const story of stories) languages.push(storyLanguages.get(story));
   return { document, sectionIds, languages, romanFrontMatterBlocks };
 }
-
-// A field made entirely of spacing and formatting controls can look empty
-// in a reader. Never strip joiners, directional marks or variation selectors.
-const hasVisibleText = (text: string) => /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
 
 export function validatePublication(book: Book) {
   if (!hasVisibleText(book.title)) throw new PublicationFieldError('title', 'Enter a book title with visible text before exporting.');

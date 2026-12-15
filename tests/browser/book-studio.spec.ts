@@ -4880,6 +4880,46 @@ test('protects EPUB metadata from invalid XML and selects the offending characte
   }, opf)).toEqual(['Field & team', 'First line\nSecond < line']);
 });
 
+test('protects edited EPUB credits and imported navigation without changing the source', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const source = makeEPUB();
+  await chooseEPUB(page, 'study.epub', source);
+  const author = page.getByLabel('Author', { exact: true });
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue('Creek discharge field report');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const publish = button('Export EPUB with original layout');
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+    return readFile(await file.path());
+  };
+  expect(await download()).toEqual(Buffer.from(source));
+  const hidden = '\u200b\u2060';
+  for (const [field, replacement] of [[title, 'Stream study'], [author, 'A\u200cB']] as const) {
+    await field.fill(hidden);
+    await publish.press('Enter');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAccessibleDescription(/visible/);
+    await expect(field).toHaveValue(hidden);
+    await field.fill(replacement);
+  }
+  await button('Edit contents labels').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit contents labels' });
+  const label = dialog.getByLabel(/^Link 2/);
+  await label.fill(hidden);
+  await button('Save labels').click();
+  await expect(label).toBeFocused();
+  await expect(label).toHaveAccessibleDescription(/visible text for the label for entry 2/);
+  await label.fill('Field\u200dwork');
+  await button('Save labels').click();
+  await expect(dialog).toBeHidden();
+  const files = unzipSync(await download());
+  expect(strFromU8(files['OEBPS/book.opf'])).toContain('Stream study');
+  expect(strFromU8(files['OEBPS/book.opf'])).toContain('A\u200cB');
+  expect(strFromU8(files['OEBPS/nav.xhtml'])).toContain('Field\u200dwork');
+  expect(files['OEBPS/Text/observations.xhtml']).toEqual(unzipSync(source)['OEBPS/Text/observations.xhtml']);
+});
+
 test('locates invalid original-layout EPUB metadata without trimming the author silently', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));

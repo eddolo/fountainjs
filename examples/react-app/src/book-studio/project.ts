@@ -21,6 +21,10 @@ export const bookExtensions = [{ ...core, nodes: {
 ];
 export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
+// A field made entirely of spacing and formatting controls can look empty
+// in a reader. Never strip joiners, directional marks or variation selectors.
+export const hasVisibleText = (text: string) => /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
+
 export class PublicationFieldError extends Error {
   constructor(
     readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'publishers' | 'rights' | 'section' | 'contentsLabel' | 'contentsHeading',

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { validateBookXML } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook, section } from '../examples/react-app/src/book-studio/project';
 import { checkLinksAndImages, validatePublication } from '../examples/react-app/src/book-studio/publication';
 
@@ -42,4 +43,20 @@ it('flags invisible chapter text without changing multilingual text or optional 
   for (const field of ['title', 'contentsLabel'] as const) {
     expect(() => validatePublication({ ...book, sections: [{ ...chapter, [field]: text }] })).toThrow(/visible/);
   }
+});
+
+it('distinguishes untouched imported navigation from a new invisible nested label', () => {
+  const book = newBook();
+  const contents = (label: string) => ({ title: 'Contents', entries: [
+    { label: 'Part one', children: [{ label, target: 'opening', children: [] }] },
+  ] });
+  const prior = contents('\u200b');
+  book.contents = prior;
+  expect(() => validateBookXML(book, 'original-layout', book, prior)).not.toThrow();
+  for (const format of ['EPUB', 'Word'] as const)
+    expect(() => validateBookXML(book, format)).toThrow(/entry 1\.1/);
+  book.contents = contents('\u200c');
+  expect(() => validateBookXML(book, 'original-layout', book, prior)).toThrow(/entry 1\.1/);
+  book.contents = contents('A\u200cB');
+  expect(() => validateBookXML(book, 'original-layout', book, prior)).not.toThrow();
 });

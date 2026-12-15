@@ -13,7 +13,7 @@ import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookXML, linkedContents, openingBookmarks } from './book-contents';
 import { wordingChanges } from './recover-words';
 import { illustratedTitleMarker, readEPUB } from './import-manuscript';
-import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { hasVisibleText, validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -2662,7 +2662,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   };
   const credits = book.epubContributors;
   if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
-  validateBookXML(book, 'original-layout');
+  validateBookXML(book, 'original-layout', book, source.contents);
   const sections = inReadingOrder(book);
   const current = snapshot(book);
   const legacy = sections.every(section => section.importedSectionIndex === undefined);
@@ -2730,6 +2730,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     nextNames.some((name, i) => name !== priorNames[i] && knownNames.has(name));
   if (current.authors.length && !current.details.creator)
     throw new PublicationFieldError('author', 'Move the first author into the Author field before exporting.');
+  if (current.authors.some((name, i) => name !== source.state.authors[i] && !hasVisibleText(name)))
+    throw new PublicationFieldError('additionalAuthors', 'Enter a visible name on each author line or clear the line.');
   if (!listChanged) current.authors.forEach((name, index) => {
     if (name !== source.state.authors[index]) authorEdits.set(index + 1, escapeText(name));
   });
@@ -2737,11 +2739,15 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   for (const name of Object.keys(current.details) as EPUBBookDetail[]) {
     const value = current.details[name];
     if (source.state.details[name] === value) continue;
-    if (value !== value.trim() || name === 'title' && !value || name === 'language' && !isSectionLanguage(value)) {
+    if (name === 'title' && !hasVisibleText(value))
+      throw new PublicationFieldError('title', 'Enter a book title with visible text before exporting.');
+    if (name === 'creator' && value && !hasVisibleText(value))
+      throw new PublicationFieldError('author', 'Enter a visible author name or clear the field.');
+    if (value !== value.trim() || name === 'language' && !isSectionLanguage(value)) {
       const field = name === 'creator' ? 'author' : name;
       throw new PublicationFieldError(field, value !== value.trim()
         ? 'Remove leading or trailing spaces from the ' + field + ' before exporting the original layout.'
-        : name === 'title' ? 'Enter a book title before exporting.' : 'Enter a valid publication language, such as en or it.');
+        : 'Enter a valid publication language, such as en or it.');
     }
     if (name !== 'creator' || !listChanged) detailEdits.set(name, escapeText(value));
   }
@@ -2757,6 +2763,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
   let updateGeneratedList = current.contentsHeading !== source.state.contentsHeading;
+  if (updateGeneratedList && !book.contents && !hasVisibleText(current.contentsHeading))
+    throw new PublicationFieldError('contentsHeading', 'Enter a visible contents heading or clear it to use the default.');
   if (updateGeneratedList && (!generatedContents || book.contents)) {
     throw Error('Choose Export EPUB to add a generated contents heading to this book.');
   }
@@ -2791,6 +2799,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       const { contentsLabel: nextLabel, omitFromContents: nextOmit, ...next } = props;
       if (section.kind !== props.kind) throw Error('Use Export EPUB to change which sections are front matter, chapters or back matter.');
       if (contentsLabel !== nextLabel || omitFromContents !== nextOmit) {
+        if (!book.contents && nextLabel?.trim() && !hasVisibleText(nextLabel))
+          throw new PublicationFieldError('contentsLabel', 'Enter a visible contents label or clear it to use the section title.', originalSections[index].id);
         if (!generatedContents || previousContents || section.titlePage) {
           throw Error('Use Export EPUB to change contents labels or include different front matter in the contents list.');
         }
@@ -2804,7 +2814,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       if (section.title !== props.title) {
         if (!path) throw failure(index, 'Use Export EPUB to rename a section without a source file.');
         const sharedHeading = source.sectionPaths.indexOf(path) !== source.sectionPaths.lastIndexOf(path);
-        if (!props.title.trim() || props.title.length > 512 || props.title.trim() !== props.title
+        if (!hasVisibleText(props.title))
+          throw new PublicationFieldError('section', 'Enter a section title with visible text for the table of contents.', originalSections[index].id);
+        if (props.title.length > 512 || props.title.trim() !== props.title
           || /[\r\n\t]/u.test(props.title) || (!sharedHeading && /\s{2}/u.test(props.title))) {
           throw Error('Use a chapter title up to 512 characters with single spaces for original-layout export.');
         }
