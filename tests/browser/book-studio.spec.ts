@@ -532,11 +532,11 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await page.getByLabel('Author', { exact: true }).fill('Survey team');
   await editor.getByText('April', { exact: true }).click();
   await button('Chart this table').click();
-  await button('Pie chart').click();
+  await page.getByRole('combobox', { name: 'Chart type' }).selectOption('pie');
   await button('Export EPUB \u2193').click();
   await expect(page.getByText(/Could not draw .* for EPUB/)).toBeVisible();
   await editor.getByText('April', { exact: true }).first().click();
-  await button('Column chart').click();
+  await page.getByRole('combobox', { name: 'Chart type' }).selectOption('column');
   const figure = editor.locator('figure[data-fountain-chart="column"]');
   await expect(figure).toBeVisible();
   await figure.getByText('12', { exact: true }).first().dblclick();
@@ -565,7 +565,8 @@ test('publishes an editable table chart in Word and a readable graph with data i
     await button('Download with these changes').click();
     return readFile(await (await pending).path());
   };
-  const epub = unzipSync(await download('Export EPUB \u2193'));
+  const epubBytes = await download('Export EPUB \u2193');
+  const epub = unzipSync(epubBytes);
   const chapter = Object.entries(epub).filter(([path]) => path.endsWith('.xhtml')).map(([, bytes]) => strFromU8(bytes))
     .find(source => source.includes('April'))!;
   expect(chapter).toContain('<table');
@@ -584,6 +585,34 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await page.getByRole('button', { name: 'Results', exact: true }).first().click();
   await expect(figure.getByRole('img')).toContainText(/May .*17/);
   await expect(editor.locator('table')).toHaveCount(1);
+  await chooseEPUB(page, 'Results.epub', epubBytes);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(3);
+  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  await expect(editor.locator('table')).toHaveCount(1);
+  await expect(editor.locator('img')).toHaveCount(0);
+  const may = figure.locator('td').filter({ hasText: '17' });
+  const before = await may.boundingBox();
+  await may.dblclick();
+  expect((await may.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  await page.keyboard.insertText('23');
+  await expect(figure.getByRole('img')).toContainText(/May .*23/);
+
+  // An external editor changes the table without refreshing the picture.
+  const readingFile = Object.keys(epub).find(path => path.endsWith('.xhtml') && strFromU8(epub[path]) === chapter)!;
+  const modified = chapter.replace('>17<', '>99<');
+  expect(modified).not.toBe(chapter);
+  const { mimetype, ...rest } = epub;
+  await chooseEPUB(page, 'Independent edit.epub', zipSync({
+    mimetype: [mimetype, { level: 0 }], ...rest, [readingFile]: strToU8(modified),
+  }));
+  await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(4);
+  await expect(editor.locator('table')).toContainText('99');
+  await expect(editor.locator('img')).toHaveCount(1);
+  await expect(editor.locator('[data-fountain-chart]')).toHaveCount(0);
+  await page.getByText('Import notes', { exact: true }).click();
+  await page.locator('.import-notes').getByText('Independent edit.epub').click();
+  await expect(page.getByText(/Could not verify a chart against its source table/)).toBeVisible();
 });
 
 test('reviews paragraph breaks and exports the selected paragraph boundaries to EPUB', async ({ page }, info) => {

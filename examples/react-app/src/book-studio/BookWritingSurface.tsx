@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
-import { selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
+import { type ChartType, selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { createPortal } from 'react-dom';
@@ -192,14 +192,24 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
         dir: 'ltr',
         groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
         extraActions: <>
-          {chartAction && <FountainToolbarGroup label="Chart">
-            <FountainToolbarButton label={chartAction === 'wrap' ? 'Chart this table' : 'Keep as table'}
+          {/* Match the contextual table menu's footprint even before the
+              first click. Changing toolbar height can retarget a double click. */}
+          <span className="book-table-slot" aria-hidden="true" />
+          <FountainToolbarGroup label="Chart" className="book-chart-tools">
+            <FountainToolbarButton label={chartAction === 'unwrap' ? 'Keep as table' : 'Chart this table'}
+              disabled={!chartAction} title={chartAction ? (chart ? 'Keep as table' : 'Chart this table') : 'Select a table to create a chart'}
               onAction={() => { if (toggleTableChart(editor)) focusEditor(); else report('This table cannot be converted here.'); }} />
-            {chart && (['bar', 'column', 'line', 'pie'] as const).map(kind =>
-              <FountainToolbarButton key={kind} active={chart.attrs.kind === kind}
-                label={kind[0].toUpperCase() + kind.slice(1) + ' chart'}
-                onAction={() => { setChartType(editor, kind); focusEditor(); }} />)}
-          </FountainToolbarGroup>}
+            <select aria-label="Chart type" disabled={!chart} value={String(chart?.attrs.kind ?? 'bar')}
+              onChange={event => {
+                setChartType(editor, event.currentTarget.value as ChartType);
+                focusEditor();
+              }}>
+              <option value="bar">Bar chart</option>
+              <option value="column">Column chart</option>
+              <option value="line">Line chart</option>
+              <option value="pie">Pie chart</option>
+            </select>
+          </FountainToolbarGroup>
           <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <Equation editor={editor} focusEditor={focusEditor} />

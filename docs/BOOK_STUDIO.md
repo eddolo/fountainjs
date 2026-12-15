@@ -284,11 +284,15 @@ keeps the reported fallback in the file and leaves the manuscript untouched.
 
 ## Turn a table into a chart
 
-Click a cell and choose **Chart this table**. Use the first column for categories and the remaining columns for numbers. Choose **Bar chart**, **Column chart**, **Line chart** or **Pie chart**. A pie needs one numeric series with nonnegative values and a positive total. Edit the cells to change the graph. **Keep as table** removes the plot and retains the data.
+Click a cell and choose **Chart this table**. Use the first column for categories and the remaining columns for numbers. Use **Chart type** to choose **Bar chart**, **Column chart**, **Line chart** or **Pie chart**. A pie needs one numeric series with nonnegative values and a positive total. Edit the cells to change the graph. **Keep as table** removes the plot and retains the data.
 
 Studio imports supported Word charts from their saved series. Check the numbers against the original workbook if it contains formulas or edits made after the chart was saved. The Studio project retains the editable chart. Word export can include a native chart with a workbook and an accompanying table. Book preview and Page layout show the plot alongside its table.
 
-Standard EPUB export includes a PNG and the data table so readers can inspect the values without a chart renderer. The EPUB cannot restore an editable chart by itself. If a plot cannot be drawn, fix its data or choose **Keep as table** before retrying.
+Standard EPUB export includes a PNG and the data table so readers can inspect the values without a chart renderer. If a plot cannot be drawn, fix its data or choose **Keep as table** before retrying.
+
+On reopening a standard Studio EPUB, Studio can rebuild an editable chart from a top-level table followed by its matching graph. Studio stores chart settings and a checksum in the PNG. It uses the visible table for the numbers. A changed table, image, caption or title can prevent recovery. In that case the table and picture remain separate. Check **Import notes** if Studio finds mismatched recovery data. An image optimizer or publishing service can strip the settings entirely. Older exports and unmarked images stay ordinary images.
+
+Keep the Studio project for the most reliable editing copy. The checksum detects changes and does not certify who created the book. Recovery needs browser support for Web Crypto and does not restore remote data connections.
 
 ## Add illustrations
 

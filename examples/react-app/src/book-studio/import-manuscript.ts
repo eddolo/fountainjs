@@ -7,6 +7,7 @@ import { chapterDestinations } from './chapter-links';
 import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
+import { restoreBookCharts } from './epub-charts';
 import { readChapter, wordImportNotes, type WordChapter } from './WordChapterImport';
 import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
 import { contentsRowDirection, generatedMarkerSpace, addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
@@ -305,6 +306,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
       item.leadsIntoHeading = !!next?.titleFromHeading && readingFiles.get(item.id) === readingFiles.get(next.id);
     }
   });
+  await restoreBookCharts(book, notes);
   if (retainOriginal) book.originalEPUB = await retainOriginalEPUB(file);
   return { notes: [...notes], inferredCover: !!original && !result.coverImage, generatedContents: !!front,
     packagePath: result.packagePath, chapters: result.chapters,

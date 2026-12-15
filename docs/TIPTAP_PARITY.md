@@ -71,7 +71,7 @@ and verifies that the author's unsaved edit remains available to save as a copy.
 [Book Studio draft recovery](BOOK_STUDIO.md#manuscripts-and-backups).
 [Book Studio EPUB workflow](BOOK_STUDIO.md#manuscripts-and-backups).
 
-Book Studio's development build now supports [table charts](BOOK_STUDIO.md#turn-a-table-into-a-chart) and [individual Word review decisions](BOOK_STUDIO.md#choose-a-version-of-a-reviewed-word-manuscript-or-chapter). The [browser checks](../tests/browser/book-studio.spec.ts) edit a source cell, inspect the exported EPUB image and table, and reopen the generated native DOCX chart in Studio. Chromium also prints the page layout. This covers one chart workflow within DOC-20 and FORMAT-05. EPUB keeps the chart image and values, while the editable chart remains in the Studio project. Neither capability row changes status.
+Book Studio's development build now supports [table charts](BOOK_STUDIO.md#turn-a-table-into-a-chart) and [individual Word review decisions](BOOK_STUDIO.md#choose-a-version-of-a-reviewed-word-manuscript-or-chapter). The [browser checks](../tests/browser/book-studio.spec.ts) edit a source cell, inspect the exported EPUB image and table, and reopen the generated native DOCX chart in Studio. Chromium also prints the page layout. This covers one chart workflow within DOC-20 and FORMAT-05. The same browser checks reopen the standard EPUB, edit the reconstructed graph and verify that a changed source table stays separate from the stale picture. Chart recovery depends on the PNG settings surviving conversion. Neither capability row changes status.
 
 ## Current programme status — 2026-12-10
 

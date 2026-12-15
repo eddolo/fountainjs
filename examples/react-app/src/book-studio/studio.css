@@ -711,6 +711,11 @@ button:disabled,
   padding: 8px 0;
   flex-wrap: wrap;
 }
+.sheet .book-table-slot { width: 43px; height: 34px; }
+.sheet [data-fountain-toolbar-group="table"] + .book-table-slot { display: none; }
+.sheet .book-chart-tools button { width: 8rem; }
+.sheet .book-chart-tools select { height: 34px; font: 600 13px system-ui; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+.sheet .book-chart-tools select:disabled { opacity: .4; }
 .sheet .fountain-toolbar__group { max-width: 100%; flex-wrap: wrap; }
 .book-image-error.notice {
   position: sticky;
