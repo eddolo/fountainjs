@@ -162,6 +162,31 @@ it('refreshes every visible partition in a changed stream and refuses a missing 
   } finally { reader.off('afterTransaction', refresh); left.destroy(); right.destroy(); writer.destroy(); reader.destroy(); }
 });
 
+it('checks shared pool bounds once for a remote batch across many streams', () => {
+  const pair = peers();
+  try {
+    const ids = Array.from({ length: 64 }, (_, i) => 'field-' + i);
+    for (const id of ids) pair.left.create(id, id, [{ text: 'A' }]);
+    pair.sync();
+    const previous = pair.left.projectMany(ids);
+    const owners = pair.leftDoc.getMap('candidate-text:owners');
+    // A physical index over the limit (including tombstones) requires a
+    // linear live count. Force that branch without allocating 100k entries.
+    const bound = vi.spyOn(owners._map, 'size', 'get').mockReturnValue(100_001);
+    const counts = vi.spyOn(owners, 'size', 'get');
+    try {
+      let result: ReturnType<RetainedTextStore['refreshRemotePartitions']>;
+      pair.leftDoc.on('afterTransaction', transaction => {
+        if (!transaction.local) result = pair.left.refreshRemotePartitions(transaction, previous, new Map());
+      });
+      for (const id of ids) pair.right.insert(id, 1, 'B');
+      pair.sync();
+      expect(result?.map(entry => entry.runs.map(run => run.text).join(''))).toEqual(ids.map(() => 'AB'));
+      expect(counts).toHaveBeenCalledOnce();
+    } finally { counts.mockRestore(); bound.mockRestore(); }
+  } finally { pair.destroy(); }
+});
+
 it('requires a visible boundary even when the singleton stream count is implicit', () => {
   const pair = peers();
   try {

@@ -237,7 +237,7 @@ export class RetainedTextStore {
   partitions(streamId: string): readonly RetainedTextPartition[] {
     this.assertLive();
     if (!validId(streamId)) throw new Error('Unknown retained text stream.');
-    return this.scan(streamId, this.readValidatedStream(streamId));
+    return this.scan(streamId);
   }
 
   private singleRun(streamId: string, text: Y.Text, checkedOwner?: string): RetainedTextPartition | undefined {
@@ -259,7 +259,8 @@ export class RetainedTextStore {
     return Object.freeze({ id, streamId, from: 1, to: text.length, runs });
   }
 
-  private scan(streamId: string, text: Y.Text): readonly RetainedTextPartition[] {
+  private scan(streamId: string): readonly RetainedTextPartition[] {
+    const text = this.readValidatedStream(streamId);
     const single = this.singleRun(streamId, text);
     return single ? Object.freeze([single]) : this.scanDelta(streamId, text);
   }
@@ -404,6 +405,9 @@ export class RetainedTextStore {
       streams.push(id);
     }
     if (!streams.length) return;
+    // Capacity can require a full live count on tombstone-heavy maps.
+    // Check it once outside the per-stream fallback, just as in projectMany.
+    this.assertLive();
     const refreshed: RetainedTextPartition[] = [];
     for (const id of streams) {
       // Without a count, exactly one previous ID must match this stream.
@@ -412,7 +416,7 @@ export class RetainedTextStore {
       // A damaged stream could be hidden. Let the authoritative projection
       // decide which streams must be valid before publishing any changes.
       let entries;
-      try { entries = this.partitions(id); } catch { return; }
+      try { entries = this.scan(id); } catch { return; }
       for (const entry of entries) {
         const old = previous.get(entry.id);
         if (!old) continue;
