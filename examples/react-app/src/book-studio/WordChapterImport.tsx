@@ -98,7 +98,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   const { importDOCX } = await import('fountainjs-editor/docx');
   const source = new Uint8Array(await file.arrayBuffer());
   const result = importDOCX(source, schema, { maxArchiveBytes });
-  const current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined);
+  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined);
   // Only reparse chapters with native review data. Ordinary books don't need
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
@@ -106,15 +106,15 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   if (!result.report.issues.some(revision)) return current;
   const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
   try {
-    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedSuggestion } =
+    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedSuggestion,
+      normalizeTrackedChangeList, TRACKED_NODE_ATTRIBUTE } =
       await import('fountainjs-editor/tracked-changes');
     const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });
     const reviewSchema = new Schema(composeExtensions([...bookExtensions, review]).schema);
     const tracked = importDOCX(source, reviewSchema, { maxArchiveBytes });
     if (!tracked.report.issues.some(revision)) {
       const edits = findTrackedSuggestions(tracked.document);
-      // The DOCX adapter only exposes independent rows with a stable table
-      // grid. Paragraph joins still change source block coordinates.
+      // The DOCX adapter only exposes independent rows with a stable table grid.
       const rows = edits.flatMap((edit, index) => {
         const nodes = [...(edit.insertedNodes ?? []), ...(edit.deletedNodes ?? [])];
         if (edit.type !== 'structure' || nodes.length !== 1 || nodes[0].type !== 'table_row') return [];
@@ -124,35 +124,79 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
         const matching = children.filter(i => edits[i].type === (deleted ? 'delete' : 'insert'));
         return [{ index, deleted, children, matching }];
       });
-      if (edits.length && edits.every((edit, index) => !edit.paragraphBoundary &&
+      if (edits.length && edits.every((edit, index) => edit.paragraphBoundary ||
           (rows.some(row => row.index === index) || (!edit.insertedNodes?.length && !edit.deletedNodes?.length &&
             ['insert', 'delete', 'markChange'].includes(edit.type))))) {
-        // Each supported revision belongs to one block. Reuse unchanged
-        // blocks when deciding individual edits in a long manuscript.
         const indexById = new Map(edits.map((edit, index) => [edit.id, index]));
-        const blocks = tracked.document.content.map(block => {
-          const root = tracked.document.copy([block]);
+        const sourceBlocks = tracked.document.content;
+        const labels = new Map<string, string>();
+        const boundaries = sourceBlocks.map((block, index) => {
+          const records = block.attrs[TRACKED_NODE_ATTRIBUTE];
+          if (!records) return;
+          const marker = normalizeTrackedChangeList(records).find(change =>
+            change.component === 'paragraphJoin' || change.component === 'paragraphSplit');
+          if (!marker) return;
+          const next = sourceBlocks[index + 1];
+          const decision = indexById.get(marker.id);
+          if (!next || decision === undefined || index + 1 === tracked.romanFrontMatterBlocks) {
+            throw Error('Cannot resolve this paragraph boundary.');
+          }
+          const left = block.textContent.trimEnd().slice(-60) || '(empty paragraph)';
+          const right = next.textContent.trimStart().slice(0, 60) || '(empty paragraph)';
+          labels.set(marker.id, left + ' \u00b6 ' + right);
+          return { decision, join: marker.component === 'paragraphJoin' };
+        });
+        // Keep both ends of a tracked break together, including chains of
+        // adjacent breaks. Cache each independent group between decisions.
+        const groups: ((rejected: ReadonlySet<number>) => typeof sourceBlocks)[] = [];
+        for (let start = 0; start < sourceBlocks.length;) {
+          let end = start + 1;
+          while (boundaries[end - 1]) end++;
+          const root = tracked.document.copy(sourceBlocks.slice(start, end));
           const local = findTrackedSuggestions(root);
           let previous = '';
-          let resolved = block;
-          return (rejected: ReadonlySet<number>) => {
+          let resolved = root.content;
+          groups.push((rejected: ReadonlySet<number>) => {
             const key = local.map(edit => rejected.has(indexById.get(edit.id)!) ? 'r' : 'a').join('');
             if (previous !== key) {
               const next = local.reduce((doc, edit, index) =>
                 resolveTrackedSuggestion(doc, edit.id, key[index] === 'r' ? 'reject' : 'accept'), root);
               if (findTrackedSuggestions(next).length) throw Error('Unresolved Word edits.');
-              resolved = next.child(0);
+              resolved = next.content;
               previous = key;
             }
             return resolved;
-          };
-        });
+          });
+          start = end;
+        }
         const project = (rejected: ReadonlySet<number>) => {
-          const resolved = tracked.document.copy(blocks.map(resolve => resolve(rejected)));
-          if (resolved.childCount !== result.document.childCount) throw Error('Word chapter boundaries changed.');
+          const resolved = tracked.document.copy(groups.flatMap(resolve => resolve(rejected)));
+          // A joined paragraph consumes two source coordinates. Do not shift
+          // language overrides or the Roman-to-decimal restart onto later text.
+          const languages: (string | null | undefined)[] = [];
+          let restart: number | undefined;
+          let hasText = false;
+          for (const [index, block] of sourceBlocks.entries()) {
+            if (index === tracked.romanFrontMatterBlocks) restart = languages.length;
+            const tag = tracked.blockProofingLanguages?.[index];
+            const edge = boundaries[index - 1];
+            if (edge && edge.join !== rejected.has(edge.decision)) {
+              if (!hasText) languages[languages.length - 1] = tag;
+              else if (languages.at(-1) !== tag && block.textContent.trim()) languages[languages.length - 1] = null;
+            } else {
+              languages.push(tag);
+              hasText = false;
+            }
+            hasText ||= !!block.textContent.trim();
+          }
+          if (languages.length !== resolved.childCount) throw Error('Word chapter boundaries changed.');
           const document = schema.nodeFromJSON(resolved.toJSON());
-          return prepareChapter(file, { ...tracked, document }, wholeManuscript, current.source);
+          return prepareChapter(file, { ...tracked, document, romanFrontMatterBlocks: restart,
+            blockProofingLanguages: tracked.blockProofingLanguages && languages }, wholeManuscript, current.source);
         };
+        // Plain DOCX import retains both paragraphs of a proposed join.
+        // Apply the review decisions explicitly even for the default version.
+        if (labels.size) current = project(new Set());
         const earlier = project(new Set(edits.keys()));
         earlier.changes.unshift('Imported the version before tracked edits. The original Word file retains the review history.');
         current.changes.unshift('Imported the version with tracked edits applied. The original Word file retains the review history.');
@@ -167,6 +211,10 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
             return mixed;
           },
           edits: edits.map(edit => {
+            if (edit.paragraphBoundary) {
+              const action = edit.paragraphBoundary === 'join' ? 'Deleted paragraph break' : 'Inserted paragraph break';
+              return action + ' by ' + edit.user.name + ' \u2014 ' + labels.get(edit.id);
+            }
             const row = edit.deletedNodes?.[0] ?? edit.insertedNodes?.[0];
             if (row) {
               const cells = row.content?.map(cell => messageText(cell).trim()).join(' | ');

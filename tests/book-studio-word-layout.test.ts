@@ -378,6 +378,51 @@ it('derives manuscript chapter names from the selected tracked Word headings', a
   }
 });
 
+it('remaps proofing languages after adjacent tracked paragraph joins', async () => {
+  const heading = (text: string) => schema.node('heading', { level: 1 }, [schema.text(text)]);
+  const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  const doc = schema.node('doc', {}, [heading('Prima'), paragraph('A'), paragraph('B'), paragraph('C'),
+    heading('Second'), paragraph('End')]);
+  const files = unzipSync(exportDOCX(doc, { blockProofingLanguages: [
+    'it-IT', 'it-IT', 'it-IT', 'it-IT', 'en-GB', 'en-GB',
+  ] }).bytes);
+  let count = 0;
+  files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']!).replace(/<w:p><w:r>/gu, whole =>
+    ++count <= 2 ? '<w:p><w:pPr><w:rPr><w:del w:id="' + count + '" w:author="Sam"/></w:rPr></w:pPr><w:r>' : whole));
+  const proposal = await readChapter(new File([Uint8Array.from(zipSync(files))], 'two.docx'), true);
+  expect(proposal.earlier?.edits).toHaveLength(2);
+  for (const [version, texts] of [[proposal, ['Prima', 'ABC']], [proposal.earlier!.chapter, ['Prima', 'A', 'B', 'C']],
+    [proposal.earlier!.select(new Set([1])), ['Prima', 'AB', 'C']]] as const) {
+    expect(version.byHeading.map(part => part.language)).toEqual(['it-IT', 'en-GB']);
+    expect(schema.nodeFromJSON(version.byHeading[0].body).content.map(node => node.textContent)).toEqual(texts);
+  }
+});
+
+it('applies Word paragraph break decisions before opening and republishing the manuscript', async () => {
+  const source = readFileSync('tests/fixtures/native-docx/paragraph-revisions.docx');
+  const file = new File([Uint8Array.from(source)], 'dispatch.docx');
+  const result = await readChapter(file, true);
+  const review = result.earlier!;
+  expect(review.edits).toEqual([expect.stringContaining('Inserted paragraph break'), expect.stringContaining('Deleted paragraph break')]);
+  for (const rejectSplit of [true, false]) for (const rejectJoin of [true, false]) {
+    const rejected = new Set<number>();
+    if (rejectSplit) rejected.add(0);
+    if (rejectJoin) rejected.add(1);
+    const selected = review.select(rejected);
+    const expected = [
+      ...(rejectSplit ? ['Inspect labels: two samples.'] : ['Inspect labels: ', 'two samples.']),
+      ...(rejectJoin ? ['Archive the labels. ', 'Keep the log.'] : ['Archive the labels. Keep the log.']),
+    ];
+    expect(schema.nodeFromJSON(selected.chapter.body).content.slice(1).map(node => node.textContent)).toEqual(expected);
+    const book = await importManuscript(file, new AbortController().signal, [], selected);
+    book.author = 'Team';
+    const { blob } = await publication(book, 'docx');
+    const copy = importDOCX(new Uint8Array(await blob.arrayBuffer()), schema).document;
+    expect(copy.content.slice(-expected.length).map(node => node.textContent)).toEqual(expected);
+    expect(JSON.stringify(book)).not.toMatch(/Mina Park|docx-revision-/u);
+  }
+});
+
 it('preserves reviewed Word rows and independent cell edits through DOCX publication', async () => {
   const bytes = readFileSync('tests/fixtures/native-docx/row-review.docx');
   const file = new File([Uint8Array.from(bytes)], 'schedule.docx');
@@ -882,6 +927,36 @@ it('publishes the edited title page in Word metadata after adopting it', async (
   expect(metadata).toContain('Shore team');
   expect(metadata).not.toContain('Survey team');
   expect(metadata).not.toContain('A field guide to the coast');
+});
+
+it('keeps the decimal restart at chapter one after a tracked join in the preface', async () => {
+  const book = newBook();
+  book.title = 'The estuary';
+  book.author = 'Field team';
+  book.pageNumbering = { format: 'roman-front', position: 'outside', firstPage: false };
+  const preface = section('front', 'Preface');
+  preface.body = { type: 'doc', content: ['Join this ', 'sentence.', 'Afterwards.'].map(text =>
+    ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
+  book.sections = [preface, section('chapter', 'The tidal basin')];
+  const { blob } = await publication(book, 'docx');
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const xml = strFromU8(files['word/document.xml']!);
+  const start = xml.lastIndexOf('<w:p>', xml.indexOf('Join this '));
+  expect(start).toBeGreaterThan(0);
+  const marker = '<w:pPr><w:rPr><w:del w:id="5" w:author="Sam"/></w:rPr></w:pPr>';
+  files['word/document.xml'] = strToU8(xml.slice(0, start) +
+    xml.slice(start).replace(/^<w:p>(?:<w:pPr>.*?<\/w:pPr>)?/u, '<w:p>' + marker));
+  const file = new File([Uint8Array.from(zipSync(files))], 'estuary.docx');
+  const proposal = await readChapter(file, true);
+  expect(proposal.earlier?.edits).toHaveLength(1);
+  for (const selected of [proposal, proposal.earlier!.chapter]) {
+    const reopened = await importManuscript(file, new AbortController().signal, [], selected);
+    expect(reopened.pageNumbering).toEqual(book.pageNumbering);
+    expect(reopened.sections.map(part => part.kind)).toEqual(['front', 'front', 'chapter']);
+    expect(reopened.sections[2].title).toBe('The tidal basin');
+    const paragraphs = schema.nodeFromJSON(reopened.sections[1].body).content.map(node => node.textContent);
+    expect(paragraphs.includes('Join this sentence.')).toBe(selected === proposal);
+  }
 });
 
 it('reopens a Roman Word manuscript twice without multiplying its title or contents', async () => {

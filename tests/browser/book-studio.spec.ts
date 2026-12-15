@@ -520,6 +520,29 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('reviews paragraph breaks and exports the selected paragraph boundaries to EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/paragraph-revisions.docx');
+  const dialog = page.getByRole('dialog', { name: 'Review Word manuscript' });
+  await dialog.getByText('Review edits (2)').click();
+  const split = dialog.getByRole('combobox', { name: /Inserted paragraph break .*Inspect labels: .*two samples/ });
+  await split.selectOption('reject');
+  await expect(dialog.getByRole('combobox', { name: /Deleted paragraph break .*Archive the labels.*Keep the log/ })).toHaveValue('accept');
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('breaks.png') });
+  await dialog.getByRole('button', { name: 'Open manuscript' }).click();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const expected = ['Inspect labels: two samples.', 'Archive the labels. Keep the log.'];
+  for (const text of expected) await expect(editor.locator('p').filter({ hasText: text })).toHaveCount(1);
+  await page.getByLabel('Author', { exact: true }).fill('Dispatch team');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const chapters = Object.entries(files).filter(([path]) => path.endsWith('.xhtml')).map(([, bytes]) => strFromU8(bytes));
+  const paragraphs = await page.evaluate(xml => xml.flatMap(source =>
+    Array.from(new DOMParser().parseFromString(source, 'application/xhtml+xml').querySelectorAll('p'), p => p.textContent)), chapters);
+  expect(paragraphs).toEqual(expect.arrayContaining(expected));
+});
+
 test('restores tracked Word rows with their cell values and publishes the chosen table', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/row-review.docx');
