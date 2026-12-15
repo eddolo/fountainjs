@@ -9200,6 +9200,40 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('persists the edit arriving as the previous autosave completes', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  const saved = page.locator('.save-state');
+  await title.fill('Starting manuscript');
+  await expect(saved).toHaveText('Saved locally');
+  // Run an ordinary input event in the microtask after IndexedDB reports
+  // completion, before any later promise cleanup can run.
+  await title.evaluate(input => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'books' && args[0]?.book?.title === 'First edit') {
+        IDBObjectStore.prototype.put = put;
+        const tx = this.transaction;
+        const complete = tx.oncomplete!;
+        tx.oncomplete = event => {
+          complete.call(tx, event);
+          queueMicrotask(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Last edit');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        };
+      }
+      return request;
+    };
+  });
+  await title.fill('First edit');
+  await expect(title).toHaveValue('Last edit');
+  await expect(saved).toHaveText('Saved locally');
+  await page.reload();
+  await expect(title).toHaveValue('Last edit', { timeout: 3000 });
+});
+
 test('keeps formatted blocks and authored blanks through successive chapter autosaves', async ({ page }) => {
   const book = coastalNotesWithBrokenLinks();
   book.sections = [book.sections[0]];

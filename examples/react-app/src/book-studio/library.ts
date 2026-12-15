@@ -168,20 +168,23 @@ export class DraftWriter {
     return saved && saved.revision > this.revision ? saved : undefined;
   }
   save(book: Book, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
+    if (!this.db) return Promise.reject(Error('Browser storage is unavailable. Save a project file before leaving.'));
     this.next = { book, deleted, lastEdit };
-    if (!this.writing)
-      this.writing = this.drain().finally(() => {
-        this.writing = undefined;
-      });
-    return this.writing;
+    return this.writing ??= this.drain(this.db);
   }
-  private async drain() {
-    if (!this.db) throw Error('Browser storage is unavailable. Save a project file before leaving.');
-    while (this.next) {
-      const { book, deleted, lastEdit } = this.next;
-      this.next = undefined;
-      await persist(this.db, book, this.revision, this.origin, deleted, lastEdit);
-      this.revision++;
+  private async drain(db: IDBDatabase) {
+    try {
+      while (this.next) {
+        const { book, deleted, lastEdit } = this.next;
+        this.next = undefined;
+        await persist(db, book, this.revision, this.origin, deleted, lastEdit);
+        this.revision++;
+      }
+    } finally {
+      // Release ownership in the same turn as the last queue check. A
+      // promise.finally callback leaves a microtask where a new edit can
+      // attach to an already finished write and be reported as saved.
+      this.writing = undefined;
     }
   }
 }
