@@ -9200,6 +9200,43 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('keeps formatted blocks and authored blanks through successive chapter autosaves', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[0]];
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  book.sections[0].body = { type: 'doc', content: [
+    paragraph('Morning'), { type: 'paragraph', content: [{ type: 'text', text: 'Station', marks: [{ type: 'strong' }] }] },
+    paragraph('Evening'),
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Fieldwork.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Morning').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' readings');
+  await page.keyboard.press('Enter');
+  await editor.getByText('Evening').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' notes');
+  const verify = async () => {
+    await expect(editor.locator('p')).toHaveText(['Morning readings', '', 'Station', 'Evening notes']);
+    await expect(editor.locator('strong')).toHaveText('Station');
+    await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  };
+  await verify();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const saved: Book = JSON.parse(await readFile(await (await pending).path(), 'utf8'));
+  await page.reload();
+  await verify();
+  const again = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const reopened: Book = JSON.parse(await readFile(await (await again).path(), 'utf8'));
+  expect(reopened.sections).toEqual(saved.sections);
+});
+
 test('recounts only changed blocks after typing in a long chapter', async ({ page }) => {
   await page.addInitScript(() => {
     const segment = Intl.Segmenter.prototype.segment;

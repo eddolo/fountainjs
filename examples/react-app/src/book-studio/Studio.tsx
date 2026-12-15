@@ -2,7 +2,7 @@ import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { composeExtensions, createEditor, EditorState, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, createEditor, EditorState, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
@@ -41,6 +41,7 @@ import {
 } from './project';
 import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { manuscriptBody, manuscriptWriter } from './manuscript-body';
 import { ManuscriptCount } from './ManuscriptCount';
 import { SectionGroup, SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
@@ -147,17 +148,6 @@ const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
 const fresh = (book = newBook()): Draft => ({ book, revision: 0, updated: Date.now() });
 const workspaceKey = 'book-studio-workspace';
-
-function manuscriptBody(doc: Editor['state']['doc']): NodeJSON {
-  const tail = doc.content.at(-1);
-  if (tail?.type.name === 'paragraph' && !tail.textContent) {
-    // Ask the exporter about the tail alone so a keystroke never has to
-    // stringify all the chapter's embedded artwork. Authored blanks survive.
-    const probe: NodeJSON = JSON.parse(JSONExporter.export(doc.copy([tail]), 0, { omitTrailingCaret: true }));
-    if (!probe.content?.length) return doc.copy(doc.content.slice(0, -1)).toJSON();
-  }
-  return doc.toJSON();
-}
 
 function rememberedWorkspace(): RememberedWorkspace | undefined {
   try {
@@ -1080,10 +1070,11 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
       editors.current.set(active.id, selected);
     }
     setMounted({ id: active.id, editor: selected });
+    const snapshot = manuscriptWriter();
     const unsubscribe = selected.subscribe((state, transaction) => {
       if (transaction.docChanged) {
         const latest = current.current;
-        const body = manuscriptBody(state.doc);
+        const body = snapshot(state.doc);
         const { selection } = state;
         change({
           ...latest,

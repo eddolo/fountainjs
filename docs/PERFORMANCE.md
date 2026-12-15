@@ -1,5 +1,20 @@
 # Performance and memory contract
 
+## Book Studio draft snapshots
+
+The first edit in an active chapter builds a complete JSON snapshot. Subsequent
+edits compare immutable top-level blocks at the start and end of the previous
+snapshot. Studio rebuilds the middle span and the root metadata. A single
+change inside a table still rebuilds that table. The snapshot is local to the
+editor subscription and expires when the author switches chapters.
+
+In `tests/book-manuscript-body.test.ts`, a follow-up edit to paragraph 251
+of 500 calls paragraph serialization once. The result matches a fresh full
+serialization. The browser test matching `successive chapter autosaves`
+compares downloaded project sections before and after reload. IndexedDB still
+stores the full draft, so this measures a reduction in JSON construction work
+only.
+
 ## Book Studio live word counts
 
 The active editor reuses word totals for unchanged, immutable top-level blocks
