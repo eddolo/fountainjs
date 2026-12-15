@@ -994,27 +994,31 @@ export function insertHardBreak(editor: Editor): boolean {
   if (editor.state.selection instanceof GapSelection) return editor.runCommandBatch(() => (
     insertTextAtGap(editor, editor.state.selection as GapSelection, '') && insertHardBreak(editor)
   ));
-  if (!editor.state.selection.isCollapsed && !deleteSelection(editor)) return false;
+  if (!editor.state.selection.isCollapsed && !editor.state.selection.isSingleText) {
+    return editor.runCommandBatch(() => deleteSelection(editor) && insertHardBreak(editor));
+  }
   const { state } = editor;
-  const { path, from } = state.selection;
+  const { path, from, to } = state.selection;
   const target = getNodeAtPath(state.doc, path);
   const hardBreak = state.schema.nodes.hard_break;
   if (!target.isText || !hardBreak) return false;
   const value = target.text ?? '';
   const before = value.slice(0, from);
-  const after = value.slice(from);
+  const after = value.slice(to);
   const index = path.at(-1) as number;
+  const lineBreak = hardBreak.create({}, [], undefined, state.storedMarks);
   const replacement = [
     ...(before ? [target.withText(before)] : []),
-    hardBreak.create({}, [], undefined, state.storedMarks),
-    state.schema.text(after, state.storedMarks),
+    lineBreak,
+    from !== to && after ? target.withText(after) : state.schema.text(after, state.storedMarks),
   ];
   const landing = [...path.slice(0, -1), index + (before ? 2 : 1)];
-  editor.dispatch(state.createTransaction()
-    .replaceNode(path, replacement)
-    .setStoredMarks(state.storedMarks)
-    .setSelection(Selection.cursor(landing, 0)));
-  return true;
+  const transaction = state.createTransaction();
+  // Only use a whole-run replacement when the active formatting
+  // intentionally changes the text after a collapsed caret.
+  if (from === to && after && !target.withText(after).eq(replacement.at(-1)!)) transaction.replaceNode(path, replacement);
+  else transaction.step(new InlineSpliceStep(path, replacement, from, lineBreak.nodeSize, to - from));
+  return editor.dispatch(transaction.setStoredMarks(state.storedMarks).setSelection(Selection.cursor(landing, 0)));
 }
 
 export function setBlockType(editor: Editor, typeName: string, attrs: Attributes = {}): boolean {

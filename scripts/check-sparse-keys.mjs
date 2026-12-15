@@ -945,6 +945,26 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       continue;
     }
     if (breaks) {
+      // Select "ter" backwards. Replacing it must have a single history
+      // entry on the writer and preserve the suffix on both peers.
+      await caret('a', 0, 5);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft');
+      assert.equal(await page.evaluate(() => window.getSelection().toString()), 'ter');
+      await page.keyboard.press('Shift+Enter');
+      async function checkReplacement(replaced) {
+        await sync([replaced ? 'wafall' : 'waterfall']);
+        for (const id of ['a', 'b']) {
+          const p = page.locator('#' + id + ' p');
+          assert.equal(await p.innerText(), replaced ? 'wa\nfall' : 'waterfall');
+        }
+      }
+      await checkReplacement(true);
+      await history('a');
+      await checkReplacement(false);
+      await history('a', true);
+      await checkReplacement(true);
+      await history('a');
+      await checkReplacement(false);
       async function lines(count, text) {
         await sync([text]);
         for (const id of ['a', 'b']) {

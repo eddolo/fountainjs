@@ -1930,6 +1930,23 @@ and verify the rendered paragraphs, quote boundaries, formatting and peer
 typing through independent history. They do not exercise the OS clipboard.
 This repair changes only the private experiment and its diagnostics.
 
+### Shift+Enter over selected text
+
+Replacing selected text with a hard break now takes one undo in the core.
+If a plugin rejects the break, the selection and text remain intact.
+The compact reader also needs the exact insertion offset when deletion
+joins two paragraphs. The core now supplies that mapping for a break
+that preserves surrounding text.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` with and without
+`--retained-paste` after building. Both adapters preserved a concurrent
+insertion in the suffix through author undo, redo, peer undo and reopening
+in both synchronization orders, within one paragraph and across two.
+Run `node scripts/check-sparse-keys.mjs dist --breaks` with and without
+`--sparse` for the backward keyboard selection within one paragraph.
+Chromium 151, Firefox 153 and WebKit 26.5 verified the rendered line
+break and both editors' text through undo and redo.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),

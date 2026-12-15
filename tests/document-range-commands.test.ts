@@ -156,6 +156,40 @@ it.each([splitBlock, insertHardBreak])('replaces a mixed selection before insert
   } finally { editor.destroy(); }
 });
 
+it.each([false, true])('replaces a text selection with a hard break in one undo step (across blocks: %s)', across => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()],
+    content: { type: 'doc', content: across ? [p('ABx'), p('yCD')] : [p('ABxyCD')] } });
+  try {
+    const before = editor.state.doc;
+    const selection = Selection.range([0, 0], 2, [across ? 1 : 0, 0], across ? 1 : 4);
+    editor.dispatch(editor.createTransaction().setSelection(selection));
+    expect(insertHardBreak(editor)).toBe(true);
+    const after = editor.state.doc;
+    expect(after.childCount).toBe(1);
+    expect(after.child(0).content.filter(n => n.text !== '').map(n => n.text ?? n.type.name)).toEqual(['AB', 'hard_break', 'CD']);
+    expect(undo(editor)).toBe(true);
+    expect(editor.state.doc.eq(before)).toBe(true);
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(redo(editor)).toBe(true);
+    expect(editor.state.doc.eq(after)).toBe(true);
+  } finally { editor.destroy(); }
+});
+
+it.each([false, true])('keeps the selection intact when a hard break is rejected (across blocks: %s)', across => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin(), new Plugin({
+    filterTransaction: tr => !tr.doc.content.some(n => n.content.some(child => child.type.name === 'hard_break')),
+  })], content: { type: 'doc', content: across ? [p('ABx'), p('yCD')] : [p('ABxyCD')] } });
+  try {
+    const selection = Selection.range([0, 0], 2, [across ? 1 : 0, 0], across ? 1 : 4);
+    editor.dispatch(editor.createTransaction().setSelection(selection));
+    const before = editor.state.doc;
+    expect(insertHardBreak(editor)).toBe(false);
+    expect(editor.state.doc).toBe(before);
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(undo(editor)).toBe(false);
+  } finally { editor.destroy(); }
+});
+
 it('replaces an image-only range with a hard break in one undoable edit', () => {
   const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()], content: { type: 'doc', content: [image, image] } });
   try {

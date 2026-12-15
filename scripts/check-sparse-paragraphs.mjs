@@ -542,6 +542,25 @@ for (const reverse of [false, true]) {
       sync(multi && intoQuote ? ['AB', 'X', 'Y', 'CD', ...rest] : [multi ? 'ABXYCD' : 'ABXCD', ...rest]);
     }, seed);
   }
+  for (const across of [false, true]) pair(reverse, (left, right, sync) => {
+    const saved = left.getJSON();
+    const selection = core.Selection.range([0, 0], 2, [across ? 1 : 0, 0], across ? 1 : 4);
+    left.dispatch(left.createTransaction().setSelection(selection));
+    assert.ok(core.insertHardBreak(left));
+    const changed = left.getJSON();
+    assert.ok(right.dispatch(right.createTransaction().insertText([across ? 1 : 0, 0], across ? 2 : 5, '!')));
+    const check = replaced => {
+      sync(replaced ? ['ABC!D'] : across ? ['ABx', 'yC!D'] : ['ABxyC!D']);
+      assert.equal(left.state.doc.child(0).content.some(n => n.type.name === 'hard_break'), replaced);
+    };
+    check(true);
+    undo(left); check(false);
+    redo(left); check(true);
+    undo(right); sync(['ABCD']);
+    assert.deepEqual(left.getJSON(), changed);
+    undo(left); sync();
+    assert.deepEqual(left.getJSON(), saved);
+  }, across ? [block('ABx'), block('yCD')] : [block('ABxyCD')]);
   if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
