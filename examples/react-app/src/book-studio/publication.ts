@@ -35,6 +35,11 @@ function leadingCover(book: Book) {
     && first.attrs?.src === book.coverImage && book.coverImage ? first : undefined;
 }
 
+function manuscriptContents(book: Book) {
+  return book.omitPrintContents && book.sections.find(s => s.kind === 'front' && s.omitFromContents
+    && /^(?:table of )?contents$/i.test(s.title.trim()));
+}
+
 function separateCover(book: Book, titlePage = originalTitlePage(book)) {
   const matches = (node: NodeJSON): boolean => (['image_super', 'inline_image'].includes(node.type)
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
@@ -602,7 +607,7 @@ export function setGeneratedHeading(nav: Document, value?: string, bookTitle?: s
   if (landmark) landmark.textContent = title;
 }
 
-export function addReadingLandmarks(nav: Document, firstChapter: string, firstBack?: string) {
+export function addReadingLandmarks(nav: Document, firstChapter: string, firstBack?: string, contentsFile = 'nav.xhtml#toc') {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
   const landmarks = element('nav');
@@ -612,7 +617,7 @@ export function addReadingLandmarks(nav: Document, firstChapter: string, firstBa
   heading.textContent = 'Book navigation';
   const list = element('ol');
   for (const [type, label, href] of [
-    ['toc', 'Contents', 'nav.xhtml#toc'],
+    ['toc', 'Contents', contentsFile],
     ['bodymatter', 'Start of text', firstChapter],
     ...(firstBack ? [['backmatter', 'Back matter', firstBack]] : []),
   ]) {
@@ -751,7 +756,7 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
     '</title><style>' + previewStyles + '</style></head><body>' +
     (cover ? '<header class="cover"><img alt="Book cover" src="' + escape(cover) + '"></header>' : '') +
     title +
-    (book.omitPrintContents && sections.some(s => s.kind === 'front' && s.omitFromContents && /^(?:table of )?contents$/i.test(s.title.trim())) ? '' : toc) +
+    (manuscriptContents(book) ? '' : toc) +
     '<main>' + sectionHTML.join('') + '</main>' +
     '</body></html>'
   );
@@ -1169,6 +1174,14 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     else groups.push([i]);
     return groups.length - 1;
   });
+  // Word's fixed height distorts a cover when a reader narrows the figure.
+  // Change only the reflowable copy, leaving the printed dimensions intact.
+  if (leadingCover(book)) {
+    const [cover, ...rest] = sections[0].content;
+    if (cover?.type === 'image_super') {
+      sections[0].content = [{ ...cover, attrs: { ...cover.attrs, height: 'auto' } }, ...rest];
+    }
+  }
   const doc = bookSchema.nodeFromJSON({
     type: 'doc',
     ...(authored && { attrs: { epubContents: { title: authored.title, entries: authored.entries } } }),
@@ -1223,9 +1236,15 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const chapters = Array.from(spine.children);
   if (chapters.length !== groups.length)
     throw Error('The EPUB reading order does not match this manuscript.');
-  const navRef = opf.createElementNS(spine.namespaceURI, 'itemref');
-  navRef.setAttribute('idref', 'nav');
-  chapters[0].after(navRef);
+  // Keep the reader menu in the manifest. Only add it to the reading
+  // order when the manuscript has no Contents page of its own.
+  const contents = manuscriptContents(book);
+  const contentsIndex = contents ? sections.findIndex(section => section.id === contents.id) : -1;
+  if (contentsIndex < 0) {
+    const navRef = opf.createElementNS(spine.namespaceURI, 'itemref');
+    navRef.setAttribute('idref', 'nav');
+    chapters[0].after(navRef);
+  }
   const nav = parse('EPUB/nav.xhtml');
   const list = nav.getElementsByTagName('ol')[0];
   const manifestFiles = new Map(Array.from(opf.getElementsByTagName('item'), (item) => [
@@ -1274,7 +1293,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   if (firstChapter < 0) throw Error('The manuscript needs a chapter to mark the start of its main text.');
   const firstBack = inReadingOrder(book).findIndex(section => section.kind === 'back');
   addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter],
-    firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack]);
+    firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack], chapterFiles[contentsIndex]);
   if (!authored) setGeneratedHeading(nav, book.contentsHeading, book.title);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
   for (const [index, file] of readingFiles.entries()) {
@@ -1339,7 +1358,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     sectionByBookmark,
     sectionByFile: new Map(groups.flatMap(([first], index) =>
       sections[first].id ? [['EPUB/' + readingFiles[index], sections[first].id!] as const] : [])),
-    readingOrder: [readingFiles[0], 'nav.xhtml', ...readingFiles.slice(1)].map(path => 'EPUB/' + path),
+    readingOrder: (contentsIndex >= 0 ? readingFiles : [readingFiles[0], 'nav.xhtml', ...readingFiles.slice(1)]).map(path => 'EPUB/' + path),
     blob: new Blob([Uint8Array.from(bytes)], { type: 'application/epub+zip' }),
     contentsWarning,
     warnings,

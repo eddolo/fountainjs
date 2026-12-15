@@ -19,7 +19,8 @@ export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[], chapters: readonly Node[], title?: string, author?: string) {
   const titlePage = 'EPUB/chapter-1.xhtml';
   const contentsPage = 'EPUB/nav.xhtml';
-  if (!title || !author || paths.length < 3 || paths[0] !== titlePage || paths[1] !== contentsPage || chapters[0].attrs.title !== 'Title page') return;
+  const start = paths[1] === contentsPage ? 2 : 1;
+  if (!title || !author || paths.length < 3 || paths[0] !== titlePage || chapters[0].attrs.title !== 'Title page') return;
   const { unzipSync, strFromU8 } = await import('fflate');
   const pages = unzipSync(bytes, { filter: entry =>
     (entry.name === titlePage || entry.name === contentsPage) && entry.originalSize <= 1024 * 1024 });
@@ -51,6 +52,15 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     .find(a => a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') === 'backmatter')?.getAttribute('href');
   const backIndex = firstBack ? paths.indexOf('EPUB/' + firstBack) : paths.length;
   if (mainIndex < 2 || backIndex <= mainIndex) return;
+  // A menu outside the spine must point to an actual Contents section
+  // before the main text. Verify the rest of the generated navigation below.
+  const contentsFile = start === 1 ? Array.from(actual.getElementsByTagName('a'))
+    .find(a => a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') === 'toc')?.getAttribute('href') : undefined;
+  if (start === 1) {
+    const index = paths.indexOf('EPUB/' + contentsFile);
+    if (!firstChapter || !contentsFile || index < 1 || index >= mainIndex || paths.includes(contentsPage)
+      || !/^(?:table of )?contents$/i.test(String(chapters[index].attrs.title).trim())) return;
+  }
   const toc = actual.body?.firstElementChild;
   const custom = toc?.getAttribute('data-fountain-book-contents') === 'custom';
   const overrides = new Map<number, { contentsLabel?: string; omitFromContents?: true; listHeadings?: true }>();
@@ -58,12 +68,12 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   if (custom) expected.body.firstElementChild!.setAttribute('data-fountain-book-contents', 'custom');
   for (const link of toc?.querySelectorAll('a[href]') ?? []) links.set(link.getAttribute('href')!, link);
   paths.forEach((path, i) => {
-    if (i === 1) return;
+    if (i === 1 && start === 2) return;
     const item = expected.createElementNS(list.namespaceURI, 'li');
     const link = expected.createElementNS(list.namespaceURI, 'a');
     const href = path.slice('EPUB/'.length);
     const actualLink = links.get(href);
-    if (custom && !actualLink && i >= 2 && (i < mainIndex || i >= backIndex)) {
+    if (custom && !actualLink && i >= start && (i < mainIndex || i >= backIndex)) {
       overrides.set(i, { omitFromContents: true });
       return;
     }
@@ -76,7 +86,7 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
       actualLink?.hasAttribute('lang') && isSectionLanguage(language) ? language : undefined,
       isSectionDirection(direction) && actualLink?.hasAttribute('dir') ? direction : undefined);
     const label = actualLink?.textContent?.trim();
-    if (custom && i >= 2 && actualLink?.getAttribute('data-fountain-label') === 'custom' && label && label.length <= 512 && !/[\r\n]/u.test(label)) {
+    if (custom && i >= start && actualLink?.getAttribute('data-fountain-label') === 'custom' && label && label.length <= 512 && !/[\r\n]/u.test(label)) {
       link.setAttribute('data-fountain-label', 'custom');
       link.textContent = label;
       overrides.set(i, { contentsLabel: label });
@@ -112,12 +122,12 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   });
   // Older Studio exports did not reserve space for right-side markers.
   if (toc?.querySelector(':scope > ol[style]')) generatedMarkerSpace(list);
-  if (firstChapter) addReadingLandmarks(expected, firstChapter, firstBack ?? undefined);
+  if (firstChapter) addReadingLandmarks(expected, firstChapter, firstBack ?? undefined, contentsFile ?? undefined);
   const heading = toc?.querySelector(':scope > h1[dir="auto"]')?.textContent;
   const contentsHeading = heading && heading.length <= 512 && !/[\r\n]/u.test(heading) ? heading : undefined;
   if (contentsHeading) setGeneratedHeading(expected, contentsHeading,
     links.get('chapter-1.xhtml')?.textContent === title ? title : undefined);
-  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: false, retained, overrides, contentsHeading };
+  if (expected.body.isEqualNode(actual.body)) return { start, mainText: mainIndex, backIndex, authored: false, retained, overrides, contentsHeading };
   if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
     // Generated nav files may carry arbitrary contents trees. Require the
     // rest of the page to match the generated landmarks before removing it.
@@ -128,7 +138,7 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
         const match = /^(chapter-\d+\.xhtml):([1-9]\d*)$/u.exec(token);
         if (match) groups.set('EPUB/' + match[1], Number(match[2]));
       }
-      return { start: 2, mainText: mainIndex, backIndex, authored: true, retained, groups };
+      return { start, mainText: mainIndex, backIndex, authored: true, retained, groups };
     }
   }
 }
@@ -223,12 +233,13 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   if (identifier) book.publicationId = identifier;
   const chapters = result.document.content;
   const defaultLanguage = book.language.toLowerCase();
-  const defaultFrontMatter = chapters.slice(0, 2).every(({ attrs }) => !attrs.direction
+  const defaultFrontMatter = chapters.slice(0, result.chapters[1] === 'EPUB/nav.xhtml' ? 2 : 1).every(({ attrs }) => !attrs.direction
     && (!attrs.language || String(attrs.language).toLowerCase() === defaultLanguage));
   const front = defaultFrontMatter
     ? await generatedFrontMatter(bytes, result.chapters, chapters, title, bookByline(book))
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
+  if (start === 1) book.omitPrintContents = true;
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
   else if (front.contentsHeading) book.contentsHeading = front.contentsHeading;
   // Front matter can be generated or split, so section indexes are not spine indexes.
@@ -243,6 +254,12 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     if (book.contents && label.length <= 512) item.importedTitle = label;
     if (titlePage) item.titlePage = true;
     if (front?.retained && i >= start && i < mainText && heading?.type.name !== 'heading') item.omitTitle = true;
+    // Word can keep a volume label with the following heading. Studio's
+    // exported chapter already includes both, in that order.
+    if (front && heading?.type.name === 'paragraph' && body[1]?.type.name === 'heading'
+      && body[1].textContent.replace(/\s+/gu, ' ').trim() === label.replace(/\s+/gu, ' ').trim()) {
+      item.omitTitle = true;
+    }
     item.body = { type: 'doc', content: body.map(block => block.toJSON()) };
     if (isSectionLanguage(node.attrs.language)) item.language = node.attrs.language;
     if (isSectionDirection(node.attrs.direction)) item.direction = node.attrs.direction;

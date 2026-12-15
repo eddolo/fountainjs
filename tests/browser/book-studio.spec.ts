@@ -313,6 +313,57 @@ test('leaving a large EPUB preview stops packaging and retry preserves the artwo
   expect(Object.entries(archive).some(([name, data]) => name.endsWith('.xhtml') && strFromU8(data).includes('<msup>'))).toBe(true);
 });
 
+test('keeps the Word cover proportional and reads the manuscript contents once in EPUB', async ({ page }, info) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const heading = (text: string) => ({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] });
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'image_super', attrs: { src, width: '800px', height: '1000px', alt: 'Field guide' } },
+    heading('Contents'), para('01 Fieldwork, page 3'),
+    { type: 'paragraph', attrs: { layout: { unit: 'pt', keepWithNext: true } },
+      content: [{ type: 'html_anchor', attrs: { id: 'Fieldwork' } }, { type: 'text', text: 'BOOK 01' }] },
+    heading('Fieldwork'), para('Creek observations'),
+  ] });
+  await page.goto('book-studio.html');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles({ name: 'draft-01.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, { title: 'Survey handbook', creator: 'Team' }).bytes) });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' }).locator('.section-link');
+  await expect(outline).toHaveText([/Cover/, /Contents/, /01\s*Fieldwork/]);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Survey handbook');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('EPUB preview').click();
+  const reader = page.frameLocator('iframe[title="Published EPUB preview"]');
+  const cover = reader.locator('img').first();
+  await expect(cover).toBeVisible();
+  expect(await cover.evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return Math.abs(image.width / image.height - image.naturalWidth / image.naturalHeight);
+  })).toBeLessThan(0.01);
+  await page.getByRole('button', { name: /Next file/ }).click();
+  await expect(reader.locator('body')).toContainText('01 Fieldwork, page 3');
+  await page.getByRole('button', { name: /Next file/ }).click();
+  await expect(reader.locator('body')).toContainText('Creek observations');
+  await expect(reader.locator('body')).toContainText('BOOK 01');
+  const saved = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const path = info.outputPath('survey.epub');
+  await (await saved).saveAs(path);
+  const files = unzipSync(await readFile(path));
+  const opf = strFromU8(files['EPUB/package.opf']);
+  expect(opf).toContain('href="nav.xhtml"');
+  expect(opf).not.toContain('idref="nav"');
+  expect(strFromU8(files['EPUB/nav.xhtml'])).toContain('href="chapter-3.xhtml"');
+  await picker.setInputFiles(path);
+  await expect(outline).toHaveText([/Title page/, /Contents/, /01\s*Fieldwork/]);
+  await button('Book preview').click();
+  const reopened = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(reopened.locator('nav')).toHaveCount(0);
+  await expect(reopened.locator('body')).toContainText('01 Fieldwork, page 3');
+  await expect(reopened.getByRole('heading', { name: 'Fieldwork', exact: true })).toHaveCount(1);
+});
+
 test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });

@@ -18,6 +18,8 @@ Click a cell to reveal **Select table**, **Table width** and **Table alignment**
 
 On import, a leading illustration followed by a Contents heading and chapters can become the book cover and front matter. Check the outline and Book details after importing. Book preview shows the selected cover separately. Page layout fits the artwork to its own sheet, preserving its proportions. Choose **Interior only** to leave a separate cover out of print.
 
+In a rebuilt EPUB, an uncaptioned opening image selected as the book cover scales to the reader’s width while keeping its proportions. If Studio recognized the manuscript’s own Contents page and turned off the generated print list, **Next file** goes straight from the cover to that page. The ebook’s **Contents** menu still links to the chapters. Printed page numbers in the original text remain as written and may differ from the reader’s page numbers.
+
 [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) from the website's primary navigation. The first visit opens a blank manuscript. Return to the same address in the same browser profile to resume it.
 
 Choose **Quick guide** in the top bar to jump to book details, the Library, page layout or publishing tools. Press **Escape** to close it. **Saved locally** means the draft lives in the current browser profile. Download a project file before clearing site data or changing devices.
