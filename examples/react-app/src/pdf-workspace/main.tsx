@@ -14,13 +14,14 @@ import { isPDFName, pdfFileLimit, pdfFileLimitMessage, receivePDFHandoff } from 
 
 GlobalWorkerOptions.workerSrc = workerURL;
 const pdfAssets = new URL(import.meta.env.BASE_URL + 'pdfjs/', location.href).href;
-const imageUnavailable = 'This browser cannot save PDF image annotations. Use Draw signature to sign here.';
+const imageUnavailable = 'This browser cannot save full-color images. Use Trace signature for a dark PNG or JPEG signature, or Draw signature to sign by hand.';
 
 const tools = {
   Read: { mode: AnnotationEditorType.NONE, hint: 'Select text or fill existing form fields.' },
   'Add text': { mode: AnnotationEditorType.FREETEXT, hint: 'Click the page and type. Click outside the text to finish.' },
   Highlight: { mode: AnnotationEditorType.HIGHLIGHT, hint: 'Select text on the page to highlight it.' },
   'Draw signature': { mode: AnnotationEditorType.INK, hint: 'Write directly on the page with a mouse, touch or stylus. This adds a visible signature.' },
+  'Trace signature': { mode: AnnotationEditorType.SIGNATURE, hint: 'Check the black outline. Drag or resize the signature before downloading.' },
   'Add image': { mode: AnnotationEditorType.STAMP, hint: 'Choose an image, such as a scanned signature. Drag it into place or resize it on the page.' },
 } as const;
 type Tool = keyof typeof tools;
@@ -44,6 +45,7 @@ function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManag
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const scan = useRef<HTMLInputElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const passwordDialog = useRef<HTMLDialogElement>(null);
   const passwordRequest = useRef<(password: string | null) => void>(null);
@@ -83,6 +85,27 @@ function Workspace() {
     if (!opened || !container.current) return;
     const eventsLifetime = new AbortController();
     const signal = eventsLifetime.signal;
+    // PDF.js computes resize deltas from screen coordinates. Some WebKit
+    // environments report (0, 0) throughout a drag. Use one consistent
+    // coordinate space for that pointer until the resize ends.
+    container.current.addEventListener('pointerdown', event => {
+      if (event.screenX || event.screenY || !(event.target instanceof Element)
+        || !event.target.closest('.annotationEditorLayer .resizer')) return;
+      const drag = new AbortController();
+      const coordinates = (e: PointerEvent) => {
+        if (e.pointerId !== event.pointerId) return;
+        Object.defineProperties(e, { screenX: { value: e.clientX }, screenY: { value: e.clientY } });
+      };
+      const finish = (e: PointerEvent) => {
+        if (e.pointerId === event.pointerId) drag.abort();
+      };
+      const options = { capture: true, signal: AbortSignal.any([signal, drag.signal]) };
+      coordinates(event);
+      window.addEventListener('pointermove', coordinates, options);
+      window.addEventListener('pointerup', finish, options);
+      window.addEventListener('pointercancel', finish, options);
+      window.addEventListener('blur', () => drag.abort(), options);
+    }, { capture: true, signal });
     const events = new EventBus();
     const links = new PDFLinkService({ eventBus: events, externalLinkTarget: 2 });
     const viewer = new PDFViewer({
@@ -255,10 +278,47 @@ function Workspace() {
     setError(imageUnavailable);
   }
 
+  async function placeSignature(file?: File) {
+    const session = controller.current;
+    if (!file || !session || opened?.access !== 'annotate' || loading.current || saving) return;
+    setError('');
+    setNotice('');
+    setFileBusy(true);
+    try {
+      const { traceSignature } = await import('./trace-signature');
+      const lines = await traceSignature(file);
+      if (session.signal.aborted) return;
+      const manager = session.annotations;
+      if (!manager?.currentLayer) throw Error('Wait for the PDF page to load.');
+      const place = () => {
+        manager.updateParams(AnnotationEditorParamsType.CREATE, { signatureData: {
+          lines, mustSmooth: false, areContours: true, heightInPage: 48, description: 'Scanned signature',
+        } });
+        setTool('Trace signature');
+      };
+      const mode = AnnotationEditorType.SIGNATURE;
+      if (manager.getMode() === mode) place();
+      else {
+        session.events.on('annotationeditormodechanged', ({ mode: current }: { mode: number }) => {
+          if (current === mode) place();
+        }, { once: true, signal: session.signal });
+        session.viewer.annotationEditorMode = { mode };
+      }
+    } catch (failure) {
+      setError('Could not trace the signature. ' + errorText(failure));
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
   function selectTool(next: Tool) {
     const session = controller.current;
     if (!session || opened?.access !== 'annotate') return;
     setError('');
+    if (next === 'Trace signature') {
+      scan.current?.click();
+      return;
+    }
     const { mode } = tools[next];
     if (next === 'Add image') {
       if (!imageExport) {
@@ -354,7 +414,13 @@ function Workspace() {
     {opened && <div className="pdf-tools" aria-label="PDF tools">
       {opened.access === 'annotate' && <fieldset disabled={unavailable}>
         <legend>Editing tools</legend>
-        {(Object.keys(tools) as Tool[]).map(name => <button type="button" key={name} aria-pressed={tool === name}
+        <input hidden ref={scan} type="file" accept="image/png,image/jpeg" aria-label="Choose a signature scan" onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          void placeSignature(file);
+        }} />
+        {(Object.keys(tools) as Tool[]).filter(name => name !== 'Trace signature' || imageExport === false).map(name => <button type="button" key={name} aria-pressed={tool === name}
+          title={name === 'Trace signature' ? 'Turn dark ink in a PNG or JPEG into a black signature' : undefined}
           disabled={name === 'Add image' && imageExport === undefined} onClick={() => selectTool(name)}>{name}</button>)}
         <button type="button" aria-disabled={!history.hasSomethingToUndo}
           onClick={() => changeHistory('undo', history.hasSomethingToUndo)}>Undo</button>

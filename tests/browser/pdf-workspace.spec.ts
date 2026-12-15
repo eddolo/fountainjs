@@ -234,7 +234,7 @@ test('place a scanned signature on an original page and reopen it from the downl
   const addImage = page.getByRole('button', { name: 'Add image', exact: true });
   if (!hasWorkerCanvas) {
     await addImage.click();
-    await expect(page.getByRole('alert')).toHaveText('This browser cannot save PDF image annotations. Use Draw signature to sign here.');
+    await expect(page.getByRole('alert')).toHaveText('This browser cannot save full-color images. Use Trace signature for a dark PNG or JPEG signature, or Draw signature to sign by hand.');
     await page.getByRole('button', { name: 'Draw signature', exact: true }).click();
     await expect(page.locator('.pdfViewer .page').last().locator('.annotationEditorLayer')).toHaveClass(/inkEditing/);
     await page.getByLabel('PDF pages').evaluate(element => {
@@ -242,9 +242,8 @@ test('place a scanned signature on an original page and reopen it from the downl
       transfer.items.add(new File([], 'stamp.png', { type: 'image/png' }));
       element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
     });
-    await expect(page.getByRole('alert')).toHaveText('This browser cannot save PDF image annotations. Use Draw signature to sign here.');
+    await expect(page.getByRole('alert')).toHaveText('This browser cannot save full-color images. Use Trace signature for a dark PNG or JPEG signature, or Draw signature to sign by hand.');
     await expect(page.locator('.stampEditor')).toHaveCount(0);
-    return;
   }
 
   const image = await page.evaluate(() => {
@@ -264,11 +263,20 @@ test('place a scanned signature on an original page and reopen it from the downl
     return canvas.toDataURL('image/png').split(',')[1];
   });
   const chosen = page.waitForEvent('filechooser');
-  await addImage.click();
+  await (hasWorkerCanvas ? addImage : page.getByRole('button', { name: 'Trace signature' })).click();
   await (await chosen).setFiles({ name: 'signature.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') });
   const stampPage = page.locator('.pdfViewer .page').last();
-  const stamp = stampPage.locator('.stampEditor');
-  await expect(stamp.getByRole('img')).toBeVisible();
+  const stamp = stampPage.locator(hasWorkerCanvas ? '.stampEditor' : '.signatureEditor');
+  await expect(stamp).toBeVisible();
+  if (hasWorkerCanvas) await expect(stamp.getByRole('img')).toBeVisible();
+  else {
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(stamp).toHaveCount(0);
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(stamp).toBeVisible();
+    await stamp.click();
+    await expect(stamp.locator('.resizer.bottomRight')).toBeVisible();
+  }
   const before = (await stamp.boundingBox())!;
   const pageBounds = (await stampPage.boundingBox())!;
   const start = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
@@ -295,7 +303,7 @@ test('place a scanned signature on an original page and reopen it from the downl
 
   const pending = page.waitForEvent('download');
   await downloadPDF.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Downloaded' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Download started' })).toBeVisible();
   const output = info.outputPath('image-signed-agreement.pdf');
   await (await pending).saveAs(output);
   const edited = await readFile(output);
@@ -306,6 +314,7 @@ test('place a scanned signature on an original page and reopen it from the downl
   await expect(page.getByRole('textbox', { name: /reviewer/i })).toHaveValue('Pending');
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(stampPage.locator('.stampAnnotation')).toHaveCount(1);
+  await expect(stampPage.locator('.stampAnnotation')).toBeVisible();
   await page.screenshot({ path: info.outputPath('image-signature-reopened.png') });
 });
 
