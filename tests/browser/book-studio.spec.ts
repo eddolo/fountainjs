@@ -8631,6 +8631,40 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   expect(errors).toEqual([]);
 });
 
+test('compares two independently imported EPUB editions without changing either manuscript', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = (name: string, word: string) => ({ name, mimeType: 'application/epub+zip',
+    buffer: Buffer.from(makeEPUB({ extraMarkup: '<p>Use the ' + word + ' sensor.</p>' })) });
+  await page.getByLabel('Open book project file').setInputFiles([file('first.epub', 'west'), file('second.epub', 'east')]);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toContainText('Use the west sensor.');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await tabs.getByRole('button').filter({ hasText: 'second.epub' }).click();
+  await expect(writer).toContainText('Use the east sensor.');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const compare = library.locator('.library-item').filter({ hasText: 'first.epub' }).getByRole('button', { name: 'Compare with current draft' });
+  await expect(compare).toHaveAccessibleDescription(/first\.epub/u);
+  await compare.click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript', exact: true });
+  await expect(dialog).toContainText('Saved · first.epub');
+  await expect(dialog).toContainText('Current · second.epub');
+  await expect(dialog.locator('section')).toHaveCount(1);
+  await expect(dialog.locator('section')).toContainText('Edited');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Show edits' }).click();
+  await expect(dialog.locator('section del')).toHaveText('west');
+  await expect(dialog.locator('section ins')).toHaveText('east');
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('comparison.png') });
+  await page.keyboard.press('Escape');
+  await expect(compare).toBeFocused();
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(writer).toContainText('Use the east sensor.');
+  await tabs.getByRole('button').filter({ hasText: 'first.epub' }).click();
+  await expect(writer).toContainText('Use the west sensor.');
+});
+
 test('distinguishes imported editions with the same book title after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const file = (name: string, text: string) => ({ name, mimeType: 'application/epub+zip',

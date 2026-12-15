@@ -6,11 +6,37 @@ import { contentsDestinations } from './book-contents';
 import { chapterComparison, type BlockChoice, contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
 import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
-function sectionChanges(saved: Book, current: Book) {
-  const groups = recoveryGroups(current, saved);
+// Separately imported editions have unrelated section IDs. Only pair a
+// nonempty title when it occurs exactly once on each side, and never
+// supersede an ID shared by both books. This map is display-only.
+function editionMatches(previous: BookSection[], next: BookSection[]) {
+  function index(sections: BookSection[]) {
+    const titles = new Map<string, string | null>();
+    for (const section of sections) {
+      const title = section.title.trim();
+      if (!title) continue;
+      const key = JSON.stringify([section.kind, !!section.titlePage, title]);
+      titles.set(key, titles.has(key) ? null : section.id);
+    }
+    return titles;
+  }
+  const oldIds = new Set(previous.map(section => section.id));
+  const newIds = new Set(next.map(section => section.id));
+  const matches = new Map<string, string>();
+  const current = index(next);
+  for (const [title, old] of index(previous)) {
+    const now = current.get(title);
+    if (old && now && !newIds.has(old) && !oldIds.has(now)) matches.set(old, now);
+  }
+  return matches;
+}
+
+function sectionChanges(saved: Book, current: Book, edition: boolean) {
+  const groups = edition ? undefined : recoveryGroups(current, saved);
   const previous = inReadingOrder(saved);
   const next = inReadingOrder(current);
-  const before = new Map(previous.map((section, index) => [section.id, { section, index }]));
+  const matches = edition ? editionMatches(previous, next) : undefined;
+  const before = new Map(previous.map((section, index) => [matches?.get(section.id) ?? section.id, { section, index }]));
   const after = new Map(next.map((section, index) => [section.id, { section, index }]));
   return [...new Set([...after.keys(), ...before.keys()])].flatMap(id => {
     const old = before.get(id), now = after.get(id);
@@ -31,7 +57,7 @@ function sectionChanges(saved: Book, current: Book) {
         changes.push('Section settings changed');
       if (a.contentsLabel !== b.contentsLabel || a.omitFromContents !== b.omitFromContents) changes.push('Contents changed');
     }
-    const related = groups.get(id);
+    const related = groups?.get(id);
     const group = related && (related.earlier.length > 1 || related.current.length > 1 ||
       related.current[0] && related.current[0].id !== related.earlier[0]?.id) ? related : undefined;
     if (group && group.earlier.length) {
@@ -116,18 +142,30 @@ function describe(change: VersionChange, saved: BookSection) {
     Updated {change.nodeType === 'image_super' ? 'image' : change.nodeType.replaceAll('_', ' ')} settings
     {attributeEdits(change.beforeAttributes, change.afterAttributes, isIllustration(change.nodeType))}
   </>;
-  const removed = change.beforeText ?? (change.beforeNode && schema.nodeFromJSON(change.beforeNode).textContent);
-  const added = change.afterText ?? (change.afterNode && schema.nodeFromJSON(change.afterNode).textContent);
+  let removed = change.beforeText ?? (change.beforeNode && schema.nodeFromJSON(change.beforeNode).textContent);
+  let added = change.afterText ?? (change.afterNode && schema.nodeFromJSON(change.afterNode).textContent);
   const original = change.beforeFrom === undefined ? undefined : change.beforePath?.reduce((node, index) => node.content![index], saved.body).text;
-  const prefix = original?.slice(0, change.beforeFrom) ?? '';
-  const suffix = original?.slice(change.beforeTo) ?? '';
+  let prefix = original?.slice(0, change.beforeFrom) ?? '';
+  let suffix = original?.slice(change.beforeTo) ?? '';
+  // The engine stores minimal character ranges. Include the shared ends
+  // of a changed word for reading only, without changing recovery offsets.
+  if (original && removed && added && /^[\p{L}\p{N}\p{M}]+$/u.test(removed) && /^[\p{L}\p{N}\p{M}]+$/u.test(added)) {
+    const left = /[\p{L}\p{N}\p{M}]+$/u.exec(prefix.slice(-81))?.[0] ?? '';
+    const right = /^[\p{L}\p{N}\p{M}]+/u.exec(suffix.slice(0, 81))?.[0] ?? '';
+    if (left.length + right.length <= 80) {
+      prefix = prefix.slice(0, prefix.length - left.length);
+      suffix = suffix.slice(right.length);
+      removed = left + removed + right;
+      added = left + added + right;
+    }
+  }
   return <>
     {change.kind.startsWith('node-') && <span>{change.nodeType} {change.kind.slice(5)} </span>}
     {(isIllustration(change.beforeNode?.type) || isIllustration(change.afterNode?.type)) && <Illustrations
       before={isIllustration(change.beforeNode?.type) ? change.beforeNode?.attrs : undefined}
       after={isIllustration(change.afterNode?.type) ? change.afterNode?.attrs : undefined} />}
     {prefix.length > 80 ? '\u2026' + prefix.slice(-80).replace(/^[\uDC00-\uDFFF]/u, '') : prefix}
-    {removed && <del>{removed}</del>}{added && <ins>{added}</ins>}
+    {removed && <del>{removed}</del>}{removed && added ? ' ' : null}{added && <ins>{added}</ins>}
     {suffix.length > 80 ? suffix.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '') + '\u2026' : suffix}
   </>;
 }
@@ -218,7 +256,8 @@ function ChapterEdits({ saved, current, choice, choose }: {
   </>;
 }
 
-export function VersionComparison({ saved, current, label, close, open, recoverySourceId }: {
+export function VersionComparison({ saved, current, label, close, open, recoverySourceId, edition }: {
+  edition?: { saved: string; current: string };
   recoverySourceId?: string;
   saved: Book; current: Book; label: string; close: () => void; open?: (copy: Book) => void;
 }) {
@@ -237,7 +276,8 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const dialog = useRef<HTMLDialogElement>(null);
   const [expanded, setExpanded] = useState<string>();
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const sections = useMemo(() => sectionChanges(saved, current), [saved, current]);
+  const comparingEditions = !!edition;
+  const sections = useMemo(() => sectionChanges(saved, current, comparingEditions), [saved, current, comparingEditions]);
   const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
@@ -252,9 +292,14 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   ] as const;
   return <dialog ref={dialog} className="paper-settings-dialog version-comparison" aria-label="Compare manuscript" onClose={close}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <div className="row"><h2>{recoverySourceId ? <>Combine drafts · {label}</> : open ? <>Changes since “{label}”</> : <>Compare drafts · {label}</>}</h2>
+    <div className="row"><h2>{edition ? 'Compare manuscripts' : recoverySourceId ? <>Combine drafts · {label}</> : open ? <>Changes since “{label}”</> : <>Compare drafts · {label}</>}</h2>
       <button onClick={() => dialog.current?.close()}>Close comparison</button></div>
-    {recoverySourceId ? <p><span className="compare-source">Original saved draft</span>{' '}
+    {edition ? <>
+      <p><span className="compare-source">Saved · <bdi>{edition.saved}</bdi></span>{' '}
+        <span className="compare-copy">Current · <bdi>{edition.current}</bdi></span></p>
+      <p className="paper-settings-note">Read-only comparison with the Library copy saved {label}.
+        Sections match by shared ID or unique title within the same group. Unmatched sections appear as added or removed.</p>
+    </> : recoverySourceId ? <p><span className="compare-source">Original saved draft</span>{' '}
       <span className="compare-copy">Recovery copy</span></p> : <p>
       <del>{open ? 'Saved version' : 'Saved in this browser'}</del>{' '}
       <ins>{open ? 'Current draft' : 'Unsaved edits in this tab'}</ins></p>}

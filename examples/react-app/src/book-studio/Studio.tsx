@@ -100,7 +100,8 @@ function tabHints(tabs: ManuscriptTab[]) {
   return hints;
 }
 
-function CompareDrafts({ db, book, combine }: {
+function CompareDrafts({ db, book, combine, edition }: {
+  edition?: { entry: DraftListing; currentName?: string; descriptionId: string };
   db: IDBDatabase; book: Book; combine?: { sourceId: string; open: (copy: Book) => void };
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -111,7 +112,7 @@ function CompareDrafts({ db, book, combine }: {
     setReading(true);
     setError('');
     try {
-      const saved = await readDraft(db, combine?.sourceId ?? book.id);
+      const saved = await readDraft(db, edition?.entry.id ?? combine?.sourceId ?? book.id);
       if (!saved) throw Error('The saved draft is no longer in the Library.');
       if (combine && (saved.book.publicationId ?? saved.book.id) !== book.publicationId)
         throw Error('The original draft belongs to a different publication.');
@@ -123,9 +124,16 @@ function CompareDrafts({ db, book, combine }: {
     }
   };
   return <>
-    <button ref={trigger} disabled={reading} onClick={compare}>{reading ? 'Reading draft…' : combine ? 'Combine with original' : 'Compare drafts'}</button>
+    <button ref={trigger} disabled={reading} onClick={compare} aria-describedby={edition?.descriptionId}
+      aria-label={edition ? 'Compare with current draft' : undefined}>
+      {reading ? 'Reading draft…' : edition ? 'Compare' : combine ? 'Combine with original' : 'Compare drafts'}
+    </button>
     {error && <span role="alert">{error}</span>}
     {snapshot && <VersionComparison saved={snapshot.book} current={book}
+      edition={edition && {
+        saved: snapshot.importedFrom || snapshot.book.title || 'Untitled manuscript',
+        current: edition.currentName || book.title || 'Untitled manuscript',
+      }}
       recoverySourceId={combine?.sourceId} open={combine?.open}
       label={new Date(snapshot.updated).toLocaleString()}
       close={() => { setSnapshot(undefined); trigger.current?.focus(); }} />}
@@ -1674,13 +1682,17 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
                   versionNotice: 'Opened a combined copy. The original and recovery copy remain in Library.' }, true);
               },
             }} />}
-          {library.map((d) => (
-            <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
-              <strong>{d.title || 'Untitled manuscript'}</strong>
-              {d.importedFrom && <small><bdi>{d.importedFrom}</bdi></small>}
-              {d.copyKind && <small>{d.copyKind === 'combined' ? 'Combined copy' : 'Recovery copy'}</small>}
-              {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
-            </button>
+          {library.map((d, index) => (
+            <div className="library-item" key={d.id}>
+              <button className="library-entry" id={libraryId + '-entry-' + index} onClick={() => void openFromLibrary(d)}>
+                <strong>{d.title || 'Untitled manuscript'}</strong>
+                {d.importedFrom && <small><bdi>{d.importedFrom}</bdi></small>}
+                {d.copyKind && <small>{d.copyKind === 'combined' ? 'Combined copy' : 'Recovery copy'}</small>}
+                {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
+              </button>
+              {session.db && d.id !== book.id && <CompareDrafts db={session.db} book={book}
+                edition={{ entry: d, currentName: writer.current?.origin.importedFrom, descriptionId: libraryId + '-entry-' + index }} />}
+            </div>
           ))}
           <button className="primary" onClick={() => {
             libraryRead.current = null;
