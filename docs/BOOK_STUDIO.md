@@ -239,11 +239,18 @@ Updating just the description keeps the original mathematical structure.
 To convert existing LaTeX, select plain text within a paragraph and choose
 **Equation**. Select the expression itself, without dollar signs. Check the
 preview and choose **Replace selection** to put the formula inline. When the
-selection covers an entire plain, unstyled top-level paragraph, you can
+selection covers an entire plain top-level paragraph, you can
 also choose **Replace paragraph with display equation**. Use **Keep text and
 add equation below** to show the source and result together. Undo restores
 the previous text. Selections that include links, marks or multiple text
 runs are left in place. Use a Studio project to retain the original TeX.
+
+To turn a formula back into text, select it and choose **Edit equation**.
+Set **Format** to **Editable LaTeX text**, then choose **Replace with text**.
+Studio selects the source so you can edit it or immediately convert it back.
+An inline equation stays in its sentence. A display equation becomes a paragraph
+with the same layout settings. Plain text drops the accessible description and
+imported math structure. Use **Undo** to restore those details.
 
 You can also edit the source directly by clicking the formula. Changing the
 source this way clears its previous description so screen readers don't

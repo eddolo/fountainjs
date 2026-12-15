@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MAX_MATH_SOURCE_LENGTH, NodeSelection, nodeRangeAtPath, type EditorState, getActiveMath, insertInlineMath, insertMathBlock, setMathSource, type Editor } from 'fountainjs-editor';
+import { MAX_MATH_SOURCE_LENGTH, NodeSelection, Selection, nodeRangeAtPath, type EditorState, getActiveMath, insertInlineMath, insertMathBlock, setMathSource, type Editor } from 'fountainjs-editor';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
 import { renderEquation } from './project';
 
@@ -18,8 +18,8 @@ function selectedTeX({ selection, schema, doc }: EditorState) {
   }
   const source = leaf.text!.slice(text.from, text.to);
   if (!source.trim() || source.includes('\0')) return;
-  const whole = text.path.length === 2 && source === leaf.text && parent.eq(schema.node('paragraph', {}, [leaf]));
-  return { source, text, whole };
+  const whole = text.path.length === 2 && source === leaf.text && parent.eq(schema.node('paragraph', { layout: parent.attrs.layout }, [leaf]));
+  return { source, text, whole, layout: parent.attrs.layout };
 }
 
 type Placement = 'inline' | 'block' | 'replace';
@@ -30,6 +30,7 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
   const applied = useRef<typeof editor.state | undefined>(undefined);
   const [draft, setDraft] = useState<typeof editor.state>();
   const [source, setSource] = useState('');
+  const [asText, setAsText] = useState(false);
   const [description, setDescription] = useState('');
   const [editing, setEditing] = useState<ReturnType<typeof getActiveMath>>(null);
   const selected = getActiveMath(editor);
@@ -63,6 +64,7 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
     applied.current = undefined;
     setDraft(state);
     setEditing(active);
+    setAsText(false);
     const selected = active ? undefined : selectedTeX(state);
     setConversion(selected);
     setSource(String(active?.node.attrs.latex ?? selected?.source ?? ''));
@@ -70,6 +72,19 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
     setError('');
     const atCursor = state.selection.kind === 'text' && state.selection.isSingleText && state.selection.isCollapsed;
     setPlacement((active ? active.displayMode : !selected && !atCursor) ? 'block' : 'inline');
+  }
+
+  function replaceWithSource() {
+    if (!draft || !editing || !editor.editable) return false;
+    const { path, node, displayMode } = editing;
+    const text = draft.schema.text(source, node.marks);
+    const replacement = displayMode
+      ? draft.schema.node('paragraph', { layout: node.attrs.layout }, [text])
+      : text;
+    const target = displayMode ? [...path, 0] : path;
+    const transaction = editor.createTransaction().replaceNode(path, [replacement]);
+    transaction.setSelection(Selection.range(target, 0, target, source.length));
+    return editor.dispatch(transaction);
   }
 
   function finish() {
@@ -102,6 +117,11 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
           setError('Close this window and place the cursor where you want the equation.');
           return;
         }
+        if (editing && asText) {
+          if (replaceWithSource()) finish();
+          else setError('Could not replace this equation with text.');
+          return;
+        }
         if (editing) {
           if ((!changed && description === originalLabel) || setMathSource(editor, source, description, editing.path)) finish();
           else setError('Could not update this equation. Check the source and description.');
@@ -109,7 +129,7 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
         }
         if (conversion && placement === 'replace' && conversion.whole && editor.editable) {
           const path = conversion.text.path.slice(0, -1);
-          const math = draft.schema.node('math_block', { latex: source, ariaLabel: description });
+          const math = draft.schema.node('math_block', { latex: source, ariaLabel: description, layout: conversion.layout });
           const transaction = editor.createTransaction().replaceNode(path, [math]);
           transaction.setSelection(new NodeSelection(transaction.doc, path));
           if (editor.dispatch(transaction)) finish();
@@ -137,8 +157,14 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
           {conversion?.whole && <option value="replace">Replace paragraph with display equation</option>}
           <option value="block">{conversion ? 'Keep text and add equation below' : 'Separate line after this block'}</option>
         </select></label>}
-        <label>Description (optional)<input name="description" maxLength={1000} value={description} onChange={event => setDescription(event.target.value)} /></label>
-        {editing && changed && originalLabel && description === originalLabel &&
+        {editing && <label>Format<select value={asText ? 'text' : 'math'} onChange={event => setAsText(event.target.value === 'text')}>
+          <option value="math">Rendered equation</option>
+          <option value="text">Editable LaTeX text</option>
+        </select></label>}
+        {asText && <p role="status">The source above will replace the equation as {editing?.displayMode ? 'a paragraph' : 'inline text'}.
+          Plain text drops the equation description and any imported math structure. Undo restores the equation.</p>}
+        {!asText && <label>Description (optional)<input name="description" maxLength={1000} value={description} onChange={event => setDescription(event.target.value)} /></label>}
+        {editing && !asText && changed && originalLabel && description === originalLabel &&
           <p role="status">Check that the description still matches the updated equation.</p>}
         {conversion && !editing && <p>{placement === 'block' ? 'The selected text stays in the manuscript.'
           : 'The equation will replace the selected text. Undo restores the source.'}</p>}
@@ -146,7 +172,9 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" disabled={!source.trim() || source.includes('\0') || source.length > MAX_MATH_SOURCE_LENGTH}>{editing ? 'Save equation' : conversion && placement !== 'block' ? 'Replace selection' : title}</button>
+          <button className="primary" disabled={!source.trim() || source.includes('\0') || source.length > MAX_MATH_SOURCE_LENGTH}>
+            {asText ? 'Replace with text' : editing ? 'Save equation' : conversion && placement !== 'block' ? 'Replace selection' : title}
+          </button>
         </div>
       </form>
     </dialog>, document.body)}

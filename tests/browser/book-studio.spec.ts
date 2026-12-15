@@ -404,6 +404,88 @@ test('keeps selected source on request and protects linked text from equation re
   await expect(writer.locator('[data-fountain-math=block] math msup')).toHaveText('y3');
 });
 
+test('returns imported display and inline equations to editable source and restores their metadata on undo', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'source.epub', makeEPUB({ extraMarkup: nativeMath }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const edit = page.getByRole('button', { name: 'Edit equation', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Edit equation' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const saveBody = async () => {
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Control+s');
+    const saved: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    return saved.sections.map(section => section.body);
+  };
+  const block = editor.locator('[aria-label="Normalized depth formula"]');
+  await expect(block).toBeVisible();
+  const original = await saveBody();
+  expect(JSON.stringify(original)).toContain('"expression":');
+  await block.click();
+  await edit.click();
+  const latex = await dialog.getByLabel('LaTeX source').inputValue();
+  await dialog.getByLabel('Format').selectOption('text');
+  await expect(dialog.getByRole('status')).toContainText('imported math structure');
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('source.png') });
+  await button('Replace with text').click();
+  await expect(block).toHaveCount(0);
+  await expect(editor.getByText(latex, { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe(latex);
+  await button('Undo').click();
+  await expect(block.locator('math mfrac')).toHaveCount(1);
+  expect(await saveBody()).toEqual(original);
+
+  const inline = editor.locator('[data-fountain-math=inline]');
+  await inline.click();
+  await edit.click();
+  await expect(dialog.getByLabel('Format')).toHaveValue('math');
+  await dialog.getByLabel('Format').selectOption('text');
+  await dialog.getByLabel('LaTeX source').fill('\\sqrt{x}');
+  await button('Replace with text').click();
+  const paragraph = editor.locator('p').filter({ hasText: 'Normalize the samples' });
+  await expect(paragraph).toHaveText('Normalize the samples by \\sqrt{x} before averaging.');
+  await expect(inline).toHaveCount(0);
+  await button('Undo').click();
+  await expect(inline.locator('math msqrt')).toHaveText('n');
+  expect(await saveBody()).toEqual(original);
+  await button('Redo').click();
+  await expect(paragraph).toHaveText('Normalize the samples by \\sqrt{x} before averaging.');
+});
+
+test('keeps paragraph spacing when changing between display math and LaTeX text', async ({ page }) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[0]];
+  const layout = { unit: 'pt', spacingBefore: 6, spacingAfter: 9 };
+  book.sections[0].body = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Formula' }] },
+    { type: 'math_block', attrs: { latex: 'x^2', layout } },
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Layout.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const block = editor.locator('[data-fountain-math=block]');
+  const check = async (type: string) => {
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Control+s');
+    const saved: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+    expect(saved.sections[0].body.content![1]).toMatchObject({ type, attrs: { layout } });
+  };
+  await block.click();
+  await button('Edit equation').click();
+  await page.getByRole('dialog').getByLabel('Format').selectOption('text');
+  await button('Replace with text').click();
+  await expect(editor.getByText('x^2', { exact: true })).toBeVisible();
+  await check('paragraph');
+  await button('Equation').click();
+  await page.getByRole('dialog').getByLabel('Placement').selectOption('replace');
+  await button('Replace selection').click();
+  await expect(block.locator('msup')).toHaveText('x2');
+  await check('math_block');
+});
+
 test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));
