@@ -12669,16 +12669,24 @@ test('keeps back matter after later chapters across project, EPUB and Word', asy
 test('localizes the generated contents heading through EPUB and Word', async ({ page }, info) => {
   test.setTimeout(60000);
   await page.goto('book-studio.html');
-  await page.getByLabel('Book title', { exact: true }).fill('Tides');
-  await page.getByLabel('Author', { exact: true }).fill('Mina');
-  await page.getByRole('textbox', { name: 'Section title' }).fill('Station');
+  const bookTitle = '2026 \u0627\u0644\u0645\u062f';
+  const author = '\u0645\u064a\u0646\u0627';
+  const chapter = '\u0627\u0644\u0645\u062d\u0637\u0629';
+  await page.getByLabel('Language', { exact: true }).first().fill('ar');
+  await page.getByLabel('Book title', { exact: true }).fill(bookTitle);
+  await page.getByLabel('Author', { exact: true }).fill(author);
+  await page.getByRole('textbox', { name: 'Section title' }).fill(chapter);
   await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).click();
   await page.keyboard.insertText('Follow the coast.');
   const heading = page.getByRole('textbox', { name: 'Contents heading', exact: true });
   const label = '\u0627\u0644\u0641\u0647\u0631\u0633';
   await heading.fill(label);
   await page.getByRole('button', { name: 'Book preview' }).click();
-  const title = page.frameLocator('iframe[title="Manuscript reading preview"]').locator('nav h2');
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const title = preview.locator('nav h2');
+  for (const selector of ['header h1', 'header p', 'nav li', 'section h1']) {
+    await expect(preview.locator(selector)).toHaveCSS('direction', 'rtl');
+  }
   await expect(title).toHaveText(label);
   await expect(title).toHaveCSS('direction', 'rtl');
   await title.scrollIntoViewIfNeeded();
@@ -12686,13 +12694,26 @@ test('localizes the generated contents heading through EPUB and Word', async ({ 
   await page.getByRole('button', { name: 'Page layout', exact: true }).click();
   const pages = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
   await expect(pages.nth(1)).toContainText(label);
+  for (const text of [bookTitle, author, label, chapter]) {
+    const block = pages.getByText(text, { exact: true }).first();
+    await expect(block).toHaveCSS('direction', 'rtl');
+    await expect(block).toHaveCSS('text-align', /^(right|start)$/);
+  }
   const save = async (name: string) => {
     const pending = page.waitForEvent('download');
     await page.getByRole('button', { name, exact: true }).click();
     return readFile(await (await pending).path());
   };
   const word = await save('Export Word document');
+  const xml = strFromU8(unzipSync(word)['word/document.xml']!);
+  for (const text of [bookTitle, author, label, chapter]) {
+    expect(xml.match(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)?.find(p => p.includes(text))).toContain('<w:bidi');
+  }
   const epub = await save('Export EPUB \u2193');
+  const files = unzipSync(epub);
+  expect(strFromU8(files['EPUB/chapter-1.xhtml']!).match(/text-align:right/g)).toHaveLength(2);
+  expect(strFromU8(files['EPUB/chapter-1.xhtml']!).match(/dir="rtl"/g)).toHaveLength(2);
+  expect(strFromU8(files['EPUB/nav.xhtml']!)).toContain('<li dir="rtl">');
   expect(strFromU8(unzipSync(epub)['EPUB/nav.xhtml']!).split(label)).toHaveLength(3);
   await heading.fill('Other');
   await chooseEPUB(page, 'tides.epub', epub);

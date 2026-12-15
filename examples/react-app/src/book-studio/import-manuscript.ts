@@ -8,7 +8,8 @@ import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter, wordImportNotes } from './WordChapterImport';
-import { addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
+import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
+import { contentsRowDirection, addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
 
 export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 
@@ -30,6 +31,13 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
   const expectedTitle = skeleton('<h1 id="heading-1"></h1><p></p>');
   expectedTitle.querySelector('h1')!.textContent = title;
   expectedTitle.querySelector('p')!.textContent = author;
+  for (const element of expectedTitle.body.children) {
+    if (savedTitle?.querySelector(element.localName)?.getAttribute('dir') === 'rtl'
+        && firstStrongDirection(element.textContent ?? '') === 'rtl') {
+      element.setAttribute('dir', 'rtl');
+      element.setAttribute('style', 'text-align:right');
+    }
+  }
   if (!retained && !expectedTitle.body.isEqualNode(savedTitle)) return;
 
   const actual = parse(strFromU8(pages[contentsPage]));
@@ -72,6 +80,8 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
       link.textContent = label;
       overrides.set(i, { contentsLabel: label });
     }
+    const rowDirection = isSectionDirection(direction) ? direction : undefined;
+    if (actualLink?.parentElement?.hasAttribute('dir')) contentsRowDirection(item, link.textContent ?? '', rowDirection);
     item.append(link);
     if (i >= mainIndex && i < backIndex && actualLink?.parentElement?.getAttribute('data-fountain-headings') === 'true') {
       const nested = expected.createElementNS(list.namespaceURI, 'ol');
@@ -87,6 +97,9 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
         destination.removeAttribute('data-fountain-label');
         destination.setAttribute('href', href + '#' + id);
         destination.textContent = text;
+        if (links.get(destination.getAttribute('href')!)?.parentElement?.hasAttribute('dir')) {
+          contentsRowDirection(child, text, rowDirection, link.textContent ?? '');
+        }
         child.append(destination);
         nested.append(child);
       }

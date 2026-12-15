@@ -1642,8 +1642,8 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 </details>
               </li>)}</ul>
             </details>}
-            <h1 title={book.title}>{book.title || 'Untitled manuscript'}</h1>
-            <p className="byline" title={byline}>{byline || 'Author manuscript'}</p>
+            <h1 dir="auto" title={book.title}>{book.title || 'Untitled manuscript'}</h1>
+            <p className="byline" dir="auto" title={byline}>{byline || 'Author manuscript'}</p>
             <button
               type="button"
               className="outline-toggle"
@@ -1790,7 +1790,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 {!usesBodyHeading(active) && (
                   <input
                     className="chapter-title"
-                    aria-label="Section title"
+                    aria-label="Section title" dir={active.direction ?? "auto"}
                     {...invalidField('section')}
                     value={active.title}
                     maxLength={512}
@@ -1861,17 +1861,17 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <summary>Book details</summary>
             <label>
               Book title
-              <input maxLength={512} {...invalidField('title')} value={book.title} onChange={(e) => field('title', e.target.value)} />
+              <input maxLength={512} {...invalidField('title')} dir="auto" value={book.title} onChange={(e) => field('title', e.target.value)} />
             </label>
             {fieldMessage('title')}
             <label>
               Author
-              <input {...invalidField('author')} value={book.author} onChange={(e) => field('author', e.target.value)} />
+              <input {...invalidField('author')} dir="auto" value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
             {fieldMessage('author')}
             <label>
               Additional authors
-              <textarea rows={2} placeholder="One name per line" {...invalidField('additionalAuthors')}
+              <textarea rows={2} placeholder="One name per line" {...invalidField('additionalAuthors')} dir="auto"
                 value={book.additionalAuthors ?? ''} onChange={e => field('additionalAuthors', e.target.value)} />
             </label>
             {fieldMessage('additionalAuthors')}
@@ -1996,7 +1996,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                 Include in contents
               </label>}
               {!active.omitFromContents && <label>Contents label
-                <input {...invalidField('contentsLabel')} maxLength={512} value={active.contentsLabel ?? ''} placeholder={active.title || 'Section title'}
+                <input {...invalidField('contentsLabel')} dir="auto" maxLength={512} value={active.contentsLabel ?? ''} placeholder={active.title || 'Section title'}
                   onChange={e => updateContents(e.target.value, false)} />
               </label>}
               {fieldMessage('contentsLabel')}

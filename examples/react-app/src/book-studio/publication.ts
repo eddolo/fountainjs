@@ -14,10 +14,13 @@ import { bookContents, missingContentsLinks, validateBookXML, type BookContentsE
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
 import { additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
+import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
 
-const textBlock = (type: string, text: string): NodeJSON => ({
+const generatedDir = (text: string, direction?: BookSection['direction']) =>
+  !direction && firstStrongDirection(text) === 'rtl' ? { dir: 'rtl', align: 'right' } : {};
+const textBlock = (type: string, text: string, direction?: BookSection['direction']): NodeJSON => ({
   type,
-  ...(type === 'heading' ? { attrs: { level: 1 } } : {}),
+  attrs: { ...(type === 'heading' && { level: 1 }), ...generatedDir(text, direction) },
   content: [{ type: 'text', text }],
 });
 const originalTitlePage = (book: Book) => book.sections.find(section => section.titlePage);
@@ -75,7 +78,7 @@ export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'ep
       const continueHeading = continuesHeading(prior, s);
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
-      const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
+      const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title, s.direction), ...body];
       return {
         subheadings: s.subheadings, continueHeading,
         id: s.id, bookmark: links.get(s.id),
@@ -120,9 +123,9 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     chapter.content = withBookmark(chapter.content, id, positions);
     return id;
   });
-  const entry = (label: string, target: string | undefined, depth: number): NodeJSON => ({
+  const entry = (label: string, target: string | undefined, depth: number, direction?: BookSection['direction']): NodeJSON => ({
     type: 'paragraph',
-    attrs: { layout: { unit: 'pt', indentStart: depth * 14, fontFamily: 'Georgia', fontSize: 11 } },
+    attrs: { ...generatedDir(label, direction), layout: { unit: 'pt', indentStart: depth * 14, fontFamily: 'Georgia', fontSize: 11 } },
     content: [{ type: 'text', text: label, ...(target && { marks: [
       { type: 'link', attrs: { href: '#' + target, target: '_self' } }, { type: 'underline' },
     ] }) }],
@@ -139,8 +142,8 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     ? authored.completeEntries.flatMap(item => nested(item, 0))
     : chapters.flatMap((chapter, index) => {
       if (chapter.omitFromContents) return [];
-      const label = entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0);
-      const rows = [label, ...(chapter.subheadings ?? []).map(item => entry(item.label, item.id, 1))];
+      const label = entry(chapter.contentsLabel?.trim() || chapter.title, destinations[index], 0, chapter.direction);
+      const rows = [label, ...(chapter.subheadings ?? []).map(item => entry(item.label, item.id, 1, chapter.direction))];
       for (const row of rows) sources.set(row, chapter);
       return rows;
     });
@@ -490,6 +493,14 @@ export function setContentsLanguage(link: Element, language?: string, direction?
   if (direction) link.setAttribute('dir', direction);
 }
 
+// The list marker belongs to the list item, outside the link's direction scope.
+export function contentsRowDirection(item: Element, label: string, direction?: BookSection['direction'], parentLabel?: string) {
+  const resolved = direction ?? firstStrongDirection(label);
+  if (resolved && (direction || resolved === 'rtl' || (parentLabel && firstStrongDirection(parentLabel) === 'rtl'))) {
+    item.setAttribute('dir', resolved);
+  }
+}
+
 export function writeGeneratedContents(list: Element,
   sections: readonly (Pick<BookSection, 'title' | 'contentsLabel' | 'omitFromContents' | 'language' | 'direction'> & { subheadings?: Subheading[] })[],
   chapterFiles: readonly string[]) {
@@ -501,11 +512,13 @@ export function writeGeneratedContents(list: Element,
     const label = s.contentsLabel?.trim();
     const children = s.subheadings?.map(heading => {
       const child = contentsEntry(list, heading.label, chapterFiles[i] + '#' + heading.id);
+      contentsRowDirection(child, heading.label, s.direction, label || s.title);
       setContentsLanguage(child.firstElementChild!, s.language, s.direction);
       return child;
     });
     const item = contentsEntry(list, label || s.title, chapterFiles[i], children);
     if (children?.length) item.setAttribute('data-fountain-headings', 'true');
+    contentsRowDirection(item, label || s.title, s.direction);
     setContentsLanguage(item.firstElementChild!, s.language, s.direction);
     if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
     return [item];
@@ -625,7 +638,7 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
     while (used.has(id)) id = 'section-' + extra++;
     return id;
   });
-  const item = (section: BookSection, href: string, label: string, children = '') => '<li><a href="' + href + '"' +
+  const item = (section: BookSection, href: string, label: string, children = '') => '<li dir="' + (section.direction ?? 'auto') + '"><a href="' + href + '"' +
     (section.language ? ' lang="' + escape(section.language) + '"' : '') +
     (section.direction ? ' dir="' + section.direction + '"' : '') + '>' +
     escape(label) + '</a>' + (children ? '<ol>' + children + '</ol>' : '') + '</li>';
@@ -651,13 +664,13 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
         (s.direction ? ' dir="' + s.direction + '"' : '') + '>' +
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
-        (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
+        (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : (s.direction ? '<h1>' : '<h1 dir="auto">') + escape(s.title) + '</h1>') +
         previewSection(s.body, originals.get(s.id)!, fallback) +
         '</section>'
     );
   const original = originalTitlePage(book);
   const cover = separateCover(book, original);
-  const title = original ? sectionHTML.shift()! : '<header><h1>' + escape(book.title) + '</h1><p>' + escape(bookByline(book)) + '</p></header>';
+  const title = original ? sectionHTML.shift()! : '<header><h1 dir="auto">' + escape(book.title) + '</h1><p dir="auto">' + escape(bookByline(book)) + '</p></header>';
   return (
     '<!DOCTYPE html><html lang="' +
     escape(book.language || 'en') +
