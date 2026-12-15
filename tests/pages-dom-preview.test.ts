@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoreExtension, Schema, composeExtensions } from '../src';
 import { PagesExtension, createPageGeometry, layoutPages } from '../src/pages';
 import { layoutDOMPages, projectDOMPageContent, type DOMPageFlowMeasurement } from '../src/pages/dom';
-import { renderDOMPagePreview } from '../src/pages/preview';
+import { renderDOMPagePreview, renderDOMPagePreviewSteps } from '../src/pages/preview';
 import { projectPagePresentation } from '../src/pages/presentation';
 
 function schema() {
@@ -38,8 +38,21 @@ describe('read-only DOM page preview', () => {
     const snapshot = layoutDOMPages(source, model, geometry, { lineFragmentNodeTypes: [] });
     const before = source.outerHTML;
     const targets = [window.document.createElement('div'), window.document.createElement('div')];
+    const staged = window.document.createElement('div');
+    staged.textContent = 'Previous';
+    const start = () => renderDOMPagePreviewSteps(source, staged, geometry, snapshot, { includeAccessibleDocument });
+    expect(start().next()).toEqual({ value: 1, done: false });
+    expect(staged.textContent).toBe('Previous');
+    const steps = start();
+    expect(steps.next()).toEqual({ value: 1, done: false });
+    expect(steps.next()).toEqual({ value: 2, done: false });
+    expect(staged.textContent).toBe('Previous');
+    const complete = steps.next();
+    if (!complete.done) throw Error('Expected the completed preview');
+    targets.push(staged);
     for (const target of targets) {
-      const result = renderDOMPagePreview(source, target, geometry, snapshot, { includeAccessibleDocument });
+      const result = target === staged ? complete.value
+        : renderDOMPagePreview(source, target, geometry, snapshot, { includeAccessibleDocument });
       expect(result.pages).toHaveLength(2);
       const destination = result.pages[1].querySelector('[id]')!;
       expect(destination.hasAttribute('tabindex')).toBe(false);

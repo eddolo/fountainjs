@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Editor, EditorState, EditorView, HTMLExporter, Selection, TableMap, type NodeJSON, type TextMatch } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
-import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
+import { renderDOMPagePreviewSteps } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { clipboardText, tableClipboardText } from '../../../../src/core/clipboard-text';
 import { manuscriptStarts } from './chapter-starts';
@@ -122,6 +122,11 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     :is(#book-page-measure, #book-page-output) :is(pre, pre code) { white-space: pre-wrap; min-width: 0; }
     :is(#book-page-measure, #book-page-output) .fountain-page-break { display: none; }
     @media screen {
+      /* The accessible copy is visually clipped. A one-pixel line width
+         forces a browser to wrap an entire novel one word at a time. */
+      #book-page-output .fountain-page-preview__accessible:not(:focus-within) {
+        width: 100% !important; height: 1px !important;
+      }
       /* Scale the completed sheets. CSS zoom changes line metrics in WebKit,
          moving text outside the clips measured at print size. */
       #book-page-viewport {
@@ -1115,9 +1120,30 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         const win = owner.defaultView;
         const priorScroll = win?.scrollY ?? 0;
         await yieldForPaint('Drawing printed sheets…');
-        const preview = renderDOMPagePreview(rendered, target, geometry, layout, {
+        const sheets = renderDOMPagePreviewSteps(rendered, target, geometry, layout, {
           ariaLabel: 'Printed book pages', mirrorMargins: setup.word.mirrorMargins,
         });
+        const total = layout.presentation.pageCount;
+        let started = performance.now();
+        let step = sheets.next();
+        while (!step.done) {
+          if (performance.now() - started >= 40 || (step.value === total && total > 20)) {
+            if (step.value === total) {
+              await yieldForPaint('Finishing links and reading view…');
+            } else {
+              setPhase('Drawing sheet ' + step.value + ' of ' + total + '…');
+              await new Promise(resolve => setTimeout(resolve, 0));
+              signal.throwIfAborted();
+            }
+            started = performance.now();
+          }
+          step = sheets.next();
+        }
+        const preview = step.value;
+        if (total > 20) {
+          source.replaceChildren();
+          await yieldForPaint('Checking page references…');
+        }
         // Resolve the chapter boundary after text, images and footnotes have flowed.
         // Keep the physical page attributes intact for navigation and print geometry.
         if (layoutBook.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(layoutBook)) {

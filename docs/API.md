@@ -2441,6 +2441,13 @@ const editablePages = createDOMEditablePageController(
 )
 ```
 
+For large previews, call `renderDOMPagePreviewSteps` with the same arguments
+as `renderDOMPagePreview`. Each iteration yields the number of prepared
+sheets. Keep the source and snapshot stable and yield to the browser between
+batches. Stop iterating and discard the iterator to cancel. The final
+`next()` resolves references, replaces the target and returns the preview
+result with `done: true`. Earlier steps leave the target untouched.
+
 `inspectFootnotes(document)` reports duplicate, missing, nested, and
 unreferenced definitions. `assertFootnotes(document)` enforces the same graph
 when a product requires it. `createPagesExtension({ footnoteIdFactory })` lets

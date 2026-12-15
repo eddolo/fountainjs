@@ -7465,6 +7465,43 @@ test('reopens edited Writer files with the correct running numbers and chapter c
   }
 });
 
+test('leaving page layout during sheet preparation keeps the manuscript editable', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'trail', title: 'Field notes', author: 'Team',
+    language: 'en', description: '',
+    sections: [{ id: 'log', title: 'Journal', kind: 'chapter',
+      body: { type: 'doc', content: Array.from({ length: 25 }, (_, i): NodeJSON[] => [
+        ...(i ? [{ type: 'page_break' }] : []),
+        { type: 'paragraph', content: [{ type: 'text', text: 'Observation ' + (i + 1) }] },
+      ]).flat() },
+    }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'trail.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  // Switch views at the progress checkpoint even on fast machines.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.studio-loading')?.textContent?.includes('Finishing links')) return;
+      observer.disconnect();
+      Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Write')!.click();
+    });
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+  });
+  const layout = page.getByRole('button', { name: 'Page layout', exact: true });
+  await layout.click();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toContainText('Observation 25');
+  await editor.press('Control+Home');
+  await page.keyboard.type('Verified ');
+  await layout.click();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.last()).toContainText('Observation 25');
+  await expect(sheets.filter({ hasText: 'Verified Observation 1' })).toHaveCount(1);
+});
+
 test('maps repeated subheadings across contents sheets to distinct numbered PDF pages', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   const count = 24;

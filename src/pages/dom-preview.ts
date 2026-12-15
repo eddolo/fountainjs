@@ -79,7 +79,7 @@ class PreviewReferences {
       this.aliases.set(element.id, original);
       if (!local.has(original)) local.set(original, element.id);
     });
-    this.rewrite(elements, id => local.get(id), false);
+    if (local.size) this.rewrite(elements, id => local.get(id), false);
   }
 
   finish(roots: readonly HTMLElement[], focusableDestinations = false): void {
@@ -108,10 +108,13 @@ class PreviewReferences {
     destinations?: ReadonlyMap<string, HTMLElement>,
   ): void {
     elements.forEach(element => {
-      for (const attribute of Array.from(element.attributes)) {
-        const value = attribute.value;
-        if (attribute.localName === 'href' && value.startsWith('#')) {
-          let id = value.slice(1);
+      // Walk backwards so removals never skip an attribute, and avoid
+      // materializing unrelated values such as embedded image data.
+      const attributes = element.attributes;
+      for (let i = attributes.length - 1; i >= 0; i--) {
+        const attribute = attributes[i];
+        if (attribute.localName === 'href' && attribute.value.startsWith('#')) {
+          let id = attribute.value.slice(1);
           try { id = decodeURIComponent(id); } catch { /* Literal malformed escape. */ }
           const replacement = resolve(id);
           if (replacement) {
@@ -125,10 +128,10 @@ class PreviewReferences {
             if (element.localName === 'a') element.setAttribute('aria-disabled', 'true');
           }
         } else if (['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'headers', 'for'].includes(attribute.name)) {
-          attribute.value = value.split(/\s+/u).map(id => resolve(id) ?? (final ? '' : id)).filter(Boolean).join(' ');
-        } else if (['style', 'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor'].includes(attribute.name) && value.includes('url(')) {
+          attribute.value = attribute.value.split(/\s+/u).map(id => resolve(id) ?? (final ? '' : id)).filter(Boolean).join(' ');
+        } else if (['style', 'fill', 'stroke', 'filter', 'clip-path', 'mask', 'marker-start', 'marker-mid', 'marker-end', 'cursor'].includes(attribute.name) && attribute.value.includes('url(')) {
           // Local SVG paint/clip resources and inline CSS, not external URLs.
-          attribute.value = value.replace(/url\(\s*(['"]?)#([^'"\s)]+)\1\s*\)/gu, (match, _quote, id: string) => {
+          attribute.value = attribute.value.replace(/url\(\s*(['"]?)#([^'"\s)]+)\1\s*\)/gu, (match, _quote, id: string) => {
             const replacement = resolve(id);
             return replacement ? `url(#${replacement})` : final ? 'none' : match;
           });
@@ -137,6 +140,25 @@ class PreviewReferences {
     });
   }
 }
+
+const editorAttributes = new Set([
+  'contenteditable', 'aria-selected', 'tabindex',
+  'data-fountain-selected-node',
+  'data-fountain-selected-cell',
+  'data-fountain-gap',
+  'data-fountain-block-reorderable',
+  'data-fountain-block-active',
+  'data-fountain-block-handle-active',
+  'data-fountain-block-grabbed',
+  'data-fountain-drop-position',
+  'data-fountain-dragging',
+  'data-fountain-image-selected',
+  'data-fountain-image-resizing',
+  'data-fountain-media-selected',
+  'data-fountain-math-selected',
+  'data-fountain-resizing',
+  'draggable',
+]);
 
 function prepareClone(
   clone: HTMLElement,
@@ -155,26 +177,9 @@ function prepareClone(
       delete element.dataset.fountainPath;
     }
     delete element.dataset.fountainTextPath;
-    element.removeAttribute('contenteditable');
-    element.removeAttribute('aria-selected');
-    element.removeAttribute('tabindex');
-    [
-      'data-fountain-selected-node',
-      'data-fountain-selected-cell',
-      'data-fountain-gap',
-      'data-fountain-block-reorderable',
-      'data-fountain-block-active',
-      'data-fountain-block-handle-active',
-      'data-fountain-block-grabbed',
-      'data-fountain-drop-position',
-      'data-fountain-dragging',
-      'data-fountain-image-selected',
-      'data-fountain-image-resizing',
-      'data-fountain-media-selected',
-      'data-fountain-math-selected',
-      'data-fountain-resizing',
-      'draggable',
-    ].forEach((attribute) => element.removeAttribute(attribute));
+    for (const name of element.getAttributeNames()) {
+      if (editorAttributes.has(name)) element.removeAttribute(name);
+    }
     if (['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(element.tagName)) {
       (element as HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement).disabled = true;
     }
@@ -484,6 +489,24 @@ export function renderDOMPagePreview(
   snapshot: DOMPageLayoutSnapshot,
   options: DOMPagePreviewOptions = {},
 ): DOMPagePreviewResult {
+  const steps = renderDOMPagePreviewSteps(sourceRoot, target, geometry, snapshot, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * Yield the number of prepared sheets after each sheet. Keep source and
+ * snapshot stable between steps. Stop iterating to discard the detached
+ * preview. Only the final next() replaces the target and returns the result.
+ */
+export function* renderDOMPagePreviewSteps(
+  sourceRoot: HTMLElement,
+  target: HTMLElement,
+  geometry: PageGeometry,
+  snapshot: DOMPageLayoutSnapshot,
+  options: DOMPagePreviewOptions = {},
+): Generator<number, DOMPagePreviewResult> {
   if (
     !sourceRoot?.ownerDocument
     || !target?.ownerDocument
@@ -527,7 +550,7 @@ export function renderDOMPagePreview(
   const footnoteDestinations = footnoteDestinationPages(snapshot.presentation.pages);
   const references = new PreviewReferences();
   let cloneCount = 0;
-  snapshot.content.pages.forEach((contentPage, pageIndex) => {
+  for (const [pageIndex, contentPage] of snapshot.content.pages.entries()) {
     const presentation = snapshot.presentation.pages[pageIndex];
     if (!presentation || presentation.number !== contentPage.number) {
       throw new TypeError('Page content and presentation numbers must match.');
@@ -583,7 +606,8 @@ export function renderDOMPagePreview(
     wireFootnotes(sheet, presentation.number, footnoteDestinations);
     fragment.appendChild(sheet);
     pages.push(sheet);
-  });
+    yield pages.length;
+  }
 
   // Resolve across all visual pages, then independently inside the accessible
   // copy. Never let a preview reference escape into the live editor.

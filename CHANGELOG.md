@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Book Studio prepares long page layouts in batches and shows sheet progress. The new `renderDOMPagePreviewSteps` iterator lets hosts yield to the browser between sheets or abandon a pending preview.
+
 - Illustrated EPUB exports skip HTML tokenization of embedded image data. EPUB and ODT exports decode images directly into byte arrays to reduce memory use.
 
 - Book Studio now supports cancellable large Word imports, continuous manuscript scrolling, standalone cover previews and table alignment within the writing area. Recognized Word covers and contents open as front matter in newly imported books.
