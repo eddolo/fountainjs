@@ -1792,6 +1792,7 @@ test('exports one Kindle cover without editing the illustrated title page', asyn
   const outline = page.locator('.section-link bdi');
   await expect(outline.first()).toHaveText('Creek discharge');
   const originalTitles = await outline.allTextContents();
+  await page.getByLabel('EPUB page direction').selectOption('rtl');
   const image = page.getByRole('img', { name: 'Illustrated cover' });
   await expect(image).toBeVisible();
   const pending = page.waitForEvent('download');
@@ -1800,6 +1801,7 @@ test('exports one Kindle cover without editing the illustrated title page', asyn
   await (await pending).saveAs(path);
   const files = unzipSync(await readFile(path));
   const opf = strFromU8(files['EPUB/package.opf']!);
+  expect(opf).toContain('page-progression-direction="rtl"');
   const cover = /href="([^"]+)"[^>]+properties="cover-image"/u.exec(opf)?.[1];
   expect(cover).toBeTruthy();
   expect(files['EPUB/' + cover]).toEqual(unzipSync(source)['OEBPS/Images/discharge chart.png']);
@@ -2166,6 +2168,43 @@ test('retains chapter language and reading direction through editing and EPUB ex
     .getByRole('button', { name: 'Creek discharge field report', exact: true })).toHaveCount(3);
   await openArabicChapter();
   await expect(manuscript).toContainText('Recorded.');
+});
+
+test('changes EPUB page turns without reversing chapters or changing text direction', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const original = makeEPUB();
+  await chooseEPUB(page, 'survey.epub', original);
+  const turns = page.getByRole('combobox', { name: 'EPUB page direction', exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await expect(turns).toHaveValue('default');
+  const save = async (name: string) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    return readFile(await (await pending).path());
+  };
+  const layout = 'Export EPUB with original layout';
+  const packageXML = (bytes: Uint8Array) => strFromU8(unzipSync(bytes)['OEBPS/book.opf']!);
+  const expected = (direction: string) => packageXML(original).replace('<spine>', `<spine page-progression-direction="${direction}">`);
+  await turns.selectOption('rtl');
+  await turns.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('page-direction.png') });
+  const project = await save('Save project file');
+  expect(JSON.parse(project.toString('utf8')).pageProgression).toBe('rtl');
+  const rtl = await save(layout);
+  expect(packageXML(rtl)).toBe(expected('rtl'));
+  await turns.selectOption('ltr');
+  await chooseEPUB(page, 'rtl.epub', rtl);
+  await expect(turns).toHaveValue('rtl');
+  await turns.selectOption('ltr');
+  expect(packageXML(await save(layout))).toBe(expected('ltr'));
+  await turns.selectOption('default');
+  expect(packageXML(await save(layout))).toBe(expected('default'));
+  await turns.selectOption('rtl');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const rebuilt = unzipSync(await save('Export EPUB \u2193'));
+  expect(strFromU8(rebuilt['EPUB/package.opf']!)).toContain('page-progression-direction="rtl"');
+  expect(strFromU8(rebuilt['EPUB/chapter-2.xhtml']!)).toContain('Five readings show');
+  expect(strFromU8(rebuilt['EPUB/chapter-2.xhtml']!)).not.toContain('dir="rtl"');
 });
 
 test('recovers original chapter links from older local drafts and project files without losing edits', async ({ page }, info) => {

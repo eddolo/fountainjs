@@ -18,13 +18,14 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
   const duplicateIds = new Set<string>();
   let metadata: ElementSpan | undefined;
   let manifest: ElementSpan | undefined;
+  const spines: ElementSpan[] = [];
   const items: ElementSpan[] = [], spine: ElementSpan[] = [];
   const covers: ElementSpan[] = [], legacy: ElementSpan[] = [];
   const ids = new Set<string>(), names = new Set<string>();
   const attributes = new Map<SaxesTagNS, Map<string, { from: number; to: number }>>();
   let positions = new Map<string, { from: number; to: number }>();
-  if (inspectCover) parser.on('attribute', attr => {
-    if (attr.name !== 'properties' && attr.name !== 'content') return;
+  parser.on('attribute', attr => {
+    if (attr.name !== 'page-progression-direction' && (!inspectCover || (attr.name !== 'properties' && attr.name !== 'content'))) return;
     const to = parser.position - 1;
     const from = source.lastIndexOf(source[to], to - 1) + 1;
     positions.set(attr.name, { from, to });
@@ -39,12 +40,12 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
       if (ids.has(id)) duplicateIds.add(id);
       ids.add(id);
     }
+    if (positions.size) {
+      attributes.set(tag, positions);
+      positions = new Map();
+    }
     if (inspectCover) {
       if (tag.attributes['xml:base']) throw Error('Use Export EPUB for images with a custom XML base.');
-      if (positions.size) {
-        attributes.set(tag, positions);
-        positions = new Map();
-      }
       const href = tag.attributes.href?.value;
       if (href) {
         try { names.add(decodeURIComponent(href.split('/').at(-1)!).toLowerCase()); }
@@ -59,6 +60,7 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
     const end = parser.position;
     const close = tag.isSelfClosing ? end - 2 : source.lastIndexOf('</', end - 1);
     const span = { ...current, end, close };
+    if (stack.length === 1 && tag.uri === opf && tag.local === 'spine') spines.push(span);
     if (stylesheets && stack.length === 2 && stack[1].tag.uri === opf && stack[1].tag.local === 'manifest'
       && tag.uri === opf && tag.local === 'item' && tag.attributes['media-type']?.value === 'text/css'
       && tag.attributes.href) stylesheets.push(tag.attributes.href.value);
@@ -86,13 +88,30 @@ function metadataSpans(source: string, inspectCover = false, stylesheets?: strin
     }
   });
   parser.write(source).close();
-  return { metadata, fields, creators, publisher, rights, contributors, refinements, duplicateIds, version, manifest, covers, legacy, ids, names, attributes, items, spine };
+  return { metadata, fields, creators, publisher, rights, contributors, refinements, duplicateIds, version, manifest, covers, legacy, ids, names, attributes, items, spine, spines };
 }
 
 export function packageStylesheets(source: string, packagePath: string) {
   const hrefs: string[] = [];
   metadataSpans(source, false, hrefs);
   return new Set(hrefs.map(href => epubPreviewAddress(packagePath, href)?.path));
+}
+
+// Patch just the spine attribute. Reserializing the entire OPF would also
+// rewrite unrelated namespace declarations, whitespace and entity spelling.
+export function replacePageProgression(source: string, direction: string) {
+  const { version, spines, attributes } = metadataSpans(source);
+  if (!/^3(?:\.|$)/u.test(version) || !['rtl', 'ltr', 'default'].includes(direction)) {
+    throw Error('Choose Export EPUB to change the page direction in an EPUB 2 book.');
+  }
+  if (spines.length !== 1) throw Error('Use Export EPUB for a package without a unique spine.');
+  const { tag, inner } = spines[0];
+  const key = 'page-progression-direction';
+  const value = attributes.get(tag)?.get(key);
+  const at = inner - (tag.isSelfClosing ? 2 : 1);
+  const { from, to } = value ?? { from: at, to: at };
+  const text = value ? direction : ` ${key}="${direction}"`;
+  return source.slice(0, from) + text + source.slice(to);
 }
 
 export function isEPUB3Package(source: string): boolean {

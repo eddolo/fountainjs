@@ -14,13 +14,15 @@ import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
 import { contentsHierarchyMessage } from './contents-order';
 import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
-import { CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { pageProgression, progression, CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions {
   readonly title?: string;
   readonly language?: string;
   readonly identifier?: string;
   readonly modified?: Date;
+  /** EPUB spine page-turn direction, independent of paragraph direction. */
+  readonly pageProgression?: 'rtl' | 'ltr' | 'default';
   /** Embedded raster image to identify as the publication cover. */
   readonly coverImage?: string;
   /** Called for each omitted anchor. The index is zero-based in reading-file order. */
@@ -280,7 +282,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const render = (node: HTML.ChildNode, part: ReadingChapter): string => {
     if ('value' in node) return escape(node.value);
     if (!('tagName' in node)) {
-      if (node.nodeName === '#comment') report('epub-comment-omitted', 'HTML comments were omitted.');
+      if (node.nodeName === '#comment') report('epub-comment-omitted', 'Omitted HTML comments.');
       return '';
     }
     const tag = node.tagName;
@@ -288,11 +290,11 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       report('epub-nested-chapter', 'Nested chapters stay in their parent file.');
     }
     if (skip.has(tag)) {
-      report('epub-active-element-omitted', 'Script, style, and auxiliary media markup were omitted.');
+      report('epub-active-element-omitted', 'Omitted scripts, styles and media helpers.');
       return '';
     }
     if (media.has(tag)) {
-      report('epub-media-omitted', 'Audio, video and embeds were omitted.');
+      report('epub-media-omitted', 'Omitted audio, video and embeds.');
       return `<span>${escape(getAttribute(node, 'title') || 'Media unavailable')}</span>`;
     }
     if (tag === 'input' && (getAttribute(node, 'type') !== 'checkbox' || getAttribute(node, 'disabled') === undefined)) {
@@ -384,7 +386,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     let partLanguage = language;
     if (part.language) {
       try { partLanguage = Intl.getCanonicalLocales(part.language)[0] ?? language; }
-      catch { report('epub-chapter-language-omitted', 'Invalid chapter language. Using the book language.'); }
+      catch { report('epub-chapter-language-omitted', 'Invalid chapter language. Used book language.'); }
     }
     const direction = ['ltr', 'rtl', 'auto'].includes(part.direction ?? '') ? part.direction : '';
     const bytes = xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction);
@@ -399,7 +401,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const authoredLinks = authored && writeEPUBContents(authored, id => {
     const file = ids.get(id);
     return file ? { href: `${file}#${id}`, order: order.get(file)! } : undefined;
-  }, () => report('epub-contents-target-omitted', 'Unavailable contents links were omitted.'),
+  }, () => report('epub-contents-target-omitted', 'Omitted missing contents links.'),
   () => report('epub-contents-reordered', contentsHierarchyMessage));
   if (Object.hasOwn(document.attrs, 'epubContents') && !authoredLinks) {
     report('epub-contents-generated', 'No usable contents links. Headings supply the contents list.');
@@ -411,7 +413,8 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"${href === cover ? ' properties="cover-image"' : ''}/>`).join('');
   const chapterManifest = reading.map(part => `<item id="${part.id}" href="${part.file}" media-type="application/xhtml+xml"${part.nativeMath ? ' properties="mathml"' : ''}/>`).join('');
   const spine = reading.map(part => `<itemref idref="${part.id}"/>`).join('');
-  const opf = strToU8(`${XML}<package xmlns="${OPF}" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="${DC}"><dc:identifier id="book-id">${identifier}</dc:identifier><dc:title>${title}</dc:title><dc:language>${language}</dc:language><meta property="dcterms:modified">${modified}</meta></metadata><manifest>${chapterManifest}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="style" href="book.css" media-type="text/css"/>${manifest}</manifest><spine>${spine}</spine></package>`);
+  const turn = progression(options.pageProgression);
+  const opf = strToU8(`${XML}<package xmlns="${OPF}" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="${DC}"><dc:identifier id="book-id">${identifier}</dc:identifier><dc:title>${title}</dc:title><dc:language>${language}</dc:language><meta property="dcterms:modified">${modified}</meta></metadata><manifest>${chapterManifest}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="style" href="book.css" media-type="text/css"/>${manifest}</manifest><spine${turn ? ` ${pageProgression}="${turn}"` : ''}>${spine}</spine></package>`);
   const container = strToU8(`${XML}<container xmlns="${CONTAINER}" version="1.0"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
   const archive: Zippable = {
     mimetype: [strToU8(MIME), { level: 0 }],

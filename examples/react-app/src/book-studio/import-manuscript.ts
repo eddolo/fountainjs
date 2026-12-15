@@ -191,6 +191,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
   book.additionalAuthors = (result.metadata.creators ?? []).slice(1)
     .map(name => name.replace(/[\r\n]+/gu, ' ')).join('\n');
   book.language = language || book.language;
+  book.pageProgression = result.metadata.pageProgression ?? 'default';
   book.description = description ?? '';
   book.publishers = result.metadata.publishers ?? [];
   book.rights = result.metadata.rights ?? [];
@@ -296,7 +297,7 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   const needsHeading = (item: Book['sections'][number]) => item.importedSectionIndex !== undefined
     && item.leadsIntoHeading === undefined && item.titleFromHeading && item.body.content?.length === 1;
   const recoverHeadings = book.sections.some(needsHeading);
-  if (!source || (!recoverLinks && !recoverHeadings && book.additionalAuthors !== undefined && book.publishers && book.rights)) return book;
+  if (!source || (!recoverLinks && !recoverHeadings && book.additionalAuthors !== undefined && book.publishers && book.rights && book.pageProgression)) return book;
   const original = newBook();
   try {
     await readEPUB(new File([originalEPUBBytes(source)], source.name, { type: 'application/epub+zip' }), original, false);
@@ -307,7 +308,7 @@ export async function recoverImportedTitles(book: Book): Promise<Book> {
   }
   // Older projects did not store the secondary creators. An explicit empty
   // field in a newer draft means the author deliberately removed the names.
-  const draft = { ...book, additionalAuthors: book.additionalAuthors ?? original.additionalAuthors,
+  const draft = { ...book, pageProgression: book.pageProgression ?? original.pageProgression, additionalAuthors: book.additionalAuthors ?? original.additionalAuthors,
     publishers: book.publishers ?? original.publishers, rights: book.rights ?? original.rights };
   if (recoverHeadings) {
     const ordered = inReadingOrder(original);

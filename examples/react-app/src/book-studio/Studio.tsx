@@ -1902,6 +1902,15 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               />
             </label>
             {fieldMessage('language')}
+            <label>EPUB page direction
+              <select className="page-progression" value={book.pageProgression ?? 'default'} onChange={event =>
+                change({ ...current.current, pageProgression: event.currentTarget.value as Book['pageProgression'] })}>
+                <option value="default">Reader default</option>
+                <option value="ltr">Left to right</option>
+                <option value="rtl">Right to left</option>
+              </select>
+            </label>
+            <small>Sets how pages turn in compatible readers. Chapter order and paragraph direction stay the same.</small>
             <label>
               Description
               <textarea

@@ -6,6 +6,22 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('retains page progression independently of chapter text direction', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const source = importEPUB(makeEPUB(), schema);
+    expect(source.metadata.pageProgression).toBeUndefined();
+    for (const pageProgression of ['rtl', 'ltr', 'default'] as const) {
+      const saved = exportEPUB(source.document, { ...source.metadata, pageProgression });
+      const opened = importEPUB(saved.bytes, schema);
+      expect(opened.metadata.pageProgression).toBe(pageProgression);
+      expect(opened.document.child(0).attrs.direction).toBe(source.document.child(0).attrs.direction);
+      const rebuilt = exportEPUB(opened.document, opened.metadata);
+      expect(strFromU8(unzipSync(rebuilt.bytes)['EPUB/package.opf']!)).toContain(`<spine page-progression-direction="${pageProgression}">`);
+    }
+    const unsafe = exportEPUB(source.document, { pageProgression: 'rtl" extra="x' as 'rtl' });
+    expect(strFromU8(unzipSync(unsafe.bytes)['EPUB/package.opf']!)).toContain('<spine>');
+  });
+
   it('does not send readers to the first of several identical bookmarks', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const link = (href: string) => schema.text('Read ' + href, [schema.mark('link', { href })]);

@@ -1068,6 +1068,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     coverImage: book.coverImage,
     title: book.title,
     language: book.language,
+    pageProgression: book.pageProgression,
     identifier: isUUID ? 'urn:uuid:' + publicationId : publicationId,
   });
   const files = unzipSync(result.bytes);

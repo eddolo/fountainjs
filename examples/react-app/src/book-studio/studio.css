@@ -763,6 +763,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   font-size: 12px;
   margin: 12px 0;
 }
+.inspector .page-progression,
 .inspector input:where(:not([hidden])),
 .inspector textarea,
 .paragraph-spacing-fields :is(input, select) {

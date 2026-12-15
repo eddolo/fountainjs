@@ -1,3 +1,8 @@
+export const pageProgression = 'page-progression-direction';
+export function progression(value: unknown) {
+  return value === 'rtl' || value === 'ltr' || value === 'default' ? value : undefined;
+}
+
 export const MIME = 'application/epub+zip';
 export const CONTAINER = 'urn:oasis:names:tc:opendocument:xmlns:container';
 export const OPF = 'http://www.idpf.org/2007/opf';

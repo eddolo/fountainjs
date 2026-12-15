@@ -132,10 +132,10 @@ function withoutEmptyCaret(node: NodeJSON): NodeJSON {
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope, omitPrintContents: _omitPrintContents,
-    hideEbookPageNumbers: _hideEbookPageNumbers,
+    hideEbookPageNumbers: _hideEbookPageNumbers, pageProgression,
     importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, publishers, rights, description, language, ...settings } = book;
   return {
-    settings, coverImage, authors: additionalAuthors(book),
+    settings, pageProgression: pageProgression ?? 'default', coverImage, authors: additionalAuthors(book),
     publishers: (publishers ?? []).map(value => value.trim()).filter(Boolean),
     rights: (rights ?? []).map(value => value.trim()).filter(Boolean), details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, leadsIntoHeading: _lead, body, ...props }) => {
@@ -2660,7 +2660,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     [...(illustrations.get(source.sectionPaths[0])?.edits.values() ?? [])].some(edit => edit.image && edit.original === current.coverImage);
   const coverChanged = preserveCover || current.coverImage !== source.state.coverImage;
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
-  const packageChanged = statements.length || listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
+  const turnsChanged = current.pageProgression !== source.state.pageProgression;
+  const packageChanged = turnsChanged || statements.length || listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
   const automaticParagraph = styles.some(edit => edit.direction === 'auto');
   const opening = source.state.sections[0];
   const printedTitle = originalOrder[0]?.title;
@@ -2668,10 +2669,11 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     (detailEdits.has('title') || printedTitle !== opening.title) &&
     (printedTitle.length < 5 || !current.details.title.toLowerCase().startsWith(printedTitle.toLowerCase()));
   if (packageChanged || writesLinks || sectionChanges.size || automaticParagraph || markOpening) {
-    const { replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
+    const { replacePageProgression, replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     modern = isEPUB3Package(opf);
     if (!modern && automaticParagraph) throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');
+    if (turnsChanged) opf = replacePageProgression(opf, current.pageProgression);
     if (writesLinks) targetAllowed = modern;
     if (statements.length || authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits, statements);
     if (listChanged) opf = replaceCreatorList(opf, priorNames.map(escapeText), nextNames.map(escapeText));

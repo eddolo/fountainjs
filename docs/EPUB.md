@@ -17,6 +17,8 @@ const { bytes, issues: exportIssues } = exportEPUB(document, { ...metadata, cove
 await writeFile('field-report-edited.epub', bytes);
 ```
 
+In the development build, `importEPUB` reads the [EPUB 3 spine page direction](https://www.w3.org/TR/epub-33/#sec-spine-elem) into `metadata.pageProgression`. Pass the metadata back to `exportEPUB` as above, or set `pageProgression` to `'rtl'`, `'ltr'` or `'default'`. The latter leaves the choice to the reading system. Omitting the option leaves the attribute out. Chapter order and individual text directions are independent of this setting.
+
 In the development build, each export issue can include `chapterIndexes`. These are zero-based positions in the exported reading files, before adding any navigation page. A warning repeated in the first and third reading files appears once with `[0, 2]`. When a book has a generated title page, count it as the first reading file. A missing list means the warning has no specific reading file. Use `code` for application logic and `message` for display.
 
 To locate unresolved links in the development build, pass `onUnresolvedLink(href, chapterIndex)` to `exportEPUB`. The callback receives each nonempty destination omitted from a rendered anchor during export. Several anchors can represent one phrase with mixed formatting. Book Studio groups adjacent text runs with the same link mark. Destination strings are document data and should stay private. This check makes no network requests.

@@ -270,6 +270,7 @@ export interface Book {
   runningHeaders?: RunningHeaders;
   printScope?: 'interior';
   omitPrintContents?: true;
+  pageProgression?: 'rtl' | 'ltr' | 'default';
   hideEbookPageNumbers?: true;
   wordPaper?: WordPaperSettings;
   coverImage?: string;
@@ -469,6 +470,7 @@ export function readBook(input: unknown): Book {
   if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
     throw Error('Invalid custom paper setup.');
   }
+  if (book.pageProgression !== undefined && !['rtl', 'ltr', 'default'].includes(book.pageProgression)) throw Error('Invalid EPUB page direction.');
   if (book.hideEbookPageNumbers !== undefined && book.hideEbookPageNumbers !== true) throw Error('Invalid ebook page number preference.');
   if (book.omitPrintContents !== undefined && book.omitPrintContents !== true) throw Error('Invalid print contents preference.');
   if (book.printScope !== undefined && book.printScope !== 'interior') throw Error('Invalid print contents.');

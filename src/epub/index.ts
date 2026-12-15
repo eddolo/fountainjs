@@ -3,7 +3,7 @@ import type { Node, Schema } from '../core/schema';
 import { rasterDataURL, rasterType } from '../core/raster-type';
 import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
-import { DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
+import { pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
 import { children, decoder, openPackage, partPath, xmlPart } from './archive';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation, flowContainers } from './navigation';
@@ -31,7 +31,7 @@ export interface EPUBImportIssue {
 
 export interface EPUBImportResult {
   readonly document: Node;
-  readonly metadata: Readonly<{ title?: string; language?: string; identifier?: string; creator?: string; creators?: readonly string[]; publishers?: readonly string[]; rights?: readonly string[]; description?: string }>;
+  readonly metadata: Readonly<{ pageProgression?: 'rtl' | 'ltr' | 'default'; title?: string; language?: string; identifier?: string; creator?: string; creators?: readonly string[]; publishers?: readonly string[]; rights?: readonly string[]; description?: string }>;
   readonly packagePath: string;
   readonly chapters: readonly string[];
   /** Original supported raster cover, including covers outside the reading order. */
@@ -96,9 +96,9 @@ function prepareChapter(
     const info = readMathML(node);
     const expression = info.expression && JSON.stringify(info.expression);
     const makeMath = info.latex !== undefined && Object.hasOwn(schema.nodes, type);
-    if (!makeMath) issue('epub-math-omitted', 'Imported unsupported MathML as readable text.');
-    else if (info.presentationLost || (expression?.length ?? 0) > 65_536) issue('epub-math-presentation-omitted', 'Omitted unsupported MathML styling. TeX remains editable.');
-    if (makeMath && display && !block) issue('epub-math-display-omitted', 'Converted display math in a text run to inline math.');
+    if (!makeMath) issue('epub-math-omitted', 'Kept unsupported MathML as text.');
+    else if (info.presentationLost || (expression?.length ?? 0) > 65_536) issue('epub-math-presentation-omitted', 'Omitted MathML styling. TeX stays editable.');
+    if (makeMath && display && !block) issue('epub-math-display-omitted', 'Made embedded display math inline.');
     if (!makeMath && !paragraph) return { nodeName: '#text', value: info.text || info.latex || '', parentNode: parent };
     const projected = defaultTreeAdapter.createElement(makeMath ? block ? 'div' : 'span' : 'p', htmlNames.NS.HTML,
       makeMath ? Object.entries({
@@ -111,7 +111,7 @@ function prepareChapter(
   };
   const head = childElement(body.parentNode, 'head');
   if (head && head.childNodes.some(node => 'tagName' in node && excluded.has(node.tagName))) {
-    issue('epub-chapter-head-omitted', 'Imported supported text styles and page breaks. Other styles, scripts and linked resources remain in the EPUB.');
+    issue('epub-chapter-head-omitted', 'Kept supported styles and breaks. Other CSS, scripts and resources stay in the EPUB.');
   }
   const styledBreak = applyEPUBStyles(body, epubStyleSources(head, readStylesheet));
   const filter = (parent: DefaultTreeAdapterTypes.Element, depth: number, preserveWhitespace: boolean): void => {
@@ -127,7 +127,7 @@ function prepareChapter(
           && flowContainers.has(parent.tagName)) return [projectMath(only, parent, true)];
       }
       if (excluded.has(node.tagName)) {
-        issue('epub-resource-omitted', `An unsupported ${node.tagName} element was omitted.`);
+        issue('epub-resource-omitted', `Omitted unsupported <${node.tagName}>.`);
         return [];
       }
       const attr = (name: string) => node.attrs.find(value => value.name === name);
@@ -141,7 +141,7 @@ function prepareChapter(
         marker.attrs.push(...node.attrs.filter(value => value.name === 'id' || value.name === 'name'));
         return [marker];
       }
-      if (hasBreak && !canInsertBreak) issue('epub-page-break-omitted', 'An explicit page break could not be applied in the receiving schema or block position.');
+      if (hasBreak && !canInsertBreak) issue('epub-page-break-omitted', 'The schema or block position prevents a page break here.');
       if (node.tagName === 'img') {
         const src = attr('src');
         const local = src && readImage(src.value);
@@ -150,7 +150,7 @@ function prepareChapter(
           return [{ nodeName: '#text', value: attr('alt')?.value ?? '', parentNode: parent }];
         }
         src.value = local;
-        if (attr('srcset')) issue('epub-responsive-image-omitted', 'Kept the main image and omitted alternate sources.');
+        if (attr('srcset')) issue('epub-responsive-image-omitted', 'Kept only the main image source.');
       }
       const href = node.tagName === 'a' ? attr('href') : undefined;
       if (href && !/^(?:https?:\/\/|mailto:)/i.test(href.value.trim())) {
@@ -161,14 +161,14 @@ function prepareChapter(
           node.attrs.push({ name: 'target', value: '_self' });
         } else {
           node.attrs = node.attrs.filter(value => value !== href && value.name !== 'data-fountain-html-href');
-          issue('epub-package-link-omitted', 'Disabled an internal or unsupported link and kept its label.');
+          issue('epub-package-link-omitted', 'Kept only the label of an unsupported link.');
         }
       }
       if (node.attrs.some(value => value.prefix === 'epub' || value.name.startsWith('epub:'))) {
-        issue('epub-content-role-omitted', 'EPUB-specific content roles require separate verification.');
+        issue('epub-content-role-omitted', 'Check EPUB content roles separately.');
       }
       if (node.attrs.some(value => /^on/i.test(value.name))) {
-        issue('epub-event-handler-omitted', 'Inline event handlers were removed.');
+        issue('epub-event-handler-omitted', 'Removed inline events.');
       }
       node.attrs = node.attrs.filter(value => !/^on/i.test(value.name) && value.name !== 'srcset');
       const mathKind = attr('data-fountain-math')?.value;
@@ -213,7 +213,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     seenIssues.add(key);
     issues.push(Object.freeze({ code, message, sourcePart }));
   };
-  report('epub-reflow-projection', 'Editing follows the linear spine. Full styles and fixed layout remain in the EPUB.', packagePath);
+  report('epub-reflow-projection', 'Editing follows the spine. Full CSS and fixed layout stay in the EPUB.', packagePath);
   if (renditionCount > 1) report('epub-other-rendition-omitted', 'Imported only the first rendition.', packagePath);
   const items = new Map<string, { path?: string; mime?: string }>();
   let contentsPath: string | undefined;
@@ -233,7 +233,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
   if (refs.length > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the reading-order entry limit.');
   for (const ref of refs) {
     if (ref.attrs.linear === 'no') {
-      report('epub-nonlinear-part-omitted', 'Non-linear entry kept in source EPUB only.', packagePath);
+      report('epub-nonlinear-part-omitted', 'Nonlinear item stays in source.', packagePath);
       continue;
     }
     if (ref.attrs.properties?.split(/\s+/).includes('rendition:layout-pre-paginated')) {
@@ -365,10 +365,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     : projected.flatMap(chapter => chapter.nodes);
   const epubContents = navigation && contentsPath && authoredContents?.entries.length
     ? bindEPUBContents(authoredContents, href => navigation.contentsTarget(contentsPath!, href),
-      () => report('epub-contents-target-omitted', 'Kept contents label without its missing link.', contentsPath))
+      () => report('epub-contents-target-omitted', 'Kept contents label only.', contentsPath))
     : undefined;
   const document = schema.topNodeType.create(epubContents ? { epubContents } : {}, blocks.length ? blocks : editableEmpty());
   schema.validate(document);
+  const turn = progression(spine.attrs[pageProgression]);
   const creators = meta('creator');
   const values = (entries: string[], min = 1) => entries.length >= min ? Object.freeze(entries) : undefined;
   const creator = creators[0];
@@ -386,11 +387,11 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         }
       } catch { /* The optional cover must not prevent reopening the chapters. */ }
     }
-    if (!coverImage) report('epub-cover-omitted', 'The declared cover remains in the EPUB only.', packagePath);
+    if (!coverImage) report('epub-cover-omitted', 'Cover stays in source EPUB.', packagePath);
   }
   return Object.freeze({
     ...(coverImage && { coverImage }),
-    document, metadata: Object.freeze({ title: meta('title')[0] || undefined, language: meta('language')[0] || undefined, identifier: meta('identifier', packageNode.attrs['unique-identifier'])[0] || undefined,
+    document, metadata: Object.freeze({ ...(turn && { pageProgression: turn }), title: meta('title')[0] || undefined, language: meta('language')[0] || undefined, identifier: meta('identifier', packageNode.attrs['unique-identifier'])[0] || undefined,
       publishers: values(meta('publisher')), rights: values(meta('rights')),
       ...(creator && { creator }), creators: values(creators, 2), ...(description && { description }) }),
     packagePath, chapters: Object.freeze(chapters), issues: Object.freeze(issues),
