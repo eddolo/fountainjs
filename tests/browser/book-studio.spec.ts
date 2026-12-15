@@ -2337,10 +2337,20 @@ test('finds and corrects words across EPUB bookmarks and direction spans without
   const corrected = body.content.find(node => node.textContent === 'Before Daybreak near us.');
   expect(corrected?.content.find(node => node.type.name === 'html_anchor')?.attrs.id).toBe('dawn');
   expect(corrected?.content.find(node => node.type.name === 'inline_direction')?.attrs.dir).toBe('ltr');
+  const edition = page.waitForEvent('download', { timeout: 6000 });
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const path = info.outputPath('corrected.epub');
+  await (await edition).saveAs(path);
+  const chapter = strFromU8(unzipSync(await readFile(path))[firstChapter]!);
+  expect(chapter).toContain('<p>Before Daybreak<a id="dawn"></a><bdi dir="ltr"> near</bdi> us.</p>');
   await search.getByRole('button', { name: 'Undo replacements' }).click();
   await expect(paragraph).toHaveText('Before Sunrise near us.');
   await expect(paragraph.locator('a[id]')).toHaveCount(1);
   await expect(paragraph.locator('bdi')).toHaveText('se near');
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(changed).toHaveText('Before Daybreak near us.');
+  await expect(changed.locator('a[id="dawn"]')).toHaveCount(1);
+  await expect(changed.locator('bdi[dir="ltr"]')).toHaveText(' near');
 });
 
 test('reviews mixed-direction matches in reading order with surrounding prose', async ({ page }, info) => {

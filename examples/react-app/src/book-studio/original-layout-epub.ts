@@ -111,13 +111,17 @@ function canonical(node: NodeJSON, sourceLinks: readonly ExternalLink[] = []): N
   return { ...rest, content: children };
 }
 
+function textBoundary(node?: NodeJSON) {
+  return node?.type === 'text' || node?.type === 'html_anchor' || node?.type === 'inline_direction';
+}
+
 function withoutEmptyCaret(node: NodeJSON): NodeJSON {
   const children = node.content;
   if (!children) return node;
   let changed: NodeJSON[] | undefined;
   for (const [i, child] of children.entries()) {
     const skip = child.type === 'text' && child.text === '' && !child.marks && !child.attrs
-      && children[i - 1]?.type === 'text' && children[i + 1]?.type === 'text';
+      && textBoundary(children[i - 1]) && textBoundary(children[i + 1]);
     const next = skip ? undefined : withoutEmptyCaret(child);
     if (child !== next) changed ??= children.slice(0, i);
     if (next) changed?.push(next);
@@ -486,10 +490,10 @@ function collect(
       edits.push(...changes);
       return true;
     }
-    const isolate = group.type === 'inline_direction';
-    const start = isolate ? textOffset : 0;
+    const wrapper = group.type === 'inline_direction' || group.type === 'html_anchor';
+    const start = wrapper ? textOffset : 0;
     if (group.type === 'hard_break') textOffset++;
-    if (isolate) textOffset += inlineText(group, true)?.length ?? 0;
+    if (wrapper) textOffset += inlineText(group, true)?.length ?? 0;
     return !Array.isArray(updated) && collect(group, updated, edits, styles, removals, boundaries,
       oldGroups[index - 1], oldGroups[index + 1], start);
   });
@@ -519,27 +523,27 @@ function paragraphKey(tag: string, text: string) {
   return visible ? tag + '\0' + visible : undefined;
 }
 
-// Source offsets count visible characters through <bdi> wrappers. Only
+// Source offsets include text inside bookmarks and direction spans. Only
 // text edits can use this projection. Structural edits retain stricter rules.
-function inlineText(node: NodeJSON, includeDirections: boolean): string | undefined {
+function inlineText(node: NodeJSON, includeWrappers: boolean): string | undefined {
   let text = '';
   for (const child of node.content ?? []) {
     if (child.type === 'text') text += child.text ?? '';
     else if (child.type === 'hard_break') text += ' ';
-    else if (includeDirections && child.type === 'inline_direction') {
+    else if (includeWrappers && (child.type === 'inline_direction' || child.type === 'html_anchor')) {
       const nested = inlineText(child, true);
       if (nested === undefined) return;
       text += nested;
-    } else if (child.type !== 'html_anchor') return;
+    } else if (child.type !== 'html_anchor' || child.content?.length) return;
   }
   return text;
 }
 
-function modelParagraph(node: NodeJSON | undefined, includeDirections = false) {
+function modelParagraph(node: NodeJSON | undefined, includeWrappers = false) {
   if (!node || node.type !== 'paragraph' && node.type !== 'heading') return;
   const tag = node.type === 'paragraph' ? 'p' : 'h' + node.attrs?.level;
   if (!paragraphTag.test(tag)) return;
-  const text = inlineText(node, includeDirections);
+  const text = inlineText(node, includeWrappers);
   if (text === undefined) return;
   const key = paragraphKey(tag, text);
   if (key) return { key, text };
@@ -2802,7 +2806,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     }
   }
   // An edit can leave a caret in an empty plain text run between formatted
-  // siblings. XML has no zero-length text node to read back. Ignore only
+  // runs, bookmarks or direction spans. XML has no zero-length text node to read back. Ignore only
   // that caret in the comparison, after patching the original source.
   for (const section of expected.sections) section.body = withoutEmptyCaret(section.body);
   if (moved || updateGeneratedList

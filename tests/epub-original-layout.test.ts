@@ -20,6 +20,37 @@ async function project(bytes: Uint8Array) {
   return book;
 }
 
+it('exports a correction spanning a bookmark and a directional phrase in the original XHTML', async () => {
+  const passage = '<p>Before Sun<a id="dawn"></a>ri<bdi dir="ltr">se near</bdi> us.</p>';
+  const updated = '<p>Before Daybreak<a id="dawn"></a><bdi dir="ltr"> near</bdi> us.</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(n => n.content?.[0].text === 'Before Sun')!;
+  const runs = paragraph.content!;
+  runs[0].text = 'Before Daybreak';
+  runs[2].text = '';
+  runs[3].content![0].text = ' near';
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter]).replace(passage, updated));
+  expect(runs[2].text).toBe('');
+  const reopened = await project(bytes);
+  expect(reopened.sections[0].body.content).toContainEqual({ ...paragraph, content: runs.filter((_, i) => i !== 2) });
+});
+
+it.each(['inside', 'after'])('locates the edited occurrence %s an EPUB bookmark enclosing repeated text', async location => {
+  const passage = '<p>Echo<a id="response">Echo</a>Echo</p>';
+  const source = makeEPUB({ extraMarkup: passage });
+  const book = await project(source);
+  const paragraph = book.sections[0].body.content!.find(n => n.content?.[0].text === 'Echo')!;
+  expect(paragraph.content![1].type).toBe('html_anchor');
+  const target = location === 'inside' ? paragraph.content![1].content![0] : paragraph.content![2];
+  target.text = 'Reply';
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace(passage, location === 'inside' ? '<p>Echo<a id="response">Reply</a>Echo</p>'
+      : '<p>Echo<a id="response">Echo</a>Reply</p>'));
+});
+
 it('repairs an edited reading copy without rebuilding publisher markup or changing the source', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup:
     '<p class="opening">A &amp; B<hr style="page-break-before:always;display:none;"/></p><h2>Outro<hr/></h2>' }));
