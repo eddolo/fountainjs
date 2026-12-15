@@ -3,7 +3,7 @@ import { incompleteArtwork } from '../examples/react-app/src/book-studio/book-im
 import { exportMarkdownBook } from '../examples/react-app/src/book-studio/markdown-publication';
 import { readStudioArchive } from '../examples/react-app/src/book-studio/read-version-archive';
 import { strFromU8, unzipSync, zipSync } from 'fflate';
-import { checkLinksAndImages, publication } from '../examples/react-app/src/book-studio/publication';
+import { checkLinksAndImages, publication, previewHTML, type PreviewEquation } from '../examples/react-app/src/book-studio/publication';
 import { expect, it } from 'vitest';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { chapterDestinations, missingChapterLinks } from '../examples/react-app/src/book-studio/chapter-links';
@@ -47,6 +47,19 @@ it('keeps Markdown chapters sharing a footnote together and moves each definitio
   expect(reports.map(report => report.issues)).toEqual([[], []]);
   expect(reports.map(report => report.references.length)).toEqual([2, 1]);
   expect(reports.map(report => report.definitions.length)).toEqual([1, 1]);
+});
+
+it('locates preview-only equation limits separately from syntax failures and skips generated bookmarks', async () => {
+  const book = await open('# Field notes\n\n## Rate $\\unknown{x}$\n\n' + Array(128).fill('$x$').join(' '));
+  const chapter = book.sections[0];
+  chapter.listHeadings = true;
+  const issues: PreviewEquation[] = [];
+  const html = previewHTML(book, issues);
+  expect(html).toContain('epub-bookmark-');
+  expect(issues).toEqual([
+    expect.objectContaining({ section: chapter.id, path: [1, 1], ordinal: 1, limited: false }),
+    expect.objectContaining({ section: chapter.id, path: [2, 254], ordinal: 129, limited: true }),
+  ]);
 });
 
 it('keeps unheaded Markdown and literal plain text in one section', async () => {

@@ -38,7 +38,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { ManuscriptCount } from './ManuscriptCount';
 import { SectionGroup, SectionOrder, useSectionDrag } from './SectionOrder';
@@ -105,7 +105,7 @@ function CompareDrafts({ db, book, combine }: {
 }
 
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -665,12 +665,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
   });
   const [dragging, setDragging] = useState(false);
   const [previewURL, setPreviewURL] = useState<string>();
+  const [equations, setEquations] = useState<PreviewEquation[]>([]);
   useEffect(() => {
     if (mode !== 'preview') {
       setPreviewURL(undefined);
+      setEquations(previous => previous.length ? [] : previous);
       return;
     }
-    const url = URL.createObjectURL(new Blob([previewHTML(book)], { type: 'text/html' }));
+    const fallback: PreviewEquation[] = [];
+    const url = URL.createObjectURL(new Blob([previewHTML(book, fallback)], { type: 'text/html' }));
+    setEquations(fallback);
     setPreviewURL(url);
     return () => URL.revokeObjectURL(url);
   }, [book, mode]);
@@ -870,7 +874,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         return;
       }
       if ('target' in jump) {
-        if (jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
+        if (jump.target.kind === 'equation' || jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
         else if (jump.target.kind === 'character') {
           selectText(editor, jump.target.path, jump.target.offset, jump.target.offset + 1);
         } else if (jump.target.kind === 'heading') {
@@ -1699,6 +1703,21 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
           }} />}
           {mode === 'preview' && (
             <p className="preview-note">Text flows to fit the window. Open Page layout to see the printed pages.</p>
+          )}
+          {mode === 'preview' && previewURL && equations.length > 0 && (
+            <div className="preview-note">
+              <p role="status">{equations.length === 1 ? '1 equation appears' : equations.length + ' equations appear'} as LaTeX source in this preview.</p>
+              <details className="typed-references">
+                <summary>Review equations</summary>
+                <ul>{equations.map(item => <li key={item.section + ':' + item.ordinal}>
+                  <button onClick={() => {
+                    go(item.section, true);
+                    if (item.path) setJump({ section: item.section, target: { kind: 'equation', path: item.path } });
+                  }}>{item.title} · Equation {item.ordinal} · <bdi>{item.latex.slice(0, 60)}</bdi></button>
+                  <span>{item.limited ? 'Chapter preview limit reached (128 equations or 128,000 source characters).' : 'Check the LaTeX for errors or unsupported commands.'}</span>
+                </li>)}</ul>
+              </details>
+            </div>
           )}
           {mode === 'write' ? (
             <div className="writing-layout" data-pages={showPages}>

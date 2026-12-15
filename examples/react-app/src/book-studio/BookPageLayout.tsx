@@ -849,10 +849,12 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
         const widePage = wideEquationPage(preview.pages, width);
+        const rawMathPage = preview.pages.find(page => page.querySelector('[data-fountain-math-error]'))?.dataset.fountainPage;
         const canPrint = !incomplete && !invalidTemplates && !widePage;
         const paperback = canPrint && layoutBook.printScope === 'interior'
           ? paperbackMarginCheck(preview.pages.length, geometry.margins, setup.word.mirrorMargins) : undefined;
         const notice = [
+          rawMathPage && `An equation on page ${rawMathPage} will print as LaTeX source. Review it before printing.`,
           widePage && `An equation on page ${widePage} is too wide to print. Split it into shorter equations or choose wider paper.`,
           invalidTemplates && `The page templates need attention. ${invalidTemplates.detail}`,
           incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',

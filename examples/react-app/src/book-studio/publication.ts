@@ -4,7 +4,7 @@ import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookm
 import { ebookContents } from './ebook-contents';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
-import { renderLabHTMLMath } from '../conversion-html-math';
+import { renderLabHTMLMath, type MathFallback } from '../conversion-html-math';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
@@ -465,13 +465,35 @@ export function markInvalidDestinations(doc: Document | HTMLElement, printing: b
   }
 }
 
-function previewSection(body: NodeJSON) {
+export type PreviewEquation = MathFallback & { section: string; title: string; path?: number[] };
+
+function previewSection(body: NodeJSON, original: BookSection, fallback: PreviewEquation[]) {
   const doc = schema.nodeFromJSON({ ...body, content: body.content?.filter(node => !isRunningTemplate(node)).map(previewBlock) });
   const html = HTMLExporter.export(doc, { document: false });
-  return renderLabHTMLMath(html, doc).html;
+  const rendered = renderLabHTMLMath(html, doc);
+  if (rendered.fallbacks.length) {
+    // Preview can add heading bookmarks and replace local images with text.
+    // Match by equation order, then use the manuscript path for editing.
+    const paths: number[][] = [];
+    function collect(node: NodeJSON, path: number[]) {
+      if (node.type === 'math_block' || node.type === 'inline_math') paths.push(path);
+      node.content?.forEach((child, index) => collect(child, [...path, index]));
+    }
+    original.body.content?.forEach((block, index) => {
+      if (!isRunningTemplate(block)) collect(block, [index]);
+    });
+    for (const item of rendered.fallbacks) {
+      const sourcePath = paths[item.ordinal - 1];
+      const source = sourcePath?.reduce<NodeJSON | undefined>((parent, index) => parent?.content?.[index], original.body);
+      fallback.push({ ...item, section: original.id, title: original.title,
+        path: source?.attrs?.latex === item.latex ? sourcePath : undefined });
+    }
+  }
+  return rendered.html;
 }
 
-export function previewHTML(book: Book) {
+export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
+  const originals = new Map(book.sections.map(section => [section.id, section]));
   const links = chapterDestinations(book, true);
   const sections = outlinedSections(book);
   const authored = bookContents(book);
@@ -508,7 +530,7 @@ export function previewHTML(book: Book) {
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : '<h1>' + escape(s.title) + '</h1>') +
-        previewSection(s.body) +
+        previewSection(s.body, originals.get(s.id)!, fallback) +
         '</section>'
     );
   const original = originalTitlePage(book);

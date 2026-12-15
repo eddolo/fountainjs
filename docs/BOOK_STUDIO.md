@@ -197,8 +197,14 @@ unchanged. If a formula is still too wide, **Print / Save PDF** stays
 disabled and Studio identifies the first affected page. Split the expression
 into shorter equations or choose a wider page before printing.
 
-**Book preview** renders supported expressions with MathML. Use **Export EPUB**
-to rebuild a book after changing equations. Supported formulas become native
+**Book preview** renders supported expressions with MathML. If a formula
+appears as LaTeX, open **Review equations** and select the affected entry
+to jump to it in Write. The list distinguishes rendering errors from the
+preview limit of 128 equations or 128,000 source characters per section.
+Reaching that limit leaves the source intact. **Page layout** separately
+flags the first page that would print raw LaTeX.
+
+Use **Export EPUB** to rebuild a book after changing equations. Supported formulas become native
 MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can
 fall back to source. Check export warnings and inspect the result in your
 target reader before publishing.

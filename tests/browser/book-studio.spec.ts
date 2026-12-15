@@ -16,6 +16,32 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
 }
 
+test('reviews equation fallbacks across chapters and returns to the exact formula', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'survey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Introduction\n\nSample $x$.\n\n# Findings\n\nCompare $\\unknown{x}$ and $\\unknown{x}$.'),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('survey');
+  const preview = page.getByRole('button', { name: 'Book preview', exact: true });
+  await preview.click();
+  await expect(page.getByRole('status').filter({ hasText: '2 equations appear as LaTeX' })).toBeVisible();
+  await page.getByText('Review equations', { exact: true }).click();
+  await page.screenshot({ path: info.outputPath('equation-review.png') });
+  await page.getByRole('button', { name: /Findings .*Equation 2/ }).click();
+  await page.getByRole('button', { name: 'Edit equation', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit equation' });
+  await expect(dialog.getByLabel('LaTeX source')).toHaveValue('\\unknown{x}');
+  await dialog.getByLabel('LaTeX source').fill('\\sqrt{x}');
+  await dialog.getByRole('button', { name: 'Save equation' }).click();
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer.locator('[data-fountain-math]').nth(1).locator('math msqrt')).toHaveText('x');
+  await preview.click();
+  await expect(page.getByRole('status').filter({ hasText: '1 equation appears as LaTeX' })).toBeVisible();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /equation on page \d+ will print as LaTeX/ })).toBeVisible();
+});
+
 test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));
