@@ -44,6 +44,7 @@ function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManag
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
   const passwordDialog = useRef<HTMLDialogElement>(null);
   const passwordRequest = useRef<(password: string | null) => void>(null);
   const controller = useRef<{ viewer: PDFViewer; events: EventBus; signal: AbortSignal; annotations?: AnnotationEditorUIManager }>(null);
@@ -141,14 +142,28 @@ function Workspace() {
     };
   }, [opened]);
 
-  async function open(source?: File | Promise<File>) {
-    if (!source || loading.current || saving) return;
+  function canLeave(action: 'open' | 'close') {
+    if (loading.current || saving) return false;
     if (container.current?.querySelector('.annotationEditorLayer.waiting')) {
-      setError('Wait for the image to finish loading before opening another PDF.');
-      return;
+      setError('Wait for the image to finish loading before ' + (action === 'close' ? 'closing this PDF.' : 'opening another PDF.'));
+      return false;
     }
-    if (opened && hasUnsavedChanges(opened, controller.current?.annotations, savedHash.current)
-      && !window.confirm('Open another PDF and discard the unsaved changes?')) return;
+    return !opened || !hasUnsavedChanges(opened, controller.current?.annotations, savedHash.current)
+      || window.confirm(action === 'close' ? 'Close this PDF and discard the unsaved changes?'
+        : 'Open another PDF and discard the unsaved changes?');
+  }
+
+  function closePDF() {
+    if (!canLeave('close')) return;
+    setReady(false);
+    setError('');
+    setNotice('');
+    setOpened(undefined);
+    openButton.current?.focus();
+  }
+
+  async function open(source?: File | Promise<File>) {
+    if (!source || !canLeave('open')) return;
     loading.current = true;
     setError('');
     setNotice('');
@@ -295,7 +310,7 @@ function Workspace() {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       savedHash.current = hash;
-      setNotice('Downloaded ' + link.download);
+      setNotice('Download started for ' + link.download);
     } catch (failure) {
       setError('Could not save the PDF. ' + errorText(failure));
     } finally {
@@ -310,12 +325,13 @@ function Workspace() {
     <header className="workspace-heading">
       <a href="./book-studio.html">← Book Studio</a>
       <h1>PDF Workspace</h1>
-      <button type="button" disabled={fileBusy || saving} onClick={() => input.current?.click()}>Open PDF</button>
+      <button ref={openButton} type="button" disabled={fileBusy || saving} onClick={() => input.current?.click()}>Open PDF</button>
       <input ref={input} type="file" accept="application/pdf,.pdf" aria-label="Choose PDF file" hidden onChange={choose} />
       <span className="pdf-name">{opened?.file.name}</span>
       {opened && <button type="button" className="download-pdf" disabled={unavailable} onClick={() => void download()}>
         {saving ? 'Saving…' : opened.access === 'read-only' ? 'Download original' : 'Download PDF'}
       </button>}
+      {opened && <button type="button" className="close-pdf" disabled={fileBusy || saving} onClick={closePDF}>Close PDF</button>}
     </header>
     <dialog ref={passwordDialog} className="pdf-password" aria-labelledby="pdf-password-title"
       aria-describedby="pdf-password-message" onCancel={event => { event.preventDefault(); answerPassword(null); }}>
@@ -363,7 +379,7 @@ function Workspace() {
         <p>Fill form fields, add text or highlights, or place a signature on the original pages. Files stay on this device.</p>
         <button type="button" disabled={fileBusy} onClick={() => input.current?.click()}>Choose a PDF</button>
       </div>}
-      <div className="pdf-scroll" ref={container} hidden={!opened} aria-label="PDF pages" tabIndex={0} inert={saving || fileBusy}>
+      <div className="pdf-scroll" onInputCapture={() => { if (notice) setNotice(''); }} ref={container} hidden={!opened} aria-label="PDF pages" tabIndex={0} inert={saving || fileBusy}>
         <div className="pdfViewer" />
       </div>
     </div>

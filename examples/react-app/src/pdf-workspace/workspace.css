@@ -50,7 +50,8 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
   .workspace-heading h1 { justify-self: end; margin: 0; font-size: 16px; }
   .workspace-heading button { justify-self: start; min-height: 36px; }
   .workspace-heading .download-pdf { grid-column: 2; grid-row: 2; justify-self: end; }
-  .pdf-name:not(:empty) { grid-column: 1 / -1; min-width: 0; font-size: 12px; }
+  .workspace-heading .close-pdf { grid-column: 2; grid-row: 3; justify-self: end; }
+  .pdf-name:not(:empty) { grid-column: 1; grid-row: 3; min-width: 0; font-size: 12px; }
   .pdf-name:empty { display: none; }
   .pdf-tools { gap: 5px; padding-block: 6px; }
   .pdf-tools fieldset { width: 100%; min-width: 0; }

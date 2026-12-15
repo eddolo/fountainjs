@@ -691,6 +691,8 @@ Enter the PDF's password when prompted. Downloads retain the encryption and stil
 
 Use **Undo** and **Redo** to step through annotation edits in the open PDF. Each file starts a fresh editing history when opened.
 
+**Close PDF** returns to the file picker in the same tab. If the PDF has changed since opening or starting the last download, Studio asks before discarding changes. Cancel to keep editing. PDF edits stay in memory until you download a copy. Check that your browser finished the download before closing, especially if it asked where to save the file.
+
 ## Run locally
 
 From the repository, install dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev` and open `/book-studio.html` at the displayed address. Use the same hostname and port on subsequent visits. The site also builds as static files with `pnpm build` followed by `pnpm exec vite build`.

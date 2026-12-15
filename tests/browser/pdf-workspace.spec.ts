@@ -309,6 +309,50 @@ test('place a scanned signature on an original page and reopen it from the downl
   await page.screenshot({ path: info.outputPath('image-signature-reopened.png') });
 });
 
+test('close a PDF safely before and after downloading a changed form', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('pdf-workspace.html');
+  const choose = page.getByLabel('Choose PDF file');
+  const close = page.getByRole('button', { name: 'Close PDF', exact: true });
+  const field = page.getByRole('textbox', { name: /reviewer/i });
+  const prompts: string[] = [];
+  let discard = false;
+  page.on('dialog', async prompt => {
+    prompts.push(prompt.message());
+    if (discard) await prompt.accept();
+    else await prompt.dismiss();
+  });
+  await choose.setInputFiles('tests/fixtures/pdf-workspace-agreement.pdf');
+  await expect(field).toHaveValue('Pending');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await field.fill('Review one');
+  await close.click();
+  await expect(field).toHaveValue('Review one');
+  const warning = 'Close this PDF and discard the unsaved changes?';
+  expect(prompts).toEqual([warning]);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  const saved = await readFile(await (await download).path());
+  await close.click();
+  await expect(page.getByRole('button', { name: 'Open PDF' })).toBeFocused();
+  await expect(page.locator('.pdfViewer .page')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Drop a PDF here' })).toBeVisible();
+  expect(prompts).toEqual([warning]);
+  await choose.setInputFiles({ name: 'Review.pdf', mimeType: 'application/pdf', buffer: saved });
+  await expect(field).toHaveValue('Review one');
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('pdf-close.png') });
+  await field.fill('Later changes');
+  discard = true;
+  await close.press('Enter');
+  await expect(close).toHaveCount(0);
+  expect(prompts).toEqual([warning, warning]);
+  await choose.setInputFiles('tests/fixtures/pdf-workspace-agreement.pdf');
+  await expect(field).toHaveValue('Pending');
+  await close.click();
+  await expect(close).toHaveCount(0);
+  expect(prompts).toEqual([warning, warning]);
+});
+
 test('protect a PDF annotation from replacement before blur and after a previous download', async ({ page }) => {
   const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
   const source = await readFile(inputFile);
