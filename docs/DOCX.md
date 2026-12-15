@@ -8,6 +8,21 @@ Keep the document available for correction. Valid emoji, combining accents
 and zero-width joiners can remain in the text. Review annotations retain
 their existing replacement-character handling.
 
+## LibreOffice Writer and repeated font sizes
+
+The development importer accepts repeated plain `w:sz` declarations with the
+same numeric value. Conflicting sizes and duplicates carrying extra properties
+still fail. LibreOffice Writer 24.2.7.2 wrote identical sizes on Arabic runs
+after editing a three-page Book Studio export. To reproduce, run the Book Studio
+browser test matching `localizes the generated contents heading`, open its
+`arabic.docx` in Writer, append a sentence to the chapter, save as DOCX and
+drop the saved file into Studio. Check the title, byline, generated Arabic
+contents link and the revised chapter in Book preview.
+
+The local Writer render kept all three pages and substituted FreeSerif for
+Georgia. The edited file reopened in Chromium with the chapter link pointing
+to the revised text. Native Microsoft Word rendering remains unverified.
+
 ## Review comments
 
 `importDOCX(bytes, schema)` returns `comments` separately from the document.

@@ -118,9 +118,9 @@ export function readWordParagraphFormatting(properties: XMLElement | undefined, 
 
 
 const children = (parent?: XMLElement): XMLElement[] => parent?.children.filter((item): item is XMLElement => typeof item !== 'string') ?? [];
-function single(parent: XMLElement | undefined, name: string): XMLElement | undefined {
+export function single(parent: XMLElement | undefined, name: string): XMLElement | undefined {
   const matches = children(parent).filter(element => expanded(element) === `${W}|${name}`);
-  if (matches.length > 1) throw new Error(`Ambiguous Word style element ${name}.`);
+  if (matches.length > 1 && !matches.every(item => identicalRunSizes(matches[0], item))) throw new Error(`Ambiguous Word style element ${name}.`);
   return matches[0];
 }
 function attributes(element: XMLElement): Readonly<Record<string, string>> {
@@ -140,6 +140,18 @@ function onOff(raw: string | undefined) {
   return undefined;
 }
 
+// Writer 24.2 can repeat w:sz on RTL runs after a DOCX save. Only collapse
+// plain, identical half-point declarations. Conflicting sizes stay ambiguous.
+function identicalRunSizes(first: XMLElement, next: XMLElement): boolean {
+  const size = (element: XMLElement) => {
+    if (element.children.length || expanded(element) !== W + '|sz') return;
+    const values = attributes(element);
+    if (Object.keys(values).length === 1) return values[W + '|val'];
+  };
+  const value = size(first);
+  return !!value && /^\d+$/.test(value) && value === size(next);
+}
+
 /** Decode declarations, not browser styles. Unknown properties are reported,
  * never silently declared supported. Style XML and computed format are separate
  * from the editable mark/paragraph projection.
@@ -150,12 +162,16 @@ export function readWordRunFormatting(properties: XMLElement | undefined, issues
   const result: { -readonly [K in keyof WordRunFormatting]: WordRunFormatting[K] } = {};
   const toggles: Partial<Record<WordToggle, boolean>> = {};
   const fonts: Partial<Record<WordFontSlot, WordFontDeclaration>> = {};
-  const seen = new Set<string>();
+  const seen = new Map<string, XMLElement>();
   const issue = (code: WordStyleReadIssue['code'], property: string) => issues.push(Object.freeze({ code, property, ...(styleId === undefined ? {} : { styleId }) }));
   for (const element of children(properties)) {
     const name = expanded(element);
-    if (seen.has(name)) throw new Error(`Ambiguous Word run property ${name}.`);
-    seen.add(name);
+    const previous = seen.get(name);
+    if (previous) {
+      if (identicalRunSizes(previous, element)) continue;
+      throw new Error(`Ambiguous Word run property ${name}.`);
+    }
+    seen.set(name, element);
     const values = attributes(element);
     if (!name.startsWith(`${W}|`)) { issue('unsupported-run-property', name); continue; }
     const local = name.slice(W.length + 1);

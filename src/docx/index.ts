@@ -23,7 +23,7 @@ import { isMathExpression } from '../core/math-expression';
 import { serializeDOCXMath, type DOCXMathExpression } from './math';
 import { docxMathToTeX, parseDOCXMath } from './math-parser';
 import { readWordThemeColors, readWordThemeFonts, WORD_HIGHLIGHTS, WORD_FILL_THEME_COLOR_ATTRIBUTES, WORD_RUN_THEME_COLOR_ATTRIBUTES, type WordThemeColorResolver } from './theme-fonts';
-import { readWordStyleSheet } from './style-reader';
+import { single as wordProperty, readWordStyleSheet } from './style-reader';
 import { readWordTableText } from './table-text';
 import type { WordTableTextFormatting } from './style-cascade';
 import { projectWordRunStyle, wordStyleChild, wordStyleReference } from './style-projection';
@@ -237,11 +237,7 @@ function mark(schema: Schema, name: string, attrs: Record<string, unknown> = {})
 function runTypography(run: XMLElement, issues: DOCXIssue[], path: readonly number[], themeFonts?: ReturnType<typeof readWordThemeFonts>): { family?: string; size?: string; spacing?: string } {
   const properties = child(run, 'rPr');
   const result: { family?: string; size?: string; spacing?: string } = {};
-  const fontProperty = (name: string) => {
-    const matches = properties ? elements(properties).filter(item => expandedName(item) === `${WORD_NS}|${name}`) : [];
-    if (matches.length > 1) throw new Error(`Ambiguous Word run property ${name}.`);
-    return matches[0];
-  };
+  const fontProperty = (name: string) => wordProperty(properties, name);
   const fontWarning = (code: string, message: string) => issues.push({ code, severity: 'warning', message, path });
   const fonts = fontProperty('rFonts');
   if (fonts) {
@@ -859,25 +855,20 @@ function inlineContent(container: XMLElement, schema: Schema, media: ImportMedia
  * override still needs the complete style cascade; do not guess its other runs.
  */
 function hasExplicitWordEmphasis(paragraph: XMLElement): boolean {
-  const one = (parent: XMLElement | undefined, name: string) => {
-    const matches = parent ? elements(parent).filter(item => expandedName(item) === `${WORD_NS}|${name}`) : [];
-    if (matches.length > 1) throw new Error(`Ambiguous Word emphasis property ${name}.`);
-    return matches[0];
-  };
   const value = (properties: XMLElement | undefined, name: string): boolean | undefined => {
-    const property = one(properties, name);
+    const property = wordProperty(properties, name);
     if (!property) return undefined;
     const raw = wordPageAttribute(property, 'val');
     if (raw === undefined || ['1', 'true', 'on'].includes(raw)) return true;
     if (['0', 'false', 'off'].includes(raw)) return false;
     return undefined;
   };
-  const paragraphMark = one(one(paragraph, 'pPr'), 'rPr');
+  const paragraphMark = wordProperty(wordProperty(paragraph, 'pPr'), 'rPr');
   if (value(paragraphMark, 'b') !== false || value(paragraphMark, 'i') !== false) return false;
   return descendants(paragraph, 'r').filter(run => expandedName(run) === `${WORD_NS}|r`
     && elements(run).some(item => ['t', 'footnoteReference', 'tab'].includes(localName(item.name))))
     .every(run => {
-      const properties = one(run, 'rPr');
+      const properties = wordProperty(run, 'rPr');
       return value(properties, 'b') !== undefined && value(properties, 'i') !== undefined;
     });
 }

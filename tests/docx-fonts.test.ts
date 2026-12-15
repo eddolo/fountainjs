@@ -31,6 +31,18 @@ describe('DOCX explicit run typography', () => {
     expect(sizes(result).map(mark => mark.type)).toEqual(expect.arrayContaining(['strong', 'em', 'font_family', 'font_size']));
     expect(result.report.issues).toEqual([]);
   });
+  it('reads the duplicate half-point size saved by Writer on Arabic runs without masking conflicts', () => {
+    const size = '<w:sz w:val="51"/>';
+    const run = size + size + '<w:szCs w:val="51"/><w:rtl w:val="true"/>';
+    const result = read(run);
+    expect(sizes(result)).toContainEqual({ type: 'font_size', size: '25.5pt' });
+    const xml = strFromU8(unzipSync(exportDOCX(result.document).bytes)['word/document.xml']);
+    expect(xml.match(/<w:sz w:val="51"/g)).toHaveLength(1);
+    for (const extra of ['<w:sz w:val="26"/>', '<w:sz w:val="51" w:other="x"/>', '<w:sz w:val="51"><w:b/></w:sz>']) {
+      expect(() => read(run + extra)).toThrow(/Ambiguous/);
+    }
+    expect(() => read('<w:szCs w:val="51"/><w:szCs w:val="51"/>')).toThrow(/Ambiguous/);
+  });
   it('honours namespace identity and detects duplicate explicit properties', () => {
     expect(sizes(read('<x:sz xmlns:x="urn:foreign" x:val="40"/>'))).toEqual([]);
     expect(sizes(read(`<x:sz xmlns:x="${ns}" x:val="40"/>`))).toEqual([{ type: 'font_size', size: '20pt' }]);

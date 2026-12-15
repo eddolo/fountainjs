@@ -23,6 +23,13 @@ const names = (node: ReturnType<typeof importDOCX>['document']) => node.child(0)
 const mark = (node: ReturnType<typeof importDOCX>['document'], name: string) => node.child(0).child(0).marks.find(m => m.type.name === name)?.attrs;
 
 describe('public DOCX inherited run styles', () => {
+  it('coalesces matching Writer run sizes during style projection and rejects ambiguous properties', () => {
+    const size = '<w:sz w:val="51"/>';
+    const read = (props: string) => importDOCX(fixture(style('Title', ''), p('Title', r('2026 \u0627\u0644\u0645\u062f', props))), schema);
+    expect(mark(read(size + size + '<w:szCs w:val="51"/><w:rtl w:val="true"/>').document, 'font_size')).toEqual({ size: '25.5pt' });
+    expect(() => read(size + '<w:sz w:val="26"/>')).toThrow(/Ambiguous/);
+    expect(() => read('<w:b/><w:b/>')).toThrow(/Ambiguous/);
+  });
   it('loads the relationship-owned style part and projects defaults, paragraph chains and direct overrides in pure Node', () => {
     expect(typeof document).toBe('undefined');
     const styles = style('Base', '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="24"/>') + style('Title', '<w:sz w:val="50"/>', 'Base');

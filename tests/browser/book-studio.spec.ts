@@ -12705,6 +12705,7 @@ test('localizes the generated contents heading through EPUB and Word', async ({ 
     return readFile(await (await pending).path());
   };
   const word = await save('Export Word document');
+  await writeFile(info.outputPath('arabic.docx'), word);
   const xml = strFromU8(unzipSync(word)['word/document.xml']!);
   for (const text of [bookTitle, author, label, chapter]) {
     expect(xml.match(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)?.find(p => p.includes(text))).toContain('<w:bidi');
