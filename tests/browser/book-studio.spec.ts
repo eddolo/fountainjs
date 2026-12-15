@@ -504,6 +504,18 @@ test('repairs a saved Word opening in a separate draft and previews without an a
   await expect(page.locator('body')).toHaveAttribute('data-headings', JSON.stringify(['Contents', 'Fieldwork']));
   expect(await page.locator('body').getAttribute('data-images')).toBe('1');
   expect(await page.locator('body').getAttribute('data-plain')).toBe(text);
+  // A shortened Select All still reaches the final page. Firefox can
+  // anchor it on body while Chromium starts inside the reading copy.
+  await output.evaluate(root => {
+    const doc = root.ownerDocument;
+    const last = Array.from(root.querySelectorAll('[data-fountain-page] p span'))
+      .find(span => span.textContent === 'Saved revision')!.firstChild!;
+    doc.getSelection()!.setBaseAndExtent(doc.body, 0, last, 5);
+  });
+  await button('Copy formatted').click();
+  await expect(page.locator('body')).toHaveAttribute('data-plain', /Saved$/);
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', /Saved$/);
   await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: /Field-01/ }).click();
   await expect(outline.locator('.section-link')).toHaveText([/Title page/, /01\s*Field-01/, /02\s*Contents/, /03\s*Fieldwork/]);
 });

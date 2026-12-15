@@ -825,7 +825,7 @@ function passageText(fragment: ReturnType<typeof schema.nodeFromJSON>) {
   });
 }
 
-function manuscriptBlocks(reading: HTMLElement, flow: PrintFlow) {
+function manuscriptBlocks(reading: HTMLElement, flow: PrintFlow, until?: PrintPoint) {
   const blocks: NodeJSON[] = [];
   // Only include sources present in the continuous reading copy. Detached
   // running stories can also exist in flow, outside the printed body.
@@ -834,11 +834,18 @@ function manuscriptBlocks(reading: HTMLElement, flow: PrintFlow) {
     const node = path && /^\d+$/.test(path) ? flow[Number(path)]?.node : undefined;
     if (!node) return;
     if (node.type === 'page_break') continue;
+    if (until && Number(path) === until.index) {
+      if (until.cell) return;
+      const tail = clippedBranch(node, undefined, until);
+      if (!tail) return;
+      if (tail.content?.length) blocks.push(previewBlock(tail));
+      return blocks.length ? blocks : undefined;
+    }
     const block = clipboardBlock(node);
     if (!block) return;
     blocks.push(block);
   }
-  return blocks.length ? blocks : undefined;
+  return !until && blocks.length ? blocks : undefined;
 }
 
 function manuscriptText(reading: HTMLElement, flow: PrintFlow) {
@@ -881,20 +888,42 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   // Select all spans both the reflowing copy and the visual sheets. Copy
   // the continuous text once, without headers, footers or clipped repeats.
   const lastSheet = output?.lastElementChild;
-  const whole = reading && lastSheet?.hasAttribute('data-fountain-page')
-    && range.intersectsNode(reading) && range.intersectsNode(lastSheet);
+  const spansViews = reading && range.intersectsNode(reading) && !reading.contains(range.endContainer);
+  // Select All followed by Shift+Left still intersects the final sheet.
+  // Check the actual endpoints before copying any unselected source text.
+  const edge = owner.createRange();
+  let fromStart = false, toEnd = false;
+  if (spansViews && lastSheet?.hasAttribute('data-fountain-page')) {
+    edge.selectNodeContents(reading);
+    edge.setEnd(range.startContainer, range.startOffset);
+    fromStart = !edge.toString();
+    if (range.intersectsNode(lastSheet)) {
+      edge.selectNodeContents(lastSheet);
+      edge.setStart(range.endContainer, range.endOffset);
+      toEnd = !edge.toString();
+    }
+  }
+  const whole = reading && fromStart && toEnd;
   const sameSheet = sheet && sheet === end?.closest('[data-fountain-page]');
   const visibleBody = sameSheet && start?.closest('.fountain-page-preview__content')?.contains(range.endContainer)
     && !Array.from(sheet.querySelectorAll('.fountain-page-preview__clip')).some(clip => range.intersectsNode(clip));
   let passage: NodeJSON[] | undefined;
   try {
-    if (!whole && sheet) passage = printedPassage(flow, range);
+    if (spansViews && !whole) {
+      const until = fromStart && printPoint(flow, range.endContainer, range.endOffset, false);
+      if (until) passage = manuscriptBlocks(reading, flow, until);
+      if (!passage) {
+        event?.preventDefault();
+        notice('Copy stopped. Select a passage on the printed pages or select the entire manuscript.');
+        return;
+      }
+    } else if (whole && destination !== 'text') passage = manuscriptBlocks(reading, flow);
+    else if (sheet) passage = printedPassage(flow, range);
   } catch {
     event?.preventDefault();
     notice('Unable to copy this selection safely. Copy it from Write instead.');
     return;
   }
-  if (whole && destination !== 'text') passage = manuscriptBlocks(reading, flow);
   if (!passage && destination === 'formatted' && (whole || reading?.contains(range.commonAncestorContainer))) {
     notice('Use Copy text for this selection. To keep formatting, select a passage on the pages.');
     return;
@@ -915,7 +944,7 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
     return;
   }
   if (!passage && event && (sameSheet || reading?.contains(range.commonAncestorContainer))) return;
-  if (!output?.contains(range.commonAncestorContainer)) return;
+  if (!passage && !output?.contains(range.commonAncestorContainer)) return;
   event?.preventDefault();
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
   const target = !passage && block && manuscriptSelection(book, block, range);
