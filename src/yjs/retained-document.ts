@@ -565,7 +565,7 @@ export class RetainedDocumentStore {
     return node;
   }
 
-  private decode(run: RetainedTextRun): { leaf: string; attrs: Attributes; marks: MarkJSON[] } {
+  private decode(run: RetainedTextRun, checked: Map<string, [encoded: string, type: string]>): { leaf: string; attrs: Attributes; marks: MarkJSON[] } {
     const fields = run.attributes ?? {}, keys = Object.keys(fields);
     const leaf = fields[LEAF];
     if (typeof leaf !== 'string' || !leafIdentity.test(leaf)) throw new Error(`Retained characters need a leaf identity (${keys.join(',')}).`);
@@ -577,11 +577,22 @@ export class RetainedDocumentStore {
     if (!Array.isArray(order) || order.some(key => typeof key !== 'string')) throw new Error('Invalid retained mark order.');
     for (const key of keys.sort()) {
       if (key === LEAF || key === ORDER) continue;
-      const parsed: unknown = JSON.parse(fields[key]!); validateRetainedMetadata(parsed);
-      if (key.startsWith('a_')) attrs[keyName(key.slice(2))] = parsed;
-      else if (/^m_[a-f0-9]*_\d+$/.test(key) && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        marks.set(key, { type: keyName(key.slice(2, key.lastIndexOf('_'))), attrs: parsed as Attributes });
-      } else throw new Error('Unknown retained text format.');
+      // Repeated marks share only a wire validation result for this projection.
+      // Parse fresh attributes for every run and still invoke every host factory.
+      const encoded = fields[key]!, parsed: unknown = JSON.parse(encoded);
+      let prior = checked.get(key);
+      if (!prior || prior[0] !== encoded) {
+        validateRetainedMetadata(parsed);
+        if (key.startsWith('a_')) {
+          attrs[keyName(key.slice(2))] = parsed;
+          continue;
+        }
+        if (!/^m_[a-f0-9]*_\d+$/.test(key) || !parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+          throw new Error('Unknown retained text format.');
+        prior = [encoded, keyName(key.slice(2, key.lastIndexOf('_')))];
+        checked.set(key, prior);
+      }
+      marks.set(key, { type: prior[1], attrs: parsed as Attributes });
     }
     return { leaf, attrs, marks: [...new Set([...order as string[], ...marks.keys()])].filter(key => marks.has(key)).map(key => marks.get(key)!) };
   }
@@ -796,6 +807,7 @@ export class RetainedDocumentStore {
       if (attrs) factories.set(type, attrs);
       else factories = undefined;
     };
+    const checked = new Map<string, [encoded: string, type: string]>();
     const projectChildren = (raw: RetainedNodeProjection, ordered: readonly RetainedNodeProjection[]): Fragment[] => {
       const only = ordered.length === 1 ? ordered[0] : undefined;
       if ((factories || previousPartitions) && only?.type === 'text') {
@@ -850,7 +862,7 @@ export class RetainedDocumentStore {
         if (factories && !plainPartition(partition, partition.runs[0]?.attributes?.[LEAF] ?? '')) factories = undefined;
         let offset = 0;
         for (const run of partition.runs) {
-          const decoded = this.decode(run);
+          const decoded = this.decode(run, checked);
           appendText(run.text, decoded.attrs, decoded.marks, decoded.leaf,
             [{ id: child.id, from: offset, length: run.text.length, modelFrom: 0, leaf: decoded.leaf }]);
           offset += run.text.length;

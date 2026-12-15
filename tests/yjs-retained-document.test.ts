@@ -699,6 +699,28 @@ it('still validates each custom text run before merging split partitions with th
   } finally { store.destroy(); document.destroy(); }
 });
 
+it('checks repeated encoded marks independently and rejects a changed invalid value on the same key', () => {
+  const seen: unknown[] = [];
+  const extension = defineExtension({ name: 'review-style', marks: { review_style: { attrs: {
+    detail: { validate: (value: unknown) => { seen.push(value); return true; } },
+  } } } });
+  const pair = fixture({ type: 'doc', content: ['first', 'second', 'third'].map(text => ({
+    type: 'paragraph', content: [{ type: 'text', text, marks: [
+      { type: 'review_style', attrs: { detail: { color: text === 'third' ? 'blue' : 'red' } } },
+    ] }],
+  })) }, 101, [CoreExtension, extension]);
+  try {
+    seen.length = 0;
+    const result = pair.store.read(false);
+    expect(seen).toEqual([{ color: 'red' }, { color: 'red' }, { color: 'blue' }]);
+    expect(seen[0]).not.toBe(seen[1]);
+    expect(result.child(2).child(0).marks[0].attrs.detail).toEqual({ color: 'blue' });
+    const field = pair.store.nodes.project().root.content[2].content[0].id;
+    pair.store.text.format(field, 0, 5, { ['m_' + retainedNameKey('review_style') + '_0']: '[]' });
+    expect(() => pair.store.read(false)).toThrow('Unknown retained text format.');
+  } finally { pair.destroy(); }
+});
+
 it('snapshots text defaults before a later mark validator changes a mutable default source', () => {
   const value = { version: 1 }; let calls = 0;
   const kit = composeExtensions([CoreExtension]), schema = new Schema({ ...kit.schema, nodes: { ...kit.schema.nodes,
