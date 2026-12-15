@@ -239,17 +239,18 @@ test('leaving a large EPUB preview stops packaging and retry preserves the artwo
   await page.addInitScript(() => {
     const send = Worker.prototype.postMessage;
     const stop = Worker.prototype.terminate;
-    let held: Worker | undefined;
-    Worker.prototype.postMessage = function (data: { files?: Record<string, Uint8Array> }, options?: StructuredSerializeOptions | Transferable[]) {
-      if (data?.files?.['EPUB/package.opf'] && !held) {
-        held = this;
-        document.body.dataset.packing = 'started';
+    const held = new Map<string, Worker>();
+    Worker.prototype.postMessage = function (data: { doc?: NodeJSON; files?: Record<string, Uint8Array> }, options?: StructuredSerializeOptions | Transferable[]) {
+      const step = data?.doc?.type === 'doc' ? 'conversion' : data?.files?.['EPUB/package.opf'] ? 'packing' : undefined;
+      if (step && !held.has(step)) {
+        held.set(step, this);
+        document.body.dataset[step] = 'started';
         return;
       }
       Reflect.apply(send, this, [data, options]);
     };
     Worker.prototype.terminate = function () {
-      if (held === this) document.body.dataset.packing = 'cancelled';
+      for (const [step, worker] of held) if (worker === this) document.body.dataset[step] = 'cancelled';
       stop.call(this);
     };
   });
@@ -258,25 +259,40 @@ test('leaving a large EPUB preview stops packaging and retry preserves the artwo
   const src = 'data:image/png;base64,' + artwork.toString('base64');
   const book: Book = { format: 'fountain-book', version: 1, id: 'atlas', title: 'Atlas', author: 'Ada',
     language: 'en', description: '', sections: [{ id: 'maps', title: 'Maps', kind: 'chapter',
-      body: { type: 'doc', content: [{ type: 'image_super', attrs: { src, alt: 'Map' } }] } }] };
+      body: { type: 'doc', content: [{ type: 'image_super', attrs: { src, alt: 'Map' } }] } },
+      { id: 'index', title: 'Sites', kind: 'chapter', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Lost site', marks: [{ type: 'link', attrs: { href: '#absent' } }] }] },
+        { type: 'image_super', attrs: { src: 'data:image/png;base64,AAAA', alt: 'Missing map' } },
+        { type: 'math_block', attrs: { latex: 'x^2' } },
+      ] } }] };
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({ name: 'atlas.fbook', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(book)) });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Atlas');
-  await button('EPUB preview').click();
-  await expect(page.locator('body')).toHaveAttribute('data-packing', 'started');
-  await button('Write').click();
-  await expect(page.locator('body')).toHaveAttribute('data-packing', 'cancelled');
+  for (const step of ['conversion', 'packing']) {
+    await button('EPUB preview').click();
+    await expect(page.locator('body')).toHaveAttribute('data-' + step, 'started');
+    await button('Write').click();
+    await expect(page.locator('body')).toHaveAttribute('data-' + step, 'cancelled');
+  }
   await button('EPUB preview').click();
   await expect(page.locator('iframe[title="Published EPUB preview"]')).toBeVisible();
   const download = page.waitForEvent('download');
   await button('Download this EPUB').click();
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  for (const [warning, target] of [['Unresolved links', 'Find link · Lost site'], ['Could not embed image', 'Find image · Missing map']]) {
+    const row = review.getByRole('listitem').filter({ hasText: warning });
+    await expect(row.getByRole('button', { name: /^View section/ })).toHaveText(['View section 2 · Sites']);
+    await expect(row.getByRole('button', { name: target })).toBeVisible();
+  }
+  await button('Download with these changes').click();
   const path = info.outputPath('atlas.epub');
   await (await download).saveAs(path);
   const archive = unzipSync(await readFile(path));
   expect(strFromU8(archive.mimetype)).toBe('application/epub+zip');
   expect(artwork.equals(archive['EPUB/images/image-1.png'])).toBe(true);
+  expect(Object.entries(archive).some(([name, data]) => name.endsWith('.xhtml') && strFromU8(data).includes('<msup>'))).toBe(true);
 });
 
 test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {

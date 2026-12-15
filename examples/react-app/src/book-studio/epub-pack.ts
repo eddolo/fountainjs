@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { runEPUBWorker } from './epub-worker';
 import type { Unzipped } from 'fflate';
 import { packEPUB } from './epub-zip';
 
@@ -14,20 +15,5 @@ export async function finishEPUB(files: Unzipped, preview: boolean, signal?: Abo
 
   const { default: Packer } = await import('./epub-pack.worker.ts?worker&inline');
   signal?.throwIfAborted();
-  const worker = new Packer();
-  let cancel: (() => void) | undefined;
-  try {
-    return await new Promise<Packed>((resolve, reject) => {
-      cancel = () => reject(signal?.reason);
-      signal?.addEventListener('abort', cancel, { once: true });
-      worker.onmessage = ({ data }: MessageEvent<Packed | { error: string }>) =>
-        'error' in data ? reject(Error(data.error)) : resolve(data);
-      worker.onerror = event => reject(Error(event.message || 'Could not start the EPUB packer.'));
-      worker.onmessageerror = () => reject(Error('Could not transfer the finished EPUB.'));
-      worker.postMessage({ files, preview }, buffers);
-    });
-  } finally {
-    if (cancel) signal?.removeEventListener('abort', cancel);
-    worker.terminate();
-  }
+  return runEPUBWorker<Packed>(new Packer(), { files, preview }, buffers, signal);
 }

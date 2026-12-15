@@ -1137,8 +1137,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       locations,
     };
   }
-  const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');
-  const { strFromU8, strToU8, unzipSync } = await import('fflate');
+  const { buildEPUB } = await import('./epub-build');
+  const { EPUBChapterExtension } = await import('fountainjs-editor/epub');
+  const { strFromU8, strToU8 } = await import('fflate');
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const bookSchema = new Schema(kit.schema);
   // A spine boundary can force a page turn even when a heading requests
@@ -1187,7 +1188,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const collect = (omitted: Omissions) => (source: string, index: number) => {
     for (const i of groups[index] ?? []) recordOmission(omitted, sections[i].id, source);
   };
-  const result = exportEPUB(await epubCharts(doc, warnings), {
+  const result = await buildEPUB(await epubCharts(doc, warnings), {
     ...studioEPUB,
     resolveMath,
     onUnresolvedLink: collect(omittedLinks),
@@ -1197,8 +1198,8 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     language: book.language,
     pageProgression: book.pageProgression,
     identifier: isUUID ? 'urn:uuid:' + publicationId : publicationId,
-  });
-  const files = unzipSync(result.bytes);
+  }, signal);
+  const { files } = result;
   const parse = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
   const opf = parse('EPUB/package.opf');
   const metadata = opf.getElementsByTagName('metadata')[0];

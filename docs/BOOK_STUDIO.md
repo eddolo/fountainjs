@@ -8,7 +8,7 @@ If an older Word import numbers the cover and Contents as chapters, choose **Fix
 
 **Book preview** shows a continuous reading view. **Page layout** prepares numbered sheets for printing. To copy the entire text once, focus the pages, select all and copy. The whole-book copy is plain text without running headers or repeated page fragments. For a passage across sheets, select consecutive paragraphs in one section. Use Write for complex selections across manual breaks.
 
-**EPUB preview** opens a reflowable ebook with the packaged images and styles. Use **Next file** or the contents menu to navigate. Rebuilt drafts can be previewed before adding an author. Downloads still require an author.
+**EPUB preview** opens a reflowable ebook with the packaged images and styles. Use **Next file** or the contents menu to navigate. Rebuilt drafts can be previewed before adding an author. Downloads still require an author. For large rebuilt ebooks, Studio runs conversion and final compression in background workers when available. Switch back to Write to stop a running preview. Preparing the manuscript and laying out the reading file still use the browser’s main thread.
 
 For large Word files, the progress bar measures local file reading. Processing continues after 100%. **Cancel opening** stops the reader. **Cancel chapter import** stops adding a chapter to the current book.
 
