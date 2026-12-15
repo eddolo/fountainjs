@@ -45,6 +45,29 @@ was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
 the same content. These local timings exclude network and paint. A single
 programmatic edit cannot establish sustained typing performance.
 
+## Reading paragraph boundaries in large V1 snapshots
+
+The isolated decoder recognizes a single unescaped partition identifier
+and creates a fresh marker object. Other JSON uses the existing parser.
+This affects trusted V1 replay and checkpoint decoding. Provider delivery
+and the stored bytes are unchanged.
+
+[Two Chromium 151 comparisons](yjs-marker-decoder-7a171f68.json) used the
+same 5,000-paragraph snapshot in ten alternating pairs after two warmups.
+To reproduce, follow the V1 placement instructions below with baseline
+`7a171f68` and add `--apply-phases`. Each cell shows the two run medians
+in milliseconds. The record reading phase is included in snapshot application.
+
+| Stage | Previous decoder | With marker recognition |
+| --- | ---: | ---: |
+| Read Yjs records | 39.45 / 39.90 | 36.95 / 36.50 |
+| Apply snapshot | 75.50 / 75.75 | 72.55 / 72.45 |
+| Open through layout | 189.00 / 181.85 | 179.80 / 173.65 |
+
+Layout timings include work outside the decoder and vary independently.
+These measurements compare two FountainJS builds. The developer guide's
+edited-room example also passed in Chromium, Firefox and WebKit.
+
 ## Replaying references in large V1 snapshots
 
 The isolated V1 decoder reads a client and clock as two unsigned 32-bit

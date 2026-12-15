@@ -55,7 +55,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
       }
     }
     const value = this.readString();
-    return value === 'null' ? null : JSON.parse(value);
+    if (value === 'null') return null;
+    // Fresh object per boundary. Escapes, additional keys and custom IDs
+    // outside the compact alphabet must keep the stock JSON semantics.
+    const marker = /^\{"\$fountain:partition":"([\w-]+)"\}$/u.exec(value);
+    return marker ? { '$fountain:partition': marker[1] } : JSON.parse(value);
   }
 
   override readKey(): string { return this.readString(); }

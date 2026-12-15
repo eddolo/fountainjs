@@ -560,8 +560,12 @@ it('matches stock V1 references and cursor positions at width boundaries and on 
   check(Array(12).fill(255));
 });
 
-it('matches stock V1 JSON values, failures and cursor positions for style triples and near misses', () => {
+it('matches stock V1 JSON values, failures and cursor positions for partition markers, style triples and near misses', () => {
   for (const json of [
+    '{"$fountain:partition":"AHW80V101"}', '{"$fountain:partition":"a_b-C"}',
+    '{"$fountain:partition":""}', '{"$fountain:partition":"a\\u0062"}', '{"$fountain:partition":123}',
+    '{"$fountain:partition":"id","extra":0}', '{"$fountain:partition":"id","$fountain:partition":"other"}',
+    '{"$fountain:partition":"id"}x', '{"$fountain:partition":"a"}\n', '{"$fountain:partition":"a"',
     '[0,0,0]', '[123456789,60009,60008]', '[4294967295,9999999999,9999999999]',
     '[10000000000,0,1]', '[1,2,3,4]', '[1,2]', '[0,-0,2]', '[1, 2,3]', '[1.2,2,3]',
     '[1e3,2,3]', '["1",2,3]', '[1,2,[]]', '[01,2,3]', '[1,00,3]', '[1,2,03]', '[1,,33]', '[1,2,3,]',
