@@ -236,7 +236,14 @@ Place the cursor in a paragraph and choose **Equation**. Enter LaTeX such as
 line, and optionally add a description for readers. Select an existing equation
 and choose **Edit equation** to change its LaTeX and description together.
 Updating just the description keeps the original mathematical structure.
-**Equation** always inserts a new formula.
+To convert existing LaTeX, select plain text within a paragraph and choose
+**Equation**. Select the expression itself, without dollar signs. Check the
+preview and choose **Replace selection** to put the formula inline. When the
+selection covers an entire plain, unstyled top-level paragraph, you can
+also choose **Replace paragraph with display equation**. Use **Keep text and
+add equation below** to show the source and result together. Undo restores
+the previous text. Selections that include links, marks or multiple text
+runs are left in place. Use a Studio project to retain the original TeX.
 
 You can also edit the source directly by clicking the formula. Changing the
 source this way clears its previous description so screen readers don't

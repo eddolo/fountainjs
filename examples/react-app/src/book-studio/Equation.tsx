@@ -1,8 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getActiveMath, insertInlineMath, insertMathBlock, setMathSource, type Editor } from 'fountainjs-editor';
+import { MAX_MATH_SOURCE_LENGTH, NodeSelection, nodeRangeAtPath, type EditorState, getActiveMath, insertInlineMath, insertMathBlock, setMathSource, type Editor } from 'fountainjs-editor';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
 import { renderEquation } from './project';
+
+// Only offer replacement when every selected unit is plain source.
+function selectedTeX({ selection, schema, doc }: EditorState) {
+  const text = selection.kind === 'range' ? selection.textSelection : selection.kind === 'text' ? selection : null;
+  if (!text?.isSingleText || text.isCollapsed || text.path.length < 2 || text.to - text.from > MAX_MATH_SOURCE_LENGTH) return;
+  const parent = text.path.slice(0, -1).reduce((node, index) => node.child(index), doc);
+  if (parent.type.name !== 'paragraph') return;
+  const leaf = parent.child(text.path.at(-1)!);
+  if (!leaf.isText || !leaf.eq(schema.text(leaf.text!))) return;
+  if (selection.kind === 'range') {
+    const { from } = nodeRangeAtPath(doc, text.path);
+    if (selection.structuralFrom !== from + text.from || selection.structuralTo !== from + text.to) return;
+  }
+  const source = leaf.text!.slice(text.from, text.to);
+  if (!source.trim() || source.includes('\0')) return;
+  const whole = text.path.length === 2 && source === leaf.text && parent.eq(schema.node('paragraph', {}, [leaf]));
+  return { source, text, whole };
+}
+
+type Placement = 'inline' | 'block' | 'replace';
 
 export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -17,7 +37,9 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
   const original = String(editing?.node.attrs.latex ?? '');
   const originalLabel = String(editing?.node.attrs.ariaLabel ?? '');
   const changed = source !== original;
-  const [display, setDisplay] = useState(false);
+  const [placement, setPlacement] = useState<Placement>('inline');
+  const [conversion, setConversion] = useState<ReturnType<typeof selectedTeX>>();
+  const display = placement !== 'inline';
   const [error, setError] = useState('');
   const inline = draft?.selection.kind === 'text' && draft.selection.isSingleText && draft.selection.isCollapsed;
 
@@ -41,10 +63,13 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
     applied.current = undefined;
     setDraft(state);
     setEditing(active);
-    setSource(String(active?.node.attrs.latex ?? ''));
+    const selected = active ? undefined : selectedTeX(state);
+    setConversion(selected);
+    setSource(String(active?.node.attrs.latex ?? selected?.source ?? ''));
     setDescription(String(active?.node.attrs.ariaLabel ?? ''));
     setError('');
-    setDisplay(active?.displayMode ?? !(state.selection.kind === 'text' && state.selection.isSingleText && state.selection.isCollapsed));
+    const atCursor = state.selection.kind === 'text' && state.selection.isSingleText && state.selection.isCollapsed;
+    setPlacement((active ? active.displayMode : !selected && !atCursor) ? 'block' : 'inline');
   }
 
   function finish() {
@@ -82,25 +107,46 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
           else setError('Could not update this equation. Check the source and description.');
           return;
         }
+        if (conversion && placement === 'replace' && conversion.whole && editor.editable) {
+          const path = conversion.text.path.slice(0, -1);
+          const math = draft.schema.node('math_block', { latex: source, ariaLabel: description });
+          const transaction = editor.createTransaction().replaceNode(path, [math]);
+          transaction.setSelection(new NodeSelection(transaction.doc, path));
+          if (editor.dispatch(transaction)) finish();
+          else setError('Could not replace the paragraph.');
+          return;
+        }
+        if (conversion && !display && draft.selection.kind === 'range') {
+          // The inline command expects an ordered text selection, including
+          // when the browser selection was drawn from right to left.
+          editor.dispatch(editor.createTransaction().setSelection(conversion.text).setMeta('addToHistory', false));
+          if (editor.state.doc !== draft.doc || !editor.state.selection.eq(conversion.text)) {
+            setError('Could not select the original text.');
+            return;
+          }
+        }
         if ((display ? insertMathBlock : insertInlineMath)(editor, source, description)) finish();
         else setError('Cannot insert here. Place the cursor in a paragraph and try again.');
       }}>
         <h2>{title}</h2>
-        <label>LaTeX source<textarea autoFocus rows={3} maxLength={20000} spellCheck={false} placeholder="\sqrt{x}"
+        <label>LaTeX source<textarea autoFocus rows={3} maxLength={MAX_MATH_SOURCE_LENGTH} spellCheck={false} placeholder="\sqrt{x}"
           value={source} onChange={event => setSource(event.target.value)} /></label>
         <div className="equation-preview" ref={preview} />
-        {!editing && <label>Placement<select value={display ? 'block' : 'inline'} onChange={event => setDisplay(event.target.value === 'block')}>
-          <option value="inline" disabled={!inline}>Inline at cursor</option>
-          <option value="block">Separate line after this block</option>
+        {!editing && <label>Placement<select value={placement} onChange={event => setPlacement(event.target.value as Placement)}>
+          <option value="inline" disabled={!inline && !conversion}>{conversion ? 'Replace selected text inline' : 'Inline at cursor'}</option>
+          {conversion?.whole && <option value="replace">Replace paragraph with display equation</option>}
+          <option value="block">{conversion ? 'Keep text and add equation below' : 'Separate line after this block'}</option>
         </select></label>}
         <label>Description (optional)<input name="description" maxLength={1000} value={description} onChange={event => setDescription(event.target.value)} /></label>
         {editing && changed && originalLabel && description === originalLabel &&
           <p role="status">Check that the description still matches the updated equation.</p>}
-        {!editing && <p>Select an equation and choose Edit equation to change its source or description.</p>}
+        {conversion && !editing && <p>{placement === 'block' ? 'The selected text stays in the manuscript.'
+          : 'The equation will replace the selected text. Undo restores the source.'}</p>}
+        {!editing && !conversion && <p>Select an equation and choose Edit equation to change its source or description.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="paragraph-spacing-actions">
           <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className="primary" disabled={!source.trim()}>{editing ? 'Save equation' : title}</button>
+          <button className="primary" disabled={!source.trim() || source.includes('\0') || source.length > MAX_MATH_SOURCE_LENGTH}>{editing ? 'Save equation' : conversion && placement !== 'block' ? 'Replace selection' : title}</button>
         </div>
       </form>
     </dialog>, document.body)}

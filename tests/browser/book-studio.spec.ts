@@ -327,6 +327,83 @@ for (const format of ['EPUB', 'Word']) test('finds a repeated TeX fallback in ' 
   }
 });
 
+test('converts selected LaTeX to inline and display equations without losing surrounding text', async ({ page }, info) => {
+  const formula = '\\sqrt{n}';
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Research.txt', mimeType: 'text/plain', buffer: Buffer.from('Intro\n\nResult ' + formula + '\n\nx^2\n\nEnd'),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const equation = page.getByRole('dialog', { name: 'Insert equation' });
+  const placement = equation.getByLabel('Placement');
+  const result = editor.locator('p').filter({ hasText: 'Result ' });
+  await result.click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < formula.length; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe(formula);
+  await button('Equation').click();
+  await expect(equation.getByLabel('LaTeX source')).toHaveValue(formula);
+  await expect(equation.locator('math msqrt')).toHaveText('n');
+  await expect(placement).toHaveValue('inline');
+  await expect(placement.locator('option[value=replace]')).toHaveCount(0);
+  await equation.getByLabel('Description (optional)').fill('Square root of n');
+  await button('Replace selection').click();
+  await expect(result.locator('[data-fountain-math=inline] math msqrt')).toHaveText('n');
+  await expect(result.locator('[data-fountain-math=inline]')).toHaveAttribute('data-latex', formula);
+  await button('Undo').click();
+  await expect(result).toHaveText('Result ' + formula);
+  await button('Redo').click();
+  await expect(result.locator('[aria-label="Square root of n"]')).toHaveCount(1);
+  await editor.getByText('x^2', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await button('Equation').click();
+  await expect(equation.getByLabel('LaTeX source')).toHaveValue('x^2');
+  await placement.selectOption('replace');
+  if (info.project.name === 'chromium') await equation.screenshot({ path: info.outputPath('convert.png') });
+  await button('Replace selection').click();
+  await expect(editor.locator('[data-fountain-math=block] math msup')).toHaveText('x2');
+  await expect(editor.locator('p').first()).toHaveText('Intro');
+  await expect(editor.locator('p').last()).toHaveText('End');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const saved: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  const content = saved.sections[0].body.content!;
+  const paragraph = content.find(node => node.content?.some(child => child.type === 'inline_math'))!;
+  expect(paragraph.content!.map(node => node.text ?? '').join('')).toBe('Result ');
+  expect(paragraph.content!.find(node => node.type === 'inline_math')!.attrs).toMatchObject({ latex: formula, ariaLabel: 'Square root of n' });
+  expect(content.find(node => node.type === 'math_block')!.attrs?.latex).toBe('x^2');
+  expect(content.some(node => node.content?.some(child => child.text === 'x^2'))).toBe(false);
+  await button('Undo').click();
+  await expect(editor.getByText('x^2', { exact: true })).toBeVisible();
+  await expect(result.locator('math msqrt')).toHaveText('n');
+});
+
+test('keeps selected source on request and protects linked text from equation replacement', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Derivation.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n\n[Example](https://example.org/)\n\ny^3'),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Insert equation' });
+  const open = page.getByRole('button', { name: 'Equation', exact: true });
+  await expect(writer.getByRole('link', { name: 'Example' })).toBeVisible();
+  await selectRun(writer, '', 'Example', '');
+  await open.click();
+  await expect(dialog.getByLabel('LaTeX source')).toHaveValue('');
+  await expect(dialog.getByLabel('Placement').locator('option[value=inline]')).toHaveJSProperty('disabled', true);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(writer.getByRole('link')).toHaveAttribute('href', 'https://example.org/');
+  await selectRun(writer, '', 'y^3', '');
+  await open.click();
+  await expect(dialog.getByLabel('LaTeX source')).toHaveValue('y^3');
+  await dialog.getByLabel('Placement').selectOption('block');
+  await dialog.getByRole('button', { name: 'Insert equation' }).click();
+  await expect(writer.locator('p').filter({ hasText: 'y^3' })).toHaveCount(1);
+  await expect(writer.locator('[data-fountain-math=block] math msup')).toHaveText('y3');
+});
+
 test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));
