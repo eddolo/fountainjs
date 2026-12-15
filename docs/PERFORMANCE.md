@@ -179,6 +179,21 @@ bytes. Median time through mount was effectively unchanged at 149.15 and
 149.05 ms. This comparison measures two FountainJS builds and excludes
 native DOM memory.
 
+## Text ownership during structural edits
+
+Rooms without split placements now collect text ownership during the existing
+structural edit traversal. Ordinary typing uses the checked partition bindings.
+Rooms with split placements still retain the projected order for reconciliation.
+
+Run `node scripts/compare-yjs-seed.mjs d9f5aa28 --reopen --edits --heap`.
+In Chromium 151 the median retained heap after two edits in a 5,000-paragraph
+room fell by [210.5 KiB](yjs-owners-d9f5aa28-1.json) and
+[211.3 KiB](yjs-owners-d9f5aa28-2.json). Wire and DOM hashes matched.
+Median opening through mount moved from 138.9 to 144.5 ms in the first run
+and 142.2 to 134.6 ms in the second. This supports a small memory saving.
+Opening speed remains inconclusive. The probe excludes layout and does
+not measure the cost of structural edits or compare against Tiptap.
+
 ## Retained path indexes
 
 The binding walk takes a separate path snapshot for each location. The store

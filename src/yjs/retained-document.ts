@@ -356,7 +356,7 @@ export class RetainedDocumentStore {
   private textPaths = new Map<string, Binding[]>();
   private identityPaths = new Map<string, readonly number[]>();
   private partitionPaths = new Map<string, PartitionEntries>();
-  private groups = new Map<string, GroupState>();
+  private groups?: Map<string, GroupState>;
   private graph?: RetainedNodeProjection;
   private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> };
 
@@ -806,11 +806,9 @@ export class RetainedDocumentStore {
     const indexes = indexEdit && indexEdit !== 'projection' ? { model: previousModel, identities: previousIdentities,
       paths: this.textPaths, partitions: previousBindings } : undefined;
     const used = new Set<Node>();
-    // The checked graph fixes text ownership. Without split ordering, it
-    // also fixes the iteration order used by subsequent local reconciliation.
-    const newGroups = indexEdit === 'projection' || projection.root === this.graph && !placements.size
-      ? undefined : new Map<string, GroupState>();
-    const groupStates = newGroups ?? this.groups;
+    // Only split ordering can differ from graph traversal. Preserve that
+    // order here, otherwise collect ownership during structural edits.
+    const newGroups = placements.size && indexEdit !== 'projection' ? new Map<string, GroupState>() : undefined;
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
     // Record the factory rules while building a one-to-one plain projection.
     // A custom rule or a changed leaf shape requires the full normalizer.
@@ -934,7 +932,7 @@ export class RetainedDocumentStore {
     this.textProjection = factories ? { model: result.node, factories } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {
-      this.groups = groupStates; this.graph = projection.root; this.model = result.node;
+      this.groups = newGroups; this.graph = projection.root; this.model = result.node;
       return result.node;
     }
     const nodePaths: Record<string, string | undefined> = Object.create(null), textPaths = new Map<string, Binding[]>();
@@ -963,7 +961,7 @@ export class RetainedDocumentStore {
     };
     bind(result, ''); this.nodePaths = nodePaths; this.textPaths = textPaths;
     this.identityPaths = identityPaths; this.partitionPaths = partitionPaths;
-    this.groups = groupStates; this.graph = projection.root; this.model = result.node;
+    this.groups = newGroups; this.graph = projection.root; this.model = result.node;
     return result.node;
   }
 
@@ -1155,8 +1153,8 @@ export class RetainedDocumentStore {
     if (shared.changed.size) return;
     if (!original.isText || !target.isText || !original.nodeSize || !target.nodeSize || to - from === original.nodeSize) return;
     const bindings = this.textPaths.get(pathKey(path)), binding = bindings?.length === 1 ? bindings[0] : undefined;
-    if (!binding || binding.modelFrom || binding.length !== original.nodeSize
-      || !this.groups.get(binding.id)?.value.textLayout) return;
+    // Every binding comes from a checked text partition with a layout.
+    if (!binding || binding.modelFrom || binding.length !== original.nodeSize) return;
     const frame = this.frameCurrent ? this.frame : undefined;
     // A trailing model leaf may be only the last format run of its partition
     // after marks were added/removed. Prove only appending there: replacement
@@ -1231,7 +1229,14 @@ export class RetainedDocumentStore {
     const intent = (step as Step & { getRetainedSplit?: () => { textPath: readonly number[]; rightTextPath: readonly number[]; offset: number } }).getRetainedSplit?.();
     const splitTargets = intent ? new Set([pathKey(intent.textPath), pathKey(intent.rightTextPath)]) : undefined;
     const nextNodes = new Map<string, string>([['', 'root']]), values = new Map<string, RetainedNodeProjection>();
-    const collect = (raw: RetainedNodeProjection) => { values.set(raw.id, raw); raw.content.forEach(collect); };
+    const owners = this.groups ?? new Map<string, GroupState>();
+    const collect = (raw: RetainedNodeProjection) => {
+      values.set(raw.id, raw);
+      for (const child of raw.content) {
+        if (!this.groups && child.type === 'text') owners.set(child.id, { parent: raw.id, value: child });
+        collect(child);
+      }
+    };
     collect(this.graph!);
     for (const retained of planRetainedNodeStarts(before, after, mapping)) {
       const id = oldNodes[pathKey(retained.before)]; if (id) nextNodes.set(pathKey(retained.after), id);
@@ -1302,7 +1307,7 @@ export class RetainedDocumentStore {
         // groups can retain their streams when the same provenance proof holds.
         if (oldParent && !group.leaves.some(leaf => splitTargets?.has(pathKey(leaf.path))) && group.leaves.every(leaf => {
           const oldKey = pathKey([...oldParent, leaf.path.at(-1)!]), bindings = oldBindings.get(oldKey);
-          return bindings?.length && bindings.every(binding => this.groups.get(binding.id)?.parent === id)
+          return bindings?.length && bindings.every(binding => owners.get(binding.id)?.parent === id)
             // Empty leaves have no character spans to prove. The unchanged
             // immutable parent/leaf and its zero-length binding identify the
             // original stream even when an earlier edit shifts its path.
@@ -1373,7 +1378,7 @@ export class RetainedDocumentStore {
     // leaf, reuses its existing stream rather than allocating a competing one.
     for (const group of groups) if (!group.ids.length) {
       const binding = group.leaves.flatMap(leaf => oldBindings.get(pathKey(leaf.path)) ?? [])
-        .find(entry => !assigned.has(entry.id) && this.groups.get(entry.id)?.parent === group.parent);
+        .find(entry => !assigned.has(entry.id) && owners.get(entry.id)?.parent === group.parent);
       if (binding) {
         group.ids.push(binding.id); assigned.add(binding.id);
         segments.set(binding.id, [{ original: binding.id, id: binding.id, from: 0,
@@ -1440,7 +1445,7 @@ export class RetainedDocumentStore {
         start: this.text.relative(id, offset, 1), end: this.text.relative(id, offset + value.length, -1) });
     }
     for (const group of groups) {
-      group.field = this.groups.get(group.ids[0])?.value.textLayout?.field ?? group.ids[0];
+      group.field = owners.get(group.ids[0])?.value.textLayout?.field ?? group.ids[0];
       if (group.preserved) continue;
       group.pieces.sort((a, b) => a.at - b.at);
       group.ids = [...new Set([...group.pieces.map(piece => piece.id!), ...group.ids])];
@@ -1451,7 +1456,7 @@ export class RetainedDocumentStore {
         // An empty caret is a fallback when the field has no characters.
         // Keep it dormant while typing. Concurrent writes to the same Y.Map
         // key could otherwise erase the layout when one author undoes.
-        const fallback = this.groups.get(id)?.value.textLayout;
+        const fallback = owners.get(id)?.value.textLayout;
         const empty = group.empty || (fallback?.field === group.field && fallback.empty);
         this.nodes.setTextLayout(id, { field: group.field, empty });
       }
@@ -1473,7 +1478,7 @@ export class RetainedDocumentStore {
     }
     // Keep an emptied stream reachable when its parent survives. Concurrent
     // unseen typing must remain visible instead of becoming detached text.
-    for (const [id, state] of this.groups) if (!assigned.has(id) && usedNodes.has(state.parent)) {
+    for (const [id, state] of owners) if (!assigned.has(id) && usedNodes.has(state.parent)) {
       const group = groups.find(entry => entry.parent === state.parent);
       if (group) { group.ids.push(id); this.nodes.setTextLayout(id, { field: group.field, empty: false }); }
       else {
@@ -1535,5 +1540,5 @@ export class RetainedDocumentStore {
     return this.finishChange(after, shared);
   }
 
-  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths = Object.create(null); this.identityPaths.clear(); this.partitionPaths.clear(); }
+  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups = undefined; this.textPaths.clear(); this.nodePaths = Object.create(null); this.identityPaths.clear(); this.partitionPaths.clear(); }
 }
