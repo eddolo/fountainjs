@@ -144,7 +144,7 @@ function CompareDrafts({ db, book, combine, edition }: {
 
 type SaveProblem = 'conflict' | 'missing' | 'failed';
 type SaveStatus = 'checking' | 'saving' | 'saved' | SaveProblem;
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } | { kind: 'new-title' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -1081,6 +1081,12 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           });
           if (first) selectText(editor, first, 0);
           else selectNode(editor, path);
+        } else if (jump.target.kind === 'new-title') {
+          const title = sheet.current?.querySelector<HTMLInputElement>('.chapter-title');
+          title?.focus();
+          title?.select();
+          setJump(undefined);
+          return;
         } else if (jump.target.kind === 'resume') {
           // Keep the mounted editor's selection and stored formatting. Leave
           // room on both sides of the caret to continue writing after preview.
@@ -1481,13 +1487,12 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     go(page.id, true);
     setReviewTarget(page.id);
   };
-  const add = (kind: BookSection['kind']) =>
-    append([
-      section(
-        kind,
-        kind === 'front' ? 'Preface' : kind === 'back' ? 'Appendix' : 'Chapter ' + (ordered.filter((s) => s.kind === kind).length + 1)
-      ),
-    ]);
+  const add = (kind: BookSection['kind'], event: React.MouseEvent<HTMLButtonElement>) => {
+    const item = section(kind, kind === 'front' ? 'Preface' : kind === 'back' ? 'Appendix'
+      : 'Chapter ' + (ordered.filter(s => s.kind === kind).length + 1));
+    append([item]);
+    if (event.detail === 0 && mode !== 'pages') setJump({ section: item.id, target: { kind: 'new-title' } });
+  };
   const remove = () => {
     const latest = current.current;
     const sections = inReadingOrder(latest);
@@ -1667,6 +1672,19 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       setNotice(errorText(e));
     }
   };
+  const navigateSections = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const list = outline.current;
+    if (!list) return;
+    const entries = Array.from(list.querySelectorAll<HTMLButtonElement>('.section-link:not(.title-page)'));
+    const index = entries.indexOf(event.currentTarget);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? entries.length - 1
+      : index + (event.key === 'ArrowDown' ? 1 : -1);
+    entries[next]?.focus();
+  };
   const buttons = (kind: BookSection['kind']) =>
     ordered
       .filter((s) => s.kind === kind)
@@ -1675,8 +1693,14 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           <button
             className="section-link"
             {...dragProps(s)}
+            onKeyDown={navigateSections}
             aria-current={outlineId === s.id ? 'page' : undefined}
-            onClick={() => go(s.id)}
+            onClick={event => {
+              go(s.id);
+              // Keyboard activation enters the writer. Pointer navigation keeps
+              // the outline usable without opening a phone's on-screen keyboard.
+              if (event.detail === 0 && mode !== 'pages') setJump({ section: s.id, target: { kind: 'resume' } });
+            }}
           >
             {(kind !== 'chapter' || chapterNumber(s.title) === undefined) &&
               <span aria-hidden="true">{kind === 'chapter' ? String(i + 1).padStart(2, '0') : '§'}</span>}
@@ -1849,7 +1873,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             >
               <div className="binder-label">
                 <h2>Front matter</h2>
-                <button aria-label="Add front matter" onClick={() => add('front')}>Add</button>
+                <button aria-label="Add front matter" onClick={event => add('front', event)}>Add</button>
               </div>
               {!book.sections.some(s => s.titlePage) && <button
                 className="section-link title-page"
@@ -1864,7 +1888,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               {buttons('chapter')}
               <div className="binder-label">
                 <h2>Back matter</h2>
-                <button aria-label="Add back matter" onClick={() => add('back')}>Add</button>
+                <button aria-label="Add back matter" onClick={event => add('back', event)}>Add</button>
               </div>
               {buttons('back')}
               {book.contents && (
@@ -1874,7 +1898,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                 </details>
               )}
             </nav>
-            <button className="add-chapter" aria-label="Add chapter" onClick={() => add('chapter')}>
+            <button className="add-chapter" aria-label="Add chapter" onClick={event => add('chapter', event)}>
               ＋ Add chapter
             </button>
             <WordChapterImport initialReview={session.wordReview} insert={append} emptyStarter={hasEmptyStarter(book)} />

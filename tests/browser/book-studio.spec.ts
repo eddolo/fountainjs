@@ -13081,6 +13081,40 @@ test('navigate a long manuscript without scrolling past its editor', async ({ pa
   await page.reload();
   await expect(page.getByRole('button', { name: 'Survey station 59', exact: true })).toBeInViewport();
   await expect(title).toBeInViewport();
+
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const station = (n: number) => page.getByRole('button', { name: 'Survey station ' + n, exact: true });
+  await station(59).press('ArrowDown');
+  await expect(station(60)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(station(59)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(station(1)).toBeFocused();
+  await expect(station(1)).toBeInViewport();
+  await expect(title).toHaveValue('Survey station 59');
+  await page.keyboard.press('Enter');
+  await expect(writer).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('First ');
+  await expect(writer).toHaveText('First Station notes.');
+  await station(1).press('End');
+  await expect(station(60)).toBeFocused();
+  await expect(station(60)).toBeInViewport();
+  await page.keyboard.press('Space');
+  await expect(writer).toBeFocused();
+  await expect(writer).toHaveText('Station notes.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await outline.press('Enter');
+  await station(1).press('Enter');
+  await expect(outline).toHaveAttribute('aria-expanded', 'false');
+  await expect(writer).toBeFocused();
+  await page.keyboard.type('field ');
+  await expect(writer).toHaveText('First field Station notes.');
+  await page.getByRole('button', { name: 'Add chapter', exact: true }).press('Enter');
+  await expect(title).toBeFocused();
+  await page.keyboard.type('Afterword');
+  await expect(title).toHaveValue('Afterword');
+  await expect(writer).toHaveText('');
 });
 
 test('split Word chapters at Heading 1 and publish the original heading once', async ({ page }, info) => {
