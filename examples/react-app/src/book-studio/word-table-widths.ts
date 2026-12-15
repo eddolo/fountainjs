@@ -1,4 +1,4 @@
-import { Editor, EditorState, EditorView, type NodeJSON } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, TableMap, type NodeJSON } from 'fountainjs-editor';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { schema } from './project';
 
@@ -7,10 +7,9 @@ import { schema } from './project';
 function measurable(table: NodeJSON) {
   if (table.type !== 'table' || table.attrs?.layout === 'fixed' || table.attrs?.preferredWidth ||
       table.attrs?.indentTwips || table.attrs?.placement) return false;
-  const count = table.content?.[0]?.content?.length ?? 0;
-  return count > 1 && table.content?.every(row => row.content?.length === count &&
-    row.content.every(cell => !cell.attrs?.colwidth && Number(cell.attrs?.colspan ?? 1) === 1 &&
-      Number(cell.attrs?.rowspan ?? 1) === 1 && cell.content?.every(block =>
+  return table.content?.some(row => (row.content?.length ?? 0) > 1) &&
+    table.content.every(row => row.content?.every(cell => !cell.attrs?.colwidth &&
+      cell.content?.every(block =>
         block.type === 'paragraph' && block.content?.every(child => child.type === 'text' || child.type === 'hard_break') !== false)));
 }
 
@@ -36,25 +35,41 @@ export function measureWordTables(content: NodeJSON[], width: number) {
     if (rendered.length !== tables.length) return;
     tables.forEach(({ node, index }, i) => {
       const table = rendered[i];
-      const row = table.rows[0];
-      if (!row || row.cells.length !== node.content?.[0]?.content?.length) return;
-      const widths = Array.from(row.cells, cell => cell.getBoundingClientRect().width);
-      const total = widths.reduce((sum, value) => sum + value, 0);
-      if (!total || total > width + 1) return;
+      const grid = TableMap.create(doc.child(i));
+      if (grid.problems.length || grid.height !== table.rows.length) return;
+      // A rowspan can shift every subsequent DOM cell index. Bind edges to
+      // logical columns, even when no single row exposes the whole grid.
+      const rtl = getComputedStyle(table).direction === 'rtl';
+      const edges = new Map<number, number>();
+      const centered = new Set<number>();
+      for (const [index, cell] of grid.cells.entries()) {
+        const dom = table.rows[cell.row].cells[cell.path[1]];
+        if (!dom || dom.colSpan !== cell.colspan || dom.rowSpan !== cell.rowspan) return;
+        if (cell.rowspan > 1 && getComputedStyle(dom).verticalAlign === 'middle') centered.add(index);
+        const rect = dom.getBoundingClientRect();
+        edges.set(cell.column, rtl ? -rect.right : rect.left);
+        edges.set(cell.column + cell.colspan, rtl ? -rect.left : rect.right);
+      }
+      if (edges.size !== grid.width + 1) return;
+      const start = edges.get(0)!;
+      const total = edges.get(grid.width)! - start;
+      if (total <= 0 || total > width + 1) return;
       // Round cumulative edges to avoid accumulating errors on wide grids.
-      let edge = 0, previous = 0;
-      const columns = widths.map(value => {
-        edge += value;
-        const next = Math.round(edge / total * width);
-        const pixels = next - previous;
-        previous = next;
-        return pixels;
-      });
+      const boundary = (i: number) => Math.round((edges.get(i)! - start) / total * width);
+      const columns = Array.from({ length: grid.width }, (_, j) => boundary(j + 1) - boundary(j));
       if (columns.some(value => value < 40 || value > 2000)) return;
+      let ordinal = 0;
       content[index] = { ...node, content: node.content?.map(item => ({
-        ...item, content: item.content?.map((cell, j) => ({
-          ...cell, attrs: { ...cell.attrs, colwidth: [columns[j]] },
-        })),
+        ...item, content: item.content?.map(cell => {
+          const index = ordinal++;
+          const { column, colspan } = grid.cells[index];
+          const appearance = cell.attrs?.appearance as object | undefined;
+          return { ...cell, attrs: {
+            ...cell.attrs, colwidth: columns.slice(column, column + colspan),
+            // Word defaults to top alignment even for vertically merged cells.
+            ...(centered.has(index) && { appearance: { unit: 'pt', verticalAlign: 'center', ...appearance } }),
+          } };
+        }),
       })) };
     });
   } finally {

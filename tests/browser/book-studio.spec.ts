@@ -54,6 +54,58 @@ test('uses page layout proportions for automatic Word tables without shading cle
   }
 });
 
+test('measures merged Word grids across rows without guessing hidden boundaries', async ({ page }, info) => {
+  const header = (text: string, colspan = 1, rowspan = 1) => ({
+    type: 'table_header', attrs: { colspan, rowspan },
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'spans', title: 'Merged readings', author: 'Field team',
+    language: 'en', description: '', sections: [
+      { id: 'one', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+        { type: 'table', content: [
+          { type: 'table_row', content: [header('Station', 1, 2), header('Measurements', 2)] },
+          { type: 'table_row', content: [header('ID'), header('Water temperature')] },
+        ] },
+        { type: 'table', content: [
+          { type: 'table_row', content: [header('Combined stations', 2), header('Depth')] },
+        ] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'merged.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const table = preview.locator('[data-fountain-page] table').filter({ hasText: 'Water temperature' }).first();
+  await expect(table.locator('th')).toHaveCount(4);
+  await table.screenshot({ path: info.outputPath('merged-preview.png') });
+  const widths = await table.locator('th:not([colspan="2"])').evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+  expect(widths[2]).toBeGreaterThan(widths[1]);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const path = info.outputPath('merged.docx');
+  await (await pending).saveAs(path);
+  const bytes = await readFile(path);
+  const xml = strFromU8(unzipSync(bytes)['word/document.xml']!);
+  const grids = Array.from(xml.matchAll(/<w:tblGrid>(.*?)<\/w:tblGrid>/gs),
+    match => Array.from(match[1].matchAll(/<w:gridCol w:w="(\d+)"\/>/g), col => Number(col[1])));
+  expect(grids[1]).toEqual([2400, 2400, 2400]);
+  expect(grids[0]).toHaveLength(3);
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  grids[0].forEach((value, i) => expect(Math.abs(value / sum(grids[0]) - widths[i] / sum(widths))).toBeLessThan(.01));
+  const restored = importDOCX(bytes, bookStudioSchema).document.content.find(node => node.type.name === 'table')!;
+  expect(restored.child(0).child(0).attrs.rowspan).toBe(2);
+  expect(restored.child(0).child(0).attrs.appearance).toMatchObject({ verticalAlign: 'center' });
+  expect(restored.child(0).child(1).attrs.colspan).toBe(2);
+  expect(restored.child(0).child(1).attrs.colwidth).toEqual(grids[0].slice(1).map(value => value / 15));
+});
+
 test('retains author widths and explicit header color when exporting a Word table', async ({ page }) => {
   const widths = [260, 90, 110];
   const book: Book = {

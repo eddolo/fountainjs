@@ -100,7 +100,9 @@ over to the Word file.
 For a top-level automatic table of plain or formatted text paragraphs,
 Studio measures column proportions at the selected paper's text width
 and writes them to the Word grid. This leaves the saved manuscript unchanged.
-Explicit widths take precedence. Merged cells, embedded media, fixed layouts,
+Explicit widths take precedence. For merged cells, Studio uses all rows to
+locate column boundaries. If a merge hides a boundary in every row, Studio
+keeps the regular DOCX grid. Tables with embedded media, fixed layouts,
 custom table placement or width, and columns outside the supported 40–2,000 px
 range use the regular DOCX conversion. Word can still adjust an automatic
 grid to fit the available space and fonts.
