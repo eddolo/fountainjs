@@ -12,20 +12,24 @@ function ReadingFileControls({ index, count, rtl, move }: {
   index: number; count: number; rtl: boolean; move: (index: number) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
-  const restore = useRef(false);
+  const focusAt = useRef<number | undefined>(undefined);
   const last = count - 1;
   const turn = (next: number) => {
     if (next === index || next < 0 || next > last) return;
     // At a boundary the focused button may become disabled. Keep keyboard
     // navigation in this group without moving focus on a contents-menu jump.
-    restore.current = !!group.current?.contains(document.activeElement);
+    focusAt.current = group.current?.contains(document.activeElement) ? next : undefined;
     move(next);
   };
   useLayoutEffect(() => {
-    if (restore.current && (index === 0 || index === last)) {
+    // An edition switch can commit the old index again before the keypress
+    // takes effect. Only consume the request at its destination.
+    if (focusAt.current !== index) return;
+    focusAt.current = undefined;
+    const active = document.activeElement;
+    if ((index === 0 || index === last) && (active === document.body || group.current?.contains(active))) {
       group.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus();
     }
-    restore.current = false;
   }, [index, last]);
   const control = (left: boolean) => {
     const forward = left === rtl;

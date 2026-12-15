@@ -2198,11 +2198,13 @@ test('follows the selected EPUB edition direction with keyboard reading controls
   await edition.selectOption('imported');
   await expect(controls.getByRole('button').first()).toHaveAccessibleName('Previous file');
   await expect(edition).toBeFocused();
-  await expect(frame.getByText('Five readings show', { exact: false })).toBeVisible();
-  await expect(next).toBeEnabled();
+  // The controls are usable before the new edition's first iframe has loaded.
   await next.press('ArrowRight');
   await expect(previous).toBeFocused();
+  await expect(frame.getByText('Record the water depth.', { exact: false })).toBeVisible();
+  await expect(previous).toBeFocused();
   await page.keyboard.press('Home');
+  await expect(frame.getByText('Five readings show', { exact: false })).toBeVisible();
   await expect(next).toBeFocused();
   await page.keyboard.press('End');
   await expect(previous).toBeFocused();
