@@ -728,7 +728,16 @@ button:disabled,
 .book-chart-dialog label { gap: 4px; }
 .book-chart-dialog :is(input, textarea) { min-width: 0; width: 100%; padding: 7px; border: 1px solid #acb9b1; border-radius: 5px; font: 16px system-ui; }
 .book-chart-dialog .paragraph-spacing-fields button { align-self: end; }
+.book-chart-dialog fieldset {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px; min-width: 0; padding: 10px; margin: 0; border: 1px solid var(--line); border-radius: 6px;
+}
+.book-chart-dialog fieldset legend { font-size: 14px; font-weight: 600; }
+.book-chart-dialog fieldset label:first-of-type { grid-column: 1 / -1; }
 .book-chart-dialog img { display: block; width: 100%; }
+@media (min-width: 841px) {
+  .book-chart-dialog img { position: sticky; top: 0; align-self: start; }
+}
 .book-chart-dialog .paragraph-spacing-actions { flex-shrink: 0; border-top: 1px solid var(--line); padding-top: 14px; }
 @media (max-width: 840px) {
   .book-chart-dialog[open] { width: min(34rem, calc(100% - 1rem)); }

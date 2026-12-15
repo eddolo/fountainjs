@@ -537,11 +537,39 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await expect(page.getByText(/Could not draw .* for EPUB/)).toBeVisible();
   await editor.getByText('April', { exact: true }).first().click();
   await page.getByRole('combobox', { name: 'Chart type' }).selectOption('column');
+  const settings = page.getByRole('dialog', { name: 'Chart settings' });
   const figure = editor.locator('figure[data-fountain-chart="column"]');
   await expect(figure).toBeVisible();
   await figure.getByText('12', { exact: true }).first().dblclick();
   await page.keyboard.insertText('17');
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
+  await button('Chart settings').click();
+  await button('Add shaded range').click();
+  const band = settings.getByRole('group', { name: 'Shaded range 1' });
+  await expect(band.getByLabel('Label')).toBeFocused();
+  await band.getByLabel('Label').fill('Expected');
+  await band.getByLabel('Lower value').fill('5');
+  await band.getByLabel('Upper value').fill('4');
+  await button('Apply settings').click();
+  await expect(settings.getByRole('alert')).toContainText('greater than');
+  await band.getByLabel('Upper value').fill('10');
+  await button('Add reference line').click();
+  const reference = settings.getByRole('group', { name: 'Reference line 2' });
+  await reference.getByLabel('Label').fill('Baseline');
+  await reference.getByLabel('Value', { exact: true }).fill('0');
+  await button('Apply settings').click();
+  const guides = async () => {
+    await expect(editor.locator('[data-chart-reference-band]')).toBeVisible();
+    await expect(editor.locator('[data-chart-reference-line]')).toBeVisible();
+    await expect(editor.getByRole('img')).toContainText('Expected');
+    await expect(editor.getByRole('img')).toContainText('Baseline');
+  };
+  await guides();
+  await button('Undo').click();
+  await expect(editor.locator('[data-chart-reference-band], [data-chart-reference-line]')).toHaveCount(0);
+  await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
+  await button('Redo').click();
+  await guides();
   if (info.project.name === 'chromium') await figure.screenshot({ path: info.outputPath('chart.png') });
   await button('Book preview').click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
@@ -577,7 +605,11 @@ test('publishes an editable table chart in Word and a readable graph with data i
   expect([...png.slice(0, 4)]).toEqual([137, 80, 78, 71]);
   if (info.project.name === 'chromium') await writeFile(info.outputPath('epub.png'), png);
   const word = await download('Export Word document');
-  expect(strFromU8(unzipSync(word)['word/charts/chart1.xml']!)).toContain('<c:v>17</c:v>');
+  const wordPlot = strFromU8(unzipSync(word)['word/charts/chart1.xml']!);
+  expect(wordPlot).toContain('<c:v>17</c:v>');
+  expect(wordPlot).toContain('<a:gradFill');
+  expect(wordPlot).toContain('Baseline');
+  if (info.project.name === 'chromium') await writeFile(info.outputPath('ranges.docx'), word);
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'Reviewed.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: word,
   });
@@ -585,12 +617,14 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await page.getByRole('button', { name: 'Results', exact: true }).first().click();
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await expect(editor.locator('table')).toHaveCount(1);
+  await guides();
   await chooseEPUB(page, 'Results.epub', epubBytes);
   const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
   await expect(tabs.getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(3);
   await expect(figure.getByRole('img')).toContainText(/May \u00b7 17(?!\d)/);
   await expect(editor.locator('table')).toHaveCount(1);
   await expect(editor.locator('img')).toHaveCount(0);
+  await guides();
   const may = figure.getByText('17', { exact: true }).first();
   const before = await may.boundingBox();
   await may.dblclick();
@@ -602,7 +636,6 @@ test('publishes an editable table chart in Word and a readable graph with data i
   const readingFile = Object.keys(epub).find(path => path.endsWith('.xhtml') && strFromU8(epub[path]) === chapter)!;
   const pngPath = Object.keys(epub).find(path => path.endsWith('.png'))!;
   await page.getByRole('combobox', { name: 'Chart type' }).selectOption('line');
-  const settings = page.getByRole('dialog', { name: 'Chart settings' });
   await button('Chart settings').click();
   await settings.getByLabel('Category axis').fill('Month');
   await settings.getByLabel('Value axis').fill('Orders');
@@ -621,6 +654,9 @@ test('publishes an editable table chart in Word and a readable graph with data i
       await page.setViewportSize({ width, height });
       await expect(button('Apply settings')).toBeInViewport({ ratio: 1 });
       expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await reference.scrollIntoViewIfNeeded();
+      await expect(reference.getByLabel('Label')).toBeInViewport();
+      await expect(button('Apply settings')).toBeInViewport({ ratio: 1 });
       await settings.screenshot({ path: info.outputPath('settings-' + width + '.png') });
     }
     await page.setViewportSize(viewport);
@@ -654,6 +690,11 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await button('Chart settings').click();
   await expect(settings.getByLabel('Value axis')).toHaveValue('Orders');
   await expect(settings.getByLabel('Tick interval')).toHaveValue('5');
+  await expect(band.getByLabel('Lower value')).toHaveValue('5');
+  await expect(band.getByLabel('Upper value')).toHaveValue('10');
+  await expect(reference.getByLabel('Value', { exact: true })).toHaveValue('0');
+  await button('Remove annotation 1').click();
+  await expect(settings.getByRole('group', { name: 'Reference line 1' }).getByLabel('Label')).toHaveValue('Baseline');
   await button('Use automatic scale').click();
   await button('Remove target').click();
   await expect(settings.getByLabel('Minimum')).toHaveValue('');
@@ -661,6 +702,7 @@ test('publishes an editable table chart in Word and a readable graph with data i
   await page.keyboard.press('Escape');
   await expect(line.locator('[data-chart-target-line]')).toBeVisible();
 
+  await guides();
   // An external editor changes the table without refreshing the picture.
   const modified = chapter.replace('>17<', '>99<');
   expect(modified).not.toBe(chapter);

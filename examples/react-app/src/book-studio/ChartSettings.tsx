@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor, Node } from 'fountainjs-editor';
-import { exportChartSVG, selectedChart } from 'fountainjs-editor/charts';
+import { CHART_ANNOTATION_LIMIT, exportChartSVG, selectedChart, type ChartAnnotation } from 'fountainjs-editor/charts';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
 
 const numeric = ['axisMin', 'axisMax', 'axisInterval', 'targetValue'] as const;
 const labels = ['categoryAxisTitle', 'valueAxisTitle', 'targetLabel'] as const;
 
-function options(form: HTMLFormElement, chart: Node) {
+type Reference = { key: number; kind: ChartAnnotation['kind']; initial?: ChartAnnotation };
+
+function options(form: HTMLFormElement, chart: Node, references: Reference[]) {
   const values = new FormData(form);
   const attrs = { ...chart.attrs };
   for (const key of labels) {
@@ -25,6 +27,27 @@ function options(form: HTMLFormElement, chart: Node) {
     throw Error('Maximum must be greater than minimum.');
   if (typeof axisInterval === 'number' && axisInterval <= 0) throw Error('Tick interval must be positive.');
   if (attrs.targetValue == null && attrs.targetLabel) throw Error('Enter a target value or clear the target label.');
+  const annotations = references.map(({ key, kind, initial }, index): ChartAnnotation => {
+    const input = String(values.get('label-' + key));
+    const label = initial && input === initial.label.replace(/\r\n?/g, '\n') ? initial.label : input;
+    const number = (name: string) => (form.elements.namedItem(name + key) as HTMLInputElement).valueAsNumber;
+    const start = number('start-');
+    if (kind === 'line') {
+      if (!Number.isFinite(start)) throw Error('Enter a value for reference line ' + (index + 1) + '.');
+      return { kind, value: start, label };
+    }
+    const end = number('end-');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+      throw Error('Shaded range ' + (index + 1) + ' needs an upper value greater than its lower value.');
+    return { kind, from: start, to: end, label };
+  });
+  if (annotations.some(({ label }) => label.length > 120)) throw Error('Use up to 120 characters per label.');
+  const previous = (chart.attrs.annotations ?? []) as readonly ChartAnnotation[];
+  if (previous.length !== annotations.length || annotations.some((item, index) => {
+    const old = previous[index];
+    return old.label !== item.label || (item.kind === 'line' ? old.kind !== 'line' || old.value !== item.value
+      : old.kind !== 'band' || old.from !== item.from || old.to !== item.to);
+  })) attrs.annotations = annotations;
   return attrs;
 }
 
@@ -33,6 +56,14 @@ export function ChartSettings({ editor, chart, focusEditor }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<{ node: Node; doc: Node; path: number[] }>();
+  const [references, setReferences] = useState<Reference[]>([]);
+  const nextKey = useRef(0);
+  const focusKey = useRef<number | undefined>(undefined);
+  const add = (kind: Reference['kind']) => {
+    const key = nextKey.current++;
+    focusKey.current = key;
+    setReferences(items => [...items, { key, kind }]);
+  };
   const [preview, setPreview] = useState('');
   const [error, setError] = useState('');
   const open = () => {
@@ -47,13 +78,17 @@ export function ChartSettings({ editor, chart, focusEditor }: {
       path.push(index);
       if (current === node) break;
     }
-    if (current === node) setDraft({ node, doc, path });
+    if (current !== node) return;
+    const initial = (node.attrs.annotations ?? []) as readonly ChartAnnotation[];
+    nextKey.current = initial.length;
+    setReferences(initial.map((item, key) => ({ key, kind: item.kind, initial: item })));
+    setDraft({ node, doc, path });
   };
 
   function refresh(form: HTMLFormElement) {
     if (!draft) return;
     try {
-      const attrs = options(form, draft.node);
+      const attrs = options(form, draft.node, references);
       const svg = exportChartSVG(draft.node.withAttrs(attrs), draft.doc);
       setPreview('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
       setError('');
@@ -65,9 +100,13 @@ export function ChartSettings({ editor, chart, focusEditor }: {
   }
   useLayoutEffect(() => {
     if (!draft || !dialog.current) return;
-    dialog.current.showModal();
+    if (!dialog.current.open) dialog.current.showModal();
+    if (focusKey.current !== undefined) {
+      dialog.current.querySelector<HTMLTextAreaElement>('[name="label-' + focusKey.current + '"]')?.focus();
+      focusKey.current = undefined;
+    }
     refresh(dialog.current.querySelector('form')!);
-  }, [draft]);
+  }, [draft, references]);
 
   const initial = (key: string) => String(draft?.node.attrs[key] ?? '');
   const clear = (keys: readonly string[]) => {
@@ -107,6 +146,26 @@ export function ChartSettings({ editor, chart, focusEditor }: {
             <label>Target value<input name="targetValue" type="number" step="any" placeholder="None" defaultValue={initial('targetValue')} /></label>
             <label>Target label<textarea name="targetLabel" rows={1} placeholder="Target" defaultValue={initial('targetLabel')} /></label>
             <button type="button" onClick={() => clear(['targetValue', 'targetLabel'])}>Remove target</button>
+            {references.map(({ key, kind, initial }, index) =>
+              <fieldset key={key}>
+                <legend>{kind === 'line' ? 'Reference line' : 'Shaded range'} {index + 1}</legend>
+                <label>Label<textarea name={'label-' + key} rows={1} maxLength={120} defaultValue={initial?.label} /></label>
+                <label>{kind === 'line' ? 'Value' : 'Lower value'}
+                  <input name={'start-' + key} type="number" step="any" required
+                    defaultValue={initial?.kind === 'line' ? initial.value : initial?.from} /></label>
+                {kind === 'band' && <label>Upper value<input name={'end-' + key} type="number" step="any"
+                  required defaultValue={initial?.kind === 'band' ? initial.to : undefined} /></label>}
+                <button type="button" aria-label={'Remove annotation ' + (index + 1)} onClick={() => {
+                  const remaining = references.filter(row => row.key !== key);
+                  focusKey.current = remaining[Math.min(index, remaining.length - 1)]?.key;
+                  if (!remaining.length) dialog.current?.querySelector<HTMLButtonElement>('.chart-add-line')?.focus();
+                  setReferences(remaining);
+                }}>Remove</button>
+              </fieldset>)}
+            <button type="button" className="chart-add-line" disabled={references.length >= CHART_ANNOTATION_LIMIT}
+              onClick={() => add('line')}>Add reference line</button>
+            <button type="button" disabled={references.length >= CHART_ANNOTATION_LIMIT}
+              onClick={() => add('band')}>Add shaded range</button>
           </div>
           {preview && <img src={preview} alt="Chart preview" />}
         </div>

@@ -288,6 +288,10 @@ Click a cell and choose **Chart this table**. Use the first column for categorie
 
 For a bar, column or line chart, click a data cell and choose **Chart settings**. Name the category and value axes, set the minimum, maximum and tick interval, or choose **Use automatic scale**. To draw a reference line, enter a **Target value** and an optional label. **Remove target** clears both. Check the preview, then choose **Apply settings**. One undo restores the previous settings. **Cancel** or Escape discards the draft.
 
+Use **Add shaded range** for an interval such as expected sales from 5 to 10. Use **Add reference line** for a single value such as a zero baseline. You can combine up to six of these guides with a target. Choose **Remove** within a guide to delete it. The preview updates before you apply changes.
+
+Word export draws visible ranges behind the editable chart using the exported axis limits. If you change the scale in Word, check the plot fill against the new limits. Studio restores the numeric ranges from a matching export. EPUB readers see the shading in the picture.
+
 Studio imports supported Word charts from their saved series. Check the numbers against the original workbook if it contains formulas or edits made after the chart was saved. The Studio project retains the editable chart. Word export can include a native chart with a workbook and an accompanying table. Book preview and Page layout show the plot alongside its table.
 
 Standard EPUB export includes a PNG and the data table so readers can inspect the values without a chart renderer. If a plot cannot be drawn, fix its data or choose **Keep as table** before retrying.
