@@ -286,6 +286,8 @@ keeps the reported fallback in the file and leaves the manuscript untouched.
 
 Click a cell and choose **Chart this table**. Use the first column for categories and the remaining columns for numbers. Use **Chart type** to choose **Bar chart**, **Column chart**, **Line chart** or **Pie chart**. A pie needs one numeric series with nonnegative values and a positive total. Edit the cells to change the graph. **Keep as table** removes the plot and retains the data.
 
+For a bar, column or line chart, click a data cell and choose **Chart settings**. Name the category and value axes, set the minimum, maximum and tick interval, or choose **Use automatic scale**. To draw a reference line, enter a **Target value** and an optional label. **Remove target** clears both. Check the preview, then choose **Apply settings**. One undo restores the previous settings. **Cancel** or Escape discards the draft.
+
 Studio imports supported Word charts from their saved series. Check the numbers against the original workbook if it contains formulas or edits made after the chart was saved. The Studio project retains the editable chart. Word export can include a native chart with a workbook and an accompanying table. Book preview and Page layout show the plot alongside its table.
 
 Standard EPUB export includes a PNG and the data table so readers can inspect the values without a chart renderer. If a plot cannot be drawn, fix its data or choose **Keep as table** before retrying.

@@ -716,6 +716,27 @@ button:disabled,
 .sheet .book-chart-tools button { width: 8rem; }
 .sheet .book-chart-tools select { height: 34px; font: 600 13px system-ui; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 .sheet .book-chart-tools select:disabled { opacity: .4; }
+.book-chart-dialog[open] {
+  display: flex; flex-direction: column; width: min(62rem, calc(100% - 2rem)); overflow: hidden;
+  max-height: 90dvh;
+}
+.book-chart-dialog form { display: flex; flex-direction: column; min-height: 0; }
+.book-chart-dialog .chart-settings-body {
+  display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); align-items: center;
+  gap: 20px; min-height: 0; overflow: auto; padding: 4px;
+}
+.book-chart-dialog label { gap: 4px; }
+.book-chart-dialog :is(input, textarea) { min-width: 0; width: 100%; padding: 7px; border: 1px solid #acb9b1; border-radius: 5px; font: 16px system-ui; }
+.book-chart-dialog .paragraph-spacing-fields button { align-self: end; }
+.book-chart-dialog img { display: block; width: 100%; }
+.book-chart-dialog .paragraph-spacing-actions { flex-shrink: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 840px) {
+  .book-chart-dialog[open] { width: min(34rem, calc(100% - 1rem)); }
+  .book-chart-dialog .chart-settings-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 430px) {
+  .book-chart-dialog .paragraph-spacing-fields { grid-template-columns: 1fr; }
+}
 .sheet .fountain-toolbar__group { max-width: 100%; flex-wrap: wrap; }
 .book-image-error.notice {
   position: sticky;

@@ -6,6 +6,7 @@ import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFount
 import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
+import { ChartSettings } from './ChartSettings';
 import { ChapterLink } from './ChapterLink';
 import { usesBodyHeading, type Book, type BookSection } from './project';
 import { breakAtCursor, canBreakAtCursor } from './page-break';
@@ -209,6 +210,7 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
               <option value="line">Line chart</option>
               <option value="pie">Pie chart</option>
             </select>
+            <ChartSettings editor={editor} chart={chart} focusEditor={focusEditor} />
           </FountainToolbarGroup>
           <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />

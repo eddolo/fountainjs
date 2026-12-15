@@ -602,6 +602,37 @@ test('publishes an editable table chart in Word and a readable graph with data i
   const readingFile = Object.keys(epub).find(path => path.endsWith('.xhtml') && strFromU8(epub[path]) === chapter)!;
   const pngPath = Object.keys(epub).find(path => path.endsWith('.png'))!;
   await page.getByRole('combobox', { name: 'Chart type' }).selectOption('line');
+  const settings = page.getByRole('dialog', { name: 'Chart settings' });
+  await button('Chart settings').click();
+  await settings.getByLabel('Category axis').fill('Month');
+  await settings.getByLabel('Value axis').fill('Orders');
+  await settings.getByLabel('Minimum').fill('30');
+  await settings.getByLabel('Maximum').fill('25');
+  await button('Apply settings').click();
+  await expect(settings.getByRole('alert')).toContainText('greater than minimum');
+  await settings.getByLabel('Minimum').fill('-5');
+  await settings.getByLabel('Tick interval').fill('5');
+  await settings.getByLabel('Target value').fill('15');
+  await settings.getByLabel('Target label').fill('Weekly goal');
+  await expect(settings.getByRole('img')).toBeVisible();
+  if (info.project.name === 'chromium') {
+    const viewport = page.viewportSize()!;
+    for (const [width, height] of [[390, 700], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      await expect(button('Apply settings')).toBeInViewport({ ratio: 1 });
+      expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await settings.screenshot({ path: info.outputPath('settings-' + width + '.png') });
+    }
+    await page.setViewportSize(viewport);
+  }
+  await button('Apply settings').click();
+  await expect(settings).toBeHidden();
+  await expect(editor.locator('[data-chart-target-line]')).toBeVisible();
+  await button('Undo').click();
+  await expect(editor.locator('[data-chart-target-line]')).toHaveCount(0);
+  await expect(editor.locator('figure[data-fountain-chart="line"]')).toBeVisible();
+  await button('Redo').click();
+  await expect(editor.locator('[data-chart-target-line]')).toBeVisible();
   const pendingLayout = page.waitForEvent('download');
   await button('Export EPUB with original layout').click();
   await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
@@ -617,6 +648,18 @@ test('publishes an editable table chart in Word and a readable graph with data i
   const line = editor.locator('figure[data-fountain-chart="line"]');
   await expect(line.getByRole('img').getByText('2. May \u00b7 23', { exact: true })).toBeVisible();
   await expect(line.locator('td').filter({ hasText: /^23$/ })).toHaveCount(1);
+
+  await expect(line.getByRole('img')).toContainText('Weekly goal');
+  await line.getByText('23', { exact: true }).last().click();
+  await button('Chart settings').click();
+  await expect(settings.getByLabel('Value axis')).toHaveValue('Orders');
+  await expect(settings.getByLabel('Tick interval')).toHaveValue('5');
+  await button('Use automatic scale').click();
+  await button('Remove target').click();
+  await expect(settings.getByLabel('Minimum')).toHaveValue('');
+  await expect(settings.getByLabel('Target value')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(line.locator('[data-chart-target-line]')).toBeVisible();
 
   // An external editor changes the table without refreshing the picture.
   const modified = chapter.replace('>17<', '>99<');
