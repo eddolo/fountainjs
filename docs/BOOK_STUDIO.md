@@ -91,6 +91,10 @@ Word's nearest half point. An explicit paragraph font or inline font takes
 precedence. If the requested font is unavailable, the reader may substitute
 another font and wrap lines differently.
 
+Image captions use 11-point Georgia in Word to match the page preview.
+Explicit caption fonts and sizes take precedence, including formatting on
+individual words.
+
 Studio exports table header text in bold unless the paragraph specifies
 its own emphasis. The first paragraph after a table gets 16 points of
 space above it unless it starts a new page or has its own **Space before**

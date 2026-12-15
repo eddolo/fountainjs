@@ -13,6 +13,35 @@ import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/pape
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 
+it('exports plain and rich picture captions in Studio type while retaining author overrides', async () => {
+  const chapter = section('chapter', 'Observations');
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const attrs = { src, alt: 'Gauge' };
+  chapter.body = { type: 'doc', content: [
+    { type: 'image_super', attrs: { ...attrs, caption: 'Plain caption' } },
+    { type: 'image_super', attrs, content: [
+      { type: 'text', text: 'Rich caption', marks: [{ type: 'em' }] },
+      { type: 'text', text: 'Specific run', marks: [
+        { type: 'font_family', attrs: { family: 'Verdana' } }, { type: 'font_size', attrs: { size: '9pt' } },
+      ] },
+    ] },
+    { type: 'image_super', attrs: { ...attrs, caption: 'Styled caption',
+      captionLayout: { unit: 'pt', fontFamily: 'Cambria', fontSize: 12 } } },
+  ] };
+  const book = { ...newBook(), title: 'Study', author: 'Team', sections: [chapter] };
+  const before = JSON.stringify(book);
+  const { blob } = await publication(book, 'docx');
+  expect(JSON.stringify(book)).toBe(before);
+  const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+  const runs = xml.match(/<w:r>.*?<\/w:r>/gu)!;
+  for (const [text, family, size] of [['Plain caption', 'Georgia', 22], ['Rich caption', 'Georgia', 22],
+    ['Specific run', 'Verdana', 18], ['Styled caption', 'Cambria', 24]] as const) {
+    const run = runs.find(value => value.includes(text));
+    expect(run).toContain('w:ascii="' + family + '"');
+    expect(run).toContain('<w:sz w:val="' + size + '"/>');
+  }
+});
+
 it('keeps Studio body and subheading type in Word without overriding author typography', async () => {
   const chapter = section('chapter', 'Measurements');
   chapter.body = { type: 'doc', content: [

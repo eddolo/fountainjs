@@ -118,7 +118,8 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
       { id: 'one', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
         { type: 'table', content: [
           { type: 'table_row', content: [label('Cove'), { type: 'table_cell', content: [
-            { type: 'image_super', attrs: { src, alt: 'Cove chart', width: '80%', height: 'auto' } },
+            { type: 'image_super', attrs: { src, alt: 'Cove chart', width: '80%', height: 'auto' },
+              content: [{ type: 'text', text: 'Winter', marks: [{ type: 'em' }] }, { type: 'text', text: ' readings' }] },
           ] }] },
           { type: 'table_row', content: [label('Ridge'), { type: 'table_cell', content: [
             { type: 'paragraph', content: [
@@ -158,6 +159,37 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   expect(dimensions).toEqual(sizes);
   const restored = importDOCX(await readFile(path), bookStudioSchema).document.content.find(node => node.type.name === 'table')!;
   for (const row of restored.content) expect(row.child(0).attrs.appearance).toMatchObject({ verticalAlign: 'center' });
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  const sections = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: book.title, exact: true })).toHaveCount(2);
+  await sections.getByRole('button', { name: 'Readings', exact: true }).click();
+  const reopened = page.locator('.sheet table').filter({ hasText: 'Cove' }).first();
+  await expect(reopened.locator('img')).toHaveCount(2);
+  const caption = reopened.locator('[data-fountain-image-caption-content]');
+  await expect(caption.locator('em')).toHaveText('Winter');
+  await selectRun(caption, '', 'Winter', '');
+  await page.keyboard.type('Spring', { delay: 90 });
+  await expect(caption.locator('em')).toHaveText('Spring');
+  await page.screenshot({ path: info.outputPath('reopened.png') });
+  const saved = page.waitForEvent('download', { timeout: 8000 });
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const confirm = page.getByRole('button', { name: 'Download with these changes' });
+  if (await Promise.race([saved.then(() => false), confirm.waitFor().then(() => true)])) await confirm.click();
+  const edited = info.outputPath('spring.docx');
+  await (await saved).saveAs(edited);
+  const revised = await readFile(edited);
+  const roundTrip = importDOCX(revised, bookStudioSchema).document.content.find(node => node.type.name === 'table')!;
+  const figure = roundTrip.child(0).child(1).child(0);
+  expect(figure.attrs.alt).toBe('Cove chart');
+  expect(figure.child(0).text).toBe('Spring');
+  expect(figure.child(0).marks.some(mark => mark.type.name === 'em')).toBe(true);
+  expect(figure.child(1).text).toBe(' readings');
+  expect(roundTrip.child(1).child(1).child(0).child(1).attrs.alt).toBe('Ridge chart');
+  const revisedXML = strFromU8(unzipSync(revised)['word/document.xml']!);
+  expect(revisedXML.match(/<w:r>.*?<\/w:r>/gu)?.find(run => run.includes('Spring'))).toContain('w:ascii="Georgia"');
+  expect(Array.from(revisedXML.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g),
+    match => [Math.round(Number(match[1]) / 9525), Math.round(Number(match[2]) / 9525)])).toEqual(sizes);
   const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
   expect(Math.abs(grid[0] / (grid[0] + grid[1]) - proportion)).toBeLessThan(.01);
 });

@@ -233,6 +233,13 @@ function headerText(node: NodeJSON): NodeJSON {
 function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], afterTable = false, header = false): NodeJSON {
   const direction = node.attrs?.dir ?? inherited;
   const dir = direction === 'ltr' || direction === 'rtl' ? direction : undefined;
+  if (node.type === 'image_super' && (node.content?.length || node.attrs?.caption)) {
+    // Studio captions inherit Georgia at .875em, about 11 Word points.
+    const layout = node.attrs?.captionLayout as ParagraphLayout | undefined;
+    return { ...node, attrs: { ...node.attrs, captionLayout: {
+      unit: 'pt', fontFamily: 'Georgia', fontSize: 11, ...layout,
+    } } };
+  }
   if (node.type !== 'heading' && node.type !== 'paragraph') {
     // Word stores the reading direction and font on the inner paragraphs.
     const bold = node.type === 'table_header' || (header && node.type !== 'table');
