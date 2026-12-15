@@ -175,8 +175,15 @@ Each chapter and front-matter section gets its own reading file in the EPUB. The
 
 Place the cursor in a paragraph and choose **Equation**. Enter LaTeX such as
 `\sqrt{x}` without dollar signs. Check the preview, choose inline or a separate
-line, and optionally add a description for readers. Click an existing equation
-to edit its source. Typing or pasting prices in prose leaves the dollar signs alone.
+line, and optionally add a description for readers. Select an existing equation
+and choose **Edit equation** to change its LaTeX and description together.
+Updating just the description keeps the original mathematical structure.
+**Equation** always inserts a new formula.
+
+You can also edit the source directly by clicking the formula. Changing the
+source this way clears its previous description so screen readers don't
+announce a stale formula. Use **Edit equation** to add a new description.
+Typing or pasting prices in prose leaves the dollar signs alone.
 
 When opening Markdown, Studio recognizes `$x^2$` inline and a pair of
 `$$` lines around display math. Price ranges such as `$5–$8` stay literal.

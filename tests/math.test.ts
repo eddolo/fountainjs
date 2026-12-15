@@ -60,6 +60,24 @@ describe('first-party mathematics extension', () => {
     expect(() => renderer('\\href{javascript:alert(1)}{unsafe}', { document, displayMode: false })).toThrow('command requiring trust');
   });
 
+  it('retains imported equation structure when correcting its description and invalidates it on source edits', () => {
+    const kit = mathKit();
+    const expression = { type: 'fraction', numerator: { type: 'text', value: 'x' }, denominator: { type: 'text', value: 'y' } };
+    const latex = '\\frac{x}{y}';
+    const editor = createEditor({
+      schema: kit.schema, plugins: kit.plugins,
+      content: { type: 'doc', content: [{ type: 'math_block', attrs: { latex, expression, ariaLabel: 'Ratio' } }] },
+    });
+    expect(setMathSource(editor, latex, 'x over y', [0])).toBe(true);
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ expression, ariaLabel: 'x over y' });
+    expect(setMathSource(editor, latex, 'x over y', [0])).toBe(false);
+    expect(setMathSource(editor, 'z', '', [0])).toBe(true);
+    expect(editor.state.doc.child(0).attrs.expression).toBeUndefined();
+    expect(undo(editor)).toBe(true);
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ expression, ariaLabel: 'x over y' });
+    editor.destroy();
+  });
+
   it('inserts and updates portable inline and display TeX', () => {
     const kit = mathKit();
     const editor = createEditor({

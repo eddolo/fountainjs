@@ -436,9 +436,11 @@ function replaceMathSource(
   const active = getActiveMath(editor, requestedPath);
   if (!active) return false;
   const { node, path } = active;
-  const attrs = { ...node.attrs, latex, expression: undefined, ...(ariaLabel === undefined ? {} : { ariaLabel }) };
-  if (String(node.attrs.latex) === latex
-    && (ariaLabel === undefined || node.attrs.ariaLabel === ariaLabel)) return false;
+  const attrs: Record<string, unknown> = { ...node.attrs, latex };
+  if (ariaLabel !== undefined) attrs.ariaLabel = ariaLabel;
+  // Only a source change invalidates the imported semantic expression.
+  if (node.attrs.latex !== latex) attrs.expression = undefined;
+  else if (node.attrs.ariaLabel === attrs.ariaLabel) return false;
   let replacement: Node;
   try { replacement = node.type.create(attrs); }
   catch { return false; }

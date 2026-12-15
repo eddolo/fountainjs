@@ -23,6 +23,21 @@ test('edits manuscript equations and reopens native EPUB math', async ({ page },
   const root = writer.locator('[data-fountain-math=inline]');
   await expect(root.locator('math msqrt')).toHaveText('n');
   await expect(writer.locator('math mfrac')).toHaveCount(1);
+  await writer.locator('[aria-label="Normalized depth formula"]').click();
+  const edit = page.getByRole('button', { name: 'Edit equation', exact: true });
+  await edit.click();
+  const settings = page.getByRole('dialog', { name: 'Edit equation' });
+  await expect(settings.getByLabel('Description (optional)')).toHaveValue('Normalized depth formula');
+  await settings.getByLabel('Description (optional)').fill('Depth squared divided by two');
+  await settings.screenshot({ path: info.outputPath('edit-equation.png') });
+  await settings.getByRole('button', { name: 'Save equation' }).click();
+  await expect(writer.locator('[aria-label="Depth squared divided by two"] math mfrac')).toHaveCount(1);
+  await root.click();
+  await edit.click();
+  await expect(settings.getByLabel('LaTeX source')).toHaveValue('\\sqrt{n}');
+  await settings.getByLabel('Description (optional)').fill('Discard me');
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await expect(root).not.toHaveAttribute('aria-label', 'Discard me');
   await root.click();
   const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
   await input.fill('\\sqrt{x}');
@@ -60,7 +75,7 @@ test('edits manuscript equations and reopens native EPUB math', async ({ page },
   await expect(writer.locator('math msqrt')).toHaveText('x');
   await expect(writer.locator('math msub')).toHaveText('a1');
   await expect(writer.locator('math msup').filter({ hasText: 'z3' })).toHaveCount(1);
-  await expect(writer.locator('[aria-label="Normalized depth formula"] math mfrac')).toHaveCount(1);
+  await expect(writer.locator('[aria-label="Depth squared divided by two"] math mfrac')).toHaveCount(1);
 });
 
 async function selectRun(target: Locator, before: string, selected: string, after: string) {
