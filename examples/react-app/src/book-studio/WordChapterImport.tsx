@@ -267,6 +267,9 @@ function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: b
       .trim()
       .slice(0, 512) || 'Imported chapter';
   const body = result.document.toJSON();
+  if (body.content?.some(isRunningTemplate)) {
+    changes.add('Running headers and footers stay in the project and print layout. Reflowable EPUBs omit them, including any images they contain.');
+  }
   const chapter = { ...section('chapter', title), body };
   const first = result.document.content[0];
   if (first?.type.name === 'heading' && first.attrs.level === 1 && first.textContent.trim() === title) {

@@ -1932,7 +1932,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
           const implicit = id === '-1' ? 'separator' : id === '0' ? 'continuationSeparator' : undefined;
           if (implicit && descendants(note, implicit).some(item => expandedName(item) === `${WORD_NS}|${implicit}`)) {
             kind = implicit;
-            if (!issues.some(issue => issue.code === 'footnote-separator-type-inferred' && issue.sourcePart === target)) issues.push({ code: 'footnote-separator-type-inferred', severity: 'warning', message: 'A reserved separator entry omitted its note type. Its native separator marker was recognized; export writes an explicit type.', sourcePart: target });
+            if (!issues.some(issue => issue.code === 'footnote-separator-type-inferred' && issue.sourcePart === target)) issues.push({ code: 'footnote-separator-type-inferred', severity: 'warning', message: 'A Word footnote separator had no type. FountainJS recognized its marker and will write the type on export.', sourcePart: target });
           }
         }
         if (kind !== undefined && kind !== 'normal') {

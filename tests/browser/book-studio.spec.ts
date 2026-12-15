@@ -8086,7 +8086,7 @@ test('exports paragraph margins for older readers from a new manuscript', async 
   } finally { await proof.close(); }
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
-    .getByRole('button', { name: 'Untitled manuscript', exact: true })).toHaveCount(2);
+    .getByRole('button', { name: 'Water survey', exact: true })).toHaveCount(2);
   await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).getByText('Morning readings.').click();
   await page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true }).click();
   await expect(dialog.getByLabel('Start indent (pt)')).toHaveValue('24');
@@ -9850,7 +9850,7 @@ test('preserve EPUB and Word contents links targeting headings in one reading fi
   const verifyPreview = async () => {
     await page.getByRole('button', { name: 'Book preview' }).click();
     const preview = page.frameLocator('iframe');
-    const contents = preview.getByRole('navigation', { name: 'Contents' });
+    const contents = preview.getByRole('navigation', { name: 'Field guide', exact: true });
     await expect(contents.getByRole('heading')).toHaveText('Field guide');
     await expect(contents.locator('ol ol a')).toHaveText(['Part one', 'Part two']);
     await contents.getByRole('link', { name: 'Part two' }).click();
@@ -14187,7 +14187,8 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   const review = page.getByRole('dialog', { name: 'Review Word import' });
   await expect(review.getByLabel('Replace empty Chapter 1')).toHaveCount(0);
   await review.getByText(/Review conversion notes/).click();
-  await expect(review).toContainText(/footnote/i);
+  await expect(review).toContainText(/footnote separator/i);
+  await expect(review).toContainText('Reflowable EPUBs omit them');
   await review.getByRole('button', { name: 'Cancel import' }).click();
   await expect(page.getByRole('button', { name: 'cooling-report', exact: true })).toHaveCount(0);
   await file.setInputFiles(report);
@@ -14196,19 +14197,27 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   await expect(body.getByRole('heading', { name: 'Experimental setup' })).toBeVisible();
   await expect(body.locator('table')).toHaveCount(1);
   const illustrations = body.locator('img[src^="data:image/"]');
-  await expect(illustrations).toHaveCount(2);
-  await expect
-    .poll(() =>
-      illustrations.evaluateAll((images) => images.every((img) => (img as HTMLImageElement).naturalWidth > 0))
-    )
-    .toBe(true);
+  const wordFiles = unzipSync(await readFile(report));
+  const originalImages = ['image1.png', 'image2.jpg', 'image3.png'].map(name =>
+    Buffer.from(wordFiles['word/media/' + name]).toString('base64'));
+  // The editable manuscript includes the running header alongside both body figures.
+  const checkImages = async () => {
+    await expect(illustrations).toHaveCount(originalImages.length);
+    const sources = await illustrations.evaluateAll(images => images.map(img => img.getAttribute('src')!.split(',')[1]));
+    expect(originalImages.map(image => sources.includes(image))).toEqual([true, true, true]);
+  };
+  await checkImages();
+  for (const image of await illustrations.all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
   await body.getByRole('heading', { name: 'Experimental setup' }).click();
   await page.keyboard.press('End');
   await page.keyboard.type(' revisited');
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
   await expect(body).toContainText('Experimental setup revisited');
-  await expect(illustrations).toHaveCount(2);
+  await checkImages();
   await illustrations.first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('imported-report.png') });
   await page.getByRole('button', { name: 'Chapter 1', exact: true }).click();
@@ -14221,15 +14230,16 @@ test('review and edit a Word chapter with embedded images in an existing book', 
   const entries = unzipSync(await readFile(epubPath));
   const rasterFiles = Object.keys(entries).filter((path) => /\.(png|jpe?g)$/i.test(path));
   expect(rasterFiles.length).toBe(2);
-  const wordFiles = unzipSync(await readFile(report));
-  for (const path of rasterFiles) {
-    expect(
-      Object.entries(wordFiles).some(
-        ([name, bytes]) =>
-          name.startsWith('word/media/') && Buffer.from(bytes).equals(Buffer.from(entries[path]))
-      )
-    ).toBe(true);
-  }
+  const note = 'These values are generated from the stated model for conversion testing';
+  expect(strFromU8(wordFiles['word/footnotes.xml']!)).toContain(note);
+  const chapters = Object.entries(entries).filter(([path]) => path.endsWith('.xhtml')).map(([, bytes]) => strFromU8(bytes));
+  const withNote = chapters.filter(text => text.includes(note));
+  expect(withNote).toHaveLength(1);
+  expect(withNote[0]).toContain('epub:type="footnote"');
+  expect(withNote[0]).toContain('epub:type="noteref"');
+  const exportedImages = rasterFiles.map(path => Buffer.from(entries[path]).toString('base64'));
+  expect(originalImages.map(image => exportedImages.includes(image))).toEqual([false, true, true]);
+  expect(chapters.join('')).not.toMatch(/fountain-page-(header|footer)/);
   expect(
     Object.entries(entries).some(
       ([path, bytes]) => path.endsWith('.xhtml') && strFromU8(bytes).includes('Experimental setup revisited')
@@ -14873,7 +14883,7 @@ test('edits imported contents labels without changing duplicate links, styles or
   await page.reload();
   await page.getByRole('button', { name: 'Book preview' }).click();
   const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
-  const nav = preview.getByRole('navigation', { name: 'Contents' });
+  const nav = preview.getByRole('navigation', { name: 'Book map', exact: true });
   await expect(nav.getByRole('heading')).toHaveText('Book map');
   await expect(nav).toContainText('Research');
   await expect(nav.getByRole('link')).toHaveText(['Water & weather', 'Notes']);

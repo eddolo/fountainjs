@@ -156,6 +156,8 @@ space above it unless it starts a new page or has its own **Space before**
 setting. Headers without a fill stay unshaded. Explicit cell colors carry
 over to the Word file.
 
+Rebuilt EPUBs leave out Word running headers and footers, including logos in those areas. If a logo belongs in the ebook, put it in the chapter body or title page. Studio keeps the running templates in the saved project for printing and Word export.
+
 For a top-level automatic table of plain or formatted text paragraphs,
 Studio measures column proportions at the selected paper's text width
 and writes them to the Word grid. This leaves the saved manuscript unchanged.

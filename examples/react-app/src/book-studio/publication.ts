@@ -1147,6 +1147,9 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       locations,
     };
   }
+  // Word stores running templates after the body. Keep them in the project
+  // and print layout, but never append them as prose in a reflowable ebook.
+  for (const section of sections) section.content = section.content.filter(node => !isRunningTemplate(node));
   const { buildEPUB } = await import('./epub-build');
   const { EPUBChapterExtension } = await import('fountainjs-editor/epub');
   const { strFromU8, strToU8 } = await import('fflate');
