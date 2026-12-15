@@ -306,9 +306,19 @@ test('fits a document frame to edited contents, bounds scrolling, and preserves 
   await page.getByRole('button', { name: 'Download SVG' }).click();
   const image = info.outputPath('auto-height-board.svg');
   await (await svgDownload).saveAs(image);
-  const exportedHeight = await page.evaluate(svg => new DOMParser().parseFromString(svg, 'image/svg+xml')
-    .querySelector('g[data-kind="document-frame"] > rect')?.getAttribute('height'), await readFile(image, 'utf8'));
-  expect(Number(exportedHeight)).toBe(measured);
+  const exported = await page.evaluate(svg => {
+    const vector = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const clipped = vector.querySelector('g[data-kind="document-frame"] > g[clip-path]')!;
+    const id = clipped.getAttribute('clip-path')!.match(/^url\(#(.+)\)$/)![1]!;
+    const bounds = vector.getElementById(id)!.querySelector('rect')!;
+    // The artwork border is inset by half a stroke on each side.
+    const border = clipped.querySelector('g[transform] > rect[stroke]')!;
+    return {
+      clipHeight: Number(bounds.getAttribute('height')),
+      paintedHeight: Number(border.getAttribute('height')) + Number(border.getAttribute('stroke-width') ?? 1),
+    };
+  }, await readFile(image, 'utf8'));
+  expect(exported).toEqual({ clipHeight: measured, paintedHeight: measured });
 
   await doc.press('Escape');
   await expect(tile).toBeFocused();
