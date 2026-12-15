@@ -44,7 +44,7 @@ function ReviewThreads({ review }: { review: WordReview }) {
 
 export interface WordChapter extends WordReview {
   reviewWarning?: string;
-  earlier?: { chapter: WordChapter; edits: string[] };
+  earlier?: { chapter: WordChapter; edits: string[]; select: (rejected: ReadonlySet<number>) => WordChapter };
   source?: Uint8Array;
   firstChapter?: number;
   defaultLanguage?: string;
@@ -101,7 +101,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   if (!result.report.issues.some(revision)) return current;
   const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
   try {
-    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedDocument } =
+    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedSuggestion } =
       await import('fountainjs-editor/tracked-changes');
     const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });
     const reviewSchema = new Schema(composeExtensions([...bookExtensions, review]).schema);
@@ -111,21 +111,50 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
       // Keep one-to-one source block coordinates for language and section metadata.
       if (edits.length && edits.every(edit => !edit.paragraphBoundary && !edit.insertedNodes?.length &&
           !edit.deletedNodes?.length && ['insert', 'delete', 'markChange'].includes(edit.type))) {
-        // Run-level decisions are independent across blocks. Avoid walking
-        // the whole manuscript once per reviewer edit.
-        const before = tracked.document.copy(tracked.document.content.map(block =>
-          resolveTrackedDocument(tracked.document.copy([block]), 'reject').child(0)));
-        if (!findTrackedSuggestions(before).length && before.childCount === result.document.childCount) {
-          const document = schema.nodeFromJSON(before.toJSON());
-          const earlier = prepareChapter(file, { ...tracked, document }, wholeManuscript, current.source);
-          earlier.changes.unshift('Imported the version before tracked edits. The original Word file retains the review history.');
-          current.changes.unshift('Imported the version with tracked edits applied. The original Word file retains the review history.');
-          current.earlier = { chapter: earlier, edits: edits.map(edit => {
+        // Each run-level revision belongs to one block. Reuse unchanged
+        // blocks when deciding individual edits in a long manuscript.
+        const indexById = new Map(edits.map((edit, index) => [edit.id, index]));
+        const blocks = tracked.document.content.map(block => {
+          const root = tracked.document.copy([block]);
+          const local = findTrackedSuggestions(root);
+          let previous = '';
+          let resolved = block;
+          return (rejected: ReadonlySet<number>) => {
+            const key = local.map(edit => rejected.has(indexById.get(edit.id)!) ? 'r' : 'a').join('');
+            if (previous !== key) {
+              const next = local.reduce((doc, edit, index) =>
+                resolveTrackedSuggestion(doc, edit.id, key[index] === 'r' ? 'reject' : 'accept'), root);
+              if (findTrackedSuggestions(next).length) throw Error('Unresolved Word edits.');
+              resolved = next.child(0);
+              previous = key;
+            }
+            return resolved;
+          };
+        });
+        const project = (rejected: ReadonlySet<number>) => {
+          const resolved = tracked.document.copy(blocks.map(resolve => resolve(rejected)));
+          if (resolved.childCount !== result.document.childCount) throw Error('Word chapter boundaries changed.');
+          const document = schema.nodeFromJSON(resolved.toJSON());
+          return prepareChapter(file, { ...tracked, document }, wholeManuscript, current.source);
+        };
+        const earlier = project(new Set(edits.keys()));
+        earlier.changes.unshift('Imported the version before tracked edits. The original Word file retains the review history.');
+        current.changes.unshift('Imported the version with tracked edits applied. The original Word file retains the review history.');
+        current.earlier = {
+          chapter: earlier,
+          select(rejected) {
+            if (!rejected.size) return current;
+            if (rejected.size === edits.length) return earlier;
+            const mixed = project(rejected);
+            mixed.changes.unshift('Accepted ' + (edits.length - rejected.size) + ' and rejected ' + rejected.size + ' tracked edits. The original Word file retains the review history.');
+            return mixed;
+          },
+          edits: edits.map(edit => {
             const action = edit.type === 'delete' ? 'Deleted' : edit.type === 'insert' ? 'Inserted' : 'Changed formatting';
             return action + ' by ' + edit.user.name + ' \u2014 ' + (edit.replacedText || edit.text || 'Line break');
-          }) };
-          return current;
-        }
+          }),
+        };
+        return current;
       }
     }
   } catch {
@@ -192,24 +221,48 @@ function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: b
   };
 }
 
-function WordVersions({ proposal, beforeEdits, select }: {
-  proposal: WordChapter; beforeEdits: boolean; select: (before: boolean) => void;
+function WordVersions({ proposal, select }: {
+  proposal: WordChapter; select: (version: WordChapter) => void;
 }) {
-  return <>
-    {proposal.reviewWarning && <p role="note">{proposal.reviewWarning}</p>}
-    {proposal.earlier && <fieldset className="word-revisions">
-      <legend>Tracked changes</legend>
-      <label><input type="radio" name="word-version" checked={!beforeEdits}
-        onChange={() => select(false)} /> Apply tracked edits</label>
-      <label><input type="radio" name="word-version" checked={beforeEdits}
-        onChange={() => select(true)} /> Use wording before edits</label>
-      <details>
-        <summary>Review edits ({proposal.earlier.edits.length})</summary>
-        <ul>{proposal.earlier.edits.map((edit, index) => <li dir="auto" key={index}>{edit}</li>)}</ul>
-      </details>
-      <p>Only the selected version enters the book. The Word file stays unchanged.</p>
-    </fieldset>}
-  </>;
+  const [rejected, setRejected] = useState(new Set<number>());
+  const [error, setError] = useState('');
+  const review = proposal.earlier;
+  if (!review) return proposal.reviewWarning ? <p role="note">{proposal.reviewWarning}</p> : null;
+  const update = (next: Set<number>) => {
+    try {
+      select(review.select(next));
+      setRejected(next);
+      setError('');
+    } catch {
+      setError('Could not apply this combination. The previous choices are still selected.');
+    }
+  };
+  return <fieldset className="word-revisions">
+    <legend>Tracked changes</legend>
+    <label><input type="radio" name="word-version" checked={!rejected.size}
+      onChange={() => update(new Set())} /> Apply tracked edits</label>
+    <label><input type="radio" name="word-version" checked={rejected.size === review.edits.length}
+      onChange={() => update(new Set(review.edits.keys()))} /> Use wording before edits</label>
+    <details>
+      <summary>Review edits ({review.edits.length})</summary>
+      <ul>{review.edits.map((edit, index) => <li key={index}>
+        <span dir="auto">{edit}</span>
+        <select aria-label={'Decision for edit ' + (index + 1) + ', ' + edit}
+          value={rejected.has(index) ? 'reject' : 'accept'} onChange={event => {
+            const next = new Set(rejected);
+            if (event.target.value === 'reject') next.add(index);
+            else next.delete(index);
+            update(next);
+          }}>
+          <option value="accept">Accept</option>
+          <option value="reject">Reject</option>
+        </select>
+      </li>)}</ul>
+    </details>
+    <p role="status">{review.edits.length - rejected.size} accepted, {rejected.size} rejected</p>
+    {error && <p role="alert">{error}</p>}
+    <p>Only the selected version enters the book. The Word file stays unchanged.</p>
+  </fieldset>;
 }
 
 export interface WordOpening {
@@ -218,15 +271,14 @@ export interface WordOpening {
 }
 
 export function WordOpeningDialog({ proposal, choose }: WordOpening) {
-  const [before, select] = useState(false);
-  const selected = before && proposal.earlier ? proposal.earlier.chapter : proposal;
+  const [selected, select] = useState(proposal);
   return (
     <dialog className="paragraph-spacing-dialog word-opening" aria-label="Review Word manuscript"
       ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
       onCancel={() => choose()}>
       <h2>Review Word manuscript</h2>
       <p><bdi>{proposal.filename}</bdi></p>
-      <WordVersions proposal={proposal} beforeEdits={before} select={select} />
+      <WordVersions proposal={proposal} select={select} />
       <p>Open as a new book. Your other manuscripts stay open.</p>
       <div className="paragraph-spacing-actions">
         <button onClick={() => choose()}>Skip file</button>
@@ -250,8 +302,8 @@ export function WordChapterImport({
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [proposal, setProposal] = useState<WordChapter>();
-  const [beforeEdits, setBeforeEdits] = useState(false);
-  const pending = beforeEdits && proposal?.earlier ? proposal.earlier.chapter : proposal;
+  const [pending, setPending] = useState<WordChapter>();
+  const clear = () => { setProposal(undefined); setPending(undefined); };
   const [reading, setReading] = useState(false);
   const [split, setSplit] = useState(false);
   const [useStarter, setUseStarter] = useState(true);
@@ -264,14 +316,15 @@ export function WordChapterImport({
   }, [proposal]);
   const choose = async (file?: File) => {
     if (!file) return;
-    setBeforeEdits(false);
     setReading(true);
     setError('');
-    setProposal(undefined);
+    clear();
     setSplit(false);
     setUseStarter(true);
     try {
-      setProposal(await readChapter(file));
+      const chapter = await readChapter(file);
+      setPending(chapter);
+      setProposal(chapter);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not read this Word document.');
     } finally {
@@ -308,7 +361,7 @@ export function WordChapterImport({
       </>}
       {error && <p role="alert">{error}</p>}
       {proposal && pending && (
-        <dialog ref={dialog} aria-label="Review Word import" onCancel={() => setProposal(undefined)}>
+        <dialog ref={dialog} aria-label="Review Word import" onCancel={clear}>
           <h2>{pending.filename}</h2>
           <p>
             {split
@@ -316,8 +369,7 @@ export function WordChapterImport({
               : 'Add the document body as one editable chapter.'}{' '}
             Published pages use the book’s layout.
           </p>
-          <WordVersions proposal={proposal} beforeEdits={beforeEdits}
-            select={value => { setBeforeEdits(value); setSplit(false); }} />
+          <WordVersions proposal={proposal} select={value => { setPending(value); setSplit(false); }} />
           {pending.byHeading.length > 0 && (
             <label>
               <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />
@@ -359,12 +411,12 @@ export function WordChapterImport({
                 { filename: pending.filename, notes });
               const { filename, comments } = pending;
               if (comments.length) setReviews(previous => [...previous, { filename, comments }]);
-              setProposal(undefined);
+              clear();
             }}
           >
             Add to manuscript
           </button>
-          <button onClick={() => setProposal(undefined)}>Cancel import</button>
+          <button onClick={clear}>Cancel import</button>
         </dialog>
       )}
     </div>

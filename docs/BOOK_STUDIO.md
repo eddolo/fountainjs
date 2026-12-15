@@ -568,7 +568,7 @@ Drop or open a DOCX with tracked changes to see **Review Word manuscript** befor
 
 In this dialog or **Import Word chapter**, expand **Review edits** to inspect the author and affected text for supported insertions, deletions and formatting changes. **Apply tracked edits** is the default. **Use wording before edits** restores the earlier text and supported formatting for the whole file. When adding chapters to an existing book, choose the version before splitting by heading. Changing versions clears the split selection so you can check the headings again.
 
-Only the selected version becomes editable. Keep the original DOCX for individual decisions and review history. If Studio detects a revision it cannot reverse, including structural changes, it warns you and withholds the earlier version. You can skip the file or continue with the standard import and check the conversion notes.
+Only the selected version becomes editable. For a mix of decisions, choose **Accept** or **Reject** beside each edit. Accepting a deletion removes the text. Rejecting a deletion keeps it. The two whole-file options reset every decision. The import notes record the totals for mixed choices. Keep the original DOCX for review history. If Studio detects a revision it cannot reverse, including structural changes, it warns you and withholds the earlier version. You can skip the file or continue with the standard import and check the conversion notes.
 
 ### Add Word chapters to an existing book
 

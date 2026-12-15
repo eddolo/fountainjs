@@ -378,6 +378,29 @@ it('derives manuscript chapter names from the selected tracked Word headings', a
   }
 });
 
+it('publishes only selected Word edits in DOCX after switching individual decisions', async () => {
+  const source = readFileSync('tests/fixtures/native-docx/sample-revisions.docx');
+  const file = new File([Uint8Array.from(source)], 'survey.docx');
+  const proposal = await readChapter(file, true);
+  const review = proposal.earlier!;
+  const keepBoth = review.select(new Set([1]));
+  const omitBoth = review.select(new Set([0]));
+  for (const selected of [keepBoth, omitBoth]) {
+    const book = await importManuscript(file, new AbortController().signal, [], selected);
+    book.author = 'Survey team';
+    const { blob } = await publication(book, 'docx');
+    const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const xml = strFromU8(entries['word/document.xml']!);
+    expect(xml).not.toMatch(/Mina Park|docx-revision-|<w:(?:del|ins)\b/u);
+    const text = xml.replace(/<[^>]*>/gu, '');
+    if (selected === keepBoth) expect(text).toContain('Keep the sealed, chilled bottles and the old labels.');
+    else {
+      expect(text).toContain('Keep the chilled bottles and the labels.');
+      expect(text).not.toMatch(/sealed, |old labels/u);
+    }
+  }
+});
+
 it('restores the earlier Word formatting without changing the proposed chapter', async () => {
   const source = readFileSync('tests/fixtures/native-docx/format-review.docx');
   const result = await readChapter(new File([Uint8Array.from(source)], 'vials.docx'));

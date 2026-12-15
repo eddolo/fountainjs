@@ -520,6 +520,46 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('mixes individual Word decisions in a manuscript and a chapter', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = 'tests/fixtures/native-docx/sample-revisions.docx';
+  for (const whole of [true, false]) {
+    await page.getByLabel(whole ? 'Open book project file' : 'Word chapter file').setInputFiles(file);
+    const dialog = page.getByRole('dialog', { name: whole ? 'Review Word manuscript' : 'Review Word import' });
+    await dialog.getByText('Review edits (2)').click();
+    const insertion = dialog.getByRole('combobox', { name: /Inserted by Mina Park/ });
+    const deletion = dialog.getByRole('combobox', { name: /Deleted by Mina Park/ });
+    await insertion.selectOption('reject');
+    await expect(dialog.getByRole('status')).toHaveText('1 accepted, 1 rejected');
+    await dialog.getByLabel('Use wording before edits').check();
+    await expect(deletion).toHaveValue('reject');
+    await dialog.getByLabel('Apply tracked edits').check();
+    await expect(insertion).toHaveValue('accept');
+    await expect(deletion).toHaveValue('accept');
+    await (whole ? deletion : insertion).selectOption('reject');
+    await expect(dialog.getByRole('status')).toHaveText('1 accepted, 1 rejected');
+    if (whole && info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('mixed.png') });
+    await dialog.getByRole('button', { name: whole ? 'Open manuscript' : 'Add to manuscript' }).click();
+    const text = whole ? 'Keep the sealed, chilled bottles and the old labels.' : 'Keep the chilled bottles and the labels.';
+    await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).toContainText(text);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save project file' }).click();
+    const saved = await readFile(await (await download).path(), 'utf8');
+    expect(saved).not.toMatch(/Mina Park|docx-revision-/u);
+    expect(saved).toContain('Accepted 1 and rejected 1 tracked edits');
+    const project: Book = JSON.parse(saved);
+    expect(bookStudioSchema.nodeFromJSON(project.sections.at(-1)!.body).textContent).toContain(text);
+    await page.getByLabel('Author', { exact: true }).fill('Survey team');
+    const epub = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+    const files = unzipSync(await readFile(await (await epub).path()));
+    const chapters = Object.entries(files).filter(([path]) => path.endsWith('.xhtml'))
+      .map(([, bytes]) => strFromU8(bytes)).join('\n');
+    expect(chapters).not.toMatch(/Mina Park|docx-revision-/u);
+    expect(chapters.replace(/<[^>]*>/gu, '')).toContain(text);
+  }
+});
+
 test('opens reviewed Word manuscripts independently and skips one file in a batch', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Existing draft');
