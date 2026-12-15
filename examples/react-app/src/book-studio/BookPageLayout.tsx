@@ -97,6 +97,10 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       display: block; margin: auto; width: auto !important; height: auto !important;
     }
     :is(#book-page-measure, #book-page-output) :is(figure, .fountain-image) { margin-block: .7em; }
+    #book-page-output [data-fountain-chart-plot] {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
     /* The page column is LTR even when individual chapters read RTL. WebKit
        mirrors auto margins on a flex item whose direction differs from its parent. */
     :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > figure[data-align] { margin-inline: 0; }

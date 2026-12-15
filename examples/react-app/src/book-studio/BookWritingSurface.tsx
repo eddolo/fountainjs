@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
+import { selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { createPortal } from 'react-dom';
@@ -43,6 +44,8 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
+  const chartAction = tableChartAction(editor);
+  const chart = selectedChart(editor);
   const bodyTitle = selection.path[0] === 0 && usesBodyHeading(book.sections.find(section => section.id === activeId)!);
   const [inspecting, setInspecting] = useState(false);
   const [imageError, setImageError] = useState<string>();
@@ -189,6 +192,14 @@ export function BookWritingSurface({ editor, composer, chapterNotes, book, delet
         dir: 'ltr',
         groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
         extraActions: <>
+          {chartAction && <FountainToolbarGroup label="Chart">
+            <FountainToolbarButton label={chartAction === 'wrap' ? 'Chart this table' : 'Keep as table'}
+              onAction={() => { if (toggleTableChart(editor)) focusEditor(); else report('This table cannot be converted here.'); }} />
+            {chart && (['bar', 'column', 'line', 'pie'] as const).map(kind =>
+              <FountainToolbarButton key={kind} active={chart.attrs.kind === kind}
+                label={kind[0].toUpperCase() + kind.slice(1) + ' chart'}
+                onAction={() => { setChartType(editor, kind); focusEditor(); }} />)}
+          </FountainToolbarGroup>}
           <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <Equation editor={editor} focusEditor={focusEditor} />

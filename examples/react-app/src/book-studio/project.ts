@@ -1,6 +1,7 @@
 import { rasterType } from '../../../../src/core/raster-type';
 import katex from 'katex';
 import { createMathExtension, createKaTeXRenderer, composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
+import { ChartExtension } from 'fountainjs-editor/charts';
 import { PagesExtension } from 'fountainjs-editor/pages';
 import type { EPUBContents } from 'fountainjs-editor/epub';
 import type { Credit } from './epub-credits';
@@ -12,7 +13,7 @@ export const bookExtensions = [{ ...core, nodes: {
   ...core.nodes,
   image_super: bookImageSpec(core.nodes!.image_super),
   inline_image: bookImageSpec(core.nodes!.inline_image),
-} }, ...extensions, HTMLAnchorExtension, PagesExtension,
+} }, ...extensions, HTMLAnchorExtension, PagesExtension, ChartExtension,
   createMathExtension({
     inputRules: false, pasteRules: false,
     renderer: renderEquation,

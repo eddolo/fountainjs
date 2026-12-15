@@ -520,6 +520,72 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('publishes an editable table chart in Word and a readable graph with data in EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Monthly change.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Results\n\n| Month | Change |\n| --- | --- |\n| April | -4 |\n| May | 12 |\n| June | 8 |'),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Monthly change');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  await editor.getByText('April', { exact: true }).click();
+  await button('Chart this table').click();
+  await button('Pie chart').click();
+  await button('Export EPUB \u2193').click();
+  await expect(page.getByText(/Could not draw .* for EPUB/)).toBeVisible();
+  await editor.getByText('April', { exact: true }).first().click();
+  await button('Column chart').click();
+  const figure = editor.locator('figure[data-fountain-chart="column"]');
+  await expect(figure).toBeVisible();
+  await figure.getByText('12', { exact: true }).first().dblclick();
+  await page.keyboard.insertText('17');
+  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  if (info.project.name === 'chromium') await figure.screenshot({ path: info.outputPath('chart.png') });
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.locator('[data-fountain-chart-plot] [role=img]')).toContainText(/May .*17/);
+  await button('Page layout').click();
+  const layout = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = layout.locator('[data-fountain-page]').filter({ hasText: 'April' });
+  await expect(sheet.locator('[data-fountain-chart-plot]')).toContainText(/May .*17/);
+  if (info.project.name === 'chromium') {
+    await sheet.screenshot({ path: info.outputPath('page.png') });
+    const print = await page.context().newPage();
+    try {
+      await print.setContent(await layout.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+      await print.pdf({ preferCSSPageSize: true, path: info.outputPath('chart.pdf') });
+    } finally { await print.close(); }
+  }
+  await button('Write').click();
+  const download = async (name: string) => {
+    await button(name).click();
+    const pending = page.waitForEvent('download');
+    await button('Download with these changes').click();
+    return readFile(await (await pending).path());
+  };
+  const epub = unzipSync(await download('Export EPUB \u2193'));
+  const chapter = Object.entries(epub).filter(([path]) => path.endsWith('.xhtml')).map(([, bytes]) => strFromU8(bytes))
+    .find(source => source.includes('April'))!;
+  expect(chapter).toContain('<table');
+  expect(chapter).toContain('17');
+  expect(chapter).toContain('<img');
+  expect(chapter).toContain('Values in the accompanying table');
+  const png = Object.entries(epub).find(([path]) => path.endsWith('.png'))![1];
+  expect([...png.slice(0, 4)]).toEqual([137, 80, 78, 71]);
+  if (info.project.name === 'chromium') await writeFile(info.outputPath('epub.png'), png);
+  const word = await download('Export Word document');
+  expect(strFromU8(unzipSync(word)['word/charts/chart1.xml']!)).toContain('<c:v>17</c:v>');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Reviewed.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: word,
+  });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Monthly change', exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Results', exact: true }).first().click();
+  await expect(figure.getByRole('img')).toContainText(/May .*17/);
+  await expect(editor.locator('table')).toHaveCount(1);
+});
+
 test('reviews paragraph breaks and exports the selected paragraph boundaries to EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/paragraph-revisions.docx');

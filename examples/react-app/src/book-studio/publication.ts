@@ -1,3 +1,5 @@
+import { exportChartImage } from 'fountainjs-editor/charts';
+import { encodeBase64 } from '../../../../src/core/base64';
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
 import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
@@ -918,6 +920,37 @@ export async function reviewExportArtwork(
   (result.targets ??= new Map()).set(warning, targets);
 }
 
+// EPUB readers cannot rely on the editor's CSS plots. Include a static plot
+// alongside the actual cells, without mutating the working manuscript.
+async function epubCharts(root: import('fountainjs-editor').Node, warnings: string[]) {
+  type Block = typeof root;
+  const charts: Block[] = [];
+  root.descendants(node => { if (node.type.name === 'bar_chart') charts.push(node); });
+  if (!charts.length) return root;
+  const images = new Map<Block, Block>();
+  for (const chart of charts) {
+    const title = chart.content[0]?.type.name === 'paragraph' ? chart.child(0).textContent : '';
+    const alt = (title || String(chart.attrs.kind) + ' chart') + '. Values in the accompanying table.';
+    try {
+      const png = await exportChartImage(chart, 'png', document, root);
+      const src = 'data:image/png;base64,' + encodeBase64(new Uint8Array(await png.arrayBuffer()));
+      images.set(chart, root.type.schema.node('image_super', { src, alt }));
+    } catch (error) {
+      throw Error('Could not draw ' + (title || 'a chart') + ' for EPUB. ' +
+        (error instanceof Error ? error.message : '') + ' Check its values or choose Keep as table.');
+    }
+  }
+  function expand(node: Block): Block[] {
+    const image = images.get(node);
+    if (image) return [...node.content, image];
+    if (!node.childCount) return [node];
+    const children = node.content.flatMap(expand);
+    return [children.some((child, index) => child !== node.content[index]) ? node.copy(children) : node];
+  }
+  warnings.push('EPUB includes each chart as a PNG with its data table. Keep the Studio project to edit the chart.');
+  return expand(root)[0];
+}
+
 export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
   const needsMath = (node: NodeJSON): boolean =>
     ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
@@ -1108,7 +1141,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const collect = (omitted: Omissions) => (source: string, index: number) => {
     for (const i of groups[index] ?? []) recordOmission(omitted, sections[i].id, source);
   };
-  const result = exportEPUB(doc, {
+  const result = exportEPUB(await epubCharts(doc, warnings), {
     resolveMath,
     onUnresolvedLink: collect(omittedLinks),
     onOmittedImage: collect(omittedImages),
