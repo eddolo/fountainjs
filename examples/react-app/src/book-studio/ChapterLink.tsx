@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ReplaceNodeStep, Selection, editLink, getActiveLink, removeLink, type Editor, type EditorState, type ActiveLink } from 'fountainjs-editor';
 import { FountainToolbarButton } from 'fountainjs-editor/react';
-import { chapterLinkChoices } from './chapter-links';
+import { bookmarkContainer, chapterLinkChoices } from './chapter-links';
 import { inReadingOrder, type Book, type BookSection } from './project';
 
 export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
@@ -51,8 +51,10 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
     dialog.current?.close();
   }
   const caret = draft?.state.selection;
-  const path = caret?.kind === 'text' && caret.isCollapsed && caret.path.length === 2 ? caret.path : undefined;
-  const block = path && draft?.state.doc.content[path[0]];
+  const path = caret?.kind === 'text' && caret.isCollapsed && caret.path.length >= 2 ? caret.path : undefined;
+  const parentPath = path?.slice(0, -1);
+  const block = parentPath?.reduce<EditorState['doc'] | undefined>((node, index) =>
+    node && bookmarkContainer(node.type.name) ? node.content[index] : undefined, draft?.state.doc);
   const atHeading = block?.type.name === 'heading';
   const canBookmark = (atHeading || block?.type.name === 'paragraph') && block.textContent.trim() &&
     !book.sections.find(section => section.id === activeId)?.titlePage;
@@ -63,7 +65,7 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
   const blockName = atHeading ? 'heading' : 'paragraph';
   function bookmarkBlock() {
     const id = draft?.choices.nextBookmark;
-    if (!block || !path || !id || !caret || !restore() || !editor.editable) return;
+    if (!block || !path || !parentPath || !id || !caret || !restore() || !editor.editable) return;
     const content = [...block.content];
     if (duplicate >= 0) {
       const anchor = content[duplicate];
@@ -71,8 +73,8 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
       content[duplicate] = anchor.withAttrs({ ...attrs, id, name: attrs.name === attrs.id ? id : attrs.name });
     } else content.unshift(editor.state.schema.node('html_anchor', { id }));
     const transaction = editor.state.createTransaction()
-      .step(new ReplaceNodeStep([path[0]], [block.copy(content)]))
-      .setSelection(Selection.cursor([path[0], path[1] + Number(duplicate < 0)], caret.from));
+      .step(new ReplaceNodeStep(parentPath, [block.copy(content)]))
+      .setSelection(Selection.cursor([...parentPath, path.at(-1)! + Number(duplicate < 0)], caret.from));
     if (editor.dispatch(transaction)) dialog.current?.close();
     else setError('Could not bookmark this ' + blockName + '.');
   }

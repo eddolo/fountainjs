@@ -14136,10 +14136,19 @@ test('omits ambiguous manuscript destinations from printed PDF links', async ({ 
   } finally { await output.close(); }
 });
 
-for (const kind of ['heading', 'paragraph'] as const) test('repairs duplicate ' + kind + ' bookmarks in an older project without guessing the intended link', async ({ page }, info) => {
+for (const location of ['heading', 'paragraph', 'quote', 'list', 'table'] as const)
+test('repairs duplicate ' + location + ' bookmarks in an older project without guessing the intended link', async ({ page }, info) => {
+  const kind = location === 'heading' ? 'heading' : 'paragraph';
   const book = duplicateStationBookmarks();
   if (kind === 'paragraph') for (const section of book.sections.slice(0, 2)) {
-    section.body = { type: 'doc', content: [{ type: 'paragraph', content: section.body.content![0].content }] };
+    const paragraph = { type: 'paragraph', content: section.body.content![0].content };
+    const block = location === 'quote' ? { type: 'blockquote', content: [paragraph] }
+      : location === 'list' ? { type: 'bullet_list', content: [{ type: 'list_item', content: [paragraph] }] }
+      : location === 'table' ? { type: 'table', content: [{ type: 'table_row', content: [
+        { type: 'table_cell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Station' }] }] },
+        { type: 'table_cell', content: [paragraph] },
+      ] }] } : paragraph;
+    section.body = { type: 'doc', content: [block] };
   }
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
@@ -14172,11 +14181,12 @@ for (const kind of ['heading', 'paragraph'] as const) test('repairs duplicate ' 
   await expect(button('Find ' + kind + ' · North readings')).toBeVisible();
   await button('Find ' + kind + ' · Central readings').click();
   await button('Link to chapter').click();
-  if (info.project.name === 'chromium' && kind === 'paragraph')
+  if (info.project.name === 'chromium' && location === 'paragraph')
     await page.getByRole('dialog', { name: 'Link to chapter' }).screenshot({ path: info.outputPath('repair.png') });
   await button('Give this ' + kind + ' a new bookmark').click();
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
-  const anchor = writer.locator(kind === 'heading' ? 'h2 a[id]' : 'p a[id]');
+  const container = { heading: 'h2', paragraph: 'p', list: 'ul li p', quote: 'blockquote p', table: 'td:nth-child(2) p' }[location];
+  const anchor = writer.locator(container + ' a[id]');
   await expect(anchor).toHaveCount(1);
   const id = await anchor.getAttribute('id');
   expect(id).not.toBe('station');
@@ -14200,7 +14210,12 @@ for (const kind of ['heading', 'paragraph'] as const) test('repairs duplicate ' 
   await button('Export EPUB ↓').click();
   const files = unzipSync(await readFile(await (await download).path()));
   expect(strFromU8(files['EPUB/chapter-4.xhtml'])).toContain('chapter-3.xhtml#' + id);
-  expect(strFromU8(files['EPUB/chapter-3.xhtml'])).toContain('id="' + id + '"');
+  const exported = strFromU8(files['EPUB/chapter-3.xhtml']);
+  expect(exported).toContain('id="' + id + '"');
+  expect(await page.evaluate(({ exported, container, id }) => {
+    const doc = new DOMParser().parseFromString(exported, 'application/xhtml+xml');
+    return doc.querySelector(container + ' [id="' + id + '"]')?.parentElement?.textContent;
+  }, { exported, container, id })).toContain('Central readings');
 });
 
 test('keeps copied heading links independent in the same manuscript', async ({ page, browserName }, info) => {

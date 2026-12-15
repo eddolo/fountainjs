@@ -56,6 +56,24 @@ it('offers distinct anchors inside a paragraph after a bookmark repair', () => {
   expect(choices.paragraphs.get('start')?.label).toContain('(#start)');
 });
 
+it('offers paragraph bookmarks inside quoted lists but skips widget internals and title pages', () => {
+  const book = newBook(), chapter = book.sections[0];
+  const paragraph = (id: string) => ({ type: 'paragraph', content: [
+    { type: 'html_anchor', attrs: { id } }, { type: 'text', text: 'Field station' },
+  ] });
+  chapter.body = { type: 'doc', content: [
+    { type: 'blockquote', content: [{ type: 'ordered_list', content: [
+      { type: 'list_item', content: [paragraph('station')] },
+    ] }] },
+    { type: 'widget', content: [paragraph('internal')] },
+  ] };
+  book.sections.push({ ...section('front', 'Title'), titlePage: true,
+    body: { type: 'doc', content: [paragraph('cover')] } });
+  const choices = chapterLinkChoices(book, chapter.id, 'station');
+  expect(choices.selected).toBe('station');
+  expect([...choices.paragraphs.keys()]).toEqual(['station']);
+});
+
 it('keeps repaired openings distinct from deleted, stale and unresolved links through recovery and merge', () => {
   const book = newBook();
   const first = book.sections[0], second = section('chapter', 'Winter'), deleted = section('chapter', 'Summer');

@@ -1,7 +1,7 @@
 import { renderChartPicture } from './epub-charts';
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
-import { chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
+import { bookmarkContainer, chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
 import { ebookContents } from './ebook-contents';
 import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
@@ -778,13 +778,13 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     // belong to the individual placement and may intentionally be empty.
     let ordinal = 0;
     const path: number[] = [];
-    function visit(node: NodeJSON) {
+    function visit(node: NodeJSON, editable = true) {
       if (!hasBody && !(skipHeading && path[0] === 0)) {
         // Whitespace, bookmarks, page breaks and separators alone are
         // common leftovers after splitting or clearing a chapter.
         hasBody = !chapterSkeleton.has(node.type) || !!node.text?.trim();
       }
-      if (duplicates.size && !section.titlePage && path.length === 1 && (node.type === 'heading' || node.type === 'paragraph') &&
+      if (duplicates.size && !section.titlePage && editable && (node.type === 'heading' || node.type === 'paragraph') &&
           node.content?.some(child => child.type === 'html_anchor' && !child.content?.length &&
             typeof child.attrs?.id === 'string' && duplicates.has(child.attrs.id))) {
         const title = schema.nodeFromJSON(node).textContent.trim();
@@ -807,7 +807,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
       }
       node.content?.forEach((child, index) => {
         path.push(index);
-        visit(child);
+        visit(child, editable && duplicates.size > 0 && bookmarkContainer(node.type));
         path.pop();
       });
     }

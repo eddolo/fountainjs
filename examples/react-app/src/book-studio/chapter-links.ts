@@ -171,12 +171,27 @@ export function chapterDestinations(book: Book, referencedOnly: boolean) {
 
 const epubBookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 
+// Only descend through editable manuscript containers. Embedded widgets
+// and other private content must not become link repair targets.
+const bookmarkContainers = new Set(['doc', 'blockquote', 'bullet_list', 'ordered_list', 'list_item',
+  'task_list', 'task_item', 'table', 'table_row', 'table_cell', 'table_header']);
+export function bookmarkContainer(type: string) {
+  return bookmarkContainers.has(type);
+}
+
+function* bookmarkBlocks(parent: NodeJSON): Generator<NodeJSON> {
+  for (const child of parent.content ?? []) {
+    if (bookmarkContainer(child.type)) yield* bookmarkBlocks(child);
+    else if (child.type === 'paragraph' || child.type === 'heading') yield child;
+  }
+}
+
 function bookmarkedBlocks(book: Book, duplicates: Set<string>, target: string, kind: 'heading' | 'paragraph', epubOnly = false) {
   const choices = new Map<string, { title: string; label: string }>();
   for (const [index, section] of inReadingOrder(book).entries()) {
     if (section.titlePage) continue;
     let number = 0;
-    for (const block of section.body.content ?? []) {
+    for (const block of bookmarkBlocks(section.body)) {
       if (block.type !== kind) continue;
       number++;
       let bookmarks: string[] | undefined;
