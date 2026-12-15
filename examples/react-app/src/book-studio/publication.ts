@@ -220,27 +220,34 @@ function fitWordOpeningImage(node: NodeJSON, maxWidth: number, maxHeight: number
   return { ...node, attrs: { ...node.attrs, width: pixels(width), height: pixels(height) } };
 }
 
-// Word stores fixed reading direction on paragraphs. Carry section defaults
-// through lists, quotes and table cells, respecting explicit local overrides.
-function wordDirection(node: NodeJSON, inherited: 'ltr' | 'rtl'): NodeJSON {
-  const dir = node.attrs?.dir ?? inherited;
-  if (dir !== 'ltr' && dir !== 'rtl') return node;
-  if (node.type === 'paragraph' || node.type === 'heading') {
-    return { ...node, attrs: { ...node.attrs, dir } };
-  }
-  return node.content?.length
-    ? { ...node, content: node.content.map(child => wordDirection(child, dir)) }
-    : node;
-}
-
 // Page layout uses 17 CSS px Georgia. Resolve the inherited sizes here,
 // rounded to Word half points. Explicit paragraph and run fonts still win.
 const wordHeadingPoints = [25.5, 21, 15, 13, 10.5, 8.5];
-function wordTypography(node: NodeJSON): NodeJSON {
-  if (node.type !== 'heading' && node.type !== 'paragraph') return node;
+function headerText(node: NodeJSON): NodeJSON {
+  if (node.type === 'text' && !node.marks?.some(mark => mark.type === 'strong')) {
+    return { ...node, marks: [...(node.marks ?? []), { type: 'strong' }] };
+  }
+  return node.content?.length ? { ...node, content: node.content.map(headerText) } : node;
+}
+
+function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], afterTable = false, header = false): NodeJSON {
+  const direction = node.attrs?.dir ?? inherited;
+  const dir = direction === 'ltr' || direction === 'rtl' ? direction : undefined;
+  if (node.type !== 'heading' && node.type !== 'paragraph') {
+    // Word stores the reading direction and font on the inner paragraphs.
+    const bold = node.type === 'table_header' || (header && node.type !== 'table');
+    const content = node.content;
+    return content?.length ? { ...node, content: content.map((child, index) =>
+      wordParagraphs(child, dir, content[index - 1]?.type === 'table', bold)) } : node;
+  }
   const fontSize = node.type === 'heading' ? wordHeadingPoints[Number(node.attrs?.level ?? 1) - 1] : 13;
-  return { ...node, attrs: { ...node.attrs, layout: {
-    unit: 'pt', fontFamily: 'Georgia', fontSize, ...(node.attrs?.layout as ParagraphLayout | undefined),
+  const layout = node.attrs?.layout as ParagraphLayout | undefined;
+  const body = header && node.attrs?.emphasis !== 'explicit' ? headerText(node) : node;
+  return { ...body, attrs: { ...node.attrs, ...(dir && { dir }), layout: {
+    unit: 'pt', fontFamily: 'Georgia', fontSize,
+    // Tables have a 1.25em bottom margin in the page preview.
+    ...(afterTable && !layout?.pageBreakBefore && { spacingBefore: 16 }),
+    ...layout,
   } } };
 }
 
@@ -281,10 +288,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     while (sectionIds.length < content.length) {
       const index = sectionIds.length;
       const source = contents.sources.get(content[index]) ?? section;
-      content[index] = wordTypography(content[index]);
-      if (source.direction === 'ltr' || source.direction === 'rtl') {
-        content[index] = wordDirection(content[index], source.direction);
-      }
+      content[index] = wordParagraphs(content[index], source.direction, content[index - 1]?.type === 'table');
       sectionIds.push(section.id);
       languages.push(source.language);
     }

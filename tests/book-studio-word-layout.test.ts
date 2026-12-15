@@ -38,6 +38,64 @@ it('keeps Studio body and subheading type in Word without overriding author typo
   }
 });
 
+it('carries manuscript type into quotes, lists and cells while keeping local type and direction', async () => {
+  const paragraph = (value: string) => schema.node('paragraph', {}, [schema.text(value)]);
+  const body = schema.node('doc', {}, [
+    schema.node('blockquote', {}, [paragraph('Quoted passage')]),
+    schema.node('ordered_list', { start: 3 }, [schema.node('list_item', {}, [paragraph('Numbered step')])]),
+    schema.node('table', {}, [schema.node('table_row', {}, [
+      schema.node('table_cell', {}, [paragraph('First cell')]),
+      schema.node('table_cell', {}, [schema.node('paragraph', {
+        dir: 'ltr', layout: { unit: 'pt', fontFamily: 'Cambria', indentStart: 6 },
+      }, [schema.text('Second cell')])]),
+    ])]),
+  ]).toJSON();
+  const chapter = { ...section('chapter', 'Notes'), body, direction: 'rtl' as const };
+  const book = { ...newBook(), title: 'Field guide', author: 'Team', sections: [chapter] };
+  const before = JSON.stringify(book);
+  const { blob } = await publication(book, 'docx');
+  expect(JSON.stringify(book)).toBe(before);
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const xml = strFromU8(files['word/document.xml']);
+  const rows = xml.match(/<w:p(?: |>)[\s\S]*?<\/w:p>/gu)!;
+  for (const label of ['Quoted passage', 'Numbered step', 'First cell', 'Second cell']) {
+    const p = rows.find(item => item.includes(label));
+    expect(p).toContain(label === 'Second cell' ? 'w:ascii="Cambria"' : 'w:ascii="Georgia"');
+    expect(p).toContain('<w:sz w:val="26"/>');
+    expect(p).toContain(label === 'Second cell' ? '<w:bidi w:val="0"/>' : '<w:bidi/>');
+  }
+  expect(rows.find(item => item.includes('Quoted passage'))).toContain('w:val="Quote"');
+  expect(rows.find(item => item.includes('Numbered step'))).toContain('<w:numPr>');
+  expect(strFromU8(files['word/numbering.xml'])).toContain('<w:start w:val="3"/>');
+});
+
+it('keeps table headings distinct and gives following prose room without replacing explicit overrides', async () => {
+  const p = (label: string, attrs = {}) => schema.node('paragraph', attrs, [schema.text(label)]);
+  const table = schema.node('table', {}, [schema.node('table_row', {}, [
+    schema.node('table_header', {}, [p('Station')]),
+    schema.node('table_header', {}, [p('Depth', { emphasis: 'explicit' })]),
+    schema.node('table_cell', {}, [p('Temperature')]),
+  ])]);
+  const body = schema.node('doc', {}, [
+    table, p('After table'), table, p('Custom gap', { layout: { unit: 'pt', spacingBefore: 0 } }),
+  ]).toJSON();
+  const book = { ...newBook(), title: 'Field guide', author: 'Team', sections: [{ ...section('chapter', 'Notes'), body }] };
+  const { blob } = await publication(book, 'docx');
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const rows = strFromU8(files['word/document.xml']).match(/<w:p(?: |>)[\s\S]*?<\/w:p>/gu)!;
+  const row = (label: string) => rows.find(item => item.includes(label));
+  expect(row('Station')).toContain('<w:b/>');
+  expect(row('Depth')).toContain('<w:b w:val="0"/>');
+  expect(row('Temperature')).not.toContain('<w:b/>');
+  expect(row('After table')).toContain('w:before="320"');
+  expect(row('Custom gap')).toContain('w:before="0"');
+  const { document } = importDOCX(await blob.arrayBuffer(), schema);
+  const firstRow = document.content.find(node => node.type.name === 'table')!.child(0);
+  expect(firstRow.content.map(cell => cell.type.name)).toEqual(['table_header', 'table_header', 'table_cell']);
+  expect(firstRow.child(1).child(0).attrs.emphasis).toBe('explicit');
+  expect(firstRow.child(1).child(0).textContent).toBe('Depth');
+});
+
 it('exports authored equations as editable Word math and reopens them alongside literal currency', async () => {
   const chapter = section('chapter', 'Measurements');
   chapter.body = { type: 'doc', content: [

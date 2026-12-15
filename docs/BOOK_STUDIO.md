@@ -85,11 +85,16 @@ Turn on **Mirror margins for facing pages** in the custom settings to enter an *
 
 **Export Word document** uses the paper setup selected in **Page layout**. Standard sizes use 22 mm margins. When you open a Word file as its own manuscript, **Original Word paper** keeps the source dimensions, orientation, and margins if the file has one section with explicit nonnegative margins and no gutter. Choose a standard size at any time and switch back to **Original Word paper** to restore the source setup. The choice and the original setup travel with the saved `.fbook`. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
 
-For top-level paragraphs and headings without explicit type settings, Studio
-requests Georgia and rounds the preview size to Word's nearest half point.
-An explicit paragraph font or inline font takes precedence. If the requested
-font is unavailable, the reader may substitute another font and wrap lines
-differently.
+For manuscript paragraphs and headings, including those in lists, quotations
+and table cells, Studio requests Georgia and rounds the preview size to
+Word's nearest half point. An explicit paragraph font or inline font takes
+precedence. If the requested font is unavailable, the reader may substitute
+another font and wrap lines differently.
+
+Studio exports table header text in bold unless the paragraph specifies
+its own emphasis. The first paragraph after a table gets 16 points of
+space above it unless it starts a new page or has its own **Space before**
+setting. Table shading and column widths can differ from **Page layout**.
 
 When Studio recognizes its title and contents pages in a reopened Word book, it reads the publishing title, creator and description from the standard Word properties file. The printed page stays intact. If those names differ, review the import notice and **Book details** before publishing. Missing names fall back to the printed page. Unreadable or ambiguous properties leave the manuscript available with a warning. Adding a Word chapter to an existing book leaves its publishing details alone.
 
