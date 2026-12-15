@@ -110,6 +110,7 @@ interface TextProjection {
   model: Node;
   factories: ReadonlyMap<NodeType, StaticAttributes>;
   marks: ReadonlyMap<Mark['type'], string>;
+  checkedMarks: { input: MarkJSON; mark: Mark }[];
 }
 
 function plainFields(fields: Readonly<Record<string, string>>, keys = Object.keys(fields)): boolean {
@@ -576,12 +577,18 @@ export class RetainedDocumentStore {
     };
   }
 
-  private sameFactories({ factories, model, marks }: TextProjection): boolean {
+  private sameFactories({ factories, model, marks, checkedMarks }: TextProjection): boolean {
     const root = model.type;
     for (const [type, name] of marks) {
       const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value;
       if (!spec || 'attrs' in spec || type.name !== name ||
           Object.getOwnPropertyDescriptor(this.schema.marks, name)?.value !== type) return false;
+    }
+    // Replay the wire input, including omitted defaults, against live rules.
+    // A link must still satisfy the current URL policy after an unrelated edit.
+    for (const { input, mark } of checkedMarks) {
+      const next = this.schema.markFromJSON(input);
+      if (next.type !== mark.type || !sameOrdered(next.attrs, mark.attrs)) return false;
     }
     for (const [type, attrs] of factories) {
       const current = staticFactory(this.schema, type, type === root);
@@ -865,6 +872,7 @@ export class RetainedDocumentStore {
     // Record the factory rules while building a one-to-one text projection.
     // A custom rule or a changed leaf shape requires the full normalizer.
     const markTypes = new Map<Mark['type'], string>();
+    const checkedMarks: TextProjection['checkedMarks'] = [];
     let factories = !placements.size && projection.root.type === this.schema.topNodeType.name
       ? new Map<NodeType, StaticAttributes>() : undefined;
     const recordFactory = (type: NodeType, root = false): void => {
@@ -918,9 +926,20 @@ export class RetainedDocumentStore {
         recordFactory(type);
         if (factories) {
           if (Object.keys(attrs).length) factories = undefined;
-          for (const mark of marks) {
-            if ('attrs' in mark.type.spec || Object.keys(mark.attrs).length) factories = undefined;
-            else markTypes.set(mark.type, mark.type.name);
+          for (let i = 0; i < marks.length; i++) {
+            const mark = marks[i];
+            if (!('attrs' in mark.type.spec) && !Object.keys(mark.attrs).length) {
+              markTypes.set(mark.type, mark.type.name);
+              continue;
+            }
+            const input = markJSON[i];
+            // A custom validator could mutate nested values during replay.
+            if (Object.values(input.attrs ?? {}).some(value => value !== null && typeof value === 'object')
+              || Object.values(mark.attrs).some(value => value !== null && typeof value === 'object')) {
+              factories = undefined;
+              break;
+            }
+            checkedMarks.push({ input, mark });
           }
         }
         // Preserve factory validation on every source run before merging when
@@ -992,7 +1011,7 @@ export class RetainedDocumentStore {
     const result = visit(projection.root);
     if (validate) this.schema.validate(result.node);
     if (indexEdit === 'projection') return result.node;
-    this.textProjection = factories ? { model: result.node, factories, marks: markTypes } : undefined;
+    this.textProjection = factories ? { model: result.node, factories, marks: markTypes, checkedMarks } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {
       this.groups = newGroups; this.graph = projection.root; this.model = result.node;

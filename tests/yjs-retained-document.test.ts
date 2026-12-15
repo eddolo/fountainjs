@@ -1588,9 +1588,42 @@ it.each(['text', 'paragraph attributes', 'mark attributes'] as const)('rebuilds 
   }
 });
 
-it.each([false, true])('matches a fresh projection on both peers inside a quote (marked %s)', marked => {
+it('rechecks an unchanged link when a peer edits another paragraph', () => {
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Source', marks: [{ type: 'link', attrs: { href: '/ref' } }] }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Draft' }] },
+  ] });
+  const { left, right } = pair;
+  const href = right.editor.state.schema.marks.link.spec.attrs!.href;
+  const original = href.validate;
+  const receive = (transaction: Y.Transaction) => {
+    if (!transaction.local) {
+      expect(() => right.store.readAfterRemote(transaction)).toThrow('Invalid value for attribute: href');
+    }
+  };
+  right.doc.on('afterTransaction', receive);
+  try {
+    const vector = Y.encodeStateVector(right.doc);
+    left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep([1, 0], 1, 1, 'X')));
+    left.apply();
+    const reject = vi.fn(() => false);
+    href.validate = reject;
+    Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, vector), 'peer');
+    expect(reject).toHaveBeenCalledWith('/ref');
+    href.validate = original;
+    expect(right.store.read().toJSON()).toEqual(left.editor.getJSON());
+  } finally {
+    href.validate = original;
+    right.doc.off('afterTransaction', receive);
+    pair.destroy();
+  }
+});
+
+it.each(['plain', 'strong', 'link'])('matches a fresh projection on both peers inside a quote (%s)', kind => {
+  const marks = kind === 'link' ? [{ type: 'link', attrs: { href: 'https://example.org/', title: 'Source' } }]
+    : [{ type: 'strong' }, { type: 'em' }];
   const source = (text: string): NodeJSON => ({ type: 'paragraph', content: [
-    { type: 'text', text, ...(marked ? { marks: [{ type: 'strong' }, { type: 'em' }] } : {}) },
+    { type: 'text', text, ...(kind === 'plain' ? {} : { marks }) },
   ] });
   const pair = peers({ type: 'doc', content: [
     { type: 'blockquote', content: [source('Alpha'), source('Quote sibling')] }, source('After the quote'),

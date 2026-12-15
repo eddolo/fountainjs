@@ -542,6 +542,24 @@ test matching `formatted large room.*Mixed formatting`. It edits the bold
 text, checks the snapshot, undoes the edit, types inside the italic run
 and checks both readers again.
 
+### Typing elsewhere in a document with links
+
+A single link used to force both peers to rebuild all paragraphs on a
+text edit. With scalar mark attributes the retained store can replay the
+original mark input through the live schema and compare the result before
+reusing the projection. URL validation still runs. Nested attributes keep
+the full normalization path. Replay cost grows with the number of
+attributed marks.
+
+For a local Node 24.24.0 check, seed 5,000 single-run paragraphs with
+text `'Paragraph ' + i` (zero-based), with a link only on paragraph 0
+(`href: 'https://example.org/', title: 'Source'`). Repeat the nine dispatches
+above at path `[2499, 0]` and offset 3. The identical input snapshot
+(SHA-256 `f779042cab610d6786a07722d4fa9835681ba0e60d1e32be738cdfb524d69ca7`)
+gave a median of 19.41 ms on 2c9baeaa and 2.87 ms with mark replay.
+Both final snapshots matched their editor JSON in both readers. This
+measures local typing only. Cold opening needs a separate comparison.
+
 ### Continuing to type at a formatting boundary
 
 On the same input and host, insert one character after the last italic
