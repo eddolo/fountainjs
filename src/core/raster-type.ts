@@ -1,5 +1,8 @@
 import { encodeBase64 } from './base64';
 
+// Optional runtime capability. The headless core has no DOM type dependency.
+declare const btoa: ((binary: string) => string) | undefined;
+
 /** Identify a raster format by its byte signature. */
 export function rasterType(bytes: Uint8Array) {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
