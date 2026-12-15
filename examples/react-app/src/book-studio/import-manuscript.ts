@@ -8,7 +8,7 @@ import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter, wordImportNotes } from './WordChapterImport';
-import { addReadingLandmarks, setContentsLanguage } from './publication';
+import { addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
 
 export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 
@@ -97,7 +97,10 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     list.append(item);
   });
   if (firstChapter) addReadingLandmarks(expected, firstChapter, firstBack ?? undefined);
-  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: false, retained, overrides };
+  const heading = toc?.querySelector(':scope > h1[dir="auto"]')?.textContent;
+  const contentsHeading = heading && heading.length <= 512 && !/[\r\n]/u.test(heading) ? heading : undefined;
+  if (contentsHeading) setGeneratedHeading(expected, contentsHeading);
+  if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: false, retained, overrides, contentsHeading };
   if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
     // Generated nav files may carry arbitrary contents trees. Require the
     // rest of the page to match the generated landmarks before removing it.
@@ -210,6 +213,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     : undefined;
   const { start, mainText } = front ?? { start: 0, mainText: 0 };
   if (!front || front.authored) book.contents = readEPUBContents(result.document);
+  else if (front.contentsHeading) book.contentsHeading = front.contentsHeading;
   // Front matter can be generated or split, so section indexes are not spine indexes.
   const readingFiles = new Map<string, string>();
   const makeSection = (node: Node, i: number, body = node.content, defaultTitle?: string) => {

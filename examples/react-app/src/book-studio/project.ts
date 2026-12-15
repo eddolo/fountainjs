@@ -22,7 +22,7 @@ export const bookKit = composeExtensions(bookExtensions);
 export const schema = new Schema(bookKit.schema);
 export class PublicationFieldError extends Error {
   constructor(
-    readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'publishers' | 'rights' | 'section' | 'contentsLabel',
+    readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'publishers' | 'rights' | 'section' | 'contentsLabel' | 'contentsHeading',
     message: string,
     readonly sectionId?: string,
     readonly characterIndex?: number,
@@ -130,6 +130,7 @@ export function validateXMLDetails(book: Book, edition: PublicationXML, draft: B
     for (const key of ['publishers', 'rights'] as const)
       book[key]?.forEach((value, i) => check(key, value, key === 'rights' ? 'rights notice' : 'publisher', undefined, i));
   }
+  if (!book.contents && book.contentsHeading) check('contentsHeading', book.contentsHeading, 'contents heading');
   if (book.additionalAuthors) check('additionalAuthors', book.additionalAuthors, 'additional authors');
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
@@ -276,6 +277,7 @@ export interface Book {
   coverImage?: string;
   originalEPUB?: { name: string; base64: string };
   importReports?: readonly BookImportReport[];
+  contentsHeading?: string;
   contents?: EPUBContents;
   /** Local split/merge history for recovering related sections together. */
   chapterLinks?: readonly (readonly [string, string])[];
@@ -470,6 +472,8 @@ export function readBook(input: unknown): Book {
   if ((book.customPaper !== undefined || book.printSize === 'custom') && customPaperIssue(book.customPaper)) {
     throw Error('Invalid custom paper setup.');
   }
+  if (book.contentsHeading !== undefined && (typeof book.contentsHeading !== 'string'
+    || book.contentsHeading.length > 512 || /[\r\n]/u.test(book.contentsHeading))) throw Error('Invalid contents heading.');
   if (book.pageProgression !== undefined && !['rtl', 'ltr', 'default'].includes(book.pageProgression)) throw Error('Invalid EPUB page direction.');
   if (book.hideEbookPageNumbers !== undefined && book.hideEbookPageNumbers !== true) throw Error('Invalid ebook page number preference.');
   if (book.omitPrintContents !== undefined && book.omitPrintContents !== true) throw Error('Invalid print contents preference.');

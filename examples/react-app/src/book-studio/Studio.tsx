@@ -1902,6 +1902,14 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
               />
             </label>
             {fieldMessage('language')}
+            {!book.contents && <>
+              <label>Contents heading
+                <input {...invalidField('contentsHeading')} dir="auto" placeholder="Contents" maxLength={512}
+                  value={book.contentsHeading ?? ''} onChange={event =>
+                    change({ ...current.current, contentsHeading: event.currentTarget.value || undefined })} />
+              </label>
+              {fieldMessage('contentsHeading')}
+            </>}
             <label>EPUB page direction
               <select className="page-progression" value={book.pageProgression ?? 'default'} onChange={event =>
                 change({ ...current.current, pageProgression: event.currentTarget.value as Book['pageProgression'] })}>

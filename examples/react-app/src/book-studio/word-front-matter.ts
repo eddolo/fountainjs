@@ -84,7 +84,9 @@ function generatedContents(part: BookSection, chapters: BookSection[], firstChap
   const [heading, ...lines] = part.body.content ?? [];
   // Writer moves the next heading's page start to the previous paragraph.
   if (lines.at(-1)?.type === 'page_break') lines.pop();
-  if (heading?.type !== 'heading' || heading.content?.length !== 1 || heading.content[0].text !== 'Contents'
+  if (heading?.type !== 'heading' || heading.content?.length !== 1 || !heading.content[0].text?.trim()
+      || heading.content[0].text.length > 512 || /[\r\n]/u.test(heading.content[0].text)
+      || (heading.content[0].text !== 'Contents' && !chapters.every(chapter => openingMarker(chapter.body.content?.[0], generatedMarker)))
       || heading.content[0].marks?.some(mark => !['font_family', 'font_size', 'strong'].includes(mark.type))) return;
   const indent = (line?: NodeJSON) => (line?.attrs?.layout as ParagraphLayout | undefined)?.indentStart;
   const updates: Partial<BookSection>[] = [];
@@ -191,7 +193,11 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
         && byline.content[0].type === 'text') book.author = byline.content[0].text ?? '';
     book.sections.splice(1, 1);
     if (book.contents) notes.push('Restored the linked Word contents and their nesting from the manuscript.');
-    else notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
+    else {
+      const name = contents.body.content?.[0].content?.[0].text;
+      if (name && name !== 'Contents') book.contentsHeading = name;
+      notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
+    }
   } else if (roman || chapters.some(part => {
     const opening = part.body.content?.[0].content?.[0];
     return opening?.type === 'html_anchor' && (contents?.title === 'Contents' || String(opening.attrs?.id).startsWith('FountainToc')) &&

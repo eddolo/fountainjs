@@ -241,6 +241,7 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
+    ['Contents heading', (saved.contentsHeading?.trim() || 'Contents') !== (current.contentsHeading?.trim() || 'Contents')],
     ['EPUB page direction', (saved.pageProgression ?? 'default') !== (current.pageProgression ?? 'default')],
     ['EPUB page references', saved.hideEbookPageNumbers !== current.hideEbookPageNumbers],
     ['EPUB publishers', JSON.stringify(saved.publishers ?? []) !== JSON.stringify(current.publishers ?? [])],

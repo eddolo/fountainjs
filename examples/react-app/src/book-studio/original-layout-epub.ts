@@ -132,10 +132,10 @@ function withoutEmptyCaret(node: NodeJSON): NodeJSON {
 function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
   const { id: _id, originalEPUB: _source, sections: _sections, printSize: _printSize, customPaper: _customPaper,
     pageNumbering: _pageNumbering, runningHeaders: _runningHeaders, printScope: _printScope, omitPrintContents: _omitPrintContents,
-    hideEbookPageNumbers: _hideEbookPageNumbers, pageProgression,
+    hideEbookPageNumbers: _hideEbookPageNumbers, pageProgression, contentsHeading,
     importReports: _importReports, chapterLinks: _chapterLinks, coverImage, title, author, additionalAuthors: _authors, epubContributors: _credits, publishers, rights, description, language, ...settings } = book;
   return {
-    settings, pageProgression: pageProgression ?? 'default', coverImage, authors: additionalAuthors(book),
+    settings, contentsHeading: contentsHeading?.trim() || 'Contents', pageProgression: pageProgression ?? 'default', coverImage, authors: additionalAuthors(book),
     publishers: (publishers ?? []).map(value => value.trim()).filter(Boolean),
     rights: (rights ?? []).map(value => value.trim()).filter(Boolean), details: { title, creator: author, description, language },
     sections: inReadingOrder(book).map(({ id: _sectionId, importedTitle: _importedTitle, importedSectionIndex: _index, leadsIntoHeading: _lead, body, ...props }) => {
@@ -2566,7 +2566,10 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const titles = new Map<string, { before: string; after: string }>();
   const sectionChanges = new Map<string, SectionSettings>();
   const desired = new Map<string, SectionSettings>();
-  let updateGeneratedList = false;
+  let updateGeneratedList = current.contentsHeading !== source.state.contentsHeading;
+  if (updateGeneratedList && (!generatedContents || book.contents)) {
+    throw Error('Choose Export EPUB to add a generated contents heading to this book.');
+  }
   const listed = sections.some(section => section.listHeadings);
   const previousContents = source.state.settings.contents;
   let labels = previousContents && book.contents && !same(previousContents, book.contents)
@@ -2741,7 +2744,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     }
     const file = 'EPUB/nav.xhtml';
     const nav = parser.parseFromString(decoder.decode(archive[file]), 'application/xhtml+xml');
-    const { writeGeneratedContents, outlinedSections } = await import('./publication');
+    const { writeGeneratedContents, outlinedSections, setGeneratedHeading } = await import('./publication');
     const outlines = listed ? outlinedSections(book, 'original') : undefined;
     const rows = sections.map((section, i) => ({
       title: section.titlePage ? 'Title page' : section.title,
@@ -2753,6 +2756,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     if (!sections[0].titlePage) rows.unshift({
       title: 'Title page', href: 'chapter-1.xhtml', subheadings: undefined, language: undefined, direction: undefined, contentsLabel: undefined, omitFromContents: undefined,
     });
+    setGeneratedHeading(nav, book.contentsHeading);
     writeGeneratedContents(nav.querySelector('nav#toc > ol')!, rows, rows.map(row => row.href));
     archive[file] = strToU8(new XMLSerializer().serializeToString(nav));
   }

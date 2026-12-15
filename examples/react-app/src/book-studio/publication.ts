@@ -144,7 +144,8 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
       for (const row of rows) sources.set(row, chapter);
       return rows;
     });
-  return { sources, title: 'Contents', content: [textBlock('heading', authored?.title ?? 'Contents'), ...entries] };
+  const title = authored?.title ?? (book.contentsHeading?.trim() || 'Contents');
+  return { sources, title, content: [textBlock('heading', title), ...entries] };
 }
 
 function pagedParts(book: Book, outline = parts(book), authored = bookContents(book), positions?: Map<NodeJSON, number>) {
@@ -511,6 +512,16 @@ export function writeGeneratedContents(list: Element,
   }));
 }
 
+export function setGeneratedHeading(nav: Document, value?: string) {
+  const heading = nav.querySelector('nav#toc > h1')!;
+  const title = value?.trim() || 'Contents';
+  heading.textContent = title;
+  if (title === 'Contents') heading.removeAttribute('dir');
+  else heading.setAttribute('dir', 'auto');
+  const landmark = nav.querySelector('a[href="nav.xhtml#toc"]');
+  if (landmark) landmark.textContent = title;
+}
+
 export function addReadingLandmarks(nav: Document, firstChapter: string, firstBack?: string) {
   const epub = 'http://www.idpf.org/2007/ops';
   const element = (tag: string) => nav.createElementNS(nav.documentElement.namespaceURI, tag);
@@ -623,9 +634,10 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
     const label = target ? '<a href="#' + escape(target) + '">' + escape(entry.label) + '</a>' : '<span>' + escape(entry.label) + '</span>';
     return '<li>' + label + (entry.children.length ? '<ol>' + entries(entry.children) + '</ol>' : '') + '</li>';
   }).join('');
+  const heading = escape(authored?.title ?? (book.contentsHeading?.trim() || 'Contents'));
   const toc =
-    '<nav aria-label="Contents"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2>' +
-    escape(authored?.title ?? 'Contents') + '</h2><ol>' +
+    '<nav aria-label="' + heading + '"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2 dir="auto">' +
+    heading + '</h2><ol>' +
     (authored ? entries(authored.completeEntries)
       : sections.map((s, i) => s.titlePage || s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
           s.subheadings.map(child => item(s, '#' + child.id, child.label)).join(''))).join('')) +
@@ -1147,6 +1159,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const firstBack = inReadingOrder(book).findIndex(section => section.kind === 'back');
   addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter],
     firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack]);
+  if (!authored) setGeneratedHeading(nav, book.contentsHeading);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
   for (const [index, file] of readingFiles.entries()) {
     const name = 'EPUB/' + file;

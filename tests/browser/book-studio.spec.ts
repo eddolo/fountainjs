@@ -12666,6 +12666,48 @@ test('keeps back matter after later chapters across project, EPUB and Word', asy
   }
 });
 
+test('localizes the generated contents heading through EPUB and Word', async ({ page }, info) => {
+  test.setTimeout(60000);
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Tides');
+  await page.getByLabel('Author', { exact: true }).fill('Mina');
+  await page.getByRole('textbox', { name: 'Section title' }).fill('Station');
+  await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).click();
+  await page.keyboard.insertText('Follow the coast.');
+  const heading = page.getByRole('textbox', { name: 'Contents heading', exact: true });
+  const label = '\u0627\u0644\u0641\u0647\u0631\u0633';
+  await heading.fill(label);
+  await page.getByRole('button', { name: 'Book preview' }).click();
+  const title = page.frameLocator('iframe[title="Manuscript reading preview"]').locator('nav h2');
+  await expect(title).toHaveText(label);
+  await expect(title).toHaveCSS('direction', 'rtl');
+  await title.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('localized.png') });
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const pages = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(pages.nth(1)).toContainText(label);
+  const save = async (name: string) => {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name, exact: true }).click();
+    return readFile(await (await pending).path());
+  };
+  const word = await save('Export Word document');
+  const epub = await save('Export EPUB \u2193');
+  expect(strFromU8(unzipSync(epub)['EPUB/nav.xhtml']!).split(label)).toHaveLength(3);
+  await heading.fill('Other');
+  await chooseEPUB(page, 'tides.epub', epub);
+  await expect(heading).toHaveValue(label);
+  await heading.fill('Sommaire & "Plan"');
+  const revised = await save('Export EPUB with original layout');
+  await heading.fill('Other');
+  await chooseEPUB(page, 'revised.epub', revised);
+  await expect(heading).toHaveValue('Sommaire & "Plan"');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'tides.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: word,
+  });
+  await expect(heading).toHaveValue(label);
+});
+
 test('customizes generated contents without removing front matter or renaming the chapter', async ({ page }, info) => {
   test.setTimeout(90000);
   await page.goto('book-studio.html');
