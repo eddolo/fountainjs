@@ -1473,8 +1473,21 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await check(['Second']);
       await history('a', true);
       await check(['First', 'Second']);
+      const figure = page.locator('#a figure');
+      await figure.locator('img').click({ timeout: 3000 });
+      assert.equal(await figure.getAttribute('data-fountain-selected-node'), 'true');
+      await page.keyboard.press('Delete');
+      await sync(['waterfall']);
+      assert.equal(await page.locator('figure').count(), 0);
+      await caret('a', 0, 3);
+      await history('a');
+      await check(['First', 'Second']);
+      assert.equal(await figure.getAttribute('data-fountain-selected-node'), 'true');
+      await page.keyboard.press('Delete');
+      await sync(['waterfall']);
+      assert.equal(await page.locator('figure').count(), 0);
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed concurrent captions on one figure, undo and redo');
+      console.log(engine.name(), browser.version(), 'passed concurrent captions, selected image deletion, undo and repeated Delete');
       continue;
     }
     if (retainedMove) {

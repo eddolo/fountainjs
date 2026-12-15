@@ -1313,10 +1313,9 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     const bookmark = Symbol('sparse selection');
     const historyRange = Symbol('sparse history range');
     function pinHistory(document, selection) {
-      // Structural selections and transient empty blocks may not have a
-      // shared text position. Keep normal projection fallback for those.
+      // History and awareness address structural targets by the same IDs.
       if (!ids.length || !selection) return;
-      try { return pinRange(document, selection); }
+      try { return structuralCursor(document, selection) ?? pinRange(document, selection); }
       catch { return undefined; }
     }
     let nativeBackward;
@@ -1395,6 +1394,11 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
     function restore(saved, next, cursors) {
       if (!saved) return;
+      if (saved.kind) {
+        // A peer may have removed a target or changed the table geometry.
+        try { return resolveCursor(next, saved, true); }
+        catch { return undefined; }
+      }
       const paths = cursors ? cursors.paths : containers.size ? layout(next).paths : undefined;
       function find(pin) {
         const pos = Y.createAbsolutePositionFromRelativePosition(pin, doc);
@@ -1552,29 +1556,41 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       const neighbor = i => parent.content[i] && !parent.content[i].isText ? ref([...parentPath, i]) : undefined;
       return { kind: 'gap', left: neighbor(index - 1), right: neighbor(index), association };
     }
-    function resolveCursor(document, cursor) {
-      if (cursor.kind === 'all') return { anchor: 0, head: document.nodeSize - 2 };
+    function resolveCursor(document, cursor, local = false) {
+      if (cursor.kind === 'all') return local ? new core.AllSelection(document) : { anchor: 0, head: document.nodeSize - 2 };
       const paths = containers.size ? layout(document).paths : undefined;
-      function bounds(ref) {
+      function locate(ref) {
         if (!ref) return;
         for (let i = 0; i < ids.length; i++) {
           const id = ids[i], path = paths ? paths[i] : [i];
-          if (ref.block === id) return core.nodeRangeAtPath(document, path);
+          if (ref.block === id) return path;
           if (ref.wrapper) {
             const depth = chainOf(id)?.findIndex(item => item.id === ref.wrapper);
-            if (depth >= 0) return core.nodeRangeAtPath(document, path.slice(0, depth + 1));
+            if (depth >= 0) return path.slice(0, depth + 1);
           }
           if (ref.inline) {
             const leaf = fragmentsOf(id).findIndex(run => run.figure?.inline === ref.inline);
-            if (leaf >= 0) return core.nodeRangeAtPath(document, [...path, leaf]);
+            if (leaf >= 0) return [...path, leaf];
           }
         }
+      }
+      function bounds(ref) {
+        const path = locate(ref);
+        if (path) return core.nodeRangeAtPath(document, path);
       }
       if (cursor.kind === 'gap') {
         const left = bounds(cursor.left)?.to, right = bounds(cursor.right)?.from;
         const head = cursor.association < 0 ? left ?? right : right ?? left;
-        if (head !== undefined) return { anchor: head, head };
+        if (head !== undefined) return local ? new core.GapSelection(document, head, cursor.association) : { anchor: head, head };
       } else if (cursor.kind === 'node' || cursor.kind === 'cell') {
+        if (local) {
+          if (cursor.kind === 'node') {
+            const path = locate(cursor.target);
+            return path && new core.NodeSelection(document, path);
+          }
+          const anchor = locate(cursor.first), head = locate(cursor.last);
+          return anchor && head && new core.CellSelection(document, anchor, head);
+        }
         const first = bounds(cursor.kind === 'node' ? cursor.target : cursor.first);
         const last = cursor.kind === 'node' ? first : bounds(cursor.last);
         if (first && last) return first.from <= last.from
@@ -2298,7 +2314,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           return;
         }
         if (step instanceof core.ReplaceNodeStep && step.path.length === 1 && !step.content.length &&
-            (divider(oldRoot.child(step.path[0])) || equation(oldRoot.child(step.path[0])))) {
+            nonText(oldRoot.child(step.path[0]))) {
           const index = before.starts?.[step.path[0]] ?? step.path[0];
           const [id] = ids.splice(index, 1);
           doc.transact(() => removed.push(group(id)), origin);

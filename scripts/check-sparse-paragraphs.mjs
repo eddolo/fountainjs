@@ -591,6 +591,69 @@ for (const reverse of [false, true]) {
     undo(right);
     sync(['watfirst', '', 'lastZll']);
   }, [block('water'), block('fall')]);
+  pair(reverse, (left, right, sync) => {
+    left.dispatch(left.createTransaction().setSelection(new core.NodeSelection(left.state.doc, [1])));
+    assert.ok(core.deleteSelection(left));
+    assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
+    assert.ok(insert(right, 0, 'Intro'));
+    sync(['Intro', 'Before', 'After']);
+    caret(left, 0, 0);
+    undo(left);
+    sync(['Intro', 'Before', '[Image: Plot]', 'After']);
+    assert.equal(left.state.selection.kind, 'node');
+    assert.deepEqual(left.state.selection.nodePath, [2]);
+    assert.equal(left.state.doc.child(2).attrs.alt, 'Plot');
+    redo(left);
+    sync(['Intro', 'Before', 'After']);
+  }, [block('Before'), { type: 'image_super', attrs: { src: '/figure.png', alt: 'Plot' } }, block('After')]);
+  for (const kind of ['gap', 'all']) pair(reverse, (left, right, sync) => {
+    const doc = left.state.doc;
+    const selection = kind === 'all' ? new core.AllSelection(doc)
+      : new core.GapSelection(doc, core.nodeRangeAtPath(doc, [1]).from, -1);
+    left.dispatch(left.createTransaction().setSelection(selection));
+    assert.ok(kind === 'gap' ? core.insertText(left, 'Note') : insert(left, 2, 'Note'));
+    assert.ok(insert(right, 0, 'Intro'));
+    sync(kind === 'gap' ? ['Intro', 'Before', 'Note', 'After'] : ['Intro', 'Before', 'After', 'Note']);
+    caret(left, 0, 0);
+    undo(left);
+    sync(['Intro', 'Before', 'After']);
+    assert.equal(left.state.selection.kind, kind);
+    if (kind === 'gap') {
+      assert.equal(left.state.selection.position, core.nodeRangeAtPath(left.state.doc, [2]).from);
+      assert.equal(left.state.selection.association, -1);
+    }
+  }, [block('Before'), block('After')]);
+  pair(reverse, (left, right, sync) => {
+    assert.ok(core.insertTable(left, { rows: 2, columns: 2, headerRow: false }));
+    sync();
+    const anchor = reverse ? [1, 1, 1] : [1, 0, 0];
+    const head = reverse ? [1, 0, 0] : [1, 1, 1];
+    left.dispatch(left.createTransaction().setSelection(new core.CellSelection(left.state.doc, anchor, head)));
+    assert.ok(core.mergeTableCells(left));
+    cell(right, 1, 1);
+    assert.ok(core.insertText(right, 'Last'));
+    sync();
+    assert.deepEqual(grid(left), [['Last'], []]);
+    assert.deepEqual(right.state.selection.path, [1, 0, 0, 3, 0]);
+    undo(left);
+    sync();
+    assert.equal(left.state.selection.kind, 'cell');
+    assert.deepEqual(left.state.selection.anchorCellPath, anchor);
+    assert.deepEqual(left.state.selection.headCellPath, head);
+    assert.deepEqual(grid(left), [
+      ['', ''],
+      ['', 'Last'],
+    ]);
+    redo(left);
+    sync();
+    cell(left, 0, 0);
+    assert.ok(core.splitTableCell(left));
+    sync();
+    assert.deepEqual(grid(left), [
+      ['Last', ''],
+      ['', ''],
+    ]);
+  });
   if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
@@ -1082,34 +1145,6 @@ for (const reverse of [false, true]) {
     assert.deepEqual(grid(left), [
       ['', ''],
       ['', 'Value!'],
-    ]);
-  });
-  pair(reverse, (left, right, sync) => {
-    assert.ok(core.insertTable(left, { rows: 2, columns: 2, headerRow: false }));
-    sync();
-    left.dispatch(
-      left.createTransaction().setSelection(new core.CellSelection(left.state.doc, [1, 0, 0], [1, 1, 1]))
-    );
-    assert.ok(core.mergeTableCells(left));
-    cell(right, 1, 1);
-    assert.ok(core.insertText(right, 'Last'));
-    sync();
-    assert.deepEqual(grid(left), [['Last'], []]);
-    assert.deepEqual(right.state.selection.path, [1, 0, 0, 3, 0]);
-    undo(left);
-    sync();
-    assert.deepEqual(grid(left), [
-      ['', ''],
-      ['', 'Last'],
-    ]);
-    redo(left);
-    sync();
-    cell(left, 0, 0);
-    assert.ok(core.splitTableCell(left));
-    sync();
-    assert.deepEqual(grid(left), [
-      ['Last', ''],
-      ['', ''],
     ]);
   });
   pair(

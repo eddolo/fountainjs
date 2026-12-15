@@ -2000,6 +2000,27 @@ verify the shifted endpoints in both delivery orders, and undo the peer
 edit without losing text typed after Redo. These checks cover text
 selections. They do not establish structural selection history parity.
 
+### Image deletion and structural selection history
+
+The compact experiment now uses the same stable references for structural
+history and peer cursors. Deleting a selected top-level image hides its
+stream until undo, preserving its identity and captions. Previously that
+deletion disconnected the compact writer.
+
+Run `node scripts/check-sparse-keys.mjs dist --captions` with and without
+`--sparse`. In Chromium 151, Firefox 153 and WebKit 26.5 two authors edited
+one caption. Clicking the image and pressing Delete removed the figure on
+both sides. After moving the caret, Undo restored both captions and the
+visible node selection. A second Delete removed only the selected figure.
+The compact `--awareness` checks also passed in all three engines.
+
+Run `node scripts/check-sparse-paragraphs.mjs dist` with and without
+`--retained-paste`. Both adapters restored a selected image at its new
+position after a peer inserted an earlier paragraph. They also restored
+gap and whole-document selections, and the original cell anchor and head
+after undoing a merge with concurrent typing in the last cell. These are
+local history checks. Reopening verifies document content only.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),
