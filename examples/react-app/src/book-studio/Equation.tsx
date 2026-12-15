@@ -7,6 +7,7 @@ import { renderEquation } from './project';
 export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDivElement>(null);
+  const applied = useRef<typeof editor.state | undefined>(undefined);
   const [draft, setDraft] = useState<typeof editor.state>();
   const [source, setSource] = useState('');
   const [description, setDescription] = useState('');
@@ -37,6 +38,7 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
     const active = mode === 'edit' ? getActiveMath(editor) : null;
     if (mode === 'edit' && !active) return;
     const state = editor.state;
+    applied.current = undefined;
     setDraft(state);
     setEditing(active);
     setSource(String(active?.node.attrs.latex ?? ''));
@@ -45,12 +47,30 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
     setDisplay(active?.displayMode ?? !(state.selection.kind === 'text' && state.selection.isSingleText && state.selection.isCollapsed));
   }
 
+  function finish() {
+    applied.current = editor.state;
+    dialog.current?.close();
+  }
+
+  function close() {
+    // Native dialog focus restoration can collapse the browser selection
+    // at the start of the manuscript before the close event runs.
+    const snapshot = applied.current ?? draft;
+    const { state } = editor;
+    if (snapshot?.doc === state.doc && !snapshot.selection.eq(state.selection)) {
+      editor.dispatch(state.createTransaction().setSelection(snapshot.selection).setMeta('addToHistory', false));
+    }
+    applied.current = undefined;
+    setDraft(undefined);
+    focusEditor();
+  }
+
   return <>
     <FountainToolbarButton actionId="insert-equation" label="Equation" aria-haspopup="dialog" onAction={() => open('insert')} />
     {selected && <FountainToolbarButton actionId="edit-equation" label="Edit equation" aria-haspopup="dialog"
       onAction={() => open('edit')} />}
     {draft && createPortal(<dialog className="paragraph-spacing-dialog book-equation" ref={dialog} aria-label={title}
-      onClose={() => { setDraft(undefined); focusEditor(); }}>
+      onClose={close}>
       <form onSubmit={event => {
         event.preventDefault();
         if (draft.doc !== editor.state.doc || !draft.selection.eq(editor.state.selection) || editor.state.selection.kind === 'all') {
@@ -58,11 +78,11 @@ export function Equation({ editor, focusEditor }: { editor: Editor; focusEditor:
           return;
         }
         if (editing) {
-          if ((!changed && description === originalLabel) || setMathSource(editor, source, description, editing.path)) dialog.current?.close();
+          if ((!changed && description === originalLabel) || setMathSource(editor, source, description, editing.path)) finish();
           else setError('Could not update this equation. Check the source and description.');
           return;
         }
-        if ((display ? insertMathBlock : insertInlineMath)(editor, source, description)) dialog.current?.close();
+        if ((display ? insertMathBlock : insertInlineMath)(editor, source, description)) finish();
         else setError('Cannot insert here. Place the cursor in a paragraph and try again.');
       }}>
         <h2>{title}</h2>

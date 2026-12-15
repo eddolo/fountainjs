@@ -4544,6 +4544,54 @@ function coastalNotesWithBrokenLinks(): Book {
   };
 }
 
+for (const action of ['Equation', 'Cancel equation', 'Inspect text', 'Link to chapter', 'Apply link', 'Insert equation'] as const) {
+  test('continues typing in the selected paragraph after ' + action, async ({ page }) => {
+    const book = coastalNotesWithBrokenLinks();
+    book.sections[0].body = { type: 'doc', content: ['First paragraph', 'See station'].map(text =>
+      ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
+    await page.goto('book-studio.html');
+    await page.getByLabel('Open book project file').setInputFiles({
+      name: 'coastal.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+    });
+    const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const dialog = page.getByRole('dialog');
+    const station = editor.getByText('See station', { exact: true });
+    if (action === 'Apply link' || action === 'Insert equation') {
+      await station.click();
+      await page.keyboard.press('End');
+      if (action === 'Apply link') {
+        await button('Link to chapter').click();
+        await dialog.getByLabel('Destination').selectOption({ label: '2. Central' });
+      } else {
+        await button('Equation').click();
+        await dialog.getByLabel('LaTeX source').fill('x');
+      }
+      await button(action).click();
+    } else {
+      await station.click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Control+Shift+ArrowLeft');
+      await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('station');
+      await button(action === 'Cancel equation' ? 'Equation' : action).click();
+      await expect(dialog).toBeVisible();
+      if (action === 'Cancel equation') {
+        await dialog.getByLabel('LaTeX source').fill('discard');
+        await button('Cancel').click();
+      } else await page.keyboard.press('Escape');
+    }
+    await expect(editor).toBeFocused();
+    if (action === 'Insert equation') await page.keyboard.press('ArrowRight');
+    await page.keyboard.insertText('!');
+    await expect(editor.locator('p').first()).toHaveText('First paragraph');
+    const last = editor.locator('p').last();
+    if (action === 'Insert equation') {
+      await expect(last.locator('[data-fountain-math=inline]')).toHaveCount(1);
+      await expect(last).toHaveText(/^See station.*!$/);
+    } else await expect(last).toHaveText(action === 'Apply link' ? 'See stationCentral!' : 'See !');
+  });
+}
+
 async function openIllustrationChapter(page: Page) {
   const book = coastalNotesWithBrokenLinks();
   book.sections = [book.sections[0]];
