@@ -233,9 +233,19 @@ function wordDirection(node: NodeJSON, inherited: 'ltr' | 'rtl'): NodeJSON {
     : node;
 }
 
+// Page layout uses 17 CSS px Georgia. Resolve the inherited sizes here,
+// rounded to Word half points. Explicit paragraph and run fonts still win.
+const wordHeadingPoints = [25.5, 21, 15, 13, 10.5, 8.5];
+function wordTypography(node: NodeJSON): NodeJSON {
+  if (node.type !== 'heading' && node.type !== 'paragraph') return node;
+  const fontSize = node.type === 'heading' ? wordHeadingPoints[Number(node.attrs?.level ?? 1) - 1] : 13;
+  return { ...node, attrs: { ...node.attrs, layout: {
+    unit: 'pt', fontFamily: 'Georgia', fontSize, ...(node.attrs?.layout as ParagraphLayout | undefined),
+  } } };
+}
+
 function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
   const { title, cover, contents, sections, stories } = pagedParts(book, outline, authored);
-  const originalTitle = originalTitlePage(book);
   const paper = bookPrintSetup(book).word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
@@ -255,13 +265,11 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     if (boundary) romanFrontMatterBlocks = content.length;
     const breakBefore = !boundary && !section.continueHeading && needsPageBreak(previous, first);
     previous = section.content;
-    const headingFont = first.type === 'heading' && (!originalTitle || section !== title);
-    if ((first.type === 'paragraph' || first.type === 'heading') && (breakBefore || headingFont)) {
+    if ((first.type === 'paragraph' || first.type === 'heading') && breakBefore) {
       content.push({ ...first, attrs: { ...first.attrs, layout: {
         unit: 'pt',
-        ...(headingFont && { fontFamily: 'Georgia', fontSize: 26 }),
         ...(first.attrs?.layout as ParagraphLayout | undefined),
-        ...(breakBefore && { pageBreakBefore: true }),
+        pageBreakBefore: true,
       } } });
     } else {
       if (breakBefore) content.push({ type: 'page_break' });
@@ -273,6 +281,7 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     while (sectionIds.length < content.length) {
       const index = sectionIds.length;
       const source = contents.sources.get(content[index]) ?? section;
+      content[index] = wordTypography(content[index]);
       if (source.direction === 'ltr' || source.direction === 'rtl') {
         content[index] = wordDirection(content[index], source.direction);
       }
@@ -827,7 +836,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;
       if (issue.code === 'native-math-experimental') {
-        const message = 'Check editable equations in Word. The file includes the original TeX, but editing and saving in Word may change the appearance or prevent source recovery.';
+        const message = 'Check editable equations in Word. Saving changes there may prevent TeX recovery. LibreOffice Writer needs the Math component to display equations.';
         warnings.push(message);
         if (issue.path?.length) locate(message, sectionIds[issue.path[0]]);
         continue;

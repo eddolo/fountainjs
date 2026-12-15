@@ -13,6 +13,31 @@ import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/pape
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
 
+it('keeps Studio body and subheading type in Word without overriding author typography', async () => {
+  const chapter = section('chapter', 'Measurements');
+  chapter.body = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Body sample' }] },
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Subheading sample' }] },
+    { type: 'paragraph', attrs: { layout: { unit: 'pt', fontFamily: 'Cambria', fontSize: 14 } },
+      content: [{ type: 'text', text: 'Custom sample' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Marked sample', marks: [
+      { type: 'font_family', attrs: { family: 'Verdana' } }, { type: 'font_size', attrs: { size: '10pt' } },
+    ] }] },
+  ] };
+  const book = { ...newBook(), title: 'Study', author: 'Team', sections: [chapter] };
+  const before = JSON.stringify(book);
+  const { blob } = await publication(book, 'docx');
+  expect(JSON.stringify(book)).toBe(before);
+  const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+  const runs = xml.match(/<w:r>.*?<\/w:r>/gu)!;
+  for (const [sample, family, size] of [['Body', 'Georgia', 26], ['Subheading', 'Georgia', 42],
+    ['Custom', 'Cambria', 28], ['Marked', 'Verdana', 20]]) {
+    const run = runs.find(value => value.includes(sample + ' sample'));
+    expect(run).toContain('w:ascii="' + family + '"');
+    expect(run).toContain('<w:sz w:val="' + size + '"/>');
+  }
+});
+
 it('exports authored equations as editable Word math and reopens them alongside literal currency', async () => {
   const chapter = section('chapter', 'Measurements');
   chapter.body = { type: 'doc', content: [

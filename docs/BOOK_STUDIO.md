@@ -85,6 +85,12 @@ Turn on **Mirror margins for facing pages** in the custom settings to enter an *
 
 **Export Word document** uses the paper setup selected in **Page layout**. Standard sizes use 22 mm margins. When you open a Word file as its own manuscript, **Original Word paper** keeps the source dimensions, orientation, and margins if the file has one section with explicit nonnegative margins and no gutter. Choose a standard size at any time and switch back to **Original Word paper** to restore the source setup. The choice and the original setup travel with the saved `.fbook`. Chapter starts and manual page breaks carry over. Word and LibreOffice paginate the editable content using their own font metrics.
 
+For top-level paragraphs and headings without explicit type settings, Studio
+requests Georgia and rounds the preview size to Word's nearest half point.
+An explicit paragraph font or inline font takes precedence. If the requested
+font is unavailable, the reader may substitute another font and wrap lines
+differently.
+
 When Studio recognizes its title and contents pages in a reopened Word book, it reads the publishing title, creator and description from the standard Word properties file. The printed page stays intact. If those names differ, review the import notice and **Book details** before publishing. Missing names fall back to the printed page. Unreadable or ambiguous properties leave the manuscript available with a warning. Adding a Word chapter to an existing book leaves its publishing details alone.
 
 After changing **Book title** or **Author**, choose **Update title page** in Book details to copy both values to a recognized Word title page. Studio keeps the formatting and updates simple running headers that exactly match the old title or byline. **Undo title page update** restores the previous page and headers while keeping your new book details. If you edited the page itself, choose **Use title page for book details** to update Word and EPUB metadata and matching running headers. **Undo book details update** keeps your manuscript edits. If you leave the two versions different, exports use Book details for metadata and the manuscript for the visible title page. Custom layouts and linked text require manual editing.
@@ -208,6 +214,13 @@ Use **Export EPUB** to rebuild a book after changing equations. Supported formul
 MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can
 fall back to source. Check export warnings and inspect the result in your
 target reader before publishing.
+
+If formulas appear blank in LibreOffice Writer, check that LibreOffice Math
+is installed. In a four-page Studio export tested with LibreOffice 24.2.7.2
+on Linux, Writer alone showed blanks for all nine native equations. With
+Math available, the same DOCX displayed the inline expressions, fractions,
+roots and matrix. The unsupported custom command remained readable TeX in
+both runs. This check does not verify Microsoft Word rendering.
 
 If **Export EPUB** or **Export Word document** reports that an equation
 will appear as TeX, choose **Find equation** under the affected section.
