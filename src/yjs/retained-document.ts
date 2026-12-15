@@ -593,17 +593,20 @@ export class RetainedDocumentStore {
     if (retainedMapExceeds(this.splits, MAX_SPLIT_PLACEMENTS)) throw new RangeError('Too many retained split placements.');
     const projection = this.nodes.project();
     if (projection.issues.some(issue => issue.kind === 'unattached')) throw new Error('Retained document has unattached records.');
-    const hasSplits = this.splits._map.size !== 0;
-    const fields = new Set<string>(), placements = new Map<string, SplitPlacement>();
+    // Projection already guarantees unique node IDs. Only split placements
+    // can introduce another reference to the same partition.
+    const splitFields = this.splits._map.size ? new Set<string>() : undefined;
+    const fields: string[] = [], placements = new Map<string, SplitPlacement>();
     const collect = (node: RetainedNodeProjection): RetainedNodeProjection | undefined => {
       if (node.type === 'text') {
         if (!node.textLayout) throw new Error(`Missing retained text layout for ${node.id}.`);
-        fields.add(node.id);
+        if (splitFields) splitFields.add(node.id);
+        else fields.push(node.id);
       }
       let children: RetainedNodeProjection[] | undefined;
       for (let index = 0; index < node.content.length; index++) {
-        const child = node.content[index], placement = hasSplits ? this.splitPlacement(child.id) : undefined;
-        if (placement) fields.add(placement.partition);
+        const child = node.content[index], placement = splitFields ? this.splitPlacement(child.id) : undefined;
+        if (placement) splitFields!.add(placement.partition);
         const visible = collect(child);
         if (visible !== child) children ??= node.content.slice(0, index);
         if (!visible) continue;
@@ -624,7 +627,7 @@ export class RetainedDocumentStore {
       return children ? { ...node, content: children } : node;
     };
     const root = this.placeJoinedTails(collect(projection.root)!, placements);
-    const ids = [...fields];
+    const ids = splitFields ? [...splitFields] : fields;
     const partitions = prior && this.soleCleanup(prior.transaction)
       ? this.text.projectAfterRemoteStructure(ids, prior.transaction, prior.frame.partitions) : this.text.projectMany(ids);
     const visibleStreams = new Map<string, number>();
