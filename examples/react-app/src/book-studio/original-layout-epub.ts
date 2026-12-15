@@ -10,7 +10,7 @@ import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookXML, linkedContents, openingBookmarks } from './book-contents';
 import { wordingChanges } from './recover-words';
 import { illustratedTitleMarker, readEPUB } from './import-manuscript';
-import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
+import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
 const ignored = new Set(['script', 'style', 'template', 'svg', 'math', 'select', 'textarea', 'title']);
@@ -2473,12 +2473,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   };
   const credits = book.epubContributors;
   if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
-  validateBookXML(book);
+  validateBookXML(book, 'original-layout');
   const sections = inReadingOrder(book);
-  for (const section of sections) {
-    const target = firstInvalidXMLCharacter(section.body);
-    if (target) throw new PublicationTextError(section, target);
-  }
   const current = snapshot(book);
   const legacy = sections.every(section => section.importedSectionIndex === undefined);
   const owners = new Map<string, number>();

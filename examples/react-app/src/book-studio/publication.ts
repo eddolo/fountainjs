@@ -800,7 +800,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
   const resolveMath = book.sections.some(section => needsMath(section.body))
     ? (await import('../mathjax-docx')).compileTeXForDOCX : undefined;
-  validateBookXML(book, kind === 'docx' ? 'Word' : 'EPUB');
+  validateBookXML(book, kind === 'docx' ? 'Word' : 'EPUB', draft);
   validatePublication(book);
   const sections = parts(book, undefined, kind);
   const authored = bookContents(book);

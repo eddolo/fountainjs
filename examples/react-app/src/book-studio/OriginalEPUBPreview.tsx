@@ -4,7 +4,7 @@ import { belowRecommendedCoverSize, matchingArtwork } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
-import { downloadFile, filename, inReadingOrder, type Book } from './project';
+import { PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
@@ -89,7 +89,8 @@ function PackagedCover({ cover }: { cover: Blob }) {
   </>;
 }
 
-export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit, onSection, coverSettings }: {
+export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy, activeId, edit, onSection, fixPicture, coverSettings }: {
+  fixPicture: (issue: PublicationImageError) => void;
   coverSettings: () => void;
   onSection: (id?: string) => void;
   activeId: string; edit: (section: string) => void;
@@ -104,7 +105,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   const [location, navigate] = useState<Position>({ index: 0 });
   const [scrolled, setScrolled] = useState<{ url: string; entry: number }>();
   const [repeat, setRepeat] = useState(0);
-  const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; selectedKindle?: Book; source?: PreviewSource; error?: string }>();
+  const [prepared, setPrepared] = useState<{ book: Book; edition: Edition; selectedKindle?: Book; source?: PreviewSource; picture?: PublicationImageError; error?: string }>();
   const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; tracksSections?: boolean; error?: string }>();
   const frame = useRef<HTMLIFrameElement>(null);
   const downloadButton = useRef<HTMLButtonElement>(null);
@@ -115,6 +116,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   }, [edition, clearReview]);
   const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
+  const picture = current?.picture;
   const review = source?.result ?? source?.artwork;
   // Edited editions have already been reimported and checked against book.coverImage.
   // Their cover can be an illustration without a separate OPF declaration.
@@ -157,7 +159,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       }
       setPrepared({ book, edition, selectedKindle, source: nextSource });
     }).catch(error => {
-      if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error) });
+      if (!scan.signal.aborted) setPrepared({ book, edition, selectedKindle, error: message(error),
+        picture: error instanceof PublicationImageError ? error : undefined });
     }), edition === 'rebuilt' || edition === 'kindle' ? 200 : 0);
     return () => { clearTimeout(timer); scan.abort(); };
   }, [book, edition, selectedKindle]);
@@ -293,7 +296,9 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       {source.repairs.length ? source.repairs.join(' ') : 'No matching repairs found. The edited file is unchanged.'} Check the download with EPUBCheck.
     </p>}
     {current?.error || reading?.error
-      ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
+      ? <p className="preview-note" role="alert">{current?.error || reading?.error}
+        {picture && <> <button type="button" onClick={() => fixPicture(picture)}>Find image</button></>}
+      </p>
       : reading?.url
         ? <iframe key={reading.url + ':' + repeat} ref={frame} className="preview" title={source?.result ? 'Published EPUB preview' : 'Original-layout EPUB preview'}
           sandbox={reading.links?.length || reading.tracksSections ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />

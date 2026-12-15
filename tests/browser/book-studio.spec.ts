@@ -3652,6 +3652,99 @@ test('rejects oversized EPUB details after escaping and invalid generated conten
   expect(downloads).toEqual([]);
 });
 
+test('repairs EPUB picture fields without rewriting the original assets or other chapters', async ({ page }) => {
+  const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'study.epub', source);
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Field team');
+  const save = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const book: Book = JSON.parse(await readFile(await (await save).path(), 'utf8'));
+  const image = book.sections.flatMap(section => section.body.content ?? []).find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, title: 'River\u0002 levels' };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'study.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.locator('.sheet figure img').first()).toHaveAttribute('title', 'River\u0002 levels');
+  const publish = page.getByRole('button', { name: 'Export EPUB with original layout' });
+  const files: string[] = [];
+  page.on('download', file => files.push(file.suggestedFilename()));
+  await publish.press('Enter');
+  const notice = page.getByRole('status').filter({ hasText: 'EPUB cannot store U+0002 in the image title' });
+  await notice.getByRole('button', { name: 'Remove U+0002' }).click();
+  await expect(page.locator('.sheet figure img').first()).toHaveAttribute('title', 'River levels');
+  expect(files).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const archive = unzipSync(await readFile(await file.path()));
+  const before = unzipSync(source);
+  expect(strFromU8(archive[firstChapter]!)).toContain('title="River levels"');
+  expect(archive[imagePath]).toEqual(before[imagePath]);
+  expect(archive[secondChapter]).toEqual(before[secondChapter]);
+});
+
+test('repairs EPUB picture fields on the correct title-page image when Kindle skips a cover', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const cover = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 1280;
+    return canvas.toDataURL('image/jpeg');
+  });
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'atlas', title: 'Tides', author: 'Mira Day',
+    description: '', language: 'en', coverImage: cover, sections: [
+      { id: 'title', kind: 'front', titlePage: true, title: 'Title page', body: { type: 'doc', content: [
+        { type: 'image_super', attrs: { src: cover, alt: 'Tide\u0001 chart' } },
+        { type: 'image_super', attrs: { src, alt: 'Tide\u0001 chart', caption: 'Harbour readings' } },
+      ] } },
+      { id: 'one', kind: 'chapter', title: 'Observations', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'High tide' }] },
+      ] } },
+    ],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'atlas.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const kindle = button('Export Kindle EPUB with one cover');
+  await expect(kindle).toBeVisible();
+  const files: string[] = [];
+  page.on('download', file => files.push(file.suggestedFilename()));
+  await button('EPUB preview').click();
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('kindle');
+  const alert = page.getByRole('alert').filter({ hasText: 'EPUB cannot store U+0001' });
+  await expect(alert).toContainText('alternative text');
+  await alert.screenshot({ path: info.outputPath('kindle-warning.png') });
+  await alert.getByRole('button', { name: 'Find image' }).click();
+  const remove = button('Remove U+0001');
+  await expect(remove).toBeInViewport();
+  await remove.click();
+  const pictures = page.locator('.sheet figure img');
+  await expect(pictures.nth(0)).toHaveAttribute('alt', 'Tide\u0001 chart');
+  await expect(pictures.nth(1)).toHaveAttribute('alt', 'Tide chart');
+  expect(files).toEqual([]);
+  const download = page.waitForEvent('download');
+  await kindle.press('Enter');
+  const path = info.outputPath('tides.epub');
+  await (await download).saveAs(path);
+  const archive = unzipSync(await readFile(path));
+  const title = strFromU8(archive['EPUB/chapter-1.xhtml']!);
+  expect(title).toContain('alt="Tide chart"');
+  expect(title).toContain('Harbour readings');
+  expect(title.match(/<img /g)).toHaveLength(1);
+  expect(title).not.toContain('\ufffd');
+  const rebuilt = button('Export EPUB ↓');
+  await expect(rebuilt).toBeEnabled();
+  await rebuilt.focus();
+  await expect(rebuilt).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeInViewport();
+  expect(files).toHaveLength(1);
+  await remove.click();
+  await expect(pictures.nth(0)).toHaveAttribute('alt', 'Tide chart');
+});
+
 test('repairs only the flagged Word picture field and lets the author undo it', async ({ page }, info) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const book: Book = {
@@ -13235,6 +13328,8 @@ test('original layout locates an unsupported character in a later chapter and pr
     name: 'study.fbook', mimeType: 'application/json',
     buffer: Buffer.from(project.replace('The readings are ready', 'The readings are re\\u0000dy')),
   });
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   const publish = page.getByRole('button', { name: 'Export EPUB with original layout', exact: true });
   const downloads: string[] = [];
   page.on('download', file => downloads.push(file.suggestedFilename()));

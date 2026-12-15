@@ -54,8 +54,13 @@ If a required detail is missing, Book Studio opens **Book details** and focuses 
 **Export Word document** stops if the manuscript contains a character that
 Word XML cannot store. Stay on the export button and Studio selects the
 character in the affected book detail or passage, even in another chapter.
-Correct it and export again. For alternative text, an image title or a plain
-caption, Studio selects the affected picture. Choose **Remove U+…** to delete
+Correct it and export again.
+
+**Word, EPUB and Kindle EPUB** check alternative text, image titles and plain
+captions. If a field contains an invalid XML character, Studio pauses export
+and selects the affected picture. In **EPUB preview**, choose **Find image**
+to open that picture in Write. A Kindle export that skips a duplicate cover
+checks the pictures included in that edition. Choose **Remove U+…** to delete
 only the identified character, or **Edit selected image** to rewrite the field.
 **Undo** restores the character. If you move away, choose **Find image** to
 return to the same occurrence. Export never edits the draft automatically.

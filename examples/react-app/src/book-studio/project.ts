@@ -42,19 +42,35 @@ export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | unde
 
 const imageFields = { alt: 'alternative text', title: 'image title', caption: 'image caption' };
 
-function invalidManuscriptCharacter(body: NodeJSON, wordSection?: BookSection): CharacterTarget | undefined {
+function invalidManuscriptCharacter(body: NodeJSON, edition?: {
+  section: BookSection; format: 'EPUB' | 'Word'; draft: Book; reviewText: boolean;
+}): CharacterTarget | undefined {
   const path: number[] = [];
   function visit(node: NodeJSON): CharacterTarget | undefined {
-    if (wordSection && (node.type === 'image_super' || node.type === 'inline_image')) {
+    if (edition && (node.type === 'image_super' || node.type === 'inline_image')) {
       for (const field of ['alt', 'title', 'caption'] as const) {
         if (field === 'caption' && (node.type === 'inline_image' || node.content?.length)) continue;
         const value = node.attrs?.[field];
         if (typeof value !== 'string') continue;
         const match = invalidXMLText.exec(value);
-        if (match) throw new PublicationImageError(wordSection, path, field, value, match.index);
+        if (!match) continue;
+        const { section, format, draft } = edition;
+        const source = draft.sections.find(item => item.id === section.id);
+        // Kindle removes the duplicate cover from its title page. Reuse
+        // the retained block's identity, never the shifted index or alt text.
+        if (source?.body !== body) {
+          const block = body.content?.[path[0]];
+          const index = block && source?.body.content?.indexOf(block);
+          if (index === undefined || index < 0)
+            throw new PublicationSectionError(section.id, section.title, 'Check the ' + imageFields[field] + ' before exporting.');
+          path[0] = index;
+        }
+        throw new PublicationImageError(section, path, field, value, match.index, format);
       }
     }
     if (node.text) {
+      // Rebuilt EPUB reports text replacements in its existing review flow.
+      if (edition?.reviewText) return;
       const match = invalidXMLText.exec(node.text);
       if (!match) return;
       const label = 'U+' + match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
@@ -80,10 +96,9 @@ export class PublicationSectionError extends Error {
 export class PublicationImageError extends PublicationSectionError {
   readonly target: { kind: 'image'; path: number[]; label: string };
   constructor(section: BookSection, path: number[], readonly field: keyof typeof imageFields,
-    readonly value: string, readonly offset: number) {
+    readonly value: string, readonly offset: number, format: 'Word' | 'EPUB') {
     const label = 'U+' + value.charCodeAt(offset).toString(16).toUpperCase().padStart(4, '0');
-    super(section.id, section.title, 'Word cannot store ' + label + ' in the ' + imageFields[field] +
-      '. Remove this character or choose Edit selected image to revise the field.');
+    super(section.id, section.title, format + ' cannot store ' + label + ' in the ' + imageFields[field] + '.');
     this.target = { kind: 'image', path, label };
   }
 }
@@ -94,7 +109,9 @@ export class PublicationTextError extends Error {
   }
 }
 
-export function validateXMLDetails(book: Book, format: 'EPUB' | 'Word') {
+export type PublicationXML = 'EPUB' | 'Word' | 'original-layout';
+export function validateXMLDetails(book: Book, edition: PublicationXML, draft: Book) {
+  const format = edition === 'Word' ? 'Word' : 'EPUB';
   function check(field: PublicationFieldError['field'], value: string, label: string, section?: BookSection, entryIndex?: number) {
     const match = invalidXMLText.exec(value);
     if (!match) return;
@@ -116,10 +133,8 @@ export function validateXMLDetails(book: Book, format: 'EPUB' | 'Word') {
   if (book.additionalAuthors) check('additionalAuthors', book.additionalAuthors, 'additional authors');
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
-    if (format === 'Word') {
-      const target = invalidManuscriptCharacter(section.body, section);
-      if (target) throw new PublicationTextError(section, target, format);
-    }
+    const target = invalidManuscriptCharacter(section.body, { section, format, draft, reviewText: edition === 'EPUB' });
+    if (target) throw new PublicationTextError(section, target, format);
     if (section.titlePage) continue;
     check('section', section.title, 'section title', section);
     if (!section.omitFromContents && section.contentsLabel)

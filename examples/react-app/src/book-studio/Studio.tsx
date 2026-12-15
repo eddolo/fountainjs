@@ -1556,7 +1556,9 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         <div className="notice" role="status" {...(notice instanceof PublicationImageError && {
           ref: imageWarning, tabIndex: -1, className: 'notice picture-warning',
         })}>
-          <span>{typeof notice === 'string' ? notice : notice.message}</span>{' '}
+          <span>{typeof notice === 'string' ? notice : notice.message}
+            {notice instanceof PublicationImageError && ' Remove this character or choose Edit selected image to revise the field.'}
+          </span>{' '}
           {notice instanceof PublicationImageError ? (
             <PictureRepair issue={notice} editor={mode === 'write' && active.id === notice.sectionId ? editor : undefined}
               find={() => goToReviewTarget(notice.sectionId, notice.target)}
@@ -1832,7 +1834,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             </Suspense>
           ) : mode === 'epub' ? (
             <Suspense fallback={<p className="preview-note" role="status">Opening EPUB preview…</p>}>
-              <OriginalEPUBPreview onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview}
+              <OriginalEPUBPreview fixPicture={issue => {
+                setNotice(issue);
+                goToReviewTarget(issue.sectionId, issue.target);
+              }} onSection={setPreviewSection} activeId={active.id} edit={id => go(id, true)} book={book} kindle={kindleBook} busy={busy} clearReview={clearPreviewReview}
                 coverSettings={showCoverSettings} download={(result, name, trigger) => {
                 if (busy || current.current !== book) return;
                 setPrepared(null);
