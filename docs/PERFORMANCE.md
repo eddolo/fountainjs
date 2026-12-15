@@ -75,6 +75,32 @@ was 51.25 ms even with that loader. Tiptap used its own Yjs representation of
 the same content. These local timings exclude network and paint. A single
 programmatic edit cannot establish sustained typing performance.
 
+## Reading initial placements in V1 rooms
+
+Trusted snapshot and checkpoint replay now recognize the exact two-field
+seed records for child and parent placements. The decoder reads the ID as
+UTF-8 and creates a separate object per placement. Other placements keep
+the general decoding path. Provider traffic and wire bytes stay unchanged.
+
+[Two Chromium 151 runs](yjs-seed-placement-bc931936.json) compared the decoder
+at `bc931936` with this change on identical 5,000-paragraph snapshots. Each
+run used ten alternating pairs after two warmups. Times are medians in milliseconds.
+
+| Run | Previous apply | New apply | Previous through mount | New through mount |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 68.90 | 67.15 | 137.35 | 133.70 |
+| 2 | 70.00 | 66.95 | 138.35 | 133.30 |
+
+Record reading was faster in 14 of 20 pairs, snapshot application in 10 and
+opening through mount in 13. The lower medians are a small signal amid
+run-to-run variability. A consistent end-to-end speedup remains unproven.
+
+To reproduce, save the prior decoder beside package.json and set
+`FOUNTAIN_DECODER_BASELINE` to its path. After building, run
+`node scripts/compare-yjs-opening.mjs dist --string-cache --mount --apply-phases`.
+Here `v1` is the previous FountainJS decoder and `cached` is the current one.
+This comparison excludes Tiptap, network latency and checkpoint admission.
+
 ## Reading paragraph boundaries in large V1 snapshots
 
 The isolated decoder recognizes a single unescaped partition identifier

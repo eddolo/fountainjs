@@ -529,6 +529,35 @@ it('preserves alternating owner and style maps and distinguishes literal null te
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('matches stock seed placements, adjacent records, nonstandard tokens and truncated fields', () => {
+  const string = (s: string) => {
+    const bytes = new TextEncoder().encode(s);
+    return [...(bytes.length < 128 ? [bytes.length] : [128 | (bytes.length & 127), bytes.length >> 7]), ...bytes];
+  };
+  const decode = (arr: Uint8Array, Decoder: typeof Y.UpdateDecoderV1) => {
+    const input = { arr, pos: 1 };
+    const reader = new Decoder(input);
+    try {
+      const value = reader.readAny();
+      return [value, input.pos, reader.readAny(), input.pos];
+    } catch (error) { return [(error as Error).name, input.pos]; }
+  };
+  for (const key of ['parent', 'id', 'Parent', 'ix']) {
+    for (const value of ['', 'x', '\u65e5\u672c', 'a'.repeat(127), 'b'.repeat(128)]) {
+      for (const [name, token] of [['token', 's'], ['token', 't'], ['tokens', 's'], ['taken', 's']]) {
+        const arr = Uint8Array.of(0, 118, 2, ...string(key), 119, ...string(value), ...string(name), 119, ...string(token), 119, ...string('after'));
+        expect(decode(arr, CheckpointDecoder)).toEqual(decode(arr, Y.UpdateDecoderV1));
+        if (value === 'x' && token === 's' && name === 'token') {
+          for (let i = 1; i < arr.length; i++) {
+            const prefix = arr.subarray(0, i);
+            expect(decode(prefix, CheckpointDecoder)).toEqual(decode(prefix, Y.UpdateDecoderV1));
+          }
+        }
+      }
+    }
+  }
+});
+
 it('matches stock V1 references and cursor positions at width boundaries and on truncation', () => {
   const encode = (value: number) => {
     const bytes: number[] = [];

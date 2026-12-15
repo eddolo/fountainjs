@@ -72,6 +72,24 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
     // Reuse decoded strings only for these exact shapes. On any other
     // layout rewind to the original tag and defer to the stock decoder.
     if (decoder.arr[start] === 118 && decoder.arr[start + 1] === 2) {
+      // A fresh placement has two string fields and a one-byte seed
+      // token. Check the complete tag and key bytes before advancing.
+      const bytes = decoder.arr;
+      // Wire order: [2, "id"] or [6, "parent"], [119, length, value],
+      // [5, "token"], [119, 1, "s"]. Only value needs UTF-8 decoding.
+      const id = bytes[start + 2] === 2 && bytes[start + 3] === 105 && bytes[start + 4] === 100;
+      const parent = bytes[start + 2] === 6 && bytes[start + 3] === 112 && bytes[start + 4] === 97
+        && bytes[start + 5] === 114 && bytes[start + 6] === 101 && bytes[start + 7] === 110 && bytes[start + 8] === 116;
+      const tag = start + (id ? 5 : 9), length = bytes[tag + 1], next = tag + 2 + length;
+      if ((id || parent) && bytes[tag] === 119 && length < 128 && bytes[next] === 5
+        && bytes[next + 1] === 116 && bytes[next + 2] === 111 && bytes[next + 3] === 107
+        && bytes[next + 4] === 101 && bytes[next + 5] === 110 && bytes[next + 6] === 119
+        && bytes[next + 7] === 1 && bytes[next + 8] === 115) {
+        decoder.pos = tag + 1;
+        const value = this.readString();
+        decoder.pos = next + 9;
+        return id ? { id: value, token: 's' } : { parent: value, token: 's' };
+      }
       decoder.pos += 2;
       const key = this.readString();
       if ((key === 'id' || key === 'parent' || key === 'field') && decoder.arr[decoder.pos++] === 119) {
