@@ -9,7 +9,7 @@ import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
 import { readChapter, wordImportNotes } from './WordChapterImport';
 import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
-import { contentsRowDirection, addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
+import { contentsRowDirection, generatedMarkerSpace, addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
 
 export const manuscriptFiles = '.epub,.docx,.fbook,.zip,.md,.markdown,.txt';
 
@@ -109,10 +109,13 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
     }
     list.append(item);
   });
+  // Older Studio exports did not reserve space for right-side markers.
+  if (toc?.querySelector(':scope > ol[style]')) generatedMarkerSpace(list);
   if (firstChapter) addReadingLandmarks(expected, firstChapter, firstBack ?? undefined);
   const heading = toc?.querySelector(':scope > h1[dir="auto"]')?.textContent;
   const contentsHeading = heading && heading.length <= 512 && !/[\r\n]/u.test(heading) ? heading : undefined;
-  if (contentsHeading) setGeneratedHeading(expected, contentsHeading);
+  if (contentsHeading) setGeneratedHeading(expected, contentsHeading,
+    links.get('chapter-1.xhtml')?.textContent === title ? title : undefined);
   if (expected.body.isEqualNode(actual.body)) return { start: 2, mainText: mainIndex, backIndex, authored: false, retained, overrides, contentsHeading };
   if (toc?.getAttribute('data-fountain-book-contents') === 'authored') {
     // Generated nav files may carry arbitrary contents trees. Require the

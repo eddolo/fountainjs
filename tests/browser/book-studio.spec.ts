@@ -12687,6 +12687,15 @@ test('localizes the generated contents heading through EPUB and Word', async ({ 
   for (const selector of ['header h1', 'header p', 'nav li', 'section h1']) {
     await expect(preview.locator(selector)).toHaveCSS('direction', 'rtl');
   }
+  const checkMarkers = async (row: Locator) => {
+    await expect(row).toHaveCSS('direction', 'rtl');
+    const inset = await row.evaluate(element => {
+      const edge = element.closest('nav')!.getBoundingClientRect().right;
+      return (edge - element.getBoundingClientRect().right) / parseFloat(getComputedStyle(element).fontSize);
+    });
+    expect(inset).toBeGreaterThanOrEqual(2.9);
+  };
+  await checkMarkers(preview.locator('nav li'));
   await expect(title).toHaveText(label);
   await expect(title).toHaveCSS('direction', 'rtl');
   await title.scrollIntoViewIfNeeded();
@@ -12715,7 +12724,16 @@ test('localizes the generated contents heading through EPUB and Word', async ({ 
   expect(strFromU8(files['EPUB/chapter-1.xhtml']!).match(/text-align:right/g)).toHaveLength(2);
   expect(strFromU8(files['EPUB/chapter-1.xhtml']!).match(/dir="rtl"/g)).toHaveLength(2);
   expect(strFromU8(files['EPUB/nav.xhtml']!)).toContain('<li dir="rtl">');
-  expect(strFromU8(unzipSync(epub)['EPUB/nav.xhtml']!).split(label)).toHaveLength(3);
+  expect(strFromU8(files['EPUB/nav.xhtml']!).split(label)).toHaveLength(3);
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const reader = page.frameLocator('iframe[title="Published EPUB preview"]');
+  await expect(reader.locator('h1')).toHaveText(bookTitle);
+  await page.getByRole('button', { name: 'Next file', exact: true }).click();
+  await expect(reader.locator('nav#toc a')).toHaveText([bookTitle, chapter]);
+  const destination = reader.locator('nav#toc li').filter({ hasText: chapter });
+  await checkMarkers(destination);
+  await destination.getByRole('link').click();
+  await expect(reader.locator('body')).toContainText('Follow the coast.');
   await heading.fill('Other');
   await chooseEPUB(page, 'tides.epub', epub);
   await expect(heading).toHaveValue(label);

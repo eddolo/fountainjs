@@ -501,6 +501,14 @@ export function contentsRowDirection(item: Element, label: string, direction?: B
   }
 }
 
+// Browsers reserve marker space on the list's start side only. Rows can
+// switch direction independently, so allow room on both sides of a mixed list.
+const markerSpace = 'padding-right:3em';
+export function generatedMarkerSpace(list: Element) {
+  if (list.querySelector('li[dir="rtl"], li[dir="auto"]')) list.setAttribute('style', markerSpace);
+  else if (list.getAttribute('style') === markerSpace) list.removeAttribute('style');
+}
+
 export function writeGeneratedContents(list: Element,
   sections: readonly (Pick<BookSection, 'title' | 'contentsLabel' | 'omitFromContents' | 'language' | 'direction'> & { subheadings?: Subheading[] })[],
   chapterFiles: readonly string[]) {
@@ -523,14 +531,25 @@ export function writeGeneratedContents(list: Element,
     if (label) item.firstElementChild!.setAttribute('data-fountain-label', 'custom');
     return [item];
   }));
+  generatedMarkerSpace(list);
 }
 
-export function setGeneratedHeading(nav: Document, value?: string) {
+export function setGeneratedHeading(nav: Document, value?: string, bookTitle?: string) {
   const heading = nav.querySelector('nav#toc > h1')!;
   const title = value?.trim() || 'Contents';
   heading.textContent = title;
   if (title === 'Contents') heading.removeAttribute('dir');
   else heading.setAttribute('dir', 'auto');
+  // Keep the internal title-page filename and chapter identity stable.
+  // A localized contents page can link by book name without English UI text.
+  if (bookTitle && title !== 'Contents') {
+    const link = nav.querySelector('nav#toc > ol > li > a[href="chapter-1.xhtml"]');
+    if (link) {
+      link.textContent = bookTitle;
+      if (!link.hasAttribute('dir')) contentsRowDirection(link.parentElement!, bookTitle);
+      generatedMarkerSpace(nav.querySelector('nav#toc > ol')!);
+    }
+  }
   const landmark = nav.querySelector('a[href="nav.xhtml#toc"]');
   if (landmark) landmark.textContent = title;
 }
@@ -648,9 +667,12 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
     return '<li>' + label + (entry.children.length ? '<ol>' + entries(entry.children) + '</ol>' : '') + '</li>';
   }).join('');
   const heading = escape(authored?.title ?? (book.contentsHeading?.trim() || 'Contents'));
+  const mixed = !authored && sections.some(s => s.direction ? s.direction !== 'ltr'
+    : firstStrongDirection(s.contentsLabel?.trim() || s.title) === 'rtl'
+      || s.subheadings.some(child => firstStrongDirection(child.label) === 'rtl'));
   const toc =
     '<nav aria-label="' + heading + '"' + (authored ? ' data-fountain-book-contents="authored"' : '') + '><h2 dir="auto">' +
-    heading + '</h2><ol>' +
+    heading + '</h2><ol' + (mixed ? ' style="' + markerSpace + '"' : '') + '>' +
     (authored ? entries(authored.completeEntries)
       : sections.map((s, i) => s.titlePage || s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
           s.subheadings.map(child => item(s, '#' + child.id, child.label)).join(''))).join('')) +
@@ -1172,7 +1194,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const firstBack = inReadingOrder(book).findIndex(section => section.kind === 'back');
   addReadingLandmarks(nav, chapterFiles[generatedTitleCount + firstChapter],
     firstBack < 0 ? undefined : chapterFiles[generatedTitleCount + firstBack]);
-  if (!authored) setGeneratedHeading(nav, book.contentsHeading);
+  if (!authored) setGeneratedHeading(nav, book.contentsHeading, book.title);
   const serialize = (document: Document) => strToU8(new XMLSerializer().serializeToString(document));
   for (const [index, file] of readingFiles.entries()) {
     const name = 'EPUB/' + file;

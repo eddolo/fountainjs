@@ -21,7 +21,10 @@ contents link and the revised chapter in Book preview.
 
 The local Writer render kept all three pages and substituted FreeSerif for
 Georgia. The edited file reopened in Chromium with the chapter link pointing
-to the revised text. Native Microsoft Word rendering remains unverified.
+to the revised text. Rebuilding the edited book as EPUB preserved the revised
+chapter and its contents link in Studio's reader at 390 CSS pixels wide.
+EPUBCheck 5.4.0 reported no warnings or errors on this file. Native Microsoft
+Word rendering remains unverified.
 
 ## Review comments
 

@@ -2733,6 +2733,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       ? sectionFiles[sections.findIndex(section => section.kind === 'chapter')] : undefined,
       generatedContents ? sectionFiles[sections.findIndex(section => section.kind === 'back')] : undefined);
   }
+  if (generatedContents && !book.contents && current.contentsHeading !== 'Contents'
+    && detailEdits.has('title')) updateGeneratedList = true;
   if (updateGeneratedList) {
     // Import verified the generated page structure. Keep its landmarks and
     // use the actual spine filenames, which may have moved since creation.
@@ -2756,8 +2758,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     if (!sections[0].titlePage) rows.unshift({
       title: 'Title page', href: 'chapter-1.xhtml', subheadings: undefined, language: undefined, direction: undefined, contentsLabel: undefined, omitFromContents: undefined,
     });
-    setGeneratedHeading(nav, book.contentsHeading);
     writeGeneratedContents(nav.querySelector('nav#toc > ol')!, rows, rows.map(row => row.href));
+    setGeneratedHeading(nav, book.contentsHeading, book.title);
     archive[file] = strToU8(new XMLSerializer().serializeToString(nav));
   }
   const { mimetype, ...entries } = archive;
