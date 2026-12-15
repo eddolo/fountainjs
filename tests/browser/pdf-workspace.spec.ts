@@ -32,11 +32,14 @@ test('undo, redo and save a text highlight on the original PDF page', async ({ p
   await page.mouse.up();
   const mark = firstPage.locator('.highlightEditor[role="mark"]');
   await expect(mark).toBeVisible();
+  const unsaved = page.getByText('Unsaved changes', { exact: true });
+  await expect(unsaved).toBeVisible();
   await expect(undo).toBeEnabled();
 
   await undo.focus();
   await page.keyboard.press('Enter');
   await expect(mark).toHaveCount(0);
+  await expect(unsaved).toHaveCount(0);
   await expect(undo).toBeDisabled();
   await expect(undo).toBeFocused();
   await expect(redo).toBeEnabled();
@@ -46,12 +49,14 @@ test('undo, redo and save a text highlight on the original PDF page', async ({ p
 
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   await redo.click();
+  await expect(unsaved).toBeVisible();
   await expect(undo).toBeEnabled();
   await expect(redo).toBeDisabled();
   const editedDownload = page.waitForEvent('download');
   await download.click();
   const output = info.outputPath('highlighted-agreement.pdf');
   await (await editedDownload).saveAs(output);
+  await expect(unsaved).toHaveCount(0);
   const edited = await readFile(output);
   expect(edited.length).toBeGreaterThan(source.length);
   expect(edited.subarray(0, source.length)).toEqual(source);
@@ -268,6 +273,7 @@ test('place a scanned signature on an original page and reopen it from the downl
   const stampPage = page.locator('.pdfViewer .page').last();
   const stamp = stampPage.locator(hasWorkerCanvas ? '.stampEditor' : '.signatureEditor');
   await expect(stamp).toBeVisible();
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   if (hasWorkerCanvas) await expect(stamp.getByRole('img')).toBeVisible();
   else {
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -335,6 +341,15 @@ test('close a PDF safely before and after downloading a changed form', async ({ 
   await expect(field).toHaveValue('Pending');
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await field.fill('Review one');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  const switching = page.context().waitForEvent('page');
+  await page.getByRole('link', { name: 'Book Studio (opens in a new tab)' }).click();
+  const book = await switching;
+  await expect(book.getByLabel('Book title', { exact: true })).toBeVisible();
+  await book.close();
+  await expect(field).toHaveValue('Review one');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('pdf-unsaved.png') });
   await close.click();
   await expect(field).toHaveValue('Review one');
   const warning = 'Close this PDF and discard the unsaved changes?';
@@ -410,7 +425,12 @@ test('protect a PDF annotation from replacement before blur and after a previous
   const annotation = layer.locator('.freeTextEditor');
   await annotation.dblclick();
   await expect(editor).toBeFocused();
-  await editor.fill('Review complete');
+  await editor.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await cancelReplacement();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Review complete');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   await page.getByRole('heading', { name: 'PDF Studio' }).click();
   await expect(editor).toHaveAttribute('contenteditable', 'false');
   await cancelReplacement();

@@ -34,6 +34,7 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
 .pdf-tools output { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .pdf-status { padding: 5px clamp(12px, 3vw, 32px); min-height: 32px; color: #4b5c51; font-size: 13px; }
 .pdf-status[role=alert] { color: #8e302e; }
+.pdf-unsaved { display: inline-block; margin-right: 12px; color: #864411; }
 .pdf-stage { flex: 1; min-height: 0; position: relative; background: #e7ece7; }
 .pdf-scroll { position: absolute; inset: 0; overflow: auto; }
 .pdf-empty { box-sizing: border-box; display: grid; place-content: center; justify-items: center; text-align: center; padding: 32px; height: 100%; }

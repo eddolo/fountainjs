@@ -1,5 +1,5 @@
-import { StudioSwitch, StudioTrail } from '../StudioNavigation';
 /// <reference types="vite/client" />
+import { StudioSwitch, StudioTrail } from '../StudioNavigation';
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -56,6 +56,7 @@ function Workspace() {
   const [opened, setOpened] = useState<OpenPDF>();
   const [fileBusy, setFileBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
@@ -150,9 +151,30 @@ function Workspace() {
         if (name) field.setAttribute('aria-label', name);
       }
     }, { signal });
-    if (opened.access !== 'read-only') window.addEventListener('beforeunload', event => {
-      if (hasUnsavedChanges(opened, session.annotations, savedHash.current)) event.preventDefault();
-    }, { signal });
+    if (opened.access !== 'read-only') {
+      const changed = () => hasUnsavedChanges(opened, session.annotations, savedHash.current);
+      window.addEventListener('beforeunload', event => {
+        if (changed()) event.preventDefault();
+      }, { signal });
+      // Recheck after PDF.js commits the interaction. Avoid serializing the
+      // annotations on every keystroke, pointer move or page render.
+      let pending: number | undefined;
+      const refresh = () => {
+        if (pending !== undefined) return;
+        pending = window.setTimeout(() => {
+          pending = undefined;
+          const dirty = changed();
+          setUnsaved(dirty);
+          if (dirty) setNotice('');
+        }, 180);
+      };
+      for (const name of ['input', 'change', 'focusout', 'pointerup', 'keyup']) {
+        container.current.addEventListener(name, refresh, { capture: true, signal });
+      }
+      events.on('editingstateschanged', refresh, { signal });
+      events.on('editingaction', refresh, { signal });
+      signal.addEventListener('abort', () => clearTimeout(pending), { once: true });
+    }
     links.setViewer(viewer);
     links.setDocument(opened.pdf);
     viewer.setDocument(opened.pdf);
@@ -183,6 +205,7 @@ function Workspace() {
     setError('');
     setNotice('');
     setOpened(undefined);
+    setUnsaved(false);
     openButton.current?.focus();
   }
 
@@ -234,6 +257,7 @@ function Workspace() {
       setHistory(emptyHistory);
       setPage(1);
       savedHash.current = '';
+      setUnsaved(false);
       setOpened({ file, pdf, access, accessMessage });
     } catch (failure) {
       await task?.destroy();
@@ -371,6 +395,7 @@ function Workspace() {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       savedHash.current = hash;
+      setUnsaved(false);
       setNotice('Download started for ' + link.download);
     } catch (failure) {
       setError('Could not save the PDF. ' + errorText(failure));
@@ -438,6 +463,7 @@ function Workspace() {
       </fieldset>
     </div>}
     <div className="pdf-status" role={error ? 'alert' : 'status'}>
+      {unsaved && <strong className="pdf-unsaved">Unsaved changes</strong>}
       {error || (fileBusy ? 'Opening PDF…' : notice || (opened && (opened.accessMessage || tools[tool].hint)))}
     </div>
     <div className="pdf-stage">
