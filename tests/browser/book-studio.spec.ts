@@ -506,6 +506,16 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
 }
 
+// A reopened edition can have the same title and content as the draft. Check
+// the active file, not a transient notification or the still-open original.
+async function expectReopenedEdition(page: Page, title: string, filename: string) {
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await expect(tabs.getByRole('button', { name: title, exact: true })).toHaveCount(2);
+  const active = tabs.locator('[aria-current="page"]');
+  await expect(active).toHaveAccessibleName(title);
+  await expect(active).toHaveAccessibleDescription(filename);
+}
+
 test('keeps chapter dividers visible across the printable text width', async ({ page, context, browserName }, info) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'dividers', title: 'Field notes', author: 'Survey team',
@@ -1004,7 +1014,7 @@ test('updates native MathML in the original EPUB layout without rewriting adjace
   expect(chapter.replace(/<semantics>[\s\S]*?<\/semantics>/u, '<msqrt><mi>n</mi></msqrt>')
     .replace('Depth &amp; height', 'Normalized depth formula')).toBe(strFromU8(before[firstChapter]));
   await chooseEPUB(page, 'corrected.epub', revised);
-  await expect(page.getByRole('status').filter({ hasText: /corrected\.epub/u })).toBeVisible();
+  await expectReopenedEdition(page, 'Creek discharge field report', 'corrected.epub');
   await expect(writer.locator('math msqrt')).toHaveText('x');
   await expect(writer.locator('[aria-label="Depth & height"] math mfrac')).toHaveCount(1);
   if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('formula.png') });
@@ -1085,7 +1095,7 @@ test('corrects only the chosen occurrences of repeated native MathML in an EPUB'
   expect(chapter.replace(/<semantics>[\s\S]*?<\/semantics>/gu, '<msqrt><mi>n</mi></msqrt>'))
     .toBe(strFromU8(unzipSync(original)[firstChapter]));
   await chooseEPUB(page, 'revised-stations.epub', revised);
-  await expect(page.getByRole('status').filter({ hasText: /revised-stations\.epub/u })).toBeVisible();
+  await expectReopenedEdition(page, 'Creek discharge field report', 'revised-stations.epub');
   await expect(roots.locator('math msqrt')).toHaveText(['n', 'x', 'n', 'y']);
   if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('stations.png') });
 });
@@ -4092,8 +4102,12 @@ test('restores formatted mixed-direction text after a Word download', async ({ p
   const word = info.outputPath('mixed.docx');
   await (await download).saveAs(word);
   await page.getByLabel('Open book project file').setInputFiles(word);
-  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('mixed');
-  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Creek discharge observations', exact: true }).click();
+  await expectReopenedEdition(page, 'Creek discharge field report', 'mixed.docx');
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Mina Chen');
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Observations', exact: true }).click();
+  await expect(writer.getByRole('heading', { name: 'Creek discharge observations', exact: true })).toBeVisible();
+  await expect(writer.locator('bdi[dir="rtl"]')).toHaveText('שלום Badge עולם');
   await expect(badge).toHaveText('Badge');
   await writer.screenshot({ path: info.outputPath('mixed-word.png') });
 });
