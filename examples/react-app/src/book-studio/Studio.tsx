@@ -1,4 +1,4 @@
-import { SectionStream } from './SectionStream';
+import { SectionStream, type StreamCaret } from './SectionStream';
 import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -145,7 +145,7 @@ function CompareDrafts({ db, book, combine, edition }: {
 
 type SaveProblem = 'conflict' | 'missing' | 'failed';
 type SaveStatus = 'checking' | 'saving' | 'saved' | SaveProblem;
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } | { kind: 'new-title' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } | { kind: 'new-title' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number; caret?: StreamCaret });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -1123,7 +1123,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const [continuous, setContinuous] = useState(true);
   const stream = (parts: BookSection[]) => continuous && !showPages && ordered.length > 1 &&
     parts.map(section => <SectionStream key={section.id} section={section} language={book.language}
-      edit={boundary => { go(section.id, true); setJump({ section: section.id, boundary }); }} />);
+      edit={(boundary, caret) => {
+        go(section.id, true, !caret);
+        setJump({ section: section.id, boundary, caret });
+      }} />);
   const writingEditors = useRef(new WeakSet<Editor>());
   const focusProblem = useRef(false);
   useEffect(() => {
@@ -1201,6 +1204,22 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       }
       if ('boundary' in jump) {
         const { doc } = editor.state;
+        const { caret } = jump;
+        if (caret) {
+          const run = caret.path.reduce<typeof doc | undefined>((node, index) => node?.content[index], doc);
+          if (run?.isText && run.text === caret.text && caret.offset <= run.text.length) {
+            selectText(editor, caret.path, caret.offset);
+            view.focus();
+            const native = view.dom.ownerDocument.getSelection();
+            if (native?.rangeCount && view.dom.contains(native.anchorNode)) {
+              const rect = native.getRangeAt(0).getBoundingClientRect();
+              if (rect.height) window.scrollBy(0, rect.top + rect.height / 2 - caret.y);
+              else view.scrollSelectionIntoView();
+            } else view.scrollSelectionIntoView();
+            setJump(undefined);
+            return;
+          }
+        }
         let start: number[] | undefined;
         doc.descendants((node, path) => {
           if (start || path[0] < jump.boundary) return false;
@@ -1442,11 +1461,11 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       /* Optional preference. */
     }
   }, [book.id, active.id]);
-  const go = (id: string, openWriter = mode !== 'pages') => {
+  const go = (id: string, openWriter = mode !== 'pages', scrollToStart = true) => {
     if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
     setOutlineOpen(false);
     select(id);
-    if (openWriter && continuous && !showPages && ordered.length > 1)
+    if (scrollToStart && openWriter && continuous && !showPages && ordered.length > 1)
       requestAnimationFrame(() => sheet.current?.scrollIntoView({ block: 'start' }));
     if (openWriter) setMode('write');
   };

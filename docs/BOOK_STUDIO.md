@@ -2,7 +2,7 @@
 
 ## Working across a manuscript
 
-**Continuous scroll** in Write shows the sections before and after the active editor. Click a block or choose **Edit** on a section to work there. Each section keeps its own editing history. Turn continuous scrolling off to focus on one section. **Show pages** pairs that section with the print layout.
+**Continuous scroll** in Write shows the sections before and after the active editor. Click text in another section to start typing at that point, including inside a table cell. Choose **Edit** to start at the beginning of the section. Each section keeps its own editing history. Turn continuous scrolling off to focus on one section. **Show pages** pairs that section with the print layout.
 
 For large Word files, the progress bar measures local file reading. Processing continues after 100%. **Cancel opening** stops the reader. **Cancel chapter import** stops adding a chapter to the current book.
 

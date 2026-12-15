@@ -71,6 +71,10 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
       content: ['Station', 'Month', 'Level', 'Change'].map(name => ({ type: 'table_cell',
         attrs: { colwidth: [160] }, content: [para(name + row)] })) })) },
     heading('Appendix'), para('Original notes'),
+    ...Array.from({ length: 36 }, (_, i) => para('Observation ' + i)),
+    { type: 'paragraph', content: [{ type: 'text', text: 'Source ' },
+      { type: 'text', marks: [{ type: 'strong' }], text: 'reference' }] },
+    ...Array.from({ length: 24 }, (_, i) => para('Sample ' + i)),
   ] });
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({ name: 'report.docx',
@@ -108,8 +112,28 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   const field = page.locator('.stream-page').filter({ has: button('Edit Fieldwork') });
   await field.scrollIntoViewIfNeeded();
   await expect(field).toContainText('Creek records');
-  await field.locator('.stream-body').click({ position: { x: 15, y: 12 } });
+  // Clicking the inactive chapter should place the caret inside the clicked cell.
+  const clickAfter = async (label: string, offset: number) => {
+    const run = page.locator('.stream-body [data-fountain-text-path]').filter({ hasText: label });
+    await run.scrollIntoViewIfNeeded();
+    const point = await run.evaluate((element, offset) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      range.setStart(walker.nextNode()!, offset);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left, y: rect.top + rect.height / 2 };
+    }, offset);
+    await page.mouse.click(point.x, point.y);
+    return point.y;
+  };
+  await clickAfter('Level2', 3);
   const table = page.locator('.sheet table').first();
+  await expect(table).toBeVisible();
+  await page.keyboard.type('X');
+  await expect(table.locator('td').nth(6)).toHaveText('LevXel2');
+  await page.keyboard.press('Control+z');
+  await expect(table.locator('td').nth(6)).toHaveText('Level2');
   await table.locator('td').first().click();
   await button('Select table').click();
   await expect(table.locator('[data-fountain-selected-cell="true"]')).toHaveCount(8);
@@ -136,6 +160,17 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   await expect(page.locator('.sheet')).toContainText('Original notes');
   await outline.locator('.section-link').filter({ hasText: 'Fieldwork' }).click();
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
+  const later = page.locator('.stream-page').filter({ has: button('Edit Appendix') });
+  await later.locator('[data-start="32"]').scrollIntoViewIfNeeded();
+  const y = await clickAfter('reference', 5);
+  const activeRun = page.locator('.sheet [data-fountain-text-path]').filter({ hasText: 'reference' });
+  await expect(activeRun).toBeVisible();
+  await expect.poll(async () => {
+    const box = await activeRun.boundingBox();
+    return box && Math.abs(box.y + box.height / 2 - y);
+  }).toBeLessThan(24);
+  await page.keyboard.type('X');
+  await expect(page.locator('.sheet strong').filter({ hasText: 'referXence' })).toHaveCount(1);
 });
 
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
