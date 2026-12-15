@@ -455,8 +455,9 @@ Tiptap measured 10.25 ms and 101 ms respectively.
 
 For a new text stream containing one formatted run, the initial style
 definition already holds the marks, order and attributes. The writer now
-omits the duplicate inline format records. Later overrides and multi-run
-seeds keep their existing representation. Existing snapshots stay unchanged.
+omits the duplicate inline format records. The same optimization now
+applies to multi-run seeds as described below. Later overrides and existing
+snapshots keep their original representation.
 
 The [next Chromium run](yjs-bold-onestyle.json) used the same harness
 and the same Tiptap and compact inputs. The default adapter went from
@@ -481,6 +482,35 @@ published CommonJS Yjs entry SHA-256 was
 and the local entry was
 `d97b4fb4f757dc8760a4f7886e71ed51647375e30b6ad41ee9f5f7374f85c651`.
 These checks cover the two-paragraph upgrade fixture.
+
+### Mixed formatting in a new room
+
+The [guide sample](../examples/react-app/src/snapshot-readers.ts) contains
+5,000 paragraphs with four runs each. Each run starts with its own immutable
+style reference. The writer now reserves explicit formatting fields for
+later changes. Existing rooms require no rewrite.
+
+| Local V1 writer | Yjs records | Snapshot bytes |
+| --- | ---: | ---: |
+| Before, e142a9de | 270,010 | 12,246,866 |
+| With one initial style reference per run | 150,010 | 7,330,627 |
+
+These counts use the synthetic writer ID 123456789 and the deterministic
+IDs from [the opening fixture](../scripts/fixtures/yjs-opening-seed.mjs).
+Both loaders reproduced each snapshot byte for byte. Both models had
+the same JSON SHA-256
+`9b6c47bd2bbbaa3dd551af9f4a75940e7b9d1fdea580fb71bd57ad2a5690ac87`.
+These are storage measurements. Live writer IDs vary in encoded length.
+
+In the developer guide, select **Mixed formatting**, open the sample,
+edit a bold word, check the snapshot and undo. Chromium, Firefox and
+WebKit passed this workflow at a 390 CSS pixel viewport. The mixed-run
+test in `tests/yjs-retained-text.test.ts` also checks concurrent removal
+of bold and insertion in neighboring regular text with undo and redo in
+both delivery orders. The two-paragraph upgrade check above passed in
+both directions with the published beta.9 package and the new local
+CommonJS Yjs entry
+`e9c50165ada4c6194cd7ba4ef360fe074917aa495e798fbce71aea093d141419`.
 
 ### Reading repeated marks from the same saved room
 

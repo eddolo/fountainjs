@@ -351,6 +351,39 @@ it.each([[false, false], [false, true], [true, false], [true, true]])(
   } finally { history.destroy(); left.destroy(); right.destroy(); source.destroy(); replica.destroy(); }
 });
 
+it.each([false, true])('keeps mixed run styles separate across a concurrent removal and insertion (reverse %s)', reverse => {
+  const a = new Y.Doc(), b = new Y.Doc(), origin = {};
+  const left = new RetainedTextStore(a, 'mixed', origin);
+  const bold = { [LEAF]: 'one', [ORDER]: '["strong"]', strong: '{}' };
+  const middle = { [LEAF]: 'two', [ORDER]: '[]' };
+  const italic = { [LEAF]: 'three', [ORDER]: '["em"]', em: '{}' };
+  left.create('stream', 'field', [
+    { text: 'Bold', attributes: bold }, { text: ' or ', attributes: middle }, { text: 'italic', attributes: italic },
+  ]);
+  Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+  const right = new RetainedTextStore(b, 'mixed');
+  const undo = new Y.UndoManager([...left.scope], { trackedOrigins: new Set([origin]) });
+  const check = (removed: boolean) => {
+    const aa = Y.encodeStateAsUpdate(a), bb = Y.encodeStateAsUpdate(b);
+    if (reverse) { Y.applyUpdate(b, aa); Y.applyUpdate(a, bb); }
+    else { Y.applyUpdate(a, bb); Y.applyUpdate(b, aa); }
+    const runs = [
+      { text: 'Bold', attributes: removed ? { [LEAF]: 'one', [ORDER]: '[]' } : bold },
+      { text: ' or else ', attributes: middle }, { text: 'italic', attributes: italic },
+    ];
+    for (const store of [left, right]) expect(store.project('field').runs).toEqual(runs);
+  };
+  try {
+    const delta = a.getMap<Y.Text>('mixed:texts').get('stream')!.toDelta();
+    expect(delta.slice(1).map((run: { attributes: object }) => Object.keys(run.attributes))).toEqual([['$f'], ['$f'], ['$f']]);
+    left.format('field', 0, 4, { strong: null, [ORDER]: '[]' });
+    right.insert('field', 7, ' else', middle);
+    check(true);
+    undo.undo(); check(false);
+    undo.redo(); check(true);
+  } finally { undo.destroy(); left.destroy(); right.destroy(); a.destroy(); b.destroy(); }
+});
+
 it.each([false, true])('retains styled offline insertion after all seeded source text is deleted (reverse exchange: %s)', reverse => {
   const a = new Y.Doc(), b = new Y.Doc(), left = new RetainedTextStore(a, 'seed');
   left.seed([{ stream: 'a', id: 'first', runs: [{ text: 'Alpha', attributes: { strong: '{}' } }] }, { stream: 'b', id: 'empty', runs: [] }]);

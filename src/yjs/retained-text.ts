@@ -351,10 +351,9 @@ export class RetainedTextStore {
     this.texts.set(stream, text); this.owners.set(id, stream);
     text.insertEmbed(0, { [MARKER]: id }, {});
     for (const run of runs) if (run.text) {
-      const format = run.attributes;
-      // In a fresh single run no adjacent formatting can leak in. The
-      // immutable provenance already carries every mark and attribute.
-      text.insert(text.length, run.text, { ...(runs.length === 1 ? {} : encodeAttributes(format)), [PROVENANCE]: this.provenance(format, styles) });
+      // Every run in a fresh stream starts with its own immutable style.
+      // Explicit formatting fields are reserved for subsequent overrides.
+      text.insert(text.length, run.text, { [PROVENANCE]: this.provenance(run.attributes, styles) });
     }
   }
 
