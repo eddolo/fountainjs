@@ -568,6 +568,38 @@ test('keeps Studio EPUB equation source, reader MathML and accessible labels tog
   if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('formula.png') });
 });
 
+test('corrects only the chosen occurrences of repeated native MathML in an EPUB', async ({ page }, info) => {
+  const sample = (station: string) => '<p>Station ' + station + ': <math xmlns="http://www.w3.org/1998/Math/MathML" id="station-' +
+    station + '"><msqrt><mi>n</mi></msqrt></math></p>';
+  const extraMarkup = ['A', 'B', 'C', 'D'].map(sample).join('');
+  const original = makeEPUB({ extraMarkup });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'stations.epub', original);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const roots = writer.locator('[data-fountain-math=inline]');
+  await expect(roots).toHaveCount(4);
+  for (const [index, variable] of [[3, 'y'], [1, 'x']] as const) {
+    await roots.nth(index).click();
+    const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+    await input.fill('\\sqrt{' + variable + '}');
+    await input.press('Enter');
+    await expect(roots.nth(index).locator('math msqrt')).toHaveText(variable);
+  }
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const revised = await readFile(await (await pending).path());
+  const chapter = strFromU8(unzipSync(revised)[firstChapter]);
+  expect(chapter).toContain(sample('A'));
+  expect(chapter).toContain(sample('C'));
+  expect(chapter.replace(/<semantics>[\s\S]*?<\/semantics>/gu, '<msqrt><mi>n</mi></msqrt>'))
+    .toBe(strFromU8(unzipSync(original)[firstChapter]));
+  await chooseEPUB(page, 'revised-stations.epub', revised);
+  await expect(page.getByRole('status').filter({ hasText: /revised-stations\.epub/u })).toBeVisible();
+  await expect(roots.locator('math msqrt')).toHaveText(['n', 'x', 'n', 'y']);
+  if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('stations.png') });
+});
+
 test('protects native MathML annotations when correcting an imported formula', async ({ page }) => {
   const extraMarkup = nativeMath.replace('<msqrt><mi>n</mi></msqrt>',
     '<semantics><msqrt><mi>n</mi></msqrt><annotation encoding="text/plain">Research note</annotation></semantics>');

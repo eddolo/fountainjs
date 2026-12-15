@@ -2123,12 +2123,23 @@ function illustrationPatches(
   return patches;
 }
 
+// One reading file can be split across several Studio sections. Count
+// occurrences in original reading order, including unchanged sections.
+interface EquationGroup {
+  total: number;
+  seen: number;
+  edits: Map<number, EquationEdit>;
+}
+
+const equationKey = (latex: unknown, label: unknown) => JSON.stringify([latex, label]);
+
 interface EquationEdit {
   before: NodeJSON;
   after: NodeJSON;
   section: number;
   ordinal: number;
-  matches: HTML.Element[];
+  group: EquationGroup;
+  match?: HTML.Element;
   expression?: ReturnType<typeof readMathML>['expression'];
 }
 
@@ -2143,13 +2154,17 @@ function equations(body: NodeJSON) {
 }
 
 // Leave placement, marks and paragraph layout to the ordinary structural diff.
-function planEquations(body: NodeJSON, updated: NodeJSON, section: number, edits: EquationEdit[]) {
+function planEquations(body: NodeJSON, updated: NodeJSON, section: number, edits: EquationEdit[], groups: Map<string, EquationGroup>) {
   const originals = equations(body);
   if (!originals.length) return body;
   const revised = equations(updated);
   if (originals.length !== revised.length) return body;
   const changes = new Map<NodeJSON, NodeJSON>();
   originals.forEach((before, ordinal) => {
+    const key = equationKey(before.attrs?.latex, before.attrs?.ariaLabel);
+    const group = groups.get(key) ?? { total: 0, seen: 0, edits: new Map<number, EquationEdit>() };
+    groups.set(key, group);
+    const occurrence = group.total++;
     const after = revised[ordinal];
     if (before.type !== after.type || same(before, after)) return;
     const { latex, ariaLabel, expression, ...rest } = after.attrs ?? {};
@@ -2157,7 +2172,9 @@ function planEquations(body: NodeJSON, updated: NodeJSON, section: number, edits
     if (!same(rest, others) || !same(before.marks, after.marks)
       || (latex === previous ? !same(expression, old) : expression !== undefined)) return;
     if (edits.length >= 128) throw Error('Too many equation edits in one reading file. Use Export EPUB instead.');
-    edits.push({ before, after, section, ordinal, matches: [] });
+    const edit = { before, after, section, ordinal, group };
+    group.edits.set(occurrence, edit);
+    edits.push(edit);
     changes.set(before, after);
   });
   const project = (node: NodeJSON): NodeJSON => changes.get(node)
@@ -2175,9 +2192,9 @@ async function equationPatches(path: string, edits: EquationEdit[]): Promise<Pat
   const unsafe = () => Error('This equation cannot be updated safely in the original XHTML. Use Export EPUB instead.');
   let characters = 0;
   for (const edit of edits) {
-    const [node] = edit.matches;
+    const node = edit.match;
     const location = node?.sourceCodeLocation;
-    if (edit.matches.length !== 1 || !location?.startTag || !location.endTag) throw unsafe();
+    if (!node || edit.group.seen !== edit.group.total || !location?.startTag || !location.endTag) throw unsafe();
     const wrapper = equationWrapper(node);
     const { latex, ariaLabel } = edit.after.attrs!;
     if (typeof latex !== 'string' || typeof ariaLabel !== 'string') throw unsafe();
@@ -2299,13 +2316,17 @@ function findPatches(
       }
     }
   };
+  const changedGroups = new Map(equationEdits.map(({ before, group }) =>
+    [equationKey(before.attrs?.latex, before.attrs?.ariaLabel), group]));
   const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false, position = 0) => {
     if (equationEdits.length && 'tagName' in node && node.tagName === 'math') {
       const info = readMathML(node);
       const wrapper = equationWrapper(node);
       const label = wrapper ? mathAttribute(wrapper, 'data-math-aria-label') : info.label;
-      for (const edit of equationEdits) {
-        if (edit.matches.length < 2 && info.latex === edit.before.attrs?.latex && label === edit.before.attrs?.ariaLabel) edit.matches.push(node);
+      const group = changedGroups.get(equationKey(info.latex, label));
+      if (group) {
+        const edit = group.edits.get(group.seen++);
+        if (edit) edit.match = node;
       }
     }
     if ('tagName' in node && ignored.has(node.tagName)) return;
@@ -2729,6 +2750,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const all = chapterEdits();
   const { edits, additions, blankRemovals, removals, styles, boundaries } = all;
   const byPath = new Map<string, typeof all>();
+  const equationGroups = new Map<string, Map<string, EquationGroup>>();
   const illustrations = new Map<string, IllustrationPlan>();
   const resources = new Map<string, string>();
   const titles = new Map<string, { before: string; after: string }>();
@@ -2824,7 +2846,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
         capture(edits, local.edits), capture(additions, local.additions), capture(blankRemovals, local.blankRemovals),
         capture(removals, local.removals), capture(styles, local.styles), capture(boundaries, local.boundaries),
       ];
-      const corrected = planEquations(original, after, moved ? order.indexOf(index) : index, local.equationEdits);
+      const groups = equationGroups.get(path) ?? new Map<string, EquationGroup>();
+      equationGroups.set(path, groups);
+      const corrected = planEquations(original, after, moved ? order.indexOf(index) : index, local.equationEdits, groups);
       const withoutBlanks = planBlankRemovals(corrected, after, blankRemovals);
       if (!collectSection(withoutBlanks, after, edits, additions, styles, removals, boundaries))
         throw failure(index, 'These edits cannot be applied safely to the original layout. Use Export EPUB to rebuild the book from your draft.');
@@ -2959,9 +2983,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
   // Reimport supplies a presentation tree for newly compiled TeX. Compare
   // that exact tree on the detached snapshot without touching the draft.
+  const expectedEquations = new Map<number, NodeJSON[]>();
   for (const { equationEdits } of byPath.values()) for (const edit of equationEdits) {
     if (!edit.expression) continue;
-    const target = equations(expected.sections[edit.section].body)[edit.ordinal];
+    const nodes = expectedEquations.get(edit.section) ?? equations(expected.sections[edit.section].body);
+    expectedEquations.set(edit.section, nodes);
+    const target = nodes[edit.ordinal];
     target.attrs = { ...target.attrs, expression: edit.expression };
   }
   if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
