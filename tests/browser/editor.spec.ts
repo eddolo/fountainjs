@@ -861,10 +861,15 @@ for (const mode of ['events', 'native', 'native-cancel'] as const) {
     await expect(left).toBeFocused();
     const host = page.locator('#collaboration-left');
     await host.evaluate(element => { element.scrollTop = 4_500; });
-    await expect.poll(() => left.locator(':scope > p').evaluateAll(blocks => blocks.some(block => {
-      const bounds = block.getBoundingClientRect(), frame = block.closest('#collaboration-left')!.getBoundingClientRect();
-      return Number(block.getAttribute('data-fountain-path')) > 50 && bounds.bottom > frame.top && bounds.top < frame.bottom;
-    }))).toBe(true);
+    // Virtualization may recycle paragraphs between locator resolution and
+    // evaluation. Read the mounted children and viewport in the same DOM turn.
+    await expect.poll(() => left.evaluate(editor => {
+      const frame = editor.closest('#collaboration-left')!.getBoundingClientRect();
+      return Array.from(editor.querySelectorAll(':scope > p')).some(block => {
+        const bounds = block.getBoundingClientRect();
+        return Number(block.getAttribute('data-fountain-path')) > 50 && bounds.bottom > frame.top && bounds.top < frame.bottom;
+      });
+    })).toBe(true);
     expect(await paragraph.evaluate((element, original) => element === original, retained)).toBe(true);
     if (mode === 'native') await host.screenshot({ path: info.outputPath('shared-draft-scrolled-before-commit.png') });
 
