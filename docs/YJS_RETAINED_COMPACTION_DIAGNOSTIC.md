@@ -2021,6 +2021,22 @@ gap and whole-document selections, and the original cell anchor and head
 after undoing a merge with concurrent typing in the last cell. These are
 local history checks. Reopening verifies document content only.
 
+### Manuscript transfer
+
+Run `node scripts/check-sparse-migration.mjs dist` after building. The manuscript
+case keeps a page break distinct from a horizontal rule, edits a heading beside
+an HTML anchor while a peer edits another paragraph, then checks undo, redo,
+reopening and transfer back to the standard adapter. Staged updates must use
+the receiving editor's schema extensions. Both peers need the same adapter
+revision and the page and anchor extensions for this case.
+
+A private local EPUB check also compared the entire imported chapter body
+(2,089 top-level blocks, 40 page breaks, 123 anchors) before and after a text
+edit, undo, redo, compact reopen and transfer back. The initial Yjs snapshots
+were 11,664,649 bytes standard and 4,744,415 bytes compact. These are sample
+sizes for one manuscript. The check starts after EPUB import and excludes
+package metadata, visual layout, opening latency and live room migration.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),

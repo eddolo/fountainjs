@@ -337,7 +337,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     // single choice. Concurrent edits to different properties must commute.
     const image = (node) => node.type.name === 'image_super';
     const code = (node) => node?.type.name === 'code_block';
-    const divider = (node) => node.type.name === 'horizontal_rule';
+    const divider = (node) => node.type.name === 'horizontal_rule' || node.type.name === 'page_break';
     const equation = (node) => node?.type.name === 'math_block';
     const inlineMath = (node) => node?.type.name === 'inline_math';
     const nonText = (node) => image(node) || divider(node) || equation(node);
@@ -406,7 +406,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         return;
       }
       if (divider(block)) {
-        blocks.set(id + '/divider', JSON.stringify(block.attrs));
+        blocks.set(id + (block.type.name === 'page_break' ? '/page' : '/divider'), JSON.stringify(block.attrs));
         return;
       }
       if (image(block) || code(block)) {
@@ -455,6 +455,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           ...((blocks.has(id + (source ? '/code/rich' : '/image/rich')) || content.some((leaf) => leaf.text)) && { content }),
         };
       if (blocks.has(id + '/math/0')) return readMath(id + '/math');
+      const page = blocks.get(id + '/page');
+      if (page) return { type: 'page_break', attrs: JSON.parse(page) };
       const rule = blocks.get(id + '/divider');
       if (rule) return { type: 'horizontal_rule', attrs: JSON.parse(rule) };
       const level = blocks.get(id + '/level'),
@@ -525,7 +527,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     const inline = (leaf) => directional(leaf)
       ? leaf.childCount > 0 && leaf.content.every(child => child.isText && !Object.keys(child.attrs).length &&
           (child.text || leaf.childCount === 1) && new Set(child.marks.map(mark => mark.type.name)).size === child.marks.length)
-      : (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break' || inlineMath(leaf)) && !leaf.childCount;
+      : (leaf?.type.name === 'inline_image' || leaf?.type.name === 'hard_break' || leaf?.type.name === 'html_anchor' || inlineMath(leaf)) && !leaf.childCount;
     // The outer embed owns one position. Its editable text has a separate
     // Y.Text so offsets inside the phrase cannot spill into surrounding prose.
     const directionKey = id => '/bdi/' + id;
@@ -597,7 +599,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         if (!(inner instanceof Y.Text)) throw Error('Missing directional text');
         if (figure.dir !== undefined) node.attrs.dir = figure.dir;
         node.content = innerRuns(inner, directionKey(figure.inline), figure.fragment).map(projectRun);
-      } else if (node.type !== 'inline_image') throw Error('Invalid inline image');
+      } else if (node.type !== 'inline_image' && node.type !== 'html_anchor') throw Error('Invalid inline embed');
       for (const name of Object.keys(node.attrs)) {
         const field = blocks.get(inlineField(figure, name));
         if (field !== undefined) node.attrs[name] = JSON.parse(field);
@@ -2071,7 +2073,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             const a = before.child(i),
               b = document.child(i);
             if (
-              image(a) !== image(b) || divider(a) !== divider(b) || equation(a) !== equation(b) ||
+              image(a) !== image(b) || divider(a) !== divider(b) || (divider(a) && a.type !== b.type) || equation(a) !== equation(b) ||
               !supported(b) ||
               a.childCount !== b.childCount ||
               a.content.some((leaf, k) => leaf !== b.child(k))

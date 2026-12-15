@@ -28,7 +28,7 @@ function open(adapter, { content, bytes, expectedIdentity, extensions = [] } = {
   }
   const editor = attach(adapter, document, content, expectedIdentity, extensions);
   connected(editor);
-  return { editor, document };
+  return { editor, document, extensions };
 }
 function attach(adapter, document, content, expectedIdentity, extensions = []) {
   const id = 'author-' + resources.length;
@@ -149,7 +149,7 @@ function sync(from, to) {
     Y.applyUpdate(candidate, save(to));
     Y.applyUpdate(candidate, delta);
     if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Error('Incomplete update');
-    const staged = open(sparse, { bytes: Y.encodeStateAsUpdate(candidate), expectedIdentity: identity });
+    const staged = open(sparse, { bytes: Y.encodeStateAsUpdate(candidate), expectedIdentity: identity, extensions: to.extensions });
     connected(staged.editor);
   } finally {
     for (const resource of resources.splice(resourceStart).reverse()) resource.destroy();
@@ -199,6 +199,40 @@ function verifyEquations(adapter) {
       assert.deepEqual(connected(open(adapter, { bytes: save(b) }).editor), connected(a.editor));
     }
   }
+}
+async function verifyManuscript() {
+  const { PagesExtension } = await load('pages');
+  const extensions = [core.HTMLAnchorExtension, PagesExtension];
+  const content = { type: 'doc', content: [
+    para('intro', 'Opening'),
+    { type: 'horizontal_rule' },
+    { type: 'page_break' },
+    { type: 'heading', attrs: { level: 2 }, content: [
+      { type: 'html_anchor', attrs: { id: 'chapter-two' } },
+      { type: 'text', text: 'Chapter' },
+    ] },
+  ] };
+  const original = open(retained, { content, extensions });
+  const model = connected(original.editor);
+  const a = open(sparse, { content: model, extensions });
+  const b = open(sparse, { bytes: save(a), extensions });
+  assert.deepEqual(connected(b.editor), model);
+  a.editor.dispatch(a.editor.createTransaction().insertText([3, 1], 0, 'Next '));
+  const peer = type(b, 0, '!');
+  sync(a, b);
+  sync(b, a);
+  const merged = structuredClone(peer);
+  merged.content[3].content[1].text = 'Next Chapter';
+  assert.deepEqual(connected(a.editor), merged);
+  assert.deepEqual(connected(b.editor), merged);
+  assert.ok(core.undoCollaboration(a.editor));
+  assert.deepEqual(connected(a.editor), peer);
+  assert.ok(core.redoCollaboration(a.editor));
+  const reopened = open(sparse, { bytes: save(a), extensions });
+  assert.deepEqual(connected(reopened.editor), merged);
+  const rollback = open(retained, { content: connected(reopened.editor), extensions });
+  assert.deepEqual(connected(open(retained, { bytes: save(rollback), extensions }).editor), merged);
+  assert.deepEqual(connected(original.editor), model);
 }
 function verifyRootEdits() {
   for (const reverse of [false, true]) {
@@ -868,6 +902,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
 } else try {
   verifyIsolation();
   verifyBreaks();
+  await verifyManuscript();
   verifyRootEdits();
   verifyCompoundRootEdits();
   verifyCodeSource();
@@ -953,7 +988,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, incomplete admission, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
+    'Room isolation, incomplete admission, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, page break, chapter anchor, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();
