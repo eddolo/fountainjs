@@ -1177,6 +1177,40 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await expect(page.getByRole('article', { name: 'Conclusion' })).toBeVisible();
 });
 
+test('previews optional EPUB repairs and keeps the original available', async ({ page }) => {
+  const { mimetype, ...files } = unzipSync(illustratedReport());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter])
+    .replace('The field copy is complete.</p>', 'The field copy is complete.<hr/></p>'));
+  const original = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'report.epub', original);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await button('EPUB preview').click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  await edition.selectOption('repaired');
+  await expect(page.getByText(/Moved misplaced dividers/)).toContainText('Removed remote stylesheet imports');
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const copy = await download;
+  expect(copy.suggestedFilename()).toContain('repaired layout.epub');
+  const repaired = await readFile(await copy.path());
+  const xhtml = strFromU8(unzipSync(repaired)[firstChapter]);
+  expect(xhtml).toContain('The field copy is complete.</p><hr/>');
+  expect(xhtml).not.toContain('example.test/import.css');
+  await button('Download Kindle ZIP').click();
+  const zip = page.waitForEvent('download');
+  await button('Download with these changes').click();
+  const archive = unzipSync(await readFile(await (await zip).path()));
+  expect(Buffer.from(archive['manuscript.epub']).equals(repaired)).toBe(true);
+  await edition.selectOption('imported');
+  const source = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  expect(await readFile(await (await source).path())).toEqual(Buffer.from(original));
+});
+
 test('packages the exact edited EPUB preview and its cover for Kindle without rebuilding', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const source = illustratedReport();

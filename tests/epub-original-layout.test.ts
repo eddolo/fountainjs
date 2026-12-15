@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { importManuscript, readEPUB, recoverImportedTitles } from '../examples/react-app/src/book-studio/import-manuscript';
-import { exportOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
+import { exportOriginalLayoutEPUB, prepareOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook, readBook } from '../examples/react-app/src/book-studio/project';
 import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath, pairedContents } from './fixtures/epub-fixture';
@@ -19,6 +19,41 @@ async function project(bytes: Uint8Array) {
   book.originalEPUB = { name: file.name, base64: Buffer.from(bytes).toString('base64') };
   return book;
 }
+
+it('repairs an edited reading copy without rebuilding publisher markup or changing the source', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup:
+    '<p class="opening">A &amp; B<hr style="page-break-before:always;display:none;"/></p><h2>Outro<hr/></h2>' }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('</head>',
+    '<style>@import url(https://example.test/font);.opening{color:red}</style></head>'));
+  files['OEBPS/nav.xhtml'] = strToU8(strFromU8(files['OEBPS/nav.xhtml']).replace('<title>Contents</title>', ''));
+  const original = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  const book = await project(original);
+  book.title = 'Revised readings';
+  const repaired = await prepareOriginalLayoutEPUB(book, 'repaired');
+  const archive = unzipSync(repaired.bytes);
+  expect(strFromU8(archive[firstChapter])).toBe(strFromU8(files[firstChapter])
+    .replace('@import url(https://example.test/font);', '')
+    .replace('B<hr style="page-break-before:always;display:none;"/></p>', 'B</p><hr style="page-break-before:always;display:none;"/><p></p>')
+    .replace('Outro<hr/></h2>', 'Outro</h2><hr/>'));
+  expect(strFromU8(archive['OEBPS/nav.xhtml'])).toContain('<title>Contents</title>');
+  expect(archive[secondChapter]).toEqual(files[secondChapter]);
+  expect(archive[imagePath]).toEqual(files[imagePath]);
+  const reopened = await project(repaired.bytes);
+  expect(reopened.title).toBe(book.title);
+  expect((await prepareOriginalLayoutEPUB(reopened, 'repaired')).bytes).toEqual(repaired.bytes);
+  expect((await prepareOriginalLayoutEPUB(book, 'imported')).bytes).toEqual(original);
+  expect(unzipSync(await exportOriginalLayoutEPUB(book))[firstChapter]).toEqual(files[firstChapter]);
+});
+
+it('leaves local styles, comments, and rules followed by content untouched', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup:
+    '<p>Before<hr/>after</p><!-- <p>Ignore<hr/></p> -->' }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace('</head>',
+    '<style>@import url(../local.css);</style></head>'));
+  const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...files });
+  const book = await project(bytes);
+  expect((await prepareOriginalLayoutEPUB(book, 'repaired')).bytes).toEqual(bytes);
+});
 
 it('keeps repeated publisher and rights entries, including explicit removals in an older project', async () => {
   const source = makeEPUB({ layout: '<dc:publisher>One</dc:publisher><dc:publisher>Two</dc:publisher>' +

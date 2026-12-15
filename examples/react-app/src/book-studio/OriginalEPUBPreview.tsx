@@ -8,13 +8,13 @@ import { downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
-type Edition = 'edited' | 'imported' | 'rebuilt' | 'kindle';
+type Edition = 'edited' | 'repaired' | 'imported' | 'rebuilt' | 'kindle';
 type Published = Awaited<ReturnType<typeof publication>>;
 type ArtworkReview = Parameters<typeof reviewExportArtwork>[0];
 async function prepareEdition(book: Book, edition: Edition, kindle: Book | undefined, signal: AbortSignal) {
-  if (edition === 'imported') return prepareOriginalLayoutEPUB(book, true);
-  if (edition === 'edited') {
-    const source = await prepareOriginalLayoutEPUB(book);
+  if (edition === 'imported') return prepareOriginalLayoutEPUB(book, edition);
+  if (edition === 'edited' || edition === 'repaired') {
+    const source = await prepareOriginalLayoutEPUB(book, edition);
     signal.throwIfAborted();
     const artwork: ArtworkReview = { warnings: [] };
     await reviewExportArtwork(artwork, book, book, true, signal);
@@ -33,6 +33,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
 type PreviewSource = Awaited<ReturnType<typeof prepareOriginalLayoutEPUB>> & {
   result?: Published;
   artwork?: ArtworkReview;
+  repairs?: string[];
   archive: ReturnType<typeof unpackOriginalEPUB>;
 } & ReturnType<typeof epubPreviewContents>;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -199,6 +200,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         setEdition(next);
       }}>
         {book.originalEPUB && <option value="edited">Edited EPUB</option>}
+        {book.originalEPUB && <option value="repaired">Repaired EPUB</option>}
         {book.originalEPUB && <option value="imported">Imported EPUB</option>}
         <option value="rebuilt">Rebuilt EPUB</option>
         {(kindle || edition === 'kindle') && <option value="kindle">Kindle EPUB · one cover</option>}
@@ -229,7 +231,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) {
           const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
-          if (source.artwork) download({ ...source.artwork, blob }, filename(book) + ' - original layout.epub', event.currentTarget);
+          if (source.artwork) download({ ...source.artwork, blob }, filename(book) + (edition === 'repaired' ? ' - repaired layout.epub' : ' - original layout.epub'), event.currentTarget);
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
@@ -243,7 +245,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
           : 'Choose Rebuilt EPUB for a separate cover.'));
         else if (edition !== 'kindle' && kindle) warnings.push(
           'This edition keeps the title-page image. Select the one-cover Kindle edition to skip that image.');
-        const label = edition === 'edited' ? 'original layout' : edition === 'kindle' ? 'one cover' : 'rebuilt';
+        const label = edition === 'repaired' ? 'repaired layout' : edition === 'edited' ? 'original layout' : edition === 'kindle' ? 'one cover' : 'rebuilt';
         download({ ...review, blob: bundle.blob, warnings }, filename(book) + ' - Kindle files (' + label + ').zip', event.currentTarget);
       }}>Download Kindle ZIP</button>}
     </div>
@@ -273,6 +275,9 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         ' Hidden print references: ' + source.result.hiddenNumbers + '.'}
       {source && zipCover && review && ' The Kindle ZIP contains this EPUB and its cover image.'}
       {!!review?.warnings.length && ' Review export warnings before downloading.'}</p>
+    {source?.repairs && <p className="preview-note" role="status">
+      {source.repairs.length ? source.repairs.join(' ') : 'No matching repairs found. The edited file is unchanged.'} Check the download with EPUBCheck.
+    </p>}
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url

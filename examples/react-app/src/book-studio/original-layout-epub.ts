@@ -2396,7 +2396,7 @@ function byDestination(state: ReturnType<typeof snapshot>) {
 }
 
 /** Patch and reopen the original EPUB before offering it as an edited edition. */
-export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = false) {
+export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 'imported' | 'repaired' = 'edited') {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
   // Earlier Studio projects recorded the numbers without distinguishing
@@ -2433,10 +2433,22 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     if (source.sectionPaths.indexOf(path) === source.sectionPaths.lastIndexOf(path)) sectionByFile.set(path, id);
     else for (const bookmark of source.openings[index]) sectionByBookmark.set(bookmark, id);
   };
-  if (useImportedSource) {
+  if (edition === 'imported') {
     for (const section of book.sections) mapSection(section.id, section.importedSectionIndex);
     return { bytes, chapters: readingOrder, packagePath, sectionByFile, sectionByBookmark, boundContents: source.contents };
   }
+  const finish = async (bytes: Uint8Array<ArrayBuffer>, baseline: typeof source, links?: readonly ExternalLink[]) => {
+    const result = { bytes, chapters: baseline.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: baseline.contents };
+    if (edition !== 'repaired') return result;
+    const { repairLayout } = await import('./epub-repair');
+    const fixed = repairLayout(unpackOriginalEPUB(bytes), packagePath, baseline.chapters);
+    if (!fixed) return { ...result, repairs: [] as string[] };
+    const checked = await read(fixed.bytes, links);
+    if (!same(checked.state, baseline.state) || !same(checked.chapters, baseline.chapters) ||
+        !same(checked.sectionPaths, baseline.sectionPaths) || !same(checked.openings, baseline.openings))
+      throw Error('These repairs would change the reopened manuscript. Choose Edited EPUB or Rebuilt EPUB.');
+    return { ...result, bytes: fixed.bytes, repairs: fixed.notes };
+  };
   const credits = book.epubContributors;
   if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
   validateBookEPUB(book);
@@ -2493,7 +2505,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     const section = originalSections[index];
     return new PublicationSectionError(section.id, section.title, reason);
   };
-  if (credits === undefined && !moved && same(source.state, current)) return { bytes, chapters: readingOrder, packagePath, sectionByFile, sectionByBookmark, boundContents: source.contents };
+  if (credits === undefined && !moved && same(source.state, current)) return finish(bytes, source);
   const statements: { name: 'publisher' | 'rights'; index: number; value: string }[] = [];
   for (const key of ['publishers', 'rights'] as const) {
     const prior = source.state[key], entries = book[key] ?? [];
@@ -2738,6 +2750,11 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       throw Error('The contributor credits changed on reopening. Use Export EPUB instead.');
   }
   const reopened = await read(rebuilt, sourceLinks);
+  // Bookmark normalization below affects comparison copies only. The repair
+  // check needs the actual reopened state before that normalization.
+  const baseline = edition === 'repaired' && (updateGeneratedList || moved)
+    ? { ...reopened, state: { ...reopened.state, sections: reopened.state.sections.map(section => ({ ...section })) } }
+    : reopened;
   const previousBack = source.state.sections.findIndex(section => section.kind === 'back');
   const nextBack = sections.findIndex(section => section.kind === 'back');
   if (updateGeneratedList || (moved && generatedContents && previousBack >= 0)) {
@@ -2774,7 +2791,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
     }
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
-  return { bytes: rebuilt, chapters: reopened.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: reopened.contents };
+  return finish(rebuilt, baseline, sourceLinks);
 }
 
 export async function exportOriginalLayoutEPUB(book: Book): Promise<Uint8Array<ArrayBuffer>> {
