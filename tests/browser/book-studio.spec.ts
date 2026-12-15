@@ -7029,6 +7029,50 @@ test('copies only selected text and column positions through merged print cells'
   }
 });
 
+test('copies from a quote into a list across a printed page break', async ({ page, browserName }) => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'extract', title: 'Extract', author: 'Team',
+    language: 'en', description: '',
+    sections: [{ id: 'walk', kind: 'chapter', title: 'Walk', body: { type: 'doc', content: [
+      { type: 'blockquote', content: [paragraph('Skip this'), paragraph('Start here')] },
+      { type: 'page_break' },
+      { type: 'bullet_list', content: ['First', 'Last word', 'Outside'].map(text => ({ type: 'list_item', content: [paragraph(text)] })) },
+      { type: 'ordered_list', attrs: { start: 6 }, content: ['Skip', 'Take two', 'Third item'].map(text => ({ type: 'list_item', content: [paragraph(text)] })) },
+    ] } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'extract.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const output = page.frameLocator('iframe[title="Manuscript page layout"]').locator('#book-page-output');
+  await expect(output.locator('[data-fountain-page] blockquote p').nth(1)).toBeAttached();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
+  await output.evaluate(root => {
+    const point = (selector: string) => root.querySelectorAll('[data-fountain-page] ' + selector)[1].querySelector('span')!.firstChild!;
+    root.ownerDocument.getSelection()!.setBaseAndExtent(point('ul li p'), 4, point('blockquote p'), 6);
+  });
+  await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', '> here\n- First\n- Last');
+  if (browserName === 'webkit' && process.platform === 'win32') return;
+  const copied = await output.evaluate(root => {
+    const items = root.querySelectorAll('[data-fountain-page] ol li p span');
+    const doc = root.ownerDocument;
+    doc.getSelection()!.setBaseAndExtent(items[1].firstChild!, 5, items[2].firstChild!, 5);
+    const data = new DataTransfer();
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    doc.dispatchEvent(event);
+    const list = new DOMParser().parseFromString(data.getData('text/html'), 'text/html').querySelector('ol');
+    return { text: data.getData('text/plain'), start: list?.start, items: Array.from(list?.children ?? [], li => li.textContent) };
+  });
+  expect(copied).toEqual({ text: '7. two\n8. Third', start: 7, items: ['two', 'Third'] });
+});
+
 test('copies across chapter headings in reverse and pastes a split table and image once', async ({ page, browserName }) => {
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

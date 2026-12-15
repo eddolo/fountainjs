@@ -630,6 +630,7 @@ type PrintFlow = ReturnType<typeof bookPrintFlow>['flow'];
 interface PrintPoint {
   index: number;
   position: number;
+  nested?: number[];
   cell?: { row: number; column: number; paragraph: number; table: HTMLTableElement };
 }
 
@@ -637,17 +638,42 @@ function printPoint(flow: PrintFlow, node: Node, offset: number, start: boolean)
   const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const block = element?.closest<HTMLElement>('[data-fountain-source-path]');
   const path = block?.dataset.fountainSourcePath;
-  if (!block || !path || !/^\d+(?:\.\d+\.\d+\.\d+)?$/.test(path)
+  if (!block || !path || !/^\d+(?:\.\d+)*$/.test(path)
     || !block.closest('[data-fountain-page] .fountain-page-preview__content')) return;
-  const [index, row, column, paragraph] = path.split('.').map(Number);
+  const [index, ...steps] = path.split('.').map(Number);
+  const [row, column, paragraph] = steps;
   const root = flow[index]?.node;
   const table = block.closest('table');
-  const cell = row !== undefined && root?.type === 'table' && table ? { row, column, paragraph, table } : undefined;
-  const source = cell ? root.content?.[row]?.content?.[column]?.content?.[paragraph] : root;
+  const cell = steps.length === 3 && root?.type === 'table' && table ? { row, column, paragraph, table } : undefined;
+  let source: NodeJSON | undefined = root;
+  for (const step of steps) {
+    if (!source || (!cell && !['blockquote', 'bullet_list', 'ordered_list', 'task_list', 'list_item', 'task_item'].includes(source.type))) return;
+    source = source.content?.[step];
+  }
   if (!source || (source.type !== 'paragraph' && source.type !== 'heading')
     || block.textContent !== (source.content ?? []).map(run => run.text).join('')) return;
   const position = manuscriptOffset(block, node, offset, start);
-  if (position !== undefined) return { index, position, cell };
+  if (position !== undefined) return { index, position, cell, nested: !cell && steps.length ? steps : undefined };
+}
+
+// Trim only the two branches containing the selection boundaries. Keep
+// intervening items intact, including task state and ordered list numbers.
+function clippedBranch(node: NodeJSON, start?: PrintPoint, end?: PrintPoint, depth = 0): NodeJSON | undefined {
+  const left = start?.nested?.[depth], right = end?.nested?.[depth];
+  if (left === undefined && right === undefined) return clippedText(node, start?.position, end?.position);
+  const content: NodeJSON[] = [];
+  const first = left ?? 0;
+  for (const [i, child] of (node.content ?? []).entries()) {
+    if (i < first || (right !== undefined && i > right)) continue;
+    const part = i === left || i === right
+      ? clippedBranch(child, i === left ? start : undefined, i === right ? end : undefined, depth + 1)
+      : child;
+    if (!part) return;
+    if (part.content?.length || (i !== left && i !== right)) content.push(part);
+  }
+  const attrs = first && node.type === 'ordered_list'
+    ? { ...node.attrs, start: Number(node.attrs?.start ?? 1) + first } : node.attrs;
+  return { ...node, attrs, content };
 }
 
 function clippedText(node: NodeJSON, from = 0, to = Infinity): NodeJSON | undefined {
@@ -740,7 +766,7 @@ function printedPassage(flow: PrintFlow, range: Range) {
   const first = printPoint(flow, range.startContainer, range.startOffset, true);
   const last = printPoint(flow, range.endContainer, range.endOffset, false);
   if (!first || !last || first.index > last.index) return;
-  if (first.index === last.index && (!first.cell || !last.cell
+  if (first.index === last.index && first.nested?.join('.') === last.nested?.join('.') && (!first.cell || !last.cell
     || (first.cell.table === last.cell.table && first.cell.row === last.cell.row && first.cell.column === last.cell.column))) return;
   const blocks: NodeJSON[] = [];
   for (let i = first.index; i <= last.index; i++) {
@@ -760,9 +786,9 @@ function printedPassage(flow: PrintFlow, range: Range) {
     const start = i === first.index ? first : undefined;
     const end = i === last.index ? last : undefined;
     const selected = node.type === 'table' ? selectedTable(node, range, start, end)
-      : clippedText(node, start?.position, end?.position);
+      : clippedBranch(node, start, end);
     if (!selected) return;
-    if (selected.content?.length) blocks.push(selected);
+    if (selected.content?.length) blocks.push(previewBlock(selected));
   }
   return blocks.length ? blocks : undefined;
 }
