@@ -4163,8 +4163,10 @@ test('types, deletes, and undoes inside imported empty documents, quotes, and li
       editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, fixture.content));
     }, source);
     const empty = editor.locator('p').filter({ hasText: /^$/ }).first();
+    const paragraphPath = await empty.getAttribute('data-fountain-path');
     await empty.click();
     await page.keyboard.type('Editable');
+    await expect(editor.locator(`p[data-fountain-path="${paragraphPath}"]`), source).toHaveText('Editable');
     await expect(editor.getByText('Editable', { exact: true })).toBeVisible();
     for (let index = 0; index < 'Editable'.length; index++) await page.keyboard.press('Backspace');
     await expect(editor).not.toContainText('Editable');
@@ -6301,9 +6303,12 @@ for (const mode of ['shadow', 'frame'] as const) {
     const editor = host.getByRole('textbox', { name: 'Embedded document' });
     const first = editor.getByText('Review this plan', { exact: true });
     const selection = host.getByRole('toolbar', { name: 'Selection actions' });
+    // The narrow iframe wraps on some system fonts. Exercise that layout
+    // deliberately and select the document, independent of line boundaries.
+    if (mode === 'frame') await editor.evaluate(element => { element.style.fontSize = '21px'; });
     await first.click();
-    await page.keyboard.press(mode === 'shadow' ? 'End' : 'Home');
-    await page.keyboard.press(mode === 'shadow' ? 'Shift+Home' : 'Shift+End');
+    await page.keyboard.press(mode === 'shadow' ? 'Control+End' : 'Control+Home');
+    await page.keyboard.press(mode === 'shadow' ? 'Control+Shift+Home' : 'Control+Shift+End');
     await expect(selection).toBeVisible();
     const placement = await selection.evaluate(element => {
       const rect = element.getBoundingClientRect();
@@ -6319,12 +6324,13 @@ for (const mode of ['shadow', 'frame'] as const) {
     await expect(selection.getByRole('button', { name: 'Italic selection' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(editor.locator('em')).toHaveText('Review this plan');
+    await expect(editor).toHaveText('Review this plan');
     await selection.screenshot({ path: info.outputPath('embedded-selection-toolbar.png') });
     await page.keyboard.press('Escape');
     await expect(selection).toHaveCount(0);
     await expect(editor).toBeFocused();
 
-    await page.keyboard.press('End');
+    await page.keyboard.press('Control+End');
     await page.keyboard.press('Enter');
     const floating = host.getByRole('toolbar', { name: 'Empty block actions' });
     await expect(floating).toBeVisible();

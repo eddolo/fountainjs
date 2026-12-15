@@ -366,7 +366,12 @@ export class EditorView {
     }
     if (renderContent) {
       this.render(state.doc, decorations, transaction, !modeChanged, false, modeChanged ? this.editableValue : undefined);
-    } else this.syncOverlayWidgets(state.doc, decorations);
+    } else {
+      // Appended steps can restore identical content in a new document
+      // instance. Keep native caret capture enabled only for a current DOM.
+      if (this.renderedDocument === transaction.originalDoc) this.renderedDocument = state.doc;
+      this.syncOverlayWidgets(state.doc, decorations);
+    }
     this.decorations = decorations;
     this.syncNodeViewSelection(state.selection);
     this.blockHandles?.syncSelection(state.selection);
