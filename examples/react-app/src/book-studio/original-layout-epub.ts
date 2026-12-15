@@ -9,7 +9,7 @@ import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
 import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
 import { wordingChanges } from './recover-words';
-import { readEPUB } from './import-manuscript';
+import { illustratedTitleMarker, readEPUB } from './import-manuscript';
 import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
 
 const mime = 'application/epub+zip';
@@ -2298,7 +2298,7 @@ export function unpackOriginalEPUB(bytes: Uint8Array) {
   } });
 }
 
-type SectionSettings = { language?: string; direction?: string };
+type SectionSettings = { language?: string; direction?: string; illustratedTitle?: boolean };
 
 // Edit only the effective XHTML declarations. Leave inner language switches,
 // whitespace, namespace prefixes and unrelated attributes in the source.
@@ -2344,6 +2344,8 @@ function applySectionSettings(source: string, edits: SectionSettings, modern: bo
     };
     if (edits.language !== undefined) update(['lang', 'xml:lang'], edits.language, modern ? ['lang', 'xml:lang'] : ['xml:lang']);
     if (edits.direction !== undefined) update(['dir'], edits.direction, ['dir']);
+    if (tag === bodyTag && edits.illustratedTitle && !tag.attrs?.[illustratedTitleMarker])
+      append += ' ' + illustratedTitleMarker + '="true"';
     if (append) patches.push({ from: tag.startTag!.endOffset - 1, to: tag.startTag!.endOffset - 1, insert: append });
   }
   for (const patch of patches.sort((a, b) => b.from - a.from)) {
@@ -2671,6 +2673,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
       limit = patch.from;
     }
     if (pieces.length) archive[path] = strToU8(xhtml.slice(0, limit) + pieces.reverse().join(''));
+  }
+  const opening = source.state.sections[0];
+  if (modern && opening?.titlePage && !generatedContents && detailEdits.has('title') &&
+      !current.details.title.toLowerCase().startsWith(opening.title.toLowerCase())) {
+    const path = source.sectionPaths[0];
+    sectionChanges.set(path, { ...sectionChanges.get(path), illustratedTitle: true });
   }
   for (const [path, settings] of sectionChanges) {
     if (!modern && settings.direction === 'auto') throw Error('Choose a fixed direction for EPUB 2 or use Export EPUB.');

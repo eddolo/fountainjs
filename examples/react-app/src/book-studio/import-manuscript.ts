@@ -1,3 +1,4 @@
+import { MAX_CHAPTER_BYTES } from '../../../../src/epub/profile';
 import { slug, simpleTitle } from './markdown-headings';
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
 import { bookByline, bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
@@ -114,14 +115,27 @@ async function generatedFrontMatter(bytes: Uint8Array, paths: readonly string[],
 
 // Some reflowable exports put an illustrated title page before the first
 // explicit break in one XHTML file and omit cover metadata entirely.
-function illustratedTitle(blocks: readonly Node[], titles: readonly string[]) {
+export const illustratedTitleMarker = 'data-fountain-illustrated-title';
+
+async function markedOpening(bytes: Uint8Array, path: string) {
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const file = unzipSync(bytes, { filter: entry => entry.name === path && entry.originalSize <= MAX_CHAPTER_BYTES })[path];
+  if (!file) return false;
+  const source = strFromU8(file);
+  if (!source.includes(illustratedTitleMarker)) return false;
+  const { parse } = await import('parse5');
+  const root = parse(source, { scriptingEnabled: false }).childNodes.find(node => 'tagName' in node && node.tagName === 'html');
+  const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
+  return !!body && 'attrs' in body && body.attrs.some(attr => attr.name === illustratedTitleMarker && attr.value === 'true');
+}
+
+async function illustratedTitle(blocks: readonly Node[], titles: readonly string[], bytes: Uint8Array, path: string) {
   const boundary = blocks.findIndex(block => block.type.name === 'page_break');
   if (boundary < 2 || boundary > 14 || boundary >= blocks.length - 1) return;
   const page = blocks.slice(0, boundary);
   const first = page.findIndex(block => block.textContent.trim());
   const initial = page[first]?.textContent.trim() ?? '';
-  if (initial.length < 5 || !titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase()))
-      || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
+  if (initial.length < 5 || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
   const picture = page.at(-1)!;
   const media = picture.type.name === 'image_super' ? picture
     : picture.attrs.align === 'center' && picture.content.every(node =>
@@ -131,6 +145,9 @@ function illustratedTitle(blocks: readonly Node[], titles: readonly string[]) {
   const cover = media.attrs.src;
   const width = Number.parseFloat(String(media.attrs.width)), height = Number.parseFloat(String(media.attrs.height));
   if (!(height > width && width >= 100)) return;
+  // A metadata rename can leave the printed heading deliberately unchanged.
+  // Trust the marker only after checking the full illustrated opening structure.
+  if (!titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase())) && !await markedOpening(bytes, path)) return;
   const byline = page.findIndex(block => /^by$/i.test(block.textContent.trim()));
   const author = byline > first ? page[byline + 1]?.textContent.trim() : undefined;
   const describe = (node: NodeJSON): NodeJSON => ['image_super', 'inline_image'].includes(node.type)
@@ -230,7 +247,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     return [makeSection(node, index)];
   });
   const first = chapters[0];
-  const original = !front && first ? illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')]) : undefined;
+  const original = !front && first ? await illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')], bytes, result.chapters[0]) : undefined;
   if (original) {
     const titlePage = makeSection(first, 0, [], original.title);
     titlePage.kind = 'front';

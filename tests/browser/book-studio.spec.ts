@@ -1187,8 +1187,8 @@ test('packages the exact edited EPUB preview and its cover for Kindle without re
   await button('EPUB preview').click();
   const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
   await expect(edition).toHaveValue('edited');
-  await expect(page.getByRole('alert')).toContainText('no longer identifies the illustrated title page');
-  await page.getByLabel('Book title', { exact: true }).fill('Creek discharge revised');
+  await expect(page.frameLocator('iframe[title="Original-layout EPUB preview"]').getByText('Creek discharge', { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('renamed.png') });
   await expect(button('Download this EPUB')).toBeEnabled();
   const review = page.getByRole('group', { name: 'Review these export changes' });
   const zip = button('Download Kindle ZIP');
@@ -1205,7 +1205,8 @@ test('packages the exact edited EPUB preview and its cover for Kindle without re
   const epub = page.waitForEvent('download');
   await button('Download this EPUB').click();
   const preview = await readFile(await (await epub).path());
-  expect(unzipSync(preview)[firstChapter]).toEqual(unzipSync(source)[firstChapter]);
+  expect(strFromU8(unzipSync(preview)[firstChapter])).toBe(strFromU8(unzipSync(source)[firstChapter])
+    .replace('<body>', '<body data-fountain-illustrated-title="true">'));
   await zip.click();
   const pending = page.waitForEvent('download');
   await review.getByRole('button', { name: 'Download with these changes' }).click();
@@ -1216,7 +1217,9 @@ test('packages the exact edited EPUB preview and its cover for Kindle without re
   expect(bundle['cover.png']).toEqual(unzipSync(source)[imagePath]);
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
-    .getByRole('button', { name: 'Creek discharge revised', exact: true })).toHaveCount(2);
+    .getByRole('button', { name: 'Revised creek survey', exact: true })).toHaveCount(2);
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
 });
 
 test('previews and downloads the rebuilt and one-cover EPUB editions independently', async ({ page }, info) => {
