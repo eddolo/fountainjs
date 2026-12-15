@@ -206,8 +206,9 @@ export function Studio() {
   const importPicker = useRef<HTMLInputElement>(null);
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
-  const intake = useRef<{ controller: AbortController; files: ManuscriptInput[] } | null>(null);
+  const intake = useRef<{ controller: AbortController; files: ManuscriptInput[]; keepCurrent: boolean } | null>(null);
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
+  const [backgroundImport, setBackgroundImport] = useState<string>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [wordOpening, setWordOpening] = useState<WordOpening>();
   const [backup, setBackup] = useState<{
@@ -215,6 +216,7 @@ export function Studio() {
   }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const activeManuscript = tabs.find(tab => tab.id === active);
+  useEffect(() => { setBackgroundImport(undefined); }, [active]);
   useEffect(() => {
     // Inactive editors stay mounted in detached portals. Route shortcuts
     // through the one visible workspace, including when a tab has focus.
@@ -303,7 +305,8 @@ export function Studio() {
       return;
     }
     const controller = new AbortController();
-    const job = { controller, files };
+    setBackgroundImport(undefined);
+    const job = { controller, files, keepCurrent: false };
     intake.current = job;
     const { signal } = controller;
     const { id: origin, session: { db } } = activeManuscript;
@@ -397,7 +400,10 @@ export function Studio() {
         intake.current = null;
         setOpening(undefined);
         const imported = firstImported;
-        if (imported && !signal.aborted) activate(current => current === origin ? imported : current);
+        if (imported && !signal.aborted) {
+          if (job.keepCurrent || outlet.current?.querySelector('dialog[open]')) setBackgroundImport(imported);
+          else activate(current => current === origin ? imported : current);
+        }
       }
     }
   };
@@ -468,7 +474,14 @@ export function Studio() {
       <button onClick={() => setImportErrors([])} aria-label="Dismiss import messages">×</button>
     </div>}
   </>;
-  return <div onDragOver={event => {
+  // Manuscript panes are portals. Listen on their common React ancestor
+  // and exclude the import picker and its own confirmation dialogs.
+  const keepWriting = (event: React.SyntheticEvent) => {
+    if (intake.current && event.target instanceof Element && outlet.current?.contains(event.target)
+      && !event.target.closest('.manuscript-drop')) intake.current.keepCurrent = true;
+  };
+  return <div onPointerDownCapture={keepWriting} onKeyDownCapture={keepWriting} onInputCapture={keepWriting}
+    onCompositionStartCapture={keepWriting} onPasteCapture={keepWriting} onDragOver={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDropCapture={event => {
     const files = Array.from(event.dataTransfer.files);
@@ -513,6 +526,8 @@ export function Studio() {
         event.currentTarget.value = '';
         void openFiles(files);
       }} />
+    <span className="move-status" aria-live="polite">{backgroundImport && backgroundImport !== active &&
+      tabs.some(tab => tab.id === backgroundImport) && 'Import complete. Find your book under Open manuscripts.'}</span>
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
       {tabs.map(({ key, id, title, copyKind }) => <button key={key} ref={id === active ? activeTab : undefined}
         aria-current={id === active ? 'page' : undefined}

@@ -8696,7 +8696,7 @@ test('opens mixed manuscript batches from the picker and editor drop while keepi
   await expect(library.getByRole('button', { name: /Creek discharge field report/u })).toBeVisible();
 });
 
-test('cancels pending manuscript imports without closing files already opened', async ({ page }) => {
+async function delayNotesImport(page: Page) {
   await page.addInitScript(() => {
     const originalText = File.prototype.text;
     File.prototype.text = async function () {
@@ -8706,7 +8706,55 @@ test('cancels pending manuscript imports without closing files already opened', 
       return originalText.call(this);
     };
   });
-  const textFile = (name: string) => ({ name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from(name + ' body') });
+}
+
+const textFile = (name: string) => ({ name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from(name + ' body') });
+
+test('keeps writing and open settings in the foreground when a manuscript finishes importing', async ({ page }, info) => {
+  await delayNotesImport(page);
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Original draft');
+  const picker = page.getByLabel('Open book project file');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const start = async () => {
+    await picker.setInputFiles(textFile('Slow notes'));
+    await expect(page.getByRole('status').filter({ hasText: 'Opening Slow notes.txt' })).toBeVisible();
+  };
+  const finish = async (count: number) => {
+    await page.evaluate(() => document.dispatchEvent(new Event('resume-file-read')));
+    // An open modal makes the background navigation inert.
+    await expect(page.locator('.manuscript-tabs button')).toHaveCount(count + 1);
+    await expect(page.locator('.manuscript-tabs [aria-current="page"]')).toHaveText('Original draft');
+  };
+  await start();
+  await writer.click();
+  await page.keyboard.type('Still writing');
+  await finish(1);
+  await expect(page.getByText('Import complete. Find your book under Open manuscripts.')).toHaveCount(1);
+  await expect(writer).toBeFocused();
+  await page.keyboard.type(' here.');
+  await expect(writer).toHaveText('Still writing here.');
+  await start();
+  await page.getByRole('button', { name: 'Language and direction' }).click();
+  const code = page.getByLabel('Section language code');
+  await code.fill('en-GB');
+  await finish(2);
+  await expect(code).toBeFocused();
+  await expect(code).toHaveValue('en-GB');
+  await page.getByRole('button', { name: 'Apply to section' }).click();
+  await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en-GB');
+  await expect(page.getByText(/3 words here.*3 in book/u)).toBeVisible();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('background-import.png'), fullPage: true });
+  await tabs.getByRole('button', { name: 'Slow notes', exact: true }).last().click();
+  await expect(writer).toHaveText('Slow notes body');
+  await tabs.getByRole('button', { name: 'Original draft' }).click();
+  await expect(writer).toHaveText('Still writing here.');
+  await expect(page.locator('.sheet')).toHaveAttribute('lang', 'en-GB');
+});
+
+test('cancels pending manuscript imports without closing files already opened', async ({ page }) => {
+  await delayNotesImport(page);
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Original draft');
   const picker = page.getByLabel('Open book project file');
