@@ -763,6 +763,14 @@ function selectedTable(node: NodeJSON, range: Range, first?: PrintPoint, last?: 
 }
 
 // Copying can cross a manual break or a generated chapter title.
+function clipboardBlock(node: NodeJSON): NodeJSON | undefined {
+  if (!['paragraph', 'heading', 'table', 'image_super', 'blockquote', 'bullet_list',
+    'ordered_list', 'task_list', 'code_block', 'horizontal_rule'].includes(node.type)) return;
+  // Pasting back into this book must not duplicate print bookmark IDs.
+  const block = previewBlock(node);
+  return block.content ? { ...block, content: block.content.filter(run => run.type !== 'html_anchor') } : block;
+}
+
 function printedPassage(flow: PrintFlow, range: Range) {
   const first = printPoint(flow, range.startContainer, range.startOffset, true);
   const last = printPoint(flow, range.endContainer, range.endOffset, false);
@@ -776,12 +784,9 @@ function printedPassage(flow: PrintFlow, range: Range) {
     if (i > first.index && i < last.index) {
       // Complete blocks come from the reading order. A table may have many
       // sheet fragments and repeated header rows, but only one source node.
-      if (!['paragraph', 'heading', 'table', 'image_super', 'blockquote', 'bullet_list',
-        'ordered_list', 'task_list', 'code_block', 'horizontal_rule'].includes(node.type)) return;
-      // Print-only bookmarks are destinations in the source book. A paste
-      // into that book must not introduce a second copy of their IDs.
-      const block = previewBlock(node);
-      blocks.push(block.content ? { ...block, content: block.content.filter(run => run.type !== 'html_anchor') } : block);
+      const block = clipboardBlock(node);
+      if (!block) return;
+      blocks.push(block);
       continue;
     }
     const start = i === first.index ? first : undefined;
@@ -818,6 +823,22 @@ function passageText(fragment: ReturnType<typeof schema.nodeFromJSON>) {
       if (alt && caption && caption !== alt) return node.textContent + '\n' + caption;
     }
   });
+}
+
+function manuscriptBlocks(reading: HTMLElement, flow: PrintFlow) {
+  const blocks: NodeJSON[] = [];
+  // Only include sources present in the continuous reading copy. Detached
+  // running stories can also exist in flow, outside the printed body.
+  for (const child of reading.children) {
+    const path = child.getAttribute('data-fountain-source-path');
+    const node = path && /^\d+$/.test(path) ? flow[Number(path)]?.node : undefined;
+    if (!node) return;
+    if (node.type === 'page_break') continue;
+    const block = clipboardBlock(node);
+    if (!block) return;
+    blocks.push(block);
+  }
+  return blocks.length ? blocks : undefined;
 }
 
 function manuscriptText(reading: HTMLElement, flow: PrintFlow) {
@@ -873,11 +894,12 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
     notice('Unable to copy this selection safely. Copy it from Write instead.');
     return;
   }
-  if (destination === 'formatted' && (whole || reading?.contains(range.commonAncestorContainer))) {
-    notice('Use Copy text for the full manuscript or reading view. To keep formatting, select a passage on the pages.');
+  if (whole && destination !== 'text') passage = manuscriptBlocks(reading, flow);
+  if (!passage && destination === 'formatted' && (whole || reading?.contains(range.commonAncestorContainer))) {
+    notice('Use Copy text for this selection. To keep formatting, select a passage on the pages.');
     return;
   }
-  if (whole || (!passage && destination === 'text' && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
+  if (!passage && (whole || (destination === 'text' && (visibleBody || reading?.contains(range.commonAncestorContainer))))) {
     event?.preventDefault();
     try {
       const text = whole ? manuscriptText(reading, flow) : selection.toString();
@@ -905,7 +927,7 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   }
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
-    const text = passageText(fragment);
+    const text = whole ? manuscriptText(reading, flow) : passageText(fragment);
     if (destination === 'formatted') {
       const html = HTMLExporter.export(fragment, { document: false });
       await navigator.clipboard.write([new ClipboardItem({

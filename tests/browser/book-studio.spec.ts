@@ -484,6 +484,12 @@ test('repairs a saved Word opening in a separate draft and previews without an a
   await expect(page.locator('.studio-loading')).toHaveCount(0);
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
     writeText: async (text: string) => { document.body.dataset.copied = text; },
+    write: async ([item]: ClipboardItem[]) => {
+      const html = new DOMParser().parseFromString(await (await item.getType('text/html')).text(), 'text/html');
+      document.body.dataset.headings = JSON.stringify(Array.from(html.querySelectorAll('h1'), h => h.textContent));
+      document.body.dataset.images = String(html.images.length);
+      document.body.dataset.plain = await (await item.getType('text/plain')).text();
+    },
   } }));
   const contents = output.locator('[data-fountain-page] h1').filter({ hasText: /^Contents$/ }).first();
   await contents.evaluate(heading => heading.ownerDocument.getSelection()!.selectAllChildren(heading));
@@ -494,6 +500,10 @@ test('repairs a saved Word opening in a separate draft and previews without an a
   const text = await page.locator('body').getAttribute('data-copied');
   expect(text?.match(/Saved revision/g)).toHaveLength(1);
   expect(text?.match(/Contents/g)).toHaveLength(1);
+  await button('Copy formatted').click();
+  await expect(page.locator('body')).toHaveAttribute('data-headings', JSON.stringify(['Contents', 'Fieldwork']));
+  expect(await page.locator('body').getAttribute('data-images')).toBe('1');
+  expect(await page.locator('body').getAttribute('data-plain')).toBe(text);
   await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: /Field-01/ }).click();
   await expect(outline.locator('.section-link')).toHaveText([/Title page/, /01\s*Field-01/, /02\s*Contents/, /03\s*Fieldwork/]);
 });
