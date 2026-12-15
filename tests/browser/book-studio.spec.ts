@@ -1177,6 +1177,48 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await expect(page.getByRole('article', { name: 'Conclusion' })).toBeVisible();
 });
 
+test('packages the exact edited EPUB preview and its cover for Kindle without rebuilding', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = illustratedReport();
+  await chooseEPUB(page, 'illustrated.epub', source);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await page.getByLabel('Book title', { exact: true }).fill('Revised creek survey');
+  await button('EPUB preview').click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  await expect(edition).toHaveValue('edited');
+  await expect(page.getByRole('alert')).toContainText('no longer identifies the illustrated title page');
+  await page.getByLabel('Book title', { exact: true }).fill('Creek discharge revised');
+  await expect(button('Download this EPUB')).toBeEnabled();
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  const zip = button('Download Kindle ZIP');
+  await zip.click();
+  await expect(review).toContainText('Choose the one-cover Kindle edition');
+  await expect(review).toContainText('uses its title-page illustration');
+  await review.screenshot({ path: info.outputPath('zip-review.png') });
+  await expect(review).toContainText('Check the separate KDP store cover');
+  await edition.selectOption('imported');
+  await expect(review).toHaveCount(0);
+  await expect(button('Download this EPUB')).toBeEnabled();
+  await expect(zip).toHaveCount(0);
+  await edition.selectOption('edited');
+  const epub = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const preview = await readFile(await (await epub).path());
+  expect(unzipSync(preview)[firstChapter]).toEqual(unzipSync(source)[firstChapter]);
+  await zip.click();
+  const pending = page.waitForEvent('download');
+  await review.getByRole('button', { name: 'Download with these changes' }).click();
+  const file = info.outputPath('reviewed.zip');
+  await (await pending).saveAs(file);
+  const bundle = unzipSync(await readFile(file));
+  expect(Buffer.from(bundle['manuscript.epub']).equals(preview)).toBe(true);
+  expect(bundle['cover.png']).toEqual(unzipSync(source)[imagePath]);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge revised', exact: true })).toHaveCount(2);
+});
+
 test('previews and downloads the rebuilt and one-cover EPUB editions independently', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'illustrated.epub', illustratedReport());
@@ -1212,7 +1254,17 @@ test('previews and downloads the rebuilt and one-cover EPUB editions independent
   await button('Download this EPUB').click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(/ - Kindle\.epub$/);
-  const files = unzipSync(await readFile(await file.path()));
+  const previewed = await readFile(await file.path());
+  const files = unzipSync(previewed);
+  await button('Download Kindle ZIP').click();
+  const review = page.getByRole('group', { name: 'Review these export changes' });
+  await expect(review).toContainText('Check the separate KDP store cover');
+  await expect(review).not.toContainText('title-page');
+  const zip = page.waitForEvent('download');
+  await button('Download with these changes').click();
+  const bundle = unzipSync(await readFile(await (await zip).path()));
+  expect(Buffer.from(bundle['manuscript.epub']).equals(previewed)).toBe(true);
+  expect(Buffer.from(bundle['cover.png'])).toEqual(Buffer.from(bytes));
   expect(strFromU8(files['EPUB/chapter-1.xhtml'])).not.toContain('<img');
   expect(strFromU8(files['EPUB/package.opf'])).toContain('cover-image');
   await edition.selectOption('rebuilt');

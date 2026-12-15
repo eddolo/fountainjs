@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { kindleArchive } from './kindle-files';
 import { belowRecommendedCoverSize } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
@@ -94,12 +95,21 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   const [page, setPage] = useState<{ source: PreviewSource; chapter: string; url?: string; links?: EPUBPreviewLocation[]; tracksSections?: boolean; error?: string }>();
   const frame = useRef<HTMLIFrameElement>(null);
   const downloadButton = useRef<HTMLButtonElement>(null);
+  const zipButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const trigger = downloadButton.current;
     return () => { if (trigger) clearReview(trigger); };
   }, [edition, clearReview]);
   const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
+  const review = source?.result ?? source?.artwork;
+  // Edited editions have already been reimported and checked against book.coverImage.
+  // Their cover can be an illustration without a separate OPF declaration.
+  const zipCover = (source?.cover || source?.artwork) && book.coverImage;
+  useEffect(() => {
+    const trigger = zipButton.current;
+    return () => { if (trigger) clearReview(trigger); };
+  }, [source, clearReview]);
   const kindleCover = edition === 'kindle' ? source?.coverSize : undefined;
   const smallCover = kindleCover && belowRecommendedCoverSize(...kindleCover);
   const index = source?.chapters[location.index] ? location.index : 0;
@@ -223,6 +233,19 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
+      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy} onClick={event => {
+        // Package the displayed archive without rebuilding or replacing its artwork.
+        const bundle = kindleArchive(source.bytes, zipCover);
+        const warnings = [...review.warnings];
+        if (bundle.warning) warnings.push(bundle.warning);
+        if (!source.cover) warnings.push('This EPUB uses its title-page illustration as the cover. ' + (kindle
+          ? 'Choose the one-cover Kindle edition to move it off the title page.'
+          : 'Choose Rebuilt EPUB for a separate cover.'));
+        else if (edition !== 'kindle' && kindle) warnings.push(
+          'This edition keeps the title-page image. Select the one-cover Kindle edition to skip that image.');
+        const label = edition === 'edited' ? 'original layout' : edition === 'kindle' ? 'one cover' : 'rebuilt';
+        download({ ...review, blob: bundle.blob, warnings }, filename(book) + ' - Kindle files (' + label + ').zip', event.currentTarget);
+      }}>Download Kindle ZIP</button>}
     </div>
     {source && (source.chapters.length > 1 || sectionId || destination) && <div className="print-layout-controls epub-file-navigation">
       {sectionId !== activeId && destination &&
@@ -248,7 +271,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
       {source?.result && 'hiddenNumbers' in source.result && source.result.hiddenNumbers !== undefined &&
         ' Hidden print references: ' + source.result.hiddenNumbers + '.'}
-      {!!(source?.result ?? source?.artwork)?.warnings.length && ' Review export warnings before downloading.'}</p>
+      {source && zipCover && review && ' The Kindle ZIP contains this EPUB and its cover image.'}
+      {!!review?.warnings.length && ' Review export warnings before downloading.'}</p>
     {current?.error || reading?.error
       ? <p className="preview-note" role="alert">{current?.error || reading?.error}</p>
       : reading?.url

@@ -2761,6 +2761,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, useImportedSource = 
   if (moved || updateGeneratedList
     ? !same(paths, reopened.chapters) || !same(byDestination(reopened.state), byDestination(expected))
     : !same(reopened.state, expected)) {
+    if (source.inferredCover && source.state.details.title !== current.details.title && !reopened.state.sections[0]?.titlePage) {
+      throw Error('The new book title no longer identifies the illustrated title page. Start the book title with the first line on that page or choose Export EPUB to rebuild the book.');
+    }
     throw Error('The edited EPUB did not reproduce the current manuscript when reopened.');
   }
   return { bytes: rebuilt, chapters: reopened.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: reopened.contents };
