@@ -1484,14 +1484,17 @@ it('ignores damaged hidden streams but rejects damage to a visible remote bounda
   } finally { pair.destroy(); }
 });
 
-it.each(['text', 'paragraph attributes'] as const)('rebuilds only the remote text path until %s validation changes', kind => {
+it.each(['text', 'paragraph attributes', 'mark attributes'] as const)('rebuilds only the remote text path until %s validation changes', kind => {
   const pair = peers({ type: 'doc', content: ['Alpha', 'Unchanged'].map(text => ({
-    type: 'paragraph', attrs: { align: text === 'Alpha' ? 'left' : 'right' }, content: [{ type: 'text', text }],
+    type: 'paragraph', attrs: { align: text === 'Alpha' ? 'left' : 'right' }, content: [
+      { type: 'text', text, ...(kind === 'mark attributes' && text === 'Unchanged' ? { marks: [{ type: 'strong' }] } : {}) },
+    ],
   })) });
   const { left, right } = pair;
   const receiver = right.store as unknown as { normalizeFrame: (...args: unknown[]) => unknown };
   const normalize = vi.spyOn(receiver, 'normalizeFrame');
   const { text, paragraph } = right.editor.state.schema.nodes;
+  const strong = right.editor.state.schema.marks.strong, originalMark = strong.spec;
   const spec = text.spec, alignment = paragraph.spec.attrs!.align;
   const originalValidate = alignment.validate;
   const validate = vi.fn((_node: unknown) => true);
@@ -1515,22 +1518,29 @@ it.each(['text', 'paragraph attributes'] as const)('rebuilds only the remote tex
     const anchor = right.store.textAnchor([1, 0], 4, 1);
     send(() => {
       if (kind === 'text') Object.defineProperty(text, 'spec', { value: { ...spec, validate } });
+      else if (kind === 'mark attributes') Object.defineProperty(strong, 'spec', {
+        value: { ...originalMark, attrs: { custom: { default: undefined, validate } } },
+      });
       else alignment.validate = validate;
     });
     expect(normalize).toHaveBeenCalledOnce();
     if (kind === 'text') expect(validate).toHaveBeenCalledWith(unaffected.child(0));
+    else if (kind === 'mark attributes') expect(validate).toHaveBeenCalledWith(undefined);
     else expect(validate.mock.calls).toContainEqual(['right']);
     expect(right.store.resolveTextAnchor(anchor)).toEqual({ path: [1, 0], offset: 4 });
     expect(received?.toJSON()).toEqual(left.editor.getJSON());
   } finally {
     Object.defineProperty(text, 'spec', { value: spec });
+    Object.defineProperty(strong, 'spec', { value: originalMark });
     alignment.validate = originalValidate;
     normalize.mockRestore(); right.doc.off('afterTransaction', onRemote); pair.destroy();
   }
 });
 
-it('matches a fresh projection on the writer and receiver of text edits inside a quote', () => {
-  const source = (text: string): NodeJSON => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+it.each([false, true])('matches a fresh projection on both peers inside a quote (marked %s)', marked => {
+  const source = (text: string): NodeJSON => ({ type: 'paragraph', content: [
+    { type: 'text', text, ...(marked ? { marks: [{ type: 'strong' }, { type: 'em' }] } : {}) },
+  ] });
   const pair = peers({ type: 'doc', content: [
     { type: 'blockquote', content: [source('Alpha'), source('Quote sibling')] }, source('After the quote'),
   ] });
@@ -1571,6 +1581,31 @@ it('matches a fresh projection on the writer and receiver of text edits inside a
   } finally {
     right.doc.off('afterTransaction', remote); normalize.mockRestore(); normalizeWriter.mockRestore(); full.destroy(); pair.destroy();
   }
+});
+
+it('rechecks a whole marked run when a peer changes only its formatting and then undoes it', () => {
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Alpha', marks: [{ type: 'strong' }] }] },
+  ] });
+  const { left, right } = pair;
+  let received = right.store.read();
+  const remote = (tx: Y.Transaction) => { if (!tx.local) received = right.store.readAfterRemote(tx); };
+  right.doc.on('afterTransaction', remote);
+  const check = (marks: string[]) => {
+    left.apply();
+    Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)));
+    expect(received.toJSON()).toEqual(left.editor.getJSON());
+    expect(received.child(0).child(0).marks.map(mark => mark.type.name)).toEqual(marks);
+  };
+  try {
+    left.editor.dispatch(left.editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 5)));
+    expect(setMark(left.editor, 'em')).toBe(true);
+    check(['strong', 'em']);
+    expect(undo(left.editor)).toBe(true);
+    check(['strong']);
+    expect(redo(left.editor)).toBe(true);
+    check(['strong', 'em']);
+  } finally { right.doc.off('afterTransaction', remote); pair.destroy(); }
 });
 
 it('retains proven remote block paths while refreshing changed text anchors', () => {

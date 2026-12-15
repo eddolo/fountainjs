@@ -106,6 +106,12 @@ function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticAtt
   return attrs;
 }
 
+interface TextProjection {
+  model: Node;
+  factories: ReadonlyMap<NodeType, StaticAttributes>;
+  marks: ReadonlyMap<Mark['type'], string>;
+}
+
 function plainFields(fields: Readonly<Record<string, string>>, keys = Object.keys(fields)): boolean {
   return fields[ORDER] === '[]' && keys.length === 2 && keys.includes(LEAF) && keys.includes(ORDER);
 }
@@ -358,7 +364,7 @@ export class RetainedDocumentStore {
   private partitionPaths = new Map<string, PartitionEntries>();
   private groups?: Map<string, GroupState>;
   private graph?: RetainedNodeProjection;
-  private textProjection?: { model: Node; factories: ReadonlyMap<NodeType, StaticAttributes> };
+  private textProjection?: TextProjection;
 
   constructor(readonly document: Y.Doc, private readonly name: string, readonly schema: Schema, private readonly createId: () => string, private readonly origin?: unknown) {
     this.metadata = document.getMap(`${name}:document`);
@@ -549,7 +555,7 @@ export class RetainedDocumentStore {
       && this.text.writeVersion(completed) === stamp;
     return () => {
       if (!this.frameCurrent || this.textProjection !== proof || this.model !== proof.model ||
-          !this.sameFactories(proof.factories, proof.model.type)) return;
+          !this.sameFactories(proof)) return;
       const spec = proof.model.type.spec;
       if (spec.validate && !spec.validate(proof.model)) throw new Error('Invalid retained root.');
       this.schema.validate(proof.model);
@@ -557,7 +563,13 @@ export class RetainedDocumentStore {
     };
   }
 
-  private sameFactories(factories: ReadonlyMap<NodeType, StaticAttributes>, root: NodeType): boolean {
+  private sameFactories({ factories, model, marks }: TextProjection): boolean {
+    const root = model.type;
+    for (const [type, name] of marks) {
+      const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value;
+      if (!spec || 'attrs' in spec || type.name !== name ||
+          Object.getOwnPropertyDescriptor(this.schema.marks, name)?.value !== type) return false;
+    }
     for (const [type, attrs] of factories) {
       const current = staticFactory(this.schema, type, type === root);
       if (!current || current.length !== attrs.length
@@ -712,13 +724,19 @@ export class RetainedDocumentStore {
     const proof = this.textProjection;
     if (!model || proof?.model !== model || this.graph !== root || !entries) return;
     const { path, binding } = entries;
-    const next = plainPartition(partition, binding.leaf);
+    // The initial projection checked this entire run. Reuse its marks only
+    // when the incoming run retains every wire field, including mark order.
+    const prior = frame.partitions.get(partition.id)!.runs[0];
+    const run = partition.runs[0];
+    if (partition.runs.length !== 1 || prior.attributes?.[LEAF] !== binding.leaf ||
+        !same(prior.attributes, run.attributes)) return;
+    const next = run.text;
     if (!next || binding.from || binding.modelFrom) return;
     // Recheck the live factory rules. Mutable host defaults, accessors and
     // extension validators continue through the complete normalizer.
-    if (!this.sameFactories(proof.factories, model.type)) return;
+    if (!this.sameFactories(proof)) return;
     const leaf = getNodeAtPath(model, path);
-    if (leaf.nodeSize !== binding.length || leaf.text !== plainPartition(frame.partitions.get(partition.id)!, binding.leaf)) return;
+    if (leaf.nodeSize !== binding.length || leaf.text !== prior.text) return;
     const rootType = model.type;
     if (rootType.name !== root.type) return;
     const replacement = next === leaf.text ? model : replaceNodeAtPath(model, path, leaf.withText(next));
@@ -810,8 +828,9 @@ export class RetainedDocumentStore {
     // order here, otherwise collect ownership during structural edits.
     const newGroups = placements.size && indexEdit !== 'projection' ? new Map<string, GroupState>() : undefined;
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
-    // Record the factory rules while building a one-to-one plain projection.
+    // Record the factory rules while building a one-to-one text projection.
     // A custom rule or a changed leaf shape requires the full normalizer.
+    const markTypes = new Map<Mark['type'], string>();
     let factories = !placements.size && projection.root.type === this.schema.topNodeType.name
       ? new Map<NodeType, StaticAttributes>() : undefined;
     const recordFactory = (type: NodeType, root = false): void => {
@@ -863,6 +882,13 @@ export class RetainedDocumentStore {
       const appendText = (text: string, attrs: Attributes, markJSON: readonly MarkJSON[], leaf: string, bindings: Binding[]) => {
         const type = this.schema.nodes.text, marks = markJSON.map(mark => this.schema.markFromJSON(mark));
         recordFactory(type);
+        if (factories) {
+          if (Object.keys(attrs).length) factories = undefined;
+          for (const mark of marks) {
+            if ('attrs' in mark.type.spec || Object.keys(mark.attrs).length) factories = undefined;
+            else markTypes.set(mark.type, mark.type.name);
+          }
+        }
         // Preserve factory validation on every source run before merging when
         // a custom text invariant exists, rather than checking only the result.
         if (type.spec.validate) { append({ node: type.create(attrs, [], text, marks), leaf, bindings }); return; }
@@ -874,7 +900,7 @@ export class RetainedDocumentStore {
         if (child.type !== 'text') { append(visit(child)); continue; }
         newGroups?.set(child.id, { parent: raw.id, value: child });
         const partition = partitions.get(child.id)!;
-        if (factories && !plainPartition(partition, partition.runs[0]?.attributes?.[LEAF] ?? '')) factories = undefined;
+        if (partition.runs.length !== 1 || !partition.runs[0].text) factories = undefined;
         let offset = 0;
         for (const run of partition.runs) {
           const decoded = this.decode(run, checked);
@@ -929,7 +955,7 @@ export class RetainedDocumentStore {
     const result = visit(projection.root);
     if (validate) this.schema.validate(result.node);
     if (indexEdit === 'projection') return result.node;
-    this.textProjection = factories ? { model: result.node, factories } : undefined;
+    this.textProjection = factories ? { model: result.node, factories, marks: markTypes } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {
       this.groups = newGroups; this.graph = projection.root; this.model = result.node;

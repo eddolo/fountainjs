@@ -413,6 +413,37 @@ peer synchronization and author undo. First-edit timings varied in both
 directions. These numbers measure local replay and synchronous layout only.
 The default Yjs versus Tiptap comparison below remains a separate workload.
 
+## Editing 5,000 shared bold paragraphs
+
+A text-only edit can reuse the existing projection when each visible text
+partition contains one nonempty run and the marks have no attribute rules
+or values. The reader checks the incoming fields, including mark order,
+and the current schema before reusing a path. A formatting change, split
+run or changed factory falls back to full normalization.
+
+Build the library and use the [pinned fixture](YJS_RETAINED_COMPACTION_DIAGNOSTIC.md#repeatable-room-snapshots).
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --sparse --formatted --layout --tiptap=path/to/fixture
+```
+
+[Recorded Chromium runs](yjs-bold-opening.json) use identical snapshot hashes
+per adapter across two builds. Each cell gives independent medians in ms for
+the earlier and revised runs, each with ten fresh pages after two warmups.
+The harness checks bold text in every paragraph in both the model and DOM
+before and after appending one character to the last paragraph.
+
+| Adapter | Open through layout, before / after | First edit through layout, before / after |
+| --- | ---: | ---: |
+| FountainJS default | 274.20 / 292.00 | 51.90 / 32.05 |
+| Tiptap 2.27.3 | 94.80 / 97.70 | 10.05 / 9.80 |
+| Private compact experiment | 114.60 / 118.30 | 9.15 / 9.25 |
+
+The default adapter's first edit improved in this workload. Opening remained
+slower and took longer in the second run for all three adapters. These
+synchronous measurements exclude network and paint. They do not establish
+sustained typing speed or performance for mixed formatting.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

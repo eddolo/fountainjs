@@ -3,7 +3,7 @@
 // --chapters adds a centered heading every 100 blocks and bold every tenth block.
 // --formatted seeds every paragraph with bold text.
 // --trusted-v1 compares stock V1 with the public trusted loader using identical bytes.
-// --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain rooms.
+// --sparse --tiptap=<fixture directory> adds the pinned Tiptap control for plain or --formatted rooms.
 // --layout also measures through synchronous browser layout before and after the edit.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 // --sparse --layout --manuscript=local.epub compares the imported spine bodies.
@@ -38,8 +38,8 @@ if (trusted && (sparse || v2)) throw Error('Use --trusted-v1 with retained V1 ro
 const chapters = process.argv.includes('--chapters');
 const formatted = process.argv.includes('--formatted');
 const fixture = process.argv.find((arg) => arg.startsWith('--tiptap='))?.slice('--tiptap='.length);
-if (fixture && (!(sparse || trusted) || formatted || chapters))
-  throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain paragraphs');
+if (fixture && (!(sparse || trusted) || chapters))
+  throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain or bold paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
 const control = trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
 const formats = {
@@ -81,7 +81,7 @@ function open(adapter, document, id, content, extra = []) {
   if (core.getCollaborationState(editor).status !== 'connected') throw Error('Connection failed');
   return editor;
 }
-const paragraphs = (n) => ({
+const paragraphs = (n, strong = 'strong') => ({
   type: 'doc',
   content: Array.from({ length: n }, (_, i) => ({
     ...(chapters && i % 100 === 0
@@ -91,7 +91,7 @@ const paragraphs = (n) => ({
       {
         type: 'text',
         text: 'Paragraph ' + i,
-        ...(formatted || (chapters && i % 10 === 0) ? { marks: [{ type: 'strong' }] } : {}),
+        ...(formatted || (chapters && i % 10 === 0) ? { marks: [{ type: strong }] } : {}),
       },
     ],
   })),
@@ -228,7 +228,7 @@ try {
         editor.destroy();
         doc.destroy();
         return data;
-      }, paragraphs(size))
+      }, paragraphs(size, 'bold'))
     )));
     await page.close();
     results.tiptap = {
@@ -291,6 +291,12 @@ try {
                 const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
                 if (list[i].textContent !== wanted || model.child(i).textContent !== wanted)
                   throw Error('Tiptap mismatch at ' + i);
+                const paragraph = model.child(i);
+                if (paragraph.type.name !== 'paragraph' || paragraph.childCount !== 1 ||
+                    paragraph.firstChild.marks.length !== (formatted ? 1 : 0) ||
+                    (formatted && (paragraph.firstChild.marks[0].type.name !== 'bold' ||
+                      list[i].querySelector('strong,b')?.textContent !== wanted)))
+                  throw Error('Tiptap formatting mismatch at ' + i);
               }
             };
             check('');
@@ -344,6 +350,8 @@ try {
                 throw Error('Mismatch at ' + i);
               const node = editor.state.doc.child(i);
               const title = chapters && i % 100 === 0;
+              if (window.probe.tip && (node.childCount !== 1 || node.child(0).marks.length !== (formatted ? 1 : 0)))
+                throw Error('Unexpected inline content at ' + i);
               if (
                 list[i].localName !== (title ? 'h2' : 'p') ||
                 node.type.name !== (title ? 'heading' : 'paragraph') ||
