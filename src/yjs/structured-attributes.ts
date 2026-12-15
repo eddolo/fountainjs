@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { computeAttrs } from '../core/schema/attributes';
 import type { Attributes, Node, NodeJSON } from '../core';
 import { STABLE_NODE_ID_PATTERN } from '../node-ids';
 import { defaultStructuredMapName, retainedStructuredMap, SAFE_MAP_NAME } from './retained-structured-map';
@@ -149,9 +150,34 @@ function storageValue(entry: StructuredEntry): StructuredAttributeValue {
       group[key] = result[key];
       delete result[key];
     }
-    result[groupKey(keys)] = [group];
+    result[groupKey(keys)] = { seed: { clock: 0, fields: group } };
   }
   return result;
+}
+
+// Replacing a shared list of concurrent values lets undo recreate another
+// client's deleted edits. Keep the seed and one independently undoable
+// register per Y.Doc client. A later edit advances the visible clock.
+function groupWinner(choices: unknown) {
+  if (!(choices instanceof Y.Map) || !choices.has('seed') || choices.size > MAXIMUM_SHARED_ENTRIES)
+    throw Error(INCOMPLETE_MAP);
+  let clock = -1, author = -1, fields: Y.Map<unknown> | undefined;
+  choices.forEach((choice, key) => {
+    const client = key === 'seed' ? -1 : Number(key);
+    if (key !== 'seed' && (!Number.isSafeInteger(client) || client < 0 || String(client) !== key))
+      throw Error(INCOMPLETE_MAP);
+    if (!(choice instanceof Y.Map) || choice.size !== 2) throw Error(INCOMPLETE_MAP);
+    const time = choice.get('clock'), value = choice.get('fields');
+    if (!Number.isSafeInteger(time) || (client < 0 ? time !== 0 : time <= 0) || !(value instanceof Y.Map))
+      throw Error(INCOMPLETE_MAP);
+    if (time > clock || (time === clock && client > author)) {
+      clock = time;
+      author = client;
+      fields = value;
+    }
+  });
+  if (!fields) throw Error(INCOMPLETE_MAP);
+  return { clock, fields };
 }
 
 function readStored(shared: unknown, { limits, atomicGroups }: StructuredAttributeDefinition) {
@@ -165,19 +191,21 @@ function readStored(shared: unknown, { limits, atomicGroups }: StructuredAttribu
   const hiddenLimits = { ...limits, maxEntries: MAXIMUM_SHARED_ENTRIES };
   for (const keys of atomicGroups) {
     const name = groupKey(keys), choices = shared.get(name);
-    if (!(choices instanceof Y.Array) || !choices.length || choices.length > MAXIMUM_SHARED_ENTRIES) throw Error(INCOMPLETE_MAP);
+    if (!(choices instanceof Y.Map)) throw Error(INCOMPLETE_MAP);
+    const winner = groupWinner(choices);
     reserved.add(name);
     for (const key of keys) reserved.add(key);
     // Validate hidden alternatives too. Undo can make them visible.
-    choices.forEach((group, index) => {
-      if (!(group instanceof Y.Map)) throw Error(INCOMPLETE_MAP);
-      const budget = index ? hidden : state;
-      const bounds = index ? hiddenLimits : limits;
-      incrementEntries(budget, group.size + (index ? 1 : 0), bounds);
+    choices.forEach(choice => {
+      const group: Y.Map<unknown> = choice.get('fields');
+      const visible = group === winner.fields;
+      const budget = visible ? state : hidden;
+      const bounds = visible ? limits : hiddenLimits;
+      incrementEntries(budget, group.size + (visible ? 0 : 1), bounds);
       group.forEach((value, key) => {
         if (!keys.includes(key)) throw Error(INCOMPLETE_MAP);
         const decoded = decodeSharedValue(value, bounds, 1, budget);
-        if (!index) result[key] = decoded;
+        if (visible) result[key] = decoded;
       });
     });
   }
@@ -220,12 +248,12 @@ function synchronizeMap(
   Object.entries(desired).forEach(([key, value]) => {
     const current = map.get(key);
     if (key.startsWith('\0')) {
-      // Concurrent replacements survive as separate values in Yjs order.
-      // Undoing one author's replacement must not erase the peer's fields.
-      if (!(current instanceof Y.Array) || !Array.isArray(value)) throw Error(INCOMPLETE_MAP);
-      if (!equalValue(decodeSharedValue(current.get(0), limits, 0, { entries: 0 }), value[0])) {
-        current.delete(0, current.length);
-        current.insert(0, [sharedValue(value[0])]);
+      if (!(current instanceof Y.Map) || !current.doc || !plainObject(value) || !plainObject(value.seed))
+        throw Error(INCOMPLETE_MAP);
+      const { clock, fields } = groupWinner(current);
+      if (!equalValue(decodeSharedValue(fields, limits, 0, { entries: 0 }), value.seed.fields)) {
+        if (!Number.isSafeInteger(clock + 1)) throw Error(ENTRY_LIMIT);
+        current.set(String(current.doc.clientID), sharedValue({ clock: clock + 1, fields: value.seed.fields }));
       }
     } else if (Array.isArray(value)) {
       if (current instanceof Y.Array) synchronizeArray(current, value, limits);
@@ -391,12 +419,14 @@ export class YjsStructuredAttributeStore {
 
   project(document: Node, requireComplete = false): Node {
     const changes = new Map<Node, Attributes>();
-    this.readEntries(this.entries(document), (entry, value) => {
+    this.readEntries(this.entries(document, true), (entry, value) => {
       const { node, definition: { attribute } } = entry;
       if (equalValue(node.attrs[attribute], value)) return;
       const attrs = changes.get(node) ?? { ...node.attrs };
       attrs[attribute] = value;
-      changes.set(node, attrs);
+      // Restore missing optional fields in schema order, before extra
+      // metadata such as nodeId, just as the retained projection does.
+      changes.set(node, Object.hasOwn(node.attrs, attribute) ? attrs : computeAttrs(node.type.spec.attrs, attrs));
     }, requireComplete);
     if (!changes.size) return document;
     // Entry validation rejects repeated structured identities. Copy each
@@ -453,7 +483,7 @@ export class YjsStructuredAttributeStore {
     }
   }
 
-  private entries(document: Node): readonly StructuredEntry[] {
+  private entries(document: Node, projecting = false): readonly StructuredEntry[] {
     const result: StructuredEntry[] = [];
     const ids = new Map<string, readonly number[]>();
     const path: number[] = [];
@@ -470,7 +500,14 @@ export class YjsStructuredAttributeStore {
         }
         ids.set(id, [...path]);
         definitions.forEach((definition) => {
-          const report = validateStructuredAttributeValue(definition, node.attrs[definition.attribute], {
+          const key = structuredKey(node.type.name, id, definition.attribute);
+          // Undo can remove the redundant flat attribute when its previous
+          // writer lost a concurrent update. Recover only from an existing
+          // grouped value on read. Local writes must still supply valid data.
+          let value = node.attrs[definition.attribute];
+          if (projecting && value === undefined && definition.atomicGroups && this.map.has(key))
+            value = readStored(this.map.get(key), definition);
+          const report = validateStructuredAttributeValue(definition, value, {
             node,
             path: [],
             action: 'synchronize',
@@ -479,7 +516,7 @@ export class YjsStructuredAttributeStore {
             throw new Error(`Invalid structured attribute ${definition.nodeType}.${definition.attribute}: ${report.issues.join(' ')}`);
           }
           result.push(Object.freeze({
-            key: structuredKey(node.type.name, id, definition.attribute),
+            key,
             definition,
             node,
             value: report.value,

@@ -431,9 +431,17 @@ content of joining editors too. The example uses the unreleased
 `atomicGroups` option. Each group shares one outcome when peers edit it
 concurrently. First-line and hanging indents cannot coexist. The grouped
 definition keeps a complete choice and lets an author undo their choice
-without erasing the other author's concurrent setting. Yjs ordering
-determines which concurrent choice is visible. The same principle keeps
-a line height with its unit and rule.
+without erasing the other author's concurrent setting. The same principle
+keeps a line height with its unit and rule.
+
+Each group keeps its original value and one current choice per editing
+Yjs client. A new choice advances the visible logical clock. Where clocks
+tie, the higher client ID wins. This gives every peer the same result
+regardless of message order. Clearing a setting is an edit too. Undo can
+reveal another client's choice, and undoing both changes restores the
+original setting. Client IDs identify sessions, not authenticated users.
+Repeated edits replace that client's choice, but new client IDs can grow
+the stored map. Undo history remains local to the active session.
 
 Groups apply to top-level keys of an object. Each key can belong to only
 one group. Group any other mutually dependent fields your schema requires.
@@ -453,8 +461,10 @@ After building, compare `node scripts/check-sparse-keys.mjs dist --layout`
 with `node scripts/check-sparse-keys.mjs dist --structured-layout`. The
 first reports which settings survived the default conflict. The second
 requires both margins and the pagination setting, and checks each author's
-undo alongside peer typing and competing indent changes. With the structured configuration, all three
-browsers preserved those independent edits.
+undo alongside peer typing and competing indent changes. The check starts
+with a 3 pt first-line indent, clears the merged choice and undoes that
+reset before undoing each author's change. Both editors must restore the
+3 pt indent and serialize identical document JSON.
 
 ## Presence and relative selections
 

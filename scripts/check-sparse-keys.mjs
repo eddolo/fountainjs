@@ -129,7 +129,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           return [paragraph(emptyPaste ? '' : selectionPaste ? 'ABxxCD' : 'ABCD')];
         }
         function open(document, id, seed) {
-          if (direction || markedReplace) document.clientID = seed ? 202 : 101;
+          if (direction || markedReplace || layoutCheck) document.clientID = seed ? 202 : 101;
           if (edgePaste) document.clientID = seed === prefixPaste ? 202 : 101;
           const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
           const kit = core.composeExtensions([
@@ -189,7 +189,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                         ]
                       : (duplicate ? ['same', 'same'] : multiline ? ['water', 'fall'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
-                          ...(layoutCheck && { attrs: { nodeId: 'opening', emphasis: 'explicit', layout: { unit: 'pt' } } }),
+                          ...(layoutCheck && { attrs: { nodeId: 'opening', emphasis: 'explicit', layout: { unit: 'pt', firstLineIndent: 3 } } }),
                           content: [{ type: 'text', text }],
                         })),
                   },
@@ -565,7 +565,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         for (const [room, settings] of [[a, { spacingAfter: 12 }], [b, { spacingBefore: 6, keepLinesTogether: true }]]) {
           const { editor } = room;
           editor.dispatch(editor.createTransaction().setNodeAttrs([0], {
-            ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...settings },
+            ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', firstLineIndent: 3, ...settings },
           }));
         }
       });
@@ -593,12 +593,24 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         for (const [id, change] of [['a', { firstLineIndent: 8 }], ['b', { hangingIndent: 6 }]]) {
           const { editor } = window.rooms[id];
           const attrs = editor.state.doc.child(0).attrs;
-          editor.dispatch(editor.createTransaction().setNodeAttrs([0], { ...attrs, layout: { ...attrs.layout, ...change } }));
+          const { firstLineIndent, ...layout } = attrs.layout;
+          editor.dispatch(editor.createTransaction().setNodeAttrs([0], { ...attrs, layout: { ...layout, ...change } }));
         }
       });
       await check(true, true);
       const indent = await page.locator('#a p').evaluate(el => el.style.textIndent);
       assert.ok(['8pt', '-6pt'].includes(indent), indent);
+      assert.equal(await page.locator('#b p').evaluate(el => el.style.textIndent), indent);
+      await page.evaluate(() => {
+        const { editor } = window.rooms.a;
+        const attrs = editor.state.doc.child(0).attrs;
+        const { firstLineIndent, hangingIndent, ...layout } = attrs.layout;
+        editor.dispatch(editor.createTransaction().setNodeAttrs([0], { ...attrs, layout }));
+      });
+      await check(true, true);
+      assert.equal(await page.locator('#b p').evaluate(el => el.style.textIndent), '');
+      await history('a');
+      await check(true, true);
       assert.equal(await page.locator('#b p').evaluate(el => el.style.textIndent), indent);
       await history('a');
       await check(true, true);
@@ -606,7 +618,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await history('b');
       await check(true, true);
       for (const id of ['a', 'b'])
-        assert.equal(await page.locator('#' + id + ' p').evaluate(el => el.style.textIndent), '');
+        assert.equal(await page.locator('#' + id + ' p').evaluate(el => el.style.textIndent), '3pt');
       await history('a');
       await check(false, true);
       await history('a', true);

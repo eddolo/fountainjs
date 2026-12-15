@@ -326,7 +326,7 @@ describe('granular Yjs structured attributes', () => {
 
 describe('atomic structured fields in retained rooms', () => {
   const groups = [['firstLineIndent', 'hangingIndent'], ['lineHeight', 'lineHeightUnit', 'lineHeightRule']];
-  function open(document: Y.Doc, user: CollaborationUser, atomicGroups = groups) {
+  function open(document: Y.Doc, user: CollaborationUser, atomicGroups = groups, initial = {}) {
     const layout = defineStructuredAttribute({
       nodeType: 'paragraph', attribute: 'layout', root: 'object', atomicGroups,
     });
@@ -334,7 +334,7 @@ describe('atomic structured fields in retained rooms', () => {
       document, user, captureTimeout: 0, structuredAttributes: { definitions: [layout] },
     })]);
     return createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
-      type: 'doc', content: [{ type: 'paragraph', attrs: { nodeId: 'intro', layout: { unit: 'pt' } },
+      type: 'doc', content: [{ type: 'paragraph', attrs: { nodeId: 'intro', layout: { unit: 'pt', ...initial } },
         content: [{ type: 'text', text: 'First' }] }],
     } });
   }
@@ -355,11 +355,12 @@ describe('atomic structured fields in retained rooms', () => {
     const doc = new Y.Doc();
     const editor = open(doc, ada);
     const root = [...doc.getMap('fountain:structured-attributes').values()][0] as Y.Map<unknown>;
-    const choices = [...root.values()].find(value => value instanceof Y.Array) as Y.Array<unknown>;
-    const malformed = new Y.Map();
-    malformed.set('undeclared', true);
+    const choices = [...root.values()].find(value => value instanceof Y.Map) as Y.Map<unknown>;
+    editor.dispatch(editor.createTransaction().setNodeAttrs([0], { nodeId: 'intro', layout: { unit: 'pt', firstLineIndent: 7 } }));
+    const seed = choices.get('seed') as Y.Map<unknown>;
+    const hidden = seed.get('fields') as Y.Map<unknown>;
     const original = editor.getJSON();
-    doc.transact(() => choices.push([malformed]), 'remote');
+    doc.transact(() => hidden.set('undeclared', true), 'remote');
     expect(getCollaborationState(editor)?.status).toBe('error');
     expect(editor.getJSON()).toEqual(original);
     editor.destroy(); doc.destroy();
@@ -373,6 +374,41 @@ describe('atomic structured fields in retained rooms', () => {
     settings[0].pop();
     expect(layout.atomicGroups).toEqual([['a', 'b']]);
     expect(Object.isFrozen(layout.atomicGroups?.[0])).toBe(true);
+  });
+  it.each([true, false])('restores the original indent after offline edits and independent undo, reverse %s', reverse => {
+    const a = new Y.Doc();
+    a.clientID = reverse ? 101 : 202;
+    const left = open(a, ada, groups, { firstLineIndent: 3 });
+    const b = cloneDocument(a);
+    b.clientID = reverse ? 202 : 101;
+    const right = open(b, linus);
+    const set = (editor: Editor, indent: object) => editor.dispatch(editor.createTransaction()
+      .setNodeAttrs([0], { ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...indent } }));
+    const check = (expected: object) => {
+      sync(a, b);
+      for (const editor of [left, right]) {
+        expect(getCollaborationState(editor)?.status, getCollaborationState(editor)?.error?.message).toBe('connected');
+        expect(value(editor)).toEqual({ unit: 'pt', ...expected });
+      }
+      expect(JSON.stringify(left.getJSON())).toBe(JSON.stringify(right.getJSON()));
+    };
+    try {
+      set(left, { hangingIndent: 5 });
+      set(right, { firstLineIndent: 12 });
+      sync(a, b);
+      const chosen = value(left) as object;
+      expect(value(right)).toEqual(chosen);
+      set(left, {});
+      check({});
+      expect(undoCollaboration(left)).toBe(true);
+      check(chosen);
+      expect(undoCollaboration(right)).toBe(true);
+      check({ hangingIndent: 5 });
+      expect(undoCollaboration(left)).toBe(true);
+      check({ firstLineIndent: 3 });
+    } finally {
+      left.destroy(); right.destroy(); a.destroy(); b.destroy();
+    }
   });
   it.each([true, false])('keeps incompatible indents apart and independent margins together, reverse %s', reverse => {
     const a = new Y.Doc();
