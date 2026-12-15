@@ -9200,6 +9200,68 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('resumes interrupted autosaves and protects a newer revision after another disconnect', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (this.name === 'fountain-book-studio') Object.assign(window, { draftConnection: this });
+      return tx;
+    };
+  });
+  const disconnect = (notify: boolean) => page.evaluate(notify => {
+    const db = (window as typeof window & { draftConnection: IDBDatabase }).draftConnection;
+    db.close();
+    if (notify) db.dispatchEvent(new Event('close'));
+  }, notify);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Station log');
+  await text(page).fill('First observation');
+  await saved(page);
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Observations.txt', mimeType: 'text/plain', buffer: Buffer.from('First readings'),
+  });
+  await expect(text(page)).toHaveText('First readings');
+  await saved(page);
+  await page.reload();
+  await expect(text(page)).toHaveText('First readings');
+  const inactive = page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Station log' });
+  await disconnect(true);
+  await expect(inactive).toBeDisabled();
+  await expect(page.locator('.save-state')).toHaveText('Autosave paused');
+  const reconnect = button('Reconnect library');
+  await expect(reconnect).toBeVisible();
+  await text(page).fill('Recovered observation');
+  await expect(page.locator('.save-state')).toHaveText('Local save failed');
+  await reconnect.click();
+  await saved(page);
+  await expect(inactive).toBeEnabled();
+  await expect(text(page)).toHaveText('Recovered observation');
+
+  const peer = await context.newPage();
+  try {
+    await peer.goto('book-studio.html');
+    await expect(text(peer)).toHaveText('Recovered observation');
+    await disconnect(false);
+    await text(page).fill('My unsaved ending');
+    await expect(reconnect).toBeVisible();
+    await text(peer).fill('Newer ending in the other window');
+    await saved(peer);
+    await reconnect.click();
+    await expect(page.locator('.save-state')).toHaveText('Draft conflict');
+    await expect(text(page)).toHaveText('My unsaved ending');
+    await button('Save as local copy').click();
+    await saved(page);
+    await page.reload();
+    await expect(text(page)).toHaveText('My unsaved ending');
+    await peer.reload();
+    await expect(text(peer)).toHaveText('Newer ending in the other window');
+  } finally { await peer.close(); }
+});
+
 test('reconnects the library without losing active, background or previously stored drafts', async ({ page }, info) => {
   const title = page.getByLabel('Book title', { exact: true });
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });

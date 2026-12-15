@@ -162,10 +162,10 @@ export class DraftWriter {
   private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
   constructor(private db: IDBDatabase | null, private revision: number, readonly origin: Pick<Draft, 'copyKind' | 'recoverySourceId' | 'importedFrom'> = {}) {}
-  // A disconnected session starts with a fresh ID and revision zero.
-  // Reattach once and keep the usual revision check on its first write.
-  connect(db: IDBDatabase) {
-    if (this.db) return false;
+  // Preserve the last committed revision across connection changes. A
+  // competing writer must still cause a conflict after reconnection.
+  connect(db: IDBDatabase | null) {
+    if (this.db === db) return false;
     this.db = db;
     return true;
   }

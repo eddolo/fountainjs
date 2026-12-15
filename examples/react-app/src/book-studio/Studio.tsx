@@ -225,19 +225,28 @@ export function Studio() {
     try { localStorage.setItem('book-studio-spellcheck', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
   }
   const [workspaceTabs, setTabs] = useState<ManuscriptTab[]>([]);
-  const [reconnected, setReconnected] = useState<IDBDatabase>();
+  const [connection, setConnection] = useState<IDBDatabase | null>(null);
+  const disconnect = useCallback((closed: IDBDatabase) => {
+    setConnection(current => current === closed ? null : current);
+  }, []);
+  useLayoutEffect(() => {
+    if (!connection) return;
+    const lost = () => disconnect(connection);
+    connection.addEventListener('close', lost);
+    return () => connection.removeEventListener('close', lost);
+  }, [connection, disconnect]);
   const [connecting, setConnecting] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   // An import started while disconnected can finish after reconnection.
   // Supply the connection to those sessions too, without remounting editors.
-  const tabs = useMemo(() => reconnected ? workspaceTabs.map(tab =>
-    tab.session && !tab.session.db ? { ...tab, session: { ...tab.session, db: reconnected } } : tab
-  ) : workspaceTabs, [workspaceTabs, reconnected]);
+  const tabs = useMemo(() => workspaceTabs.map(tab =>
+    tab.session && tab.session.db !== connection ? { ...tab, session: { ...tab.session, db: connection } } : tab
+  ), [workspaceTabs, connection]);
   async function reconnect() {
-    if (connecting || reconnected) return;
+    if (connecting || connection) return;
     setConnecting(true);
     setConnectionError('');
-    try { setReconnected(await openLibrary()); }
+    try { setConnection(await openLibrary()); }
     catch { setConnectionError('Could not reconnect to local storage.'); }
     finally { setConnecting(false); }
   }
@@ -481,6 +490,7 @@ export function Studio() {
     let closed = false;
     void resume(workspace?.active).then(session => {
       if (closed) { session.db?.close(); return; }
+      setConnection(session.db);
       const { id, title } = session.draft.book;
       const { copyKind, importedFrom } = session.draft;
       const remembered = session.db ? (workspace?.tabs ?? []) : [];
@@ -511,11 +521,13 @@ export function Studio() {
   }, []);
   const unsaved = tabs.filter(tab => tab.id !== active && saveProblems.has(tab.key));
   const firstIssue = unsaved[0];
+  const availableTabs = connected ? tabs : tabs.filter(tab => tab.session);
   const importFeedback = <>
     {!connected && <div className="notice library-reconnect">
       <span role="alert">
         {connecting ? 'Opening the local library…' : connectionError || 'Local storage is unavailable.'}{' '}
-        {tabs.length === 1 ? 'This manuscript is unsaved.' : 'All ' + tabs.length + ' open manuscripts are unsaved.'}{' '}
+        {saveProblems.size === tabs.length ? (tabs.length === 1 ? 'This manuscript is unsaved.' : 'All ' + tabs.length + ' open manuscripts are unsaved.')
+          : 'Autosave is paused.'}{' '}
         Reconnect to save your work here or download a project file for each manuscript.
       </span>
       <button type="button" disabled={connecting} onClick={reconnect}>Reconnect library</button>
@@ -595,7 +607,8 @@ export function Studio() {
     <span className="move-status" aria-live="polite">{backgroundImport && backgroundImport !== active &&
       tabs.some(tab => tab.id === backgroundImport) && 'Import complete. Find your book under Open manuscripts.'}</span>
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
-      {tabs.map(({ key, id, title, copyKind }) => <button key={key} ref={id === active ? activeTab : undefined}
+      {tabs.map(({ key, id, title, copyKind, session }) => <button key={key} ref={id === active ? activeTab : undefined}
+        disabled={!connected && !session} title={!connected && !session ? 'Reconnect the library to open this manuscript' : undefined}
         aria-describedby={hints.get(id) ? 'edition-' + key : undefined}
         aria-current={id === active ? 'page' : undefined}
         onClick={event => activateOpenManuscript(id, { trigger: event.currentTarget })}>
@@ -620,11 +633,11 @@ export function Studio() {
     </div>}
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
-    {tabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
-      <Workspace tabKey={key} reportSave={reportSave} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
+    {availableTabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
+      <Workspace disconnect={disconnect} tabKey={key} reportSave={reportSave} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
-        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? (trigger, canClose) => {
-        activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
+        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={availableTabs.length > 1 ? (trigger, canClose) => {
+        activateOpenManuscript(availableTabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
           // A lazily restored neighbor can finish after editing has resumed.
           if (!canClose()) return false;
           reportSave(key);
@@ -673,7 +686,8 @@ function PictureRepair({ issue, editor, find, finish }: {
   }}>Remove {target.label}</button>;
 }
 
-function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellcheck, session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+  disconnect: (closed: IDBDatabase) => void;
   tabKey: string; reportSave: (key: string, problem?: SaveProblem) => void;
   spellcheck: boolean; changeSpellcheck: (enabled: boolean) => void;
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
@@ -881,6 +895,9 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
           }
         },
         (error) => {
+          // Explicitly closed connections can reject the next transaction
+          // without delivering a close event. Ignore stale handles.
+          if (session.db && error instanceof DOMException && error.name === 'InvalidStateError') disconnect(session.db);
           if (current.current === next) {
             setStatus(error instanceof DraftConflict ? 'conflict' : 'failed');
             setSaveIssue(errorText(error));
@@ -888,7 +905,7 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
         }
       );
     },
-    []
+    [session.db, disconnect]
   );
   const change = useCallback(
     (next: Book, place?: WritingPlace) => {
@@ -1221,9 +1238,9 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
     return true;
   };
   useLayoutEffect(() => {
-    if (!session.db || !writer.current?.connect(session.db)) return;
+    if (!writer.current?.connect(session.db)) return;
     setLibrary(null);
-    save(current.current);
+    if (session.db && dirty.current) save(current.current);
   }, [session.db, save]);
   useSessionLifetime(() => {
     if (!session.draft.revision) save(current.current);
@@ -1665,7 +1682,7 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
         <strong>Book Studio</strong>
         <div className="file-bar">
           <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
-            {status === 'saved' ? 'Saved locally' : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
+            {status === 'saved' ? (session.db ? 'Saved locally' : 'Autosave paused') : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
           </span>
           <StudioGuide details={showBookDetails}
             library={() => library ? libraryClose.current?.focus() : void listing()}

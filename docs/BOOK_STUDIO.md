@@ -402,7 +402,7 @@ Undo history lasts for the current session. Save a named version before a major 
 
 ## Manuscripts and backups
 
-If the local library cannot open at startup, Studio keeps new work in memory. Select **Reconnect library** to retry without reloading. Studio attempts to save all open manuscripts, including background tabs. Check each save status before leaving. Your earlier saved manuscripts are available under **Library** once storage returns.
+If the local library cannot open at startup or disconnects while you write, Studio keeps new work in memory. You can continue editing loaded manuscripts. Tabs that still need to load from storage become available after reconnection. Select **Reconnect library** to retry without reloading. Studio attempts to save changed manuscripts, including background tabs. If another window saved a newer revision during the interruption, Studio reports a draft conflict so you can keep your edits as a separate copy. Check each save status before leaving. Your earlier saved manuscripts are available under **Library** once storage returns.
 
 **Saved locally** applies to the active manuscript. If another open manuscript fails to save or conflicts with a newer draft, choose **Review unsaved draft** above the workspace. Use **Retry local save** after a storage error or **Save as local copy** to keep both versions after a conflict. Keep the window open until the save succeeds or download a project backup.
 
