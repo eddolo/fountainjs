@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { chapterLinkChoices, missingChapterLinks, chapterDestinations, hasIncomingLinks } from '../examples/react-app/src/book-studio/chapter-links';
-import { bookContents, contentsChoices, missingContentsLinks } from '../examples/react-app/src/book-studio/book-contents';
+import { bookContents, contentsChoices, contentsDestinations, missingContentsLinks } from '../examples/react-app/src/book-studio/book-contents';
 import { recoverVersion } from '../examples/react-app/src/book-studio/recover-version';
 import { mergeChapters } from '../examples/react-app/src/book-studio/merge-chapters';
 import { newBook, section, schema } from '../examples/react-app/src/book-studio/project';
@@ -19,6 +19,27 @@ it('offers only unique EPUB heading bookmarks distinct from section openings', (
   expect(contentsChoices(book).map(choice => [choice.id, choice.heading])).toEqual([
     ['epub-bookmark-1', false], ['epub-bookmark-4', true],
   ]);
+});
+
+it('keeps duplicate contents destinations unresolved while retaining valid nested entries', () => {
+  const book = newBook(), other = section('chapter', 'Winter');
+  book.sections.push(other);
+  const repeated = 'epub-bookmark-1', unique = 'epub-bookmark-2';
+  book.sections[0].contentsBookmark = repeated;
+  const heading = (id: string) => schema.node('heading', { level: 2 }, [
+    schema.node('html_anchor', { id }), schema.text('Readings'),
+  ]);
+  other.body = schema.node('doc', {}, [heading(repeated), heading(repeated), heading(unique)]).toJSON();
+  book.contents = { title: 'Contents', entries: [{ label: 'Stations', target: repeated, children: [
+    { label: 'Measurements', target: unique, children: [] },
+  ] }] };
+  expect(missingContentsLinks(book)).toEqual(['Stations']);
+  expect(contentsDestinations(book.sections, true).get(repeated)).toBeUndefined();
+  expect(contentsDestinations([other]).has(repeated)).toBe(false);
+  expect(bookContents(book)?.entries).toEqual([{ label: 'Stations', children: [
+    { label: 'Measurements', target: unique, children: [] },
+  ] }]);
+  expect(book.contents.entries[0].target).toBe(repeated);
 });
 
 it('keeps repaired openings distinct from deleted, stale and unresolved links through recovery and merge', () => {

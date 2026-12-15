@@ -13082,6 +13082,43 @@ for (const keepChild of [true, false]) {
   });
 }
 
+test('repairs an ambiguous contents bookmark and exports only the chosen destination', async ({ page }) => {
+  const book = duplicateStationBookmarks();
+  const target = 'epub-bookmark-7';
+  for (const section of book.sections.slice(0, 2)) section.body.content![0].content![0].attrs = { id: target };
+  book.sections[2].body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Final readings' }] }] };
+  book.contents = { title: 'Contents', entries: [{ label: 'Station data', target, children: [] }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('North')).toBeVisible();
+  await button('Check links and images').click();
+  await button('Repair contents links').click();
+  await expect(page.getByText('Destination unavailable', { exact: true })).toBeVisible();
+  const destination = page.getByLabel('New destination for link 1');
+  await expect(destination.locator('option[value="epub-bookmark-7"]')).toHaveCount(0);
+  const [selected] = await destination.selectOption({ label: '3. South' });
+  await button('Save labels').click();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Book preview').click();
+  const preview = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(preview.getByRole('link', { name: 'Station data' })).toHaveAttribute('href', '#' + selected);
+  await button('Export EPUB ↓').click();
+  const pending = page.waitForEvent('download');
+  await button('Download with these changes').click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const nav = strFromU8(files['EPUB/nav.xhtml']!);
+  const href = await page.evaluate(xml => Array.from(new DOMParser().parseFromString(xml, 'application/xml')
+    .querySelectorAll('nav#toc a')).find(node => node.textContent === 'Station data')?.getAttribute('href'), nav);
+  expect(href).toContain('#' + selected);
+  const chapter = strFromU8(files['EPUB/' + href!.split('#')[0]]!);
+  expect(chapter).toContain('id="' + selected + '"');
+  expect(chapter).toContain('Final readings');
+});
+
 test('repairs imported contents with a newly written chapter without resetting undo', async ({ page }) => {
   const toc = '<nav epub:type="toc"><h1>Field guide</h1><ol><li><a href="Text/observations.xhtml">Field notes</a></li></ol></nav>';
   await page.goto('book-studio.html');

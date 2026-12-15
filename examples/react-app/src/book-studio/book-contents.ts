@@ -9,11 +9,18 @@ export interface BookContentsEntry extends EPUBContentsEntry {
   readonly children: readonly BookContentsEntry[];
 }
 
-export function contentsDestinations(sections: readonly BookSection[], showHeadings = false) {
-  const titles = new Map<string, string>();
-  for (const section of sections) {
+// The outline, repair dialog and publication must agree on the same
+// destination. A repeated bookmark is ambiguous even within one chapter.
+function uniqueContentsTargets<T>(sections: readonly BookSection[], value: (label: string, index: number) => T, showHeadings = false) {
+  const targets = new Map<string, T>();
+  const duplicates = new Set<string>();
+  sections.forEach((section, index) => {
+    const add = (id: string, label: string) => {
+      if (targets.has(id)) duplicates.add(id);
+      else targets.set(id, value(label, index));
+    };
     const visit = (node: NodeJSON, label = section.title) => {
-      if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') titles.set(node.attrs.id, label);
+      if (node.type === 'html_anchor' && typeof node.attrs?.id === 'string') add(node.attrs.id, label);
       if (showHeadings && node.type === 'heading' && node !== section.body.content?.[0]
           && node.content?.some(child => child.type === 'html_anchor')) {
         const heading = schema.nodeFromJSON(node).textContent.trim();
@@ -21,10 +28,15 @@ export function contentsDestinations(sections: readonly BookSection[], showHeadi
       }
       node.content?.forEach(child => visit(child, label));
     };
-    if (section.contentsBookmark) titles.set(section.contentsBookmark, section.title);
+    if (section.contentsBookmark) add(section.contentsBookmark, section.title);
     visit(section.body);
-  }
-  return titles;
+  });
+  for (const id of duplicates) targets.delete(id);
+  return targets;
+}
+
+export function contentsDestinations(sections: readonly BookSection[], showHeadings = false) {
+  return uniqueContentsTargets(sections, label => label, showHeadings);
 }
 
 // Allocate only for the dialog. Persist selected openings on Save, leaving
@@ -152,16 +164,7 @@ export function bookContents(book: Book) {
   if (!book.contents) return;
   const contents = linkedContents(book)!;
   const sections = inReadingOrder(book);
-  const bookmarks = new Map<string, number>();
-  const visit = (node: NodeJSON, index: number) => {
-    const id = node.attrs?.id;
-    if (node.type === 'html_anchor' && typeof id === 'string' && !bookmarks.has(id)) bookmarks.set(id, index);
-    node.content?.forEach(child => visit(child, index));
-  };
-  sections.forEach((section, index) => {
-    if (section.contentsBookmark) bookmarks.set(section.contentsBookmark, index);
-    visit(section.body, index);
-  });
+  const bookmarks = uniqueContentsTargets(sections, (_, index) => index);
   const covered = new Set<number>();
   const targets = new Set<string>();
   const indexOf = (entry: BookContentsEntry): number => entry.sectionIndex ?? (
