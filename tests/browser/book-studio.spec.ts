@@ -1348,6 +1348,32 @@ test('edits a pie chart title without flattening formatted text or moving the ta
   await expect(pie.locator('td').filter({ hasText: /^65$/ })).toHaveCount(1);
 });
 
+test('keeps table controls and the manuscript steady when moving between prose and cells', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const tools = page.getByRole('group', { name: 'Table layout', exact: true });
+  await expect(writer).toBeVisible();
+  await expect(tools).toBeHidden();
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Survey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Survey\n\nDaily readings\n\n| Day | Count |\n| --- | --- |\n| Friday | 42 |'),
+  });
+  const prose = writer.getByText('Daily readings', { exact: true });
+  const value = writer.getByText('42', { exact: true });
+  await prose.click();
+  await expect(tools).toBeVisible();
+  const width = tools.getByLabel('Table width');
+  await expect(width).toBeDisabled();
+  const position = () => value.evaluate(el => el.getBoundingClientRect().top - el.closest('.sheet')!.getBoundingClientRect().top);
+  const initial = await position();
+  await value.dblclick();
+  await expect(width).toBeEnabled();
+  expect(await position()).toBeCloseTo(initial, 0);
+  await prose.click();
+  await expect(width).toBeDisabled();
+  expect(await position()).toBeCloseTo(initial, 0);
+});
+
 test('publishes an editable table chart in Word and a readable graph with data in EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

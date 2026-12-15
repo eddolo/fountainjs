@@ -205,24 +205,27 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
           {/* Match the contextual table menu's footprint even before the
               first click. Changing toolbar height can retarget a double click. */}
           <span className="book-table-slot" aria-hidden="true" />
-          {table && <FountainToolbarGroup label="Table layout" className="book-table-tools">
-            <FountainToolbarButton label="Select table" onAction={() => {
+          <FountainToolbarGroup label="Table layout" className="book-table-tools">
+            <FountainToolbarButton label="Select table" disabled={!table} onAction={() => {
+              if (!table) return;
               const first = table.map.cellAt(0, 0);
               const last = table.map.cellAt(table.map.height - 1, table.map.width - 1);
               if (first && last) editor.dispatch(editor.state.createTransaction()
                 .setSelection(new CellSelection(doc, first.path, last.path)).setMeta('addToHistory', false));
               focusEditor();
             }} />
-            <select aria-label="Table alignment" value={String(table.table.attrs.placement ?? '')}
+            <select aria-label="Table alignment" disabled={!table} value={String(table?.table.attrs.placement ?? '')}
               onChange={event => {
+                if (!table) return;
                 setNodeAttributes(editor, table.tablePath, { placement: event.currentTarget.value || undefined, indentTwips: undefined });
                 focusEditor();
               }}>
               <option value="" disabled>Align table</option>
               <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
             </select>
-            <select aria-label="Table width" value={tableWidth ?? ''}
+            <select aria-label="Table width" disabled={!table} value={tableWidth ?? ''}
               onChange={event => {
+                if (!table) return;
                 setNodeAttributes(editor, table.tablePath, { preferredWidth: { unit: 'percent', value: Number(event.currentTarget.value) }, indentTwips: undefined });
                 focusEditor();
               }}>
@@ -230,7 +233,7 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
               {tableWidth !== undefined && ![50, 75, 100].includes(tableWidth) && <option value={tableWidth}>{tableWidth}%</option>}
               <option value="50">50%</option><option value="75">75%</option><option value="100">Fit page</option>
             </select>
-          </FountainToolbarGroup>}
+          </FountainToolbarGroup>
           <FountainToolbarGroup label="Chart" className="book-chart-tools">
             <FountainToolbarButton label={chartAction === 'unwrap' ? 'Keep as table' : 'Chart this table'}
               disabled={!chartAction} title={chartAction ? (chart ? 'Keep as table' : 'Chart this table') : 'Select a table to create a chart'}

@@ -725,6 +725,10 @@ button:disabled,
 }
 .sheet .book-table-slot { width: 43px; height: 34px; }
 .sheet [data-fountain-toolbar-group="table"] + .book-table-slot { display: none; }
+/* Keep the same toolbar rows when a pointer enters or leaves a table.
+   Use the mounted section so plain prose needs no extra row or document scan. */
+.sheet .fountain-composer:not(:has(.fountain-editor table)) .book-table-tools { display: none; }
+.sheet .book-table-tools select:disabled { opacity: .4; }
 .sheet .book-chart-tools button { width: 8rem; }
 .sheet .book-table-tools select, .sheet .book-chart-tools select { height: 34px; font: 600 13px system-ui; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 .sheet .book-chart-tools select:disabled { opacity: .4; }
