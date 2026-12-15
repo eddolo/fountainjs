@@ -44,7 +44,12 @@ function ReviewThreads({ review }: { review: WordReview }) {
 
 export interface WordChapter extends WordReview {
   reviewWarning?: string;
-  earlier?: { chapter: WordChapter; edits: string[]; select: (rejected: ReadonlySet<number>) => WordChapter };
+  earlier?: {
+    chapter: WordChapter;
+    edits: string[];
+    rows: { index: number; deleted: boolean; children: number[]; matching: number[] }[];
+    select: (rejected: ReadonlySet<number>) => WordChapter;
+  };
   source?: Uint8Array;
   firstChapter?: number;
   defaultLanguage?: string;
@@ -108,10 +113,21 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
     const tracked = importDOCX(source, reviewSchema, { maxArchiveBytes });
     if (!tracked.report.issues.some(revision)) {
       const edits = findTrackedSuggestions(tracked.document);
-      // Keep one-to-one source block coordinates for language and section metadata.
-      if (edits.length && edits.every(edit => !edit.paragraphBoundary && !edit.insertedNodes?.length &&
-          !edit.deletedNodes?.length && ['insert', 'delete', 'markChange'].includes(edit.type))) {
-        // Each run-level revision belongs to one block. Reuse unchanged
+      // The DOCX adapter only exposes independent rows with a stable table
+      // grid. Paragraph joins still change source block coordinates.
+      const rows = edits.flatMap((edit, index) => {
+        const nodes = [...(edit.insertedNodes ?? []), ...(edit.deletedNodes ?? [])];
+        if (edit.type !== 'structure' || nodes.length !== 1 || nodes[0].type !== 'table_row') return [];
+        const deleted = !!edit.deletedNodes?.length;
+        const children = edits.flatMap((child, i) =>
+          child.from > edit.from && child.to < edit.to ? [i] : []);
+        const matching = children.filter(i => edits[i].type === (deleted ? 'delete' : 'insert'));
+        return [{ index, deleted, children, matching }];
+      });
+      if (edits.length && edits.every((edit, index) => !edit.paragraphBoundary &&
+          (rows.some(row => row.index === index) || (!edit.insertedNodes?.length && !edit.deletedNodes?.length &&
+            ['insert', 'delete', 'markChange'].includes(edit.type))))) {
+        // Each supported revision belongs to one block. Reuse unchanged
         // blocks when deciding individual edits in a long manuscript.
         const indexById = new Map(edits.map((edit, index) => [edit.id, index]));
         const blocks = tracked.document.content.map(block => {
@@ -142,6 +158,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
         current.changes.unshift('Imported the version with tracked edits applied. The original Word file retains the review history.');
         current.earlier = {
           chapter: earlier,
+          rows,
           select(rejected) {
             if (!rejected.size) return current;
             if (rejected.size === edits.length) return earlier;
@@ -150,6 +167,12 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
             return mixed;
           },
           edits: edits.map(edit => {
+            const row = edit.deletedNodes?.[0] ?? edit.insertedNodes?.[0];
+            if (row) {
+              const cells = row.content?.map(cell => messageText(cell).trim()).join(' | ');
+              return (edit.deletedNodes?.length ? 'Deleted row' : 'Inserted row') + ' by ' + edit.user.name +
+                ' \u2014 ' + (cells || 'Empty row');
+            }
             const action = edit.type === 'delete' ? 'Deleted' : edit.type === 'insert' ? 'Inserted' : 'Changed formatting';
             return action + ' by ' + edit.user.name + ' \u2014 ' + (edit.replacedText || edit.text || 'Line break');
           }),
@@ -228,6 +251,10 @@ function WordVersions({ proposal, select }: {
   const [error, setError] = useState('');
   const review = proposal.earlier;
   if (!review) return proposal.reviewWarning ? <p role="note">{proposal.reviewWarning}</p> : null;
+  const omitted = new Set(review.rows.filter(row => row.deleted !== rejected.has(row.index)));
+  const excluded = new Set([...omitted].flatMap(row => row.children));
+  const cells = new Set(review.rows.flatMap(row => row.children));
+  const rowAt = new Map(review.rows.map(row => [row.index, row]));
   const update = (next: Set<number>) => {
     try {
       select(review.select(next));
@@ -245,21 +272,31 @@ function WordVersions({ proposal, select }: {
       onChange={() => update(new Set(review.edits.keys()))} /> Use wording before edits</label>
     <details>
       <summary>Review edits ({review.edits.length})</summary>
-      <ul>{review.edits.map((edit, index) => <li key={index}>
-        <span dir="auto">{edit}</span>
-        <select aria-label={'Decision for edit ' + (index + 1) + ', ' + edit}
-          value={rejected.has(index) ? 'reject' : 'accept'} onChange={event => {
-            const next = new Set(rejected);
-            if (event.target.value === 'reject') next.add(index);
-            else next.delete(index);
-            update(next);
-          }}>
-          <option value="accept">Accept</option>
-          <option value="reject">Reject</option>
-        </select>
-      </li>)}</ul>
+      {!!review.rows.length && <p>Row labels show the source values. Keep a row to review its cell edits.</p>}
+      <ul>{review.edits.map((edit, index) => {
+        const row = rowAt.get(index);
+        return <li key={index} hidden={excluded.has(index)} className={cells.has(index) ? 'word-cell-edit' : undefined}>
+          <span dir="auto">{edit}</span>
+          <select aria-label={'Decision for edit ' + (index + 1) + ', ' + edit}
+            value={rejected.has(index) ? 'reject' : 'accept'} onChange={event => {
+              const next = new Set(rejected);
+              // Word often records both a row deletion and the same deletion
+              // in each cell. Restoring just the container would leave it empty.
+              for (const i of [index, ...(row?.matching ?? [])]) {
+                if (event.target.value === 'reject') next.add(i);
+                else next.delete(i);
+              }
+              update(next);
+            }}>
+            <option value="accept">Accept</option>
+            <option value="reject">Reject</option>
+          </select>
+          {row && <small>{omitted.has(row) ? 'Row omitted' : 'Row kept'}</small>}
+        </li>;
+      })}</ul>
     </details>
     <p role="status">{review.edits.length - rejected.size} accepted, {rejected.size} rejected</p>
+    {!!excluded.size && <p>Totals include {excluded.size} hidden cell {excluded.size === 1 ? 'edit' : 'edits'} in omitted rows.</p>}
     {error && <p role="alert">{error}</p>}
     <p>Only the selected version enters the book. The Word file stays unchanged.</p>
   </fieldset>;
@@ -276,10 +313,12 @@ export function WordOpeningDialog({ proposal, choose }: WordOpening) {
     <dialog className="paragraph-spacing-dialog word-opening" aria-label="Review Word manuscript"
       ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
       onCancel={() => choose()}>
-      <h2>Review Word manuscript</h2>
-      <p><bdi>{proposal.filename}</bdi></p>
-      <WordVersions proposal={proposal} select={select} />
-      <p>Open as a new book. Your other manuscripts stay open.</p>
+      <div className="word-opening-body">
+        <h2>Review Word manuscript</h2>
+        <p><bdi>{proposal.filename}</bdi></p>
+        <WordVersions proposal={proposal} select={select} />
+        <p>Open as a new book. Your other manuscripts stay open.</p>
+      </div>
       <div className="paragraph-spacing-actions">
         <button onClick={() => choose()}>Skip file</button>
         <button className="primary" onClick={() => choose(selected)}>Open manuscript</button>

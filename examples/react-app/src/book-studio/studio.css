@@ -205,9 +205,14 @@ button:disabled,
 .chapter-import .word-feedback ol { max-height: none; overflow: visible; }
 .word-opening { font-size: 14px; }
 .word-opening .word-revisions label { display: block; margin-block: 10px; }
-.word-opening .word-revisions ul { padding-inline-start: 1.5rem; }
+.word-opening[open] { display: flex; flex-direction: column; overflow: hidden; }
+.word-opening-body { overflow: auto; padding: 3px; }
+.word-opening .paragraph-spacing-actions { flex-wrap: wrap; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.word-opening .word-revisions ul, .chapter-import .word-revisions ul { padding-inline-start: 0; }
+.word-revisions li small { flex-basis: 100%; font-weight: 600; color: var(--pine); }
+.word-revisions li.word-cell-edit { margin-inline-start: 12px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
 .word-revisions { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
-.word-revisions li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+.word-revisions li:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-block: 8px; border-bottom: 1px solid var(--line); }
 .word-revisions li span { flex: 1 1 12rem; white-space: pre-wrap; }
 .word-revisions li select { width: auto; min-height: 36px; padding: 4px 8px; font: inherit; color: inherit; background: white; border: 1px solid var(--line); border-radius: 5px; }
 .word-revisions [role=status] { color: var(--pine); font-weight: 600; }

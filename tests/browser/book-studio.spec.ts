@@ -520,6 +520,54 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('restores tracked Word rows with their cell values and publishes the chosen table', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles('tests/fixtures/native-docx/row-review.docx');
+  const dialog = page.getByRole('dialog', { name: 'Review Word manuscript' });
+  await dialog.getByText('Review edits (6)').click();
+  const decision = (name: RegExp) => dialog.getByRole('combobox', { name });
+  const removed = decision(/Deleted row by Mina Park .*Retired inlet .*09:00/);
+  const inserted = decision(/Inserted row by Mina Park .*Overflow inlet .*11:00/);
+  const time = decision(/Deleted by Mina Park .*09:00/);
+  await expect(time).toBeHidden();
+  await removed.selectOption('reject');
+  await expect(time).toHaveValue('reject');
+  await expect(dialog.getByText('Row kept', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByRole('status')).toHaveText('3 accepted, 3 rejected');
+  await inserted.selectOption('reject');
+  await expect(dialog.getByLabel('Use wording before edits')).toBeChecked();
+  await expect(decision(/Inserted by Mina Park .*11:00/)).toBeHidden();
+  await time.selectOption('accept');
+  await expect(dialog.getByRole('status')).toHaveText('1 accepted, 5 rejected');
+  const open = dialog.getByRole('button', { name: 'Open manuscript' });
+  await expect(open).toBeInViewport();
+  if (info.project.name === 'chromium') {
+    await dialog.screenshot({ path: info.outputPath('rows.png') });
+    await page.setViewportSize({ width: 390, height: 740 });
+    await dialog.getByRole('status').scrollIntoViewIfNeeded();
+    await expect(dialog.getByRole('status')).toBeInViewport();
+    await expect(open).toBeInViewport();
+    expect(await dialog.locator('.word-opening-body').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.screenshot({ path: info.outputPath('phone.png') });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  await dialog.getByRole('button', { name: 'Open manuscript' }).click();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor.locator('tr')).toHaveCount(3);
+  await expect(editor.locator('tr').nth(1)).toContainText('Retired inlet');
+  await expect(editor).not.toContainText('09:00');
+  await expect(editor).not.toContainText('Overflow inlet');
+  await page.getByLabel('Author', { exact: true }).fill('Survey team');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB \u2193', exact: true }).click();
+  const files = unzipSync(await readFile(await (await pending).path()));
+  const chapters = Object.entries(files).filter(([path]) => path.endsWith('.xhtml'))
+    .map(([, bytes]) => strFromU8(bytes)).join('\n');
+  expect(chapters).toContain('Retired inlet');
+  expect(chapters).toContain('Main inlet');
+  expect(chapters).not.toMatch(/Overflow inlet|09:00|Mina Park|docx-revision-/u);
+});
+
 test('mixes individual Word decisions in a manuscript and a chapter', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const file = 'tests/fixtures/native-docx/sample-revisions.docx';

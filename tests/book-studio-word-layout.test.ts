@@ -378,6 +378,36 @@ it('derives manuscript chapter names from the selected tracked Word headings', a
   }
 });
 
+it('preserves reviewed Word rows and independent cell edits through DOCX publication', async () => {
+  const bytes = readFileSync('tests/fixtures/native-docx/row-review.docx');
+  const file = new File([Uint8Array.from(bytes)], 'schedule.docx');
+  const proposal = await readChapter(file, true);
+  const review = proposal.earlier!;
+  expect(review.rows).toMatchObject([
+    { index: 0, deleted: true, matching: [1, 2] },
+    { index: 3, deleted: false, matching: [4, 5] },
+  ]);
+  for (const [decisions, rows] of [
+    [[], ['Station', 'Main inlet', 'Overflow inlet']],
+    [[0, 1, 2, 3, 4, 5], ['Station', 'Retired inlet', 'Main inlet']],
+    [[0, 1, 2], ['Station', 'Retired inlet', 'Main inlet', 'Overflow inlet']],
+    [[3, 4, 5], ['Station', 'Main inlet']],
+    [[0, 1], ['Station', 'Retired inlet', 'Main inlet', 'Overflow inlet']],
+  ] as const) {
+    const selected = review.select(new Set(decisions));
+    const book = await importManuscript(file, new AbortController().signal, [], selected);
+    book.author = 'Survey team';
+    expect(JSON.stringify(book)).not.toMatch(/Mina Park|docx-revision-/u);
+    const { blob } = await publication(book, 'docx');
+    const doc = importDOCX(new Uint8Array(await blob.arrayBuffer()), schema).document;
+    const table = doc.content.find(block => block.type.name === 'table')!;
+    expect(table.content.map(row => row.child(0).textContent)).toEqual(rows);
+    if (rows.some(name => name === 'Retired inlet')) {
+      expect(table.child(1).child(1).textContent).toBe(new Set<number>(decisions).has(2) ? '09:00' : '');
+    }
+  }
+});
+
 it('publishes only selected Word edits in DOCX after switching individual decisions', async () => {
   const source = readFileSync('tests/fixtures/native-docx/sample-revisions.docx');
   const file = new File([Uint8Array.from(source)], 'survey.docx');
