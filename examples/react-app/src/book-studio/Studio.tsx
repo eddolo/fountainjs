@@ -723,16 +723,23 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useRef<HTMLElement>(null);
   const outlineToggle = useRef<HTMLButtonElement>(null);
+  const outlineOrigin = useRef<'title' | 'body' | undefined>(undefined);
+  const focusOutline = useRef(false);
   useLayoutEffect(() => {
     const list = outline.current;
     const selected = list?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!list || !selected) return;
+    if (focusOutline.current) {
+      focusOutline.current = false;
+      selected.focus();
+    }
     let frame = 0;
     const reveal = () => {
       if (!list.clientHeight) return;
       const bounds = list.getBoundingClientRect();
       const heading = list.querySelector<HTMLElement>('.section-headings[open] [aria-current="location"]');
-      const entry = (heading ?? selected).getBoundingClientRect();
+      const focused = list.querySelector('.section-link:focus');
+      const entry = (focused ?? heading ?? selected).getBoundingClientRect();
       const margin = Math.max(0, Math.min(40, (bounds.height - entry.height) / 2));
       if (entry.top < bounds.top + margin) list.scrollTop += entry.top - bounds.top - margin;
       else if (entry.bottom > bounds.bottom - margin) list.scrollTop += entry.bottom - bounds.bottom + margin;
@@ -1869,6 +1876,19 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               className="book-outline"
               ref={outline}
               aria-label="Manuscript sections"
+              aria-keyshortcuts="Alt+Shift+O"
+              onBlur={event => {
+                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) outlineOrigin.current = undefined;
+              }}
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || event.defaultPrevented || !outlineOrigin.current) return;
+                event.preventDefault();
+                const origin = outlineOrigin.current;
+                outlineOrigin.current = undefined;
+                setOutlineOpen(false);
+                if (origin === 'title') sheet.current?.querySelector<HTMLInputElement>('.chapter-title')?.focus();
+                else setJump({ section: active.id, target: { kind: 'resume' } });
+              }}
               data-open={outlineOpen}
             >
               <div className="binder-label">
@@ -1909,7 +1929,19 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           if (mode !== 'write' || event.defaultPrevented || event.nativeEvent.isComposing) return;
           const target = event.target;
           if (!(target instanceof HTMLElement) || target.closest('dialog')) return;
-          if (event.key.toLowerCase() === 'f' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey) {
+          if (event.key.toLowerCase() === 'o' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+            const fromTitle = target.matches('.chapter-title');
+            if (!fromTitle && target !== composer.current?.view?.dom) return;
+            const selected = outline.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+            if (!selected) return;
+            event.preventDefault();
+            outlineOrigin.current = fromTitle ? 'title' : 'body';
+            if (selected.getClientRects().length) selected.focus();
+            else {
+              focusOutline.current = true;
+              setOutlineOpen(true);
+            }
+          } else if (event.key.toLowerCase() === 'f' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey) {
             const body = composer.current?.view?.dom;
             let text = '';
             if (target instanceof HTMLInputElement && target.matches('.chapter-title')) {
