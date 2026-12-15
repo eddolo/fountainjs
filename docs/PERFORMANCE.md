@@ -30,6 +30,29 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Checking ownership when reopening a shared document
+
+The retained adapter records each visited node's parent during projection.
+This replaces separate child sets for parents with multiple children. A
+repeated reference from the same parent renders once and produces a diagnostic.
+A second owner still fails validation. Recovery starts with a fresh traversal.
+
+Run `node scripts/compare-yjs-seed.mjs 2740475c --reopen --edits`.
+[Two Chromium 151 runs](yjs-ownership-2740475c.json) each measured ten
+alternating pairs after two warmups, using the same trusted V1 snapshot
+of 5,000 paragraphs. Both builds preserved the snapshot bytes and produced
+identical initial DOM. The probe checks the model and DOM after two edits
+in the last paragraph. Values are medians in milliseconds, before → after.
+
+| Run | Create model and editor | Open through mount | First edit | Second edit |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 61.15 → 56.75 | 163.25 → 154.45 | 65.10 → 68.55 | 8.10 → 8.55 |
+| 2 | 62.95 → 58.15 | 161.60 → 164.60 | 64.35 → 65.60 | 8.40 → 10.20 |
+
+Model creation was faster in 13 of 20 pairs and opening through mount in
+11. Both edit medians rose in each run. These samples do not establish
+an overall speedup. They exclude layout, paint, transport and admission.
+
 ## Collaboration format trade-offs
 
 Run `pnpm build` and then `node scripts/compare-yjs-formats.mjs` with

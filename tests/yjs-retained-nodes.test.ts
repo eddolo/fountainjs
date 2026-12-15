@@ -464,6 +464,24 @@ it('validates metadata on a complete tree and rejects an extra reserved record',
   } finally { doc.destroy(); }
 });
 
+it('reports nested duplicates once across a recovery pass and follows a moved child', () => {
+  const doc = new Y.Doc();
+  try {
+    const store = new RetainedNodeStore(doc, 'nested', factory('local'));
+    store.seed([seedNode('first', [seedNode('child')]), seedNode('second'), seedNode('removed')]);
+    const children = doc.getMap<Y.Map<unknown>>('nested:nodes').get('first')!.get('children') as Y.Array<unknown>;
+    children.push([children.get(0)]);
+    const expected = [{ kind: 'duplicate-reference', id: 'child' }];
+    expect(store.project().issues).toEqual(expected);
+    store.remove('removed');
+    expect(store.project().issues).toEqual(expected);
+    store.move('child', 'second', 0);
+    const result = store.project();
+    expect(result.issues).toEqual([]);
+    expect(result.root.content.map(parent => parent.content.map(child => child.id))).toEqual([[], ['child']]);
+  } finally { doc.destroy(); }
+});
+
 it('renders a duplicated active placement once and reports it without destructive repair', () => {
   const pair = peers();
   try {

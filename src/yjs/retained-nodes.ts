@@ -558,20 +558,21 @@ export class RetainedNodeStore {
     const issues: RetainedNodeIssue[] = [], parents = new Map<string, string>(), lifted = new Set<string>();
     const fields: ProjectionFields = { names: new Map() };
     let recovered: ReadonlyMap<string, Placement> | undefined;
-    const visited = new Set<string>();
+    // Record the projecting parent once per node. A repeat under that
+    // parent is a duplicate reference, while a second owner must fail.
+    const visited = new Map<string, string | undefined>();
     const needsRecovery = Symbol();
-    const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
+    const visit = (nodeId: string, depth = 0, owner?: string): RetainedNodeProjection => {
       // Child references and lifted IDs have already passed identity validation.
       const record = nodeId === ROOT ? this.root : this.nodes.get(nodeId);
       if (!(record instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
       if (!recovered && nodeId !== ROOT && record.get('deleted') === true) throw needsRecovery;
       if (depth > 100 || visited.has(nodeId)) invalidRetainedNode('Invalid retained node depth or duplicate ownership.');
-      visited.add(nodeId);
+      visited.set(nodeId, owner);
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
       if (!(array instanceof Y.Array)) invalidRetainedNode('Invalid retained children.');
       const content: RetainedNodeProjection[] = [];
       const projection = this.projectRecord(nodeId, record, fields, content);
-      const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
       // Projection is a synchronous read. Pool bounds were checked at entry;
       // validate every reference/record without rescanning global map sizes.
       let displacedChild = false;
@@ -588,10 +589,10 @@ export class RetainedNodeStore {
         // is missing. On the clean path visit reads and validates each child below.
         if (placement?.parent !== nodeId || placement.token !== reference.token
           || (recovered && this.readRecord(child).get('deleted') === true) || parent !== nodeId) continue;
-        if (seen?.has(child)) issues.push({ kind: 'duplicate-reference', id: child });
-        else { content.push(visit(child, depth + 1)); seen?.add(child); }
+        if (array.length > 1 && visited.get(child) === nodeId) issues.push({ kind: 'duplicate-reference', id: child });
+        else content.push(visit(child, depth + 1, nodeId));
       }
-      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (!seen!.has(child)) content.push(visit(child, depth + 1));
+      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (visited.get(child) !== ROOT) content.push(visit(child, depth + 1, ROOT));
       return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
     // Every non-root visit validates a unique child ID and reads a live
