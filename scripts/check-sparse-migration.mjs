@@ -503,7 +503,7 @@ function verifyRecovery() {
   const content = { type: 'doc', content: [para('intro', 'Opening')] };
   const clean = open(sparse, { content });
   const snapshot = save(clean);
-  for (const token of [undefined, 'unknown-version', 'compact-v1:' + crypto.randomUUID(), 'compact-v2:' + crypto.randomUUID()]) {
+  for (const token of [undefined, 'unknown-version', 'compact-v1:' + crypto.randomUUID(), 'compact-v2:' + crypto.randomUUID(), 'compact-v3:' + crypto.randomUUID()]) {
     const copy = open(sparse, { bytes: snapshot });
     const draft = type(copy, 0, 'X');
     const gate = copy.document.getArray('experiment:gate');

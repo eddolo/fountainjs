@@ -107,18 +107,22 @@ const cell = (editor, r, c, offset = 0) =>
   editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([1, r, c, 0, 0], offset)));
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
-if (!publicPaste) {
-  // Recreate the V1 single-register layout on an otherwise plain seed.
+if (!publicPaste) for (const version of [1, 2]) {
+  // Recreate the original layouts on an otherwise plain seed.
   const doc = new Y.Doc();
   try {
     open(doc, true).destroy();
     const gate = doc.getArray('experiment:gate');
-    assert.match(gate.get(0), /^compact-v2:/);
+    assert.match(gate.get(0), /^compact-v3:/);
     gate.delete(0, 1);
-    gate.push(['compact-v1:' + crypto.randomUUID()]);
+    gate.push(['compact-v' + version + ':' + crypto.randomUUID()]);
     const layouts = doc.getMap('experiment:layouts');
     layouts.set('0/unit', '["pt"]');
-    layouts.set('0/spacingBefore', '[4,7,"both",null,null]');
+    if (version === 1) layouts.set('0/spacingBefore', '[4,7,"both",null,null]');
+    else {
+      layouts.set('0/spacingBefore', '[4,true]');
+      layouts.set('0/spacingAfter', '[7,true]');
+    }
     const editor = open(doc, false);
     try {
       const attrs = editor.state.doc.child(0).attrs;
@@ -126,8 +130,9 @@ if (!publicPaste) {
       editor.dispatch(editor.createTransaction().setNodeAttrs([0], {
         ...attrs, layout: { ...attrs.layout, spacingAfter: 9 },
       }));
-      assert.equal(layouts.get('0/spacingBefore'), '[4,9,"both",null,null]');
-      assert.equal(layouts.has('0/spacingAfter'), false);
+      assert.equal(layouts.get('0/spacingBefore'), version === 1 ? '[4,9,"both",null,null]' : '[4,true]');
+      assert.equal(layouts.get('0/spacingAfter'), version === 1 ? undefined : '[9,true]');
+      assert.equal(layouts.size, version === 1 ? 2 : 3);
     } finally { editor.destroy(); }
   } finally { doc.destroy(); }
 }
@@ -869,6 +874,51 @@ for (const reverse of [false, true]) {
     set(left, { spacingAfter: 24, spacingGroup: 'Body' });
     check({ spacingAfter: 24 });
   });
+  pair(reverse, (left, right, sync) => {
+    const update = (editor, attrs) => {
+      const current = editor.state.doc.child(0).attrs;
+      const layout = { ...current.layout, ...attrs };
+      for (const name of Object.keys(layout)) if (layout[name] === undefined) delete layout[name];
+      assert.ok(editor.dispatch(editor.createTransaction().setNodeAttrs([0], { ...current, layout })));
+    };
+    const check = fields => {
+      sync();
+      assert.deepEqual(left.state.doc.child(0).attrs.layout, { unit: 'pt', ...fields });
+    };
+    const margins = { spacingBefore: 6, spacingAfter: 12 };
+    update(left, { spacingAfter: 12 });
+    update(right, { spacingBefore: 6 });
+    check(margins);
+    update(left, { firstLineIndent: 8 });
+    update(right, { hangingIndent: 6 });
+    sync();
+    const winner = left.state.doc.child(0).attrs.layout.firstLineIndent ? left : right;
+    const loser = winner === left ? right : left;
+    const indent = editor => editor === left ? { firstLineIndent: 8 } : { hangingIndent: 6 };
+    check({ ...margins, ...indent(winner) });
+    undo(loser);
+    check({ ...margins, ...indent(winner) });
+    redo(loser);
+    check({ ...margins, ...indent(winner) });
+    undo(winner);
+    check({ ...margins, ...indent(loser) });
+    undo(loser);
+    check(margins);
+    redo(winner);
+    check({ ...margins, ...indent(winner) });
+    update(loser, { firstLineIndent: undefined, hangingIndent: undefined });
+    check(margins);
+    update(winner, { firstLineIndent: 9 });
+    check({ ...margins, firstLineIndent: 9 });
+    update(winner, { firstLineIndent: 10 });
+    check({ ...margins, firstLineIndent: 10 });
+    undo(winner);
+    check({ ...margins, firstLineIndent: 9 });
+    undo(winner);
+    check(margins);
+    undo(loser);
+    check({ ...margins, ...indent(winner) });
+  }, [{ ...block('First'), attrs: { layout: { unit: 'pt' } } }]);
   pair(reverse, (left, right, sync) => {
     const spacing = { unit: 'pt', innerSpacing: 'both', spacingBefore: 4, spacingAfter: 4 };
     const paging = { unit: 'pt', keepLinesTogether: true };

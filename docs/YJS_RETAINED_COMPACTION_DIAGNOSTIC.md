@@ -1588,22 +1588,28 @@ height, its unit and rule travel together. First-line and hanging indents
 share a register. Concurrent changes within a group choose a single winner.
 Plain paragraphs add no layout records.
 
-New experimental rooms use `compact-v2`. Each edge stores its spacing and
+Starting with `compact-v2`, each edge stores its spacing and
 inner-padding flag together, so one author's explicit zero before a paragraph
 survives another author's spacing after it. The spacing group and contextual
 rule stay together. A group takes precedence over inner padding. Removing
 the group clears hidden padding flags without rewriting unchanged outer
 lengths. Two changes to the same edge still compete.
 
-The prototype has a known undo limitation for competing values in one
-register. When a peer wins a simultaneous indent change, undo can skip
-the losing indent and undo that author's preceding spacing change. The
-public structured adapter's opt-in atomic groups keep concurrent alternatives.
-The browser check for independent undo of conflicting indents runs on that
-public configuration only. Compact rooms still need a fix before adoption.
+New experimental rooms use `compact-v3`. The previous shared register
+could discard a losing indent edit. Pressing Undo then removed the author's
+earlier 12 pt spacing instead. V3 keeps the original seed and the latest
+change per Yjs client and layout group. An edit advances the group's logical
+clock. Concurrent edits at the same clock resolve by client ID. Clearing a
+setting records an explicit reset. Undo restores that client's prior entry
+and leaves the peer's entry available. This applies to paragraph layout only.
 
-The prototype can reopen and edit `compact-v1` rooms using their original
-single spacing register. Those rooms retain the older conflict behavior.
+The sparse index rebuilds after a layout change. Plain paragraphs need no
+additional records. Storage for edited fields can grow with the number of
+distinct client IDs, including reconnects with a new ID. Reopening a snapshot
+restores the chosen layout. Undo history belongs to the live editor session.
+
+The prototype can reopen and edit `compact-v1` and `compact-v2` rooms using
+their original spacing registers. Both retain the older undo limitation.
 Older readers reject the new identity. Use matching builds in isolated test
 rooms. These are experiment identifiers, independent of Yjs update encoding
 and the public retained adapter.
@@ -1615,8 +1621,8 @@ with spacing, keep-with-next and a forced page break in the handoff fixture.
 
 With the same seeded paragraph, `node scripts/check-sparse-keys.mjs dist --layout --sparse`
 and the [public structured-attribute configuration](COLLABORATION.md#sharing-paragraph-settings)
-both preserved 6 pt before and 12 pt after, keep-lines-together, peer text
-and independent undo in Chromium 151, Firefox 153 and WebKit 26.5. The public
+both preserved 6 pt before and 12 pt after, keep-lines-together and peer text
+while undoing competing first-line and hanging indents in Chromium 151, Firefox 153 and WebKit 26.5. The public
 default kept only one layout edit. These are correctness checks. The earlier
 opening timings predate this change.
 

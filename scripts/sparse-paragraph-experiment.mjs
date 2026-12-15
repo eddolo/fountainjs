@@ -34,7 +34,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       const token = gate.get(0);
       if (failure) throw failure;
       if (gate.length !== 1 || typeof token !== 'string' ||
-          !/^compact-v[12]:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token) ||
+          !/^compact-v[123]:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token) ||
           (expectedIdentity !== undefined && expectedIdentity !== token) ||
           (identity && identity !== token) || foreignRoots())
         throw Error('Invalid or conflicting compact room identity. Preserve the draft and replace the session.');
@@ -380,13 +380,49 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     const edgeGroups = [...layoutGroups, ['spacingGroup', 'contextualSpacing']];
     const edges = [['spacingBefore', 'before'], ['spacingAfter', 'after']];
     const inside = (layout, edge) => layout?.innerSpacing === edge || layout?.innerSpacing === 'both';
-    function writeLayout(id, next, prior) {
+    // V3 keeps a seed value and one replaceable vote per editing Y.Doc.
+    // Undo of a losing edit still targets that author's own Y.Map entry.
+    // Read the map once per layout change, never once per paragraph.
+    let winners;
+    function layoutWinners() {
+      if (winners) return winners;
+      const index = new Map();
+      layouts.forEach((record, name) => {
+        const split = name.indexOf('\0');
+        if (split < 0) return;
+        const key = name.slice(0, split), author = Number(name.slice(split + 1));
+        if (!Number.isSafeInteger(author) || author < 0 || String(author) !== name.slice(split + 1) ||
+            !Array.isArray(record) || record.length !== 2 || !Number.isSafeInteger(record[0]) || record[0] <= 0 ||
+            !(record[1] === null || typeof record[1] === 'string')) throw Error('Invalid paragraph layout edit');
+        const [clock, value] = record, previous = index.get(key);
+        if (!previous || clock > previous.clock || (clock === previous.clock && author > previous.author))
+          index.set(key, { clock, author, value });
+      });
+      return winners = index;
+    }
+    function layoutValue(key) {
+      const edit = identity.startsWith('compact-v3:') && layoutWinners().get(key);
+      return edit ? edit.value ?? undefined : layouts.get(key);
+    }
+    function writeLayout(id, next, prior, seed) {
+      function put(key, value) {
+        if (seed || !identity.startsWith('compact-v3:')) {
+          if (value === undefined) layouts.delete(key);
+          else layouts.set(key, value);
+          return;
+        }
+        const index = layoutWinners(), clock = (index.get(key)?.clock ?? 0) + 1;
+        if (!Number.isSafeInteger(clock)) throw Error('Paragraph layout edit clock exhausted');
+        const author = doc.clientID;
+        layouts.set(key + '\0' + author, [clock, value ?? null]);
+        index.set(key, { clock, author, value });
+      }
       const legacy = identity.startsWith('compact-v1:');
       if (!legacy) for (const [name, edge] of edges) {
         const key = id + '/' + name;
         const value = next?.[name];
         if (value === undefined) {
-          if (prior?.[name] !== undefined) layouts.delete(key);
+          if (prior?.[name] !== undefined) put(key, undefined);
           continue;
         }
         // Grouped spacing takes precedence over inner spacing. On leaving
@@ -396,22 +432,21 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             prior?.spacingGroup === undefined && inner === inside(prior, edge))) continue;
         const encoded = JSON.stringify([value, inner]);
         // Removing grouping alone must not compete with a peer's new length.
-        if (layouts.get(key) !== encoded) layouts.set(key, encoded);
+        if (layoutValue(key) !== encoded) put(key, encoded);
       }
       for (const keys of legacy ? legacyGroups : edgeGroups) {
         const encode = layout => JSON.stringify(keys.map(key => layout?.[key]));
         const value = encode(next);
         if (value === encode(prior)) continue;
         const key = id + '/' + keys[0];
-        if (keys.every(name => next?.[name] === undefined)) layouts.delete(key);
-        else layouts.set(key, value);
+        put(key, keys.every(name => next?.[name] === undefined) ? undefined : value);
       }
     }
     function readLayout(id) {
       let layout;
       const legacy = identity.startsWith('compact-v1:');
       for (const keys of legacy ? legacyGroups : edgeGroups) {
-        const raw = layouts.get(id + '/' + keys[0]);
+        const raw = layoutValue(id + '/' + keys[0]);
         if (raw === undefined) continue;
         const values = JSON.parse(raw);
         if (!Array.isArray(values) || values.length !== keys.length) throw Error('Invalid paragraph layout');
@@ -422,7 +457,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         });
       }
       if (!legacy) for (const [name, edge] of edges) {
-        const raw = layouts.get(id + '/' + name);
+        const raw = layoutValue(id + '/' + name);
         if (raw === undefined) continue;
         const pair = JSON.parse(raw);
         if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'number' || typeof pair[1] !== 'boolean')
@@ -466,7 +501,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       }
       const a = block.attrs,
         b = prior?.attrs ?? { align: 'left' };
-      if (a.layout !== b.layout) writeLayout(id, a.layout, b.layout);
+      if (a.layout !== b.layout) writeLayout(id, a.layout, b.layout, !prior);
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
       // Word's normal-weight heading and upright quote defaults are
       // independent of inline bold/italic marks and paragraph layout.
@@ -1515,6 +1550,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
 
     function receive(transaction) {
+      if (transaction.changed.has(layouts)) winners = undefined;
       if (!writable() || transaction.origin === origin || (writing && transaction.local && !transaction.origin)) return;
       try {
         read(transaction);
@@ -1698,6 +1734,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     return {
       disconnect,
       connect(context) {
+        winners = undefined;
         if (failure) throw failure;
         // A delta may be waiting for an earlier insertion or deletion target
         // even when there are no integrated clients. Never seed over it or
@@ -1717,7 +1754,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             throw Error('Expected a fresh synthetic document');
           validateRootValue(root.attrs);
           ids = leaves.map((_, i) => i.toString(36));
-          identity = 'compact-v2:' + crypto.randomUUID();
+          identity = 'compact-v3:' + crypto.randomUUID();
           doc.transact(() => {
             gate.push([identity]);
             if (Object.keys(root.attrs).length) blocks.set('/root', JSON.stringify(root.attrs));
