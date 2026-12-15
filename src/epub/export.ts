@@ -14,7 +14,7 @@ import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
 import { contentsHierarchyMessage } from './contents-order';
 import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
-import { pageProgression, progression, CONTAINER, DC, epubLimits, type EPUBProfileOptions, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { requireWithinLimit, remainingArchiveEntries, pageProgression, progression, CONTAINER, DC, epubLimits, type EPUBProfileOptions, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions extends EPUBProfileOptions {
   readonly title?: string;
@@ -76,7 +76,7 @@ function packageText(label: string, value: string, limit: number): string {
 
 function xhtml(title: string, language: string, body: string, navigation = false, direction = '', limit = MAX_CHAPTER_BYTES) {
   const bytes = strToU8(`${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`);
-  if (bytes.length > limit) throw new RangeError(`EPUB XHTML exceeds the ${limit / 1048576} MiB per-part limit.`);
+  requireWithinLimit(bytes.length, limit, 'per-part');
   return bytes;
 }
 
@@ -135,8 +135,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const fragment = parseFragment(html.replaceAll('\0', '\u0001'));
   const parts = readingParts(fragment.childNodes, structured);
   // mimetype, container, package document, navigation and stylesheet share the archive with the reading files.
-  const availableFiles = MAX_ARCHIVE_ENTRIES - 5 - parts.length;
-  if (availableFiles < 0) throw new RangeError('EPUB exceeds the archive entry limit.');
+  const availableFiles = remainingArchiveEntries(5 + parts.length);
   const reading = parts.map((part, index) => ({ ...part, file: parts.length === 1 ? 'book.xhtml' : `chapter-${index + 1}.xhtml`,
     id: `chapter-${index + 1}`, toc: [] as { id: string; label: string }[], nativeMath: false }));
   type ReadingChapter = typeof reading[number];
@@ -150,7 +149,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       if (indexes.at(-1) !== chapterIndex) indexes.push(chapterIndex);
     }
   };
-  report('epub-reflowable-export', 'Reflowable EPUB omits editor state, history and fixed page settings.');
+  report('epub-reflowable-export', 'Reflow omits editor state, history and fixed page settings.');
   const escape = (value: string) => {
     const valid = value.replace(invalidXMLCharacters, '\ufffd');
     if (valid !== value) report('epub-xml-character-replaced', 'Invalid XML characters became U+FFFD.');
@@ -258,7 +257,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const identifier = escape(packageText('identifier', options.identifier ?? `urn:uuid:${globalThis.crypto.randomUUID()}`, 1024));
   const modified = (options.modified ?? new Date()).toISOString().replace(/\.\d{3}Z$/, 'Z');
   if (!/^\d{4}-/.test(modified)) throw new RangeError('EPUB modified date needs a four-digit year.');
-  const assets = new Map<string, { href: string; mime: string; bytes: Uint8Array }>();
+  const assets: { href: string; mime: string; bytes: Uint8Array }[] = [];
   const imagePaths = new Map<string, string | undefined>();
   let resolvedEquations = 0;
   let resolvedCharacters = 0;
@@ -275,9 +274,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     const mime = rasterType(bytes);
     if (!mime || bytes.length > MAX_IMAGE_BYTES || mime !== match[1]!.toLowerCase().replace('image/jpg', 'image/jpeg')) return;
     expanded += bytes.length;
-    if (expanded > limits.expanded || assets.size >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
-    const href = `images/image-${assets.size + 1}.${mime.slice(6)}`;
-    assets.set(href, { href, mime, bytes });
+    if (expanded > limits.expanded || assets.length >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
+    const href = `images/image-${assets.length + 1}.${mime.slice(6)}`;
+    assets.push({ href, mime, bytes });
     return href;
   };
   const render = (node: HTML.ChildNode, part: ReadingChapter): string => {
@@ -347,7 +346,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       imagePaths.set(src, path);
       if (!path) {
         options.onOmittedImage?.(src, chapterIndex!);
-        report('epub-image-omitted', 'An image was unavailable as an embedded PNG, JPEG, GIF, or WebP. Its alternative text remains.');
+        report('epub-image-omitted', 'Could not embed image. Kept alt text. Supported formats include PNG, JPEG, GIF and WebP.');
         return `<span>${escape(getAttribute(node, 'alt') ?? '')}</span>`;
       }
       if (getAttribute(node, 'alt') === undefined) output.push(' alt=""');
@@ -411,7 +410,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const nav = xhtml(title, language, `<nav epub:type="toc" id="toc"><h1>${navHeading}</h1><ol>${authoredLinks || links.join('')}</ol></nav>`, true);
   const cover = options.coverImage === undefined ? undefined : packageImage(options.coverImage);
   if (options.coverImage !== undefined && !cover) throw new TypeError('Invalid embedded EPUB cover image.');
-  const manifest = [...assets.values()].map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"${href === cover ? ' properties="cover-image"' : ''}/>`).join('');
+  const manifest = assets.map(({ href, mime }, index) => `<item id="image-${index + 1}" href="${href}" media-type="${mime}"${href === cover ? ' properties="cover-image"' : ''}/>`).join('');
   const chapterManifest = reading.map(part => `<item id="${part.id}" href="${part.file}" media-type="application/xhtml+xml"${part.nativeMath ? ' properties="mathml"' : ''}/>`).join('');
   const spine = reading.map(part => `<itemref idref="${part.id}"/>`).join('');
   const turn = progression(options.pageProgression);
@@ -425,11 +424,11 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     'EPUB/book.css': strToU8(STYLES),
   };
   for (const { path, bytes } of contentFiles) archive[path] = bytes;
-  for (const { href, bytes } of assets.values()) archive[`EPUB/${href}`] = [bytes, { level: 0 }];
+  for (const { href, bytes } of assets) archive[`EPUB/${href}`] = [bytes, { level: 0 }];
   const expandedText = contentFiles.reduce((sum, part) => sum + part.bytes.length, container.length + opf.length + nav.length + STYLES.length);
   if (expanded + expandedText > limits.expanded) throw new RangeError('EPUB exceeds the expanded-content limit.');
   const bytes = zipSync(archive, { level: 6, mtime: new Date(2000, 0, 1) });
-  if (bytes.length > limits.archive) throw new RangeError(`EPUB exceeds the ${limits.archive / 1048576} MiB archive limit.`);
+  requireWithinLimit(bytes.length, limits.archive, 'archive');
   for (const issue of issues.values()) {
     if (issue.chapterIndexes) Object.freeze(issue.chapterIndexes);
     Object.freeze(issue);

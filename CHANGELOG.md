@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Book Studio now supports cancellable large Word imports, continuous manuscript scrolling, standalone cover previews and table alignment within the writing area. Recognized Word covers and contents open as front matter in newly imported books.
+- Add the optional `illustrated` profile to EPUB import and export for larger manuscripts. The standard limits remain the default. EPUB metadata and export options now support `pageProgression` independently of paragraph direction.
+- Allow trusted Yjs snapshot readers to pass `{ gc: false }` when retaining deleted content for version history. Existing calls keep the Yjs default.
+- Use the browser's text replacement range for spelling corrections and reject stale ranges that would delete intervening blocks or inline objects.
+
 - Add opt-in [atomic groups for shared attributes](docs/COLLABORATION.md#sharing-paragraph-settings). Editors can keep mutually exclusive indents and dependent line-height settings together while merging other fields independently. Use matching definitions in new rooms.
 
 - Separate zero-width space cleanup from joiners, byte order marks and Mongolian vowel separators in the inspector. The optional `mongolianVowelSeparator` policy overrides the legacy `zeroWidthSpace` behavior for U+180E.

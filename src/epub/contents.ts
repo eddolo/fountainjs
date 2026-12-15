@@ -31,6 +31,14 @@ function elements(node: Tree.Element): Tree.Element[] {
   return node.childNodes.filter((child): child is Tree.Element => 'tagName' in child && child.namespaceURI === html.NS.HTML);
 }
 
+function checkDepth(depth: number) {
+  if (depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
+}
+
+function checkEntryCount(count: number) {
+  if (count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
+}
+
 function normalizeLabel(value: string): string {
   const result = value.replace(/[\s\u0000-\u001f\u007f]+/gu, ' ').trim();
   return result.length > 512 || badText.test(result) ? '' : result;
@@ -82,10 +90,10 @@ export function readSourceContents(body: Tree.Element): SourceContents | undefin
   let count = 0;
   let omitted = false;
   const read = (parent: Tree.Element, depth: number): SourceEntry[] => {
-    if (depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
+    checkDepth(depth);
     const entries: SourceEntry[] = [];
     for (const item of elements(parent)) {
-      if (++count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
+      checkEntryCount(++count);
       const parts = elements(item);
       const title = parts[0];
       if (item.tagName !== 'li' || !title || !['span', 'a'].includes(title.tagName)) {
@@ -124,9 +132,9 @@ export function readNCXContents(document: XMLElement): SourceContents | undefine
   let omitted = false;
   const read = (parent: XMLElement, depth: number): SourceEntry[] => {
     const points = children(parent, 'navPoint');
-    if (points.length && depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
+    if (points.length) checkDepth(depth);
     return points.flatMap(point => {
-      if (++count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
+      checkEntryCount(++count);
       const nested = read(point, depth + 1);
       const label = labelOf(point);
       if (!label) {

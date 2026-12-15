@@ -15,7 +15,8 @@ export function rasterType(bytes: Uint8Array) {
 export function rasterDataURL(bytes: Uint8Array, mime: string): string {
   let source = `data:${mime};base64,`;
   for (let offset = 0; offset < bytes.length; offset += 24_576) {
-    source += encodeBase64(bytes.subarray(offset, offset + 24_576));
+    const chunk = bytes.subarray(offset, offset + 24_576);
+    source += typeof btoa === 'function' ? btoa(String.fromCharCode(...chunk)) : encodeBase64(chunk);
   }
   return source;
 }

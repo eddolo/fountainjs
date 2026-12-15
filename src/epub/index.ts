@@ -4,7 +4,7 @@ import { rasterDataURL, rasterType } from '../core/raster-type';
 import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
 export type { EPUBProfileOptions } from './profile';
-import { epubLimits, type EPUBProfileOptions, pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
+import { requireWithinLimit, epubLimits, type EPUBProfileOptions, pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
 import { children, decoder, openPackage, partPath, xmlPart } from './archive';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation, flowContainers } from './navigation';
@@ -38,6 +38,10 @@ export interface EPUBImportResult {
   /** Original supported raster cover, including covers outside the reading order. */
   readonly coverImage?: string;
   readonly issues: readonly EPUBImportIssue[];
+}
+
+function rejectFixedLayout(): never {
+  throw new Error('Fixed-layout EPUB requires a dedicated reader.');
 }
 
 function childElement(parent: DefaultTreeAdapterTypes.ParentNode | null | undefined, tag: string) {
@@ -205,7 +209,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, opti
   if (properties.some(element =>
     element.attrs.property === 'rendition:layout'
       && element.children.some(value => typeof value === 'string' && value.trim() === 'pre-paginated'))) {
-    throw new Error('Fixed-layout EPUB requires a dedicated reader.');
+    rejectFixedLayout();
   }
   const issues: EPUBImportIssue[] = [];
   const seenIssues = new Set<string>();
@@ -239,7 +243,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, opti
       continue;
     }
     if (ref.attrs.properties?.split(/\s+/).includes('rendition:layout-pre-paginated')) {
-      throw new Error('Fixed-layout EPUB requires a dedicated reader.');
+      rejectFixedLayout();
     }
     const item = items.get(ref.attrs.idref ?? '');
     if (!item?.path || item.mime !== 'application/xhtml+xml') {
@@ -321,7 +325,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, opti
       && typeof node.attrs.src === 'string' && assets.get(node.attrs.src);
     if (!asset) return result;
     projectedImageBytes += asset.byteLength;
-    if (projectedImageBytes > limits.expanded) throw new RangeError(`EPUB exceeds the ${limits.expanded / 1048576} MiB placed-image limit.`);
+    requireWithinLimit(projectedImageBytes, limits.expanded, 'placed-image');
     return result.withAttrs({ ...result.attrs, src: asset.source });
   };
   const projectedChapters: { path: string; nodes: readonly Node[]; metadata: ReturnType<typeof chapterMetadata> }[] = [];
