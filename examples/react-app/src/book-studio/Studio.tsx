@@ -215,6 +215,93 @@ function useSessionLifetime(start: () => void | (() => void)) {
   }, []);
 }
 
+function ManuscriptDrop({ chooseFiles, dropFiles }: { chooseFiles: () => void; dropFiles: (files: File[]) => void }) {
+  const [dragging, setDragging] = useState(false);
+  return (
+    <button className="manuscript-drop" aria-keyshortcuts="Control+O Meta+O"
+      title="Open files in new tabs (Ctrl+O or Command+O)" data-dragging={dragging} onClick={chooseFiles}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={event => {
+        event.preventDefault(); setDragging(false);
+        dropFiles(Array.from(event.dataTransfer.files));
+      }}>
+      <strong>Drop or open manuscripts or PDFs</strong>
+      <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown with PNG, JPEG, GIF or WebP images, TXT or PDF</small>
+    </button>
+  );
+}
+
+function DraftLabel({ entry }: { entry: DraftListing }) {
+  return <>
+    <strong>{entry.title || 'Untitled manuscript'}</strong>
+    {entry.importedFrom && <small><bdi>{entry.importedFrom}</bdi></small>}
+    {entry.copyKind && <small>{entry.copyKind === 'combined' ? 'Combined copy' : 'Recovery copy'}</small>}
+    {entry.updated > 0 && <small>{new Date(entry.updated).toLocaleString()}</small>}
+  </>;
+}
+
+function LibraryHome({ db, open, children }: {
+  db: IDBDatabase | null; open: (session: SessionData, focusTab: boolean) => void; children: React.ReactNode;
+}) {
+  const [entries, setEntries] = useState<DraftListing[]>();
+  const [error, setError] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const request = useRef<symbol | null>(null);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    let live = true;
+    setError('');
+    setEntries(undefined);
+    if (db) void listDrafts(db).then(items => {
+      if (live) setEntries(items);
+    }).catch(e => { if (live) setError(errorText(e)); });
+    return () => { live = false; request.current = null; };
+  }, [db]);
+  const reopen = async (entry: DraftListing) => {
+    if (!db) return;
+    const token = request.current = Symbol();
+    setError('');
+    try {
+      const draft = await readDraft(db, entry.id);
+      if (request.current !== token) return;
+      if (!draft) throw Error('This manuscript is no longer in the Library.');
+      open({ db, draft }, true);
+    } catch (e) {
+      if (request.current === token) setError(errorText(e));
+    }
+  };
+  return <div className="studio-app">
+    <header className="app-head">
+      <a className="brand" href="./"><b>F</b> FountainJS</a>
+      <span className="brand-rule">/</span><strong>Book Studio</strong>
+    </header>
+    <main className="library-home" aria-label="Manuscript library">
+      <h1 tabIndex={-1} ref={heading}>Your manuscripts</h1>
+      <div className="row">
+        <button className="primary" onClick={() => {
+          request.current = null;
+          open({ db, draft: fresh() }, true);
+        }}>New manuscript</button>
+        <a href="./pdf-workspace.html" target="_blank" rel="noopener">Open PDF</a>
+      </div>
+      {children}
+      {error && <p role="alert">{error}</p>}
+      {db && <section>
+        <h2>Saved in this browser</h2>
+        {!entries && !error && <p role="status">Loading manuscripts...</p>}
+        {entries?.length === 0 && <p>No manuscripts saved here yet.</p>}
+        {entries?.map(entry => <button key={entry.id} className="library-entry" onClick={() => void reopen(entry)}>
+          <DraftLabel entry={entry} />
+        </button>)}
+      </section>}
+    </main>
+  </div>;
+}
+
 export function Studio() {
   useLayoutEffect(restoreColumnWidths, []);
   const [spellcheck, setSpellcheck] = useState(() => {
@@ -279,8 +366,9 @@ export function Studio() {
     name: string; current: boolean; count: number; choices: { name: string; label: string }[]; choose: (name?: string) => void;
   }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
-  const activeManuscript = tabs.find(tab => tab.id === active);
-  const connected = !!activeManuscript?.session?.db;
+  const [ready, setReady] = useState(false);
+  const libraryHome = ready && !active;
+  const connected = !!connection;
   useEffect(() => { setBackgroundImport(undefined); }, [active]);
   useEffect(() => {
     // Inactive editors stay mounted in detached portals. Route shortcuts
@@ -291,10 +379,10 @@ export function Studio() {
       const key = event.key.toLowerCase();
       if (key !== 's' && key !== 'o') return;
       const save = outlet.current?.querySelector<HTMLButtonElement>('[data-save-project]');
-      if (!save) return;
+      if (!save && (key === 's' || !document.querySelector('.library-home'))) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (key === 's') save.click();
+      if (key === 's') save?.click();
       else importPicker.current?.click();
     };
     window.addEventListener('keydown', shortcut);
@@ -330,7 +418,7 @@ export function Studio() {
       activateTab();
       return true;
     }
-    const db = activeManuscript?.session?.db;
+    const db = connection;
     if (!db) return false;
     const request = Symbol();
     restoringTab.current = request;
@@ -357,7 +445,7 @@ export function Studio() {
   const openFiles = (files: File[]) => openInputs(manuscriptInputs(files));
   const openInputs = async (files: ManuscriptInput[]) => {
     if (!files.length) return;
-    if (!activeManuscript?.session) {
+    if (!ready) {
       startupFiles.current.push(...files);
       return;
     }
@@ -374,7 +462,7 @@ export function Studio() {
     const job = { controller, files, keepCurrent: false };
     intake.current = job;
     const { signal } = controller;
-    const { id: origin, session: { db } } = activeManuscript;
+    const origin = active, db = connection;
     let firstImported: string | undefined;
     let stagedPDF = false;
     setImportErrors([]);
@@ -465,7 +553,10 @@ export function Studio() {
         intake.current = null;
         setOpening(undefined);
         const imported = firstImported;
-        if (imported && !signal.aborted) {
+        if (imported && !origin) {
+          // A cancelled batch may already have opened a complete manuscript.
+          activate(current => current || imported);
+        } else if (imported && !signal.aborted) {
           if (job.keepCurrent || outlet.current?.querySelector('dialog[open]')) setBackgroundImport(imported);
           else activate(current => current === origin ? imported : current);
         }
@@ -473,10 +564,10 @@ export function Studio() {
     }
   };
   useLayoutEffect(() => {
-    if (activeManuscript?.session && startupFiles.current.length) {
+    if (ready && startupFiles.current.length) {
       void openInputs(startupFiles.current.splice(0));
     }
-  }, [activeManuscript?.session]);
+  }, [ready]);
   useLayoutEffect(() => {
     const request = requestedTabFocus.current;
     if (!active || active !== request?.id) return;
@@ -493,7 +584,17 @@ export function Studio() {
   useSessionLifetime(() => {
     const workspace = rememberedWorkspace();
     let closed = false;
-    void resume(workspace?.active).then(session => {
+    let startInLibrary = workspace?.active === '' && !workspace.tabs.length;
+    if (!workspace) try {
+      startInLibrary = localStorage.getItem('book-studio-current') === '';
+    } catch { /* Optional preference. */ }
+    if (startInLibrary) {
+      void openLibrary().then(db => {
+        if (closed) db.close();
+        else setConnection(db);
+      }).catch(e => { if (!closed) setConnectionError(errorText(e)); })
+        .finally(() => { if (!closed) setReady(true); });
+    } else void resume(workspace?.active).then(session => {
       if (closed) { session.db?.close(); return; }
       setConnection(session.db);
       const { id, title } = session.draft.book;
@@ -505,6 +606,7 @@ export function Studio() {
       if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session, copyKind, importedFrom });
       setTabs(tabs);
       activate(id);
+      setReady(true);
     });
     return () => {
       closed = true;
@@ -515,11 +617,11 @@ export function Studio() {
     if (active && connected) try { localStorage.setItem('book-studio-current', active); } catch { /* Optional preference. */ }
   }, [active, connected]);
   useEffect(() => {
-    if (!active || !connected || !tabs.length) return;
+    if (!ready || (active ? !connected : tabs.length > 0)) return;
     try {
       sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title, copyKind, importedFrom }) => ({ id, title, copyKind, importedFrom })) }));
     } catch { /* Optional preference. */ }
-  }, [active, tabs, connected]);
+  }, [active, tabs, connected, ready]);
   const updateTab = useCallback((previousId: string, { id, title }: Book) => {
     setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title, copyKind: id !== previousId ? 'recovery' : tab.copyKind } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
@@ -531,9 +633,10 @@ export function Studio() {
     {!connected && <div className="notice library-reconnect">
       <span role="alert">
         {connecting ? 'Opening the local library…' : connectionError || 'Local storage is unavailable.'}{' '}
+        {libraryHome ? 'Reconnect to open saved manuscripts or work from project files.' : <>
         {saveProblems.size === tabs.length ? (tabs.length === 1 ? 'This manuscript is unsaved.' : 'All ' + tabs.length + ' open manuscripts are unsaved.')
           : 'Autosave is paused.'}{' '}
-        Reconnect to save your work here or download a project file for each manuscript.
+        Reconnect to save your work here or download a project file for each manuscript.</>}
       </span>
       <button type="button" disabled={connecting} onClick={reconnect}>Reconnect library</button>
     </div>}
@@ -598,7 +701,7 @@ export function Studio() {
           <button type="submit" className="primary">Open copy</button>
         </div>
       </form>
-      {activeManuscript?.session?.db && backup.count > 0 && <div className="backup-history">
+      {connection && backup.count > 0 && <div className="backup-history">
         <p>{backup.current ? 'Start from the current draft' : 'Start from the newest saved version'} and keep all named versions in a new manuscript.</p>
         <button type="button" onClick={() => backup.choose('history')}>Restore with version history ({backup.count})</button>
       </div>}
@@ -636,12 +739,30 @@ export function Studio() {
         focusActiveManuscript();
       }}>×</button>}
     </div>}
-    {!tabs.length && <p>Opening your manuscript…</p>}
+    {libraryHome && <LibraryHome db={connection} open={open}>
+      <ManuscriptDrop chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} />
+      {importFeedback}
+    </LibraryHome>}
+    {!ready && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
     {availableTabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
       <Workspace disconnect={disconnect} tabKey={key} reportSave={reportSave} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
-        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={availableTabs.length > 1 ? (trigger, canClose) => {
+        chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={opening ? undefined : (trigger, canClose) => {
+        if (availableTabs.length === 1) {
+          if (!canClose() || intake.current) return;
+          restoringTab.current = null;
+          requestedTabFocus.current = null;
+          setTabStatus(undefined);
+          reportSave(key);
+          // Avoid changing another window's preferred manuscript.
+          try {
+            if (localStorage.getItem('book-studio-current') === id) localStorage.setItem('book-studio-current', '');
+          } catch { /* Optional preference. */ }
+          setTabs([]);
+          activate('');
+          return;
+        }
         activateOpenManuscript(availableTabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
           // A lazily restored neighbor can finish after editing has resumed.
           if (!canClose()) return false;
@@ -649,7 +770,7 @@ export function Studio() {
           setTabs(current => current.filter(tab => tab.key !== key));
           return true;
         } });
-      } : undefined} />
+      }} />
     </ManuscriptPane>)}
   </div>;
 }
@@ -850,7 +971,6 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   writer.current ??= new DraftWriter(session.db, session.draft.revision, {
     importedFrom: session.draft.importedFrom, copyKind: session.draft.copyKind, recoverySourceId: session.draft.recoverySourceId,
   });
-  const [dragging, setDragging] = useState(false);
   const [previewURL, setPreviewURL] = useState<string>();
   const [equations, setEquations] = useState<PreviewEquation[]>([]);
   useEffect(() => {
@@ -1814,10 +1934,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           {library.map((d, index) => (
             <div className="library-item" key={d.id}>
               <button className="library-entry" id={libraryId + '-entry-' + index} onClick={() => void openFromLibrary(d)}>
-                <strong>{d.title || 'Untitled manuscript'}</strong>
-                {d.importedFrom && <small><bdi>{d.importedFrom}</bdi></small>}
-                {d.copyKind && <small>{d.copyKind === 'combined' ? 'Combined copy' : 'Recovery copy'}</small>}
-                {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
+                <DraftLabel entry={d} />
               </button>
               {session.db && d.id !== book.id && <CompareDrafts db={session.db} book={book}
                 edition={{ entry: d, currentName: writer.current?.origin.importedFrom, descriptionId: libraryId + '-entry-' + index }} />}
@@ -1837,20 +1954,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       <main className="workbench">
         <section aria-label="Manuscript outline" className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
-            <button className="manuscript-drop" aria-keyshortcuts="Control+O Meta+O"
-              title="Open files in new tabs (Ctrl+O or Command+O)" data-dragging={dragging} onClick={chooseFiles}
-              onDragOver={event => {
-                if (!event.dataTransfer.types.includes('Files')) return;
-                event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={event => {
-                event.preventDefault(); setDragging(false);
-                dropFiles(Array.from(event.dataTransfer.files));
-              }}>
-              <strong>Drop or open manuscripts or PDFs</strong>
-              <small>EPUB, DOCX, FBOOK, Studio ZIP, Markdown with PNG, JPEG, GIF or WebP images, TXT or PDF</small>
-            </button>
+            <ManuscriptDrop chooseFiles={chooseFiles} dropFiles={dropFiles} />
             {!!book.importReports?.length && <details className="import-notes"><summary>Import notes</summary>
               <ul>{book.importReports.map(({ filename, notes }, index) => <li key={filename + ':' + index}>
                 <details>

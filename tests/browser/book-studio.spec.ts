@@ -10805,6 +10805,43 @@ test('recovers the local Library from an unreadable manuscript and opens the lat
   expect(stored).toBe(0);
 });
 
+test('closes the final manuscript to the library and reopens saved work without a blank draft', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const close = button('Close tab');
+  const home = page.getByRole('main', { name: 'Manuscript library' });
+  await page.getByLabel('Book title', { exact: true }).fill('A field guide');
+  await editor.fill('Keep my only chapter.');
+  await expect(close).toBeEnabled();
+  await close.press('Enter');
+  await expect(home.getByRole('heading', { name: 'Your manuscripts' })).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await expect(home.locator('.library-entry')).toHaveCount(1);
+  const next = await page.context().newPage();
+  await next.goto('book-studio.html');
+  await expect(next.locator('.library-home .library-entry')).toHaveCount(1);
+  await next.close();
+  await page.bringToFront();
+  await expect(home.getByRole('link', { name: 'Open PDF' })).toHaveAttribute('href', './pdf-workspace.html');
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('library-home.png') });
+  await home.getByRole('button', { name: /A field guide/ }).click();
+  await expect(editor).toHaveText('Keep my only chapter.');
+  await close.click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles({ name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Another manuscript') });
+  await expect(editor).toHaveText('Another manuscript');
+  await close.click();
+  await expect(home.locator('.library-entry')).toHaveCount(2);
+  await button('New manuscript').click();
+  await expect(editor).toHaveText('');
+  await expect(close).toBeEnabled();
+});
+
 test('restores manuscript tabs and their chapters on reload without loading inactive drafts', async ({ page }, info) => {
   await page.addInitScript(() => {
     const reads: string[] = [];
