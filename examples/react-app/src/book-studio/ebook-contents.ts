@@ -18,12 +18,17 @@ export function ebookContents(book: Book, parts: { id?: string; bookmark?: strin
       if (id && !duplicates.has(id)) titles.set('#' + id, normalize(section.title));
     }
   }
-  // Only reviewed, still identifiable paragraph starts can stand in for chapters.
+  // On reimport the EPUB adapter assigns package-wide bookmark IDs. Only
+  // accept an opening anchor on a complete numbered sequence, and still
+  // require the exact linked title and a plain page suffix below.
   for (const { section, index, title } of manuscriptStarts(book)) {
     for (const anchor of section.body.content![index].content ?? []) {
       if (anchor.type !== 'html_anchor') break;
       const id = anchor.attrs?.id;
-      if (typeof id === 'string' && id.startsWith('fjs-start-') && !duplicates.has(id)) titles.set('#' + id, normalize(title));
+      if (typeof id === 'string' && !duplicates.has(id)
+        && (id.startsWith('fjs-start-') || /^epub-bookmark-[1-9]\d{0,5}$/u.test(id))) {
+        titles.set('#' + id, normalize(title));
+      }
     }
   }
   let hidden = 0;

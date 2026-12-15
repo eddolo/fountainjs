@@ -10322,6 +10322,9 @@ test('reviews typed numbers for possible chapter starts on their own pages', asy
   await expect(link).toHaveText('High tide');
   const id = (await link.getAttribute('href'))!.slice(1);
   await expect(layout.locator('[data-fountain-page="4"] p:has([id="' + id + '"])')).toHaveText('2. High tide');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Export EPUB \u2193$/ }).click();
+  const numbered = await readFile(await (await pending).path());
   await page.getByLabel('Hide print numbers after linked titles in ebooks').check();
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
   await expect(page.getByText(/Hidden print references: 1/)).toBeVisible();
@@ -10335,6 +10338,20 @@ test('reviews typed numbers for possible chapter starts on their own pages', asy
   await expect(layout.locator('[data-fountain-page="4"]')).toContainText('2. High tide');
   await expect(layout.locator('#' + id)).toHaveCount(0);
   await expect(link).toHaveCount(0);
+
+  await chooseEPUB(page, 'numbered.epub', numbered);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: book.title, exact: true })).toHaveCount(2);
+  await page.getByLabel('Book title', { exact: true }).fill('Tides revised');
+  await page.getByLabel('Hide print numbers after linked titles in ebooks').check();
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('rebuilt');
+  await expect(page.getByText(/Hidden print references: 1/)).toBeVisible();
+  await page.getByRole('combobox', { name: 'Contents', exact: true }).selectOption({ label: 'Contents' });
+  await expect(published.locator('body')).toContainText('Low tide - pg.8');
+  await expect(published.locator('body')).not.toContainText('pg.9');
+  await published.getByRole('link', { name: 'High tide' }).click();
+  await expect(published.locator('body')).toContainText('2. High tide');
 });
 
 test('reviews typed contents numbers without guessing between repeated titles', async ({ page }) => {
