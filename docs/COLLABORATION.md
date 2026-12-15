@@ -80,7 +80,7 @@ them and apply ordinary transport limits.
 ### Opening a large room from a cached snapshot
 
 In the development site's developer guide, open **Collaboration** and expand
-**Open a trusted cached snapshot faster**. Choose **Open 5,000 paragraphs**,
+**Compare two ways to open a trusted snapshot**. Choose **Open 5,000 paragraphs**,
 edit a paragraph and select **Check current snapshot**. The [local example](../examples/react-app/src/snapshot-room.ts)
 creates one V1 snapshot and independently restores it with stock Yjs and
 the trusted loader. Both readers must reproduce the writer's JSON and the
@@ -100,12 +100,14 @@ match. Keep the default for ordinary readers. Disabling collection can
 retain deleted content and increase memory use. It does not transfer the
 writer's undo stack.
 
-Timings include document creation and replay only. The order alternates on
-each check. For repeated trials including editor setup and layout, see the
-[benchmark instructions](PERFORMANCE.md#reproducing-the-first-edit-in-a-large-room).
+Each reader shows the total time to build its editor model, broken down into
+Y.Doc creation and replay, then editor setup. Timings exclude verification
+and rendering. The order alternates on each check. For repeated trials
+including browser layout and the first edit, see the
+[matched benchmark](PERFORMANCE.md#matched-collaboration-opening-on-8f732984).
 
 For applications that already cache a complete, nonempty V1 snapshot,
-the development build includes a faster path to a fresh Y.Doc.
+the development build includes an optimized loader for a fresh Y.Doc.
 
 ```ts
 import { openTrustedYjsSnapshotV1, createYjsCollaborationExtension } from 'fountainjs-editor/yjs'

@@ -928,11 +928,24 @@ insertChart(editor, {
             <p>For a fresh session, use <code>bound.document</code> directly to avoid applying the same update twice. If your application already holds a retained Y.Doc with offline edits for this room, keep it and use the adapter’s <code>admission</code> option to merge the saved checkpoint before connecting.</p>
             <p>To switch rooms in a mounted editor, open the destination first, save any pending source-room draft, then pass a factory returning <code>next.createAdapter(...)</code> to <code>replaceCollaborationAdapter</code>. Follow the <a href="#retained-room-rollout">room rollout checklist</a> before attaching a provider.</p>
             <details>
-              <summary>Open a trusted cached snapshot faster · Try 5,000 paragraphs (development build)</summary>
+              <summary>Compare two ways to open a trusted snapshot · Try 5,000 paragraphs (development build)</summary>
               <p>Use this shortcut only when your host has verified access, room identity, revision, size and completeness. For rooms that require admission, keep using <code>openYjsRoom</code> above. Never pass uploads, live deltas or V2 data to this helper.</p>
               <Code>{trustedSnapshotExample}</Code>
               <SnapshotExample />
-              <p>In a local Chromium test with 5,000 plain paragraphs, opening through DOM mount took a median of 136.1 ms with this loader, 178.4 ms with stock Yjs loading and 51.4 ms with Tiptap 2.27.3. These figures exclude network time, admission, layout and typing. <a href="https://github.com/eddolo/fountainjs/blob/master/docs/PERFORMANCE.md#opening-a-shared-document">See the workload and results</a> for development build <code>ad4dfe1d</code>.</p>
+              <section className="dev-room-results" aria-labelledby="room-results">
+                <h4 id="room-results">Opening a fully mounted document</h4>
+                <p>In a separate Chromium benchmark, all 5,000 paragraphs were mounted. Opening includes snapshot replay, editor setup and browser layout. The first edit inserts one character at the end and includes layout again.</p>
+                <table>
+                  <caption>Median of 10 runs per editor, in milliseconds</caption>
+                  <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">FountainJS with stock Yjs</th><td>256.20</td><td>20.85</td></tr>
+                    <tr><th scope="row">FountainJS with trusted V1</th><td>186.70</td><td>24.50</td></tr>
+                    <tr><th scope="row">Tiptap 2.27.3</th><td>86.55</td><td>11.90</td></tr>
+                  </tbody>
+                </table>
+                <p>Tiptap was faster for both operations. The two FountainJS loaders used identical snapshots. These local results exclude network, admission and paint. <a href="https://github.com/eddolo/fountainjs/blob/master/docs/PERFORMANCE.md#matched-collaboration-opening-on-8f732984">Reproduce the comparison</a> for development build <code>8f732984</code>.</p>
+              </section>
             </details>
             <h4>Open an existing XML room in 0.5</h4>
             <p>Existing XML rooms keep their stored format until the host migrates them. In 0.5.0-beta.1, select <code>fountainjs-editor/yjs/legacy</code> explicitly to access them. That compatibility adapter retains known offline conflicts with concurrent formatting and block changes.</p>

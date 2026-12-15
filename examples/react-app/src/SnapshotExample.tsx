@@ -52,10 +52,17 @@ export function SnapshotExample() {
       ? <><strong>Both readers matched</strong> · {result.blocks.toLocaleString('en-US')} blocks · {result.bytes.toLocaleString('en-US')} identical bytes</>
       : busy ? ready ? 'Checking the snapshot. You can keep editing.' : 'Preparing the local room.' : ready ? 'Document changed. Check again to verify your edits.' : null)}</div>
     {ready && <dl>
-      <div><dt>Stock Yjs V1</dt><dd>{result ? result.stock.toFixed(1) + ' ms' : 'Pending'}</dd></div>
-      <div><dt>FountainJS trusted V1</dt><dd>{result ? result.trusted.toFixed(1) + ' ms' : 'Pending'}</dd></div>
+      {(['stock', 'trusted'] as const).map(key => (
+        <div key={key}>
+          <dt>{key === 'stock' ? 'Stock Yjs V1' : 'FountainJS trusted V1'}</dt>
+          <dd>{result ? <>
+            {result[key].total.toFixed(1)} ms
+            <span>Replay {result[key].replay.toFixed(1)} ms + setup {result[key].setup.toFixed(1)} ms</span>
+          </> : 'Pending'}</dd>
+        </div>
+      ))}
     </dl>}
     <div className="dev-snapshot__editor" ref={host} />
-    <small>One local measurement per loader, including Y.Doc creation and snapshot replay. Reader setup, rendering and verification are excluded. Each check reverses the loading order.</small>
+    <small>Each total measures one local run through reader setup. Replay includes creating the Y.Doc. Setup builds the editor model. Rendering and verification are excluded. Each check reverses the loading order.</small>
   </section>;
 }

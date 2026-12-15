@@ -37,14 +37,15 @@ export function checkSnapshot({ bytes, expected, trustedFirst }: Check) {
     let reader: ReturnType<typeof connect> | undefined;
     try {
       if (!trusted) Y.applyUpdate(document, bytes);
-      const elapsed = performance.now() - start;
+      const loaded = performance.now();
       reader = connect(document);
+      const ready = performance.now();
       const replay = Y.encodeStateAsUpdate(document);
       if (JSON.stringify(reader.getJSON()) !== expected || replay.length !== bytes.length ||
           !bytes.every((value, i) => replay[i] === value)) {
         throw Error('The reopened document or saved bytes differed. Your editor is still open.');
       }
-      return elapsed;
+      return { replay: loaded - start, setup: ready - loaded, total: ready - start };
     } finally { reader?.destroy(); document.destroy(); }
   }
   const [trusted, stock] = trustedFirst ? [read(true), read(false)] : [read(false), read(true)];

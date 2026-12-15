@@ -5742,7 +5742,7 @@ test('pairs the optional AI demo with developer recipes for every public workflo
 test('checks an edited large room against both V1 loaders without replacing the writer', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1050 });
   await page.goto('/developers.html#collaboration');
-  await page.getByText('Open a trusted cached snapshot faster', { exact: false }).click();
+  await page.getByText('Compare two ways to open a trusted snapshot', { exact: false }).click();
   const example = page.getByRole('region', { name: 'Try a large shared document' });
   const writer = example.getByRole('textbox', { name: 'Local shared document' });
   await expect(writer).toHaveCount(0);
@@ -5750,6 +5750,19 @@ test('checks an edited large room against both V1 loaders without replacing the 
   const status = example.getByRole('status');
   await expect(status).toContainText('Both readers matched', { timeout: 15000 });
   await expect(example.locator('dd')).toHaveCount(2);
+  for (const value of await example.locator('dd').allTextContents()) {
+    const match = /^(\d+\.\d) msReplay (\d+\.\d) ms \+ setup (\d+\.\d) ms$/.exec(value);
+    expect(match).toBeTruthy();
+    const [total, replay, setup] = match!.slice(1).map(Number);
+    expect(Math.abs(total - replay - setup)).toBeLessThan(0.16);
+  }
+  const comparison = page.getByRole('region', { name: 'Opening a fully mounted document' });
+  const { results } = JSON.parse(await readFile('docs/yjs-matched-8f732984.json', 'utf8'));
+  for (const [key, name] of [['retained', 'stock Yjs'], ['trusted', 'trusted V1'], ['tiptap', 'Tiptap 2.27.3']]) {
+    const { openThroughLayout, editThroughLayout } = results[key].median;
+    await expect(comparison.getByRole('row').filter({ hasText: name }).getByRole('cell'))
+      .toHaveText([openThroughLayout.toFixed(2), editThroughLayout.toFixed(2)]);
+  }
   await expect(status).toContainText('5,000 blocks');
   await expect(writer.locator('p').first()).toHaveText('Paragraph 1');
   await expect.poll(() => writer.locator('p').count()).toBeLessThan(100);
@@ -5787,6 +5800,8 @@ test('checks an edited large room against both V1 loaders without replacing the 
   await example.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await example.screenshot({ path: info.outputPath('narrow.png') });
   await expect(status).toContainText('Document changed');
+  await expect.poll(() => comparison.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await comparison.screenshot({ path: info.outputPath('comparison.png') });
 });
 
 test('shows verified room setup before the legacy collaboration recipe', async ({ page }, info) => {
@@ -5800,7 +5815,7 @@ test('shows verified room setup before the legacy collaboration recipe', async (
   await expect(setup).toBeVisible();
   await expect(setup).toContainText('createProvider(bound.document, bound.lease)');
   await setup.screenshot({ path: info.outputPath('verified-room-recipe.png') });
-  const cached = page.locator('details').filter({ hasText: 'Open a trusted cached snapshot faster' });
+  const cached = page.locator('details').filter({ hasText: 'Compare two ways to open a trusted snapshot' });
   await expect(cached.locator('pre')).toBeHidden();
   await cached.locator('summary').click();
   await expect(cached.locator('pre')).toContainText('openTrustedYjsSnapshotV1(bytes)');
