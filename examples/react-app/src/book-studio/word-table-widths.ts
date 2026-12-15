@@ -2,19 +2,73 @@ import { Editor, EditorState, EditorView, TableMap, type NodeJSON } from 'founta
 import editorStyles from 'fountainjs-editor/styles.css?inline';
 import { schema } from './project';
 
-// Measure only automatic manuscript tables with local text. Keep every
-// authored grid, and never load media just to decide column proportions.
-function measurable(table: NodeJSON) {
-  if (table.type !== 'table' || table.attrs?.layout === 'fixed' || table.attrs?.preferredWidth ||
-      table.attrs?.indentTwips || table.attrs?.placement) return false;
-  return table.content?.some(row => (row.content?.length ?? 0) > 1) &&
-    table.content.every(row => row.content?.every(cell => !cell.attrs?.colwidth &&
-      cell.content?.every(block =>
-        block.type === 'paragraph' && block.content?.every(child => child.type === 'text' || child.type === 'hard_break') !== false)));
+// Never fetch an external resource to calculate Word dimensions.
+function embedded(node: NodeJSON) {
+  return !node.attrs?.srcset && typeof node.attrs?.src === 'string' &&
+    /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(node.attrs.src);
 }
 
-export function measureWordTables(content: NodeJSON[], width: number) {
-  const tables = content.flatMap((node, index) => measurable(node) ? [{ node, index }] : []);
+function measurementPlan(table: NodeJSON) {
+  if (table.type !== 'table') return;
+  const grid = automatic(table);
+  let pictures = 0;
+  for (const row of table.content ?? []) for (const cell of row.content ?? []) {
+    for (const block of cell.content ?? []) {
+      if (block.type === 'image_super' && embedded(block)) pictures++;
+      else if (block.type !== 'paragraph') return;
+      for (const child of block.content ?? []) {
+        if (child.type === 'inline_image' && embedded(child)) pictures++;
+        else if (child.type !== 'text' && child.type !== 'hard_break') return;
+      }
+    }
+  }
+  if (grid || pictures) return { grid, pictures };
+}
+
+function automatic(table: NodeJSON) {
+  return table.attrs?.layout !== 'fixed' && !table.attrs?.preferredWidth &&
+    !table.attrs?.indentTwips && !table.attrs?.placement &&
+    table.content?.some(row => (row.content?.length ?? 0) > 1) &&
+    table.content.every(row => row.content?.every(cell => !cell.attrs?.colwidth));
+}
+
+// Word drawings need absolute sizes. Resolve percentages and em units inside
+// the rendered cell, without changing the manuscript or its original pixels.
+function fitImages(table: NodeJSON, dom: HTMLTableElement): NodeJSON | undefined {
+  const images = dom.querySelectorAll('img');
+  if (!images.length) return;
+  let ordinal = 0;
+  let valid = true;
+  function fit(node: NodeJSON): NodeJSON {
+    let attrs = node.attrs;
+    if (node.type === 'image_super' || node.type === 'inline_image') {
+      const image = images[ordinal++];
+      if (!image?.naturalWidth || image.getAttribute('src') !== attrs?.src) {
+        valid = false;
+        return node;
+      }
+      const { width, height } = image.getBoundingClientRect();
+      if (!width || !height) valid = false;
+      attrs = { ...attrs, width: width + 'px', height: height + 'px' };
+    }
+    return { ...node, attrs, content: node.content?.map(fit) };
+  }
+  const result = fit(table);
+  return valid && ordinal === images.length ? result : undefined;
+}
+
+function eagerImages(node: NodeJSON): NodeJSON {
+  const image = node.type === 'image_super' || node.type === 'inline_image';
+  if (!image && !node.content?.length) return node;
+  return { ...node, ...(image && { attrs: { ...node.attrs, loading: 'eager' } }),
+    content: node.content?.map(eagerImages) };
+}
+
+export async function measureWordTables(content: NodeJSON[], width: number) {
+  const tables = content.flatMap((node, index) => {
+    const plan = measurementPlan(node);
+    return plan ? [{ node, index, ...plan }] : [];
+  });
   if (!tables.length || !document.body) return;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;contain:strict';
@@ -25,16 +79,22 @@ export function measureWordTables(content: NodeJSON[], width: number) {
   style.textContent = editorStyles + '\n.fountain-editor {padding:0;font:17px/1.65 Georgia,serif}';
   const mount = document.createElement('div');
   root.append(style, mount);
-  const doc = schema.nodeFromJSON({ type: 'doc', content: tables.map(item => item.node) });
+  const doc = schema.nodeFromJSON({ type: 'doc', content: tables.map(({ node, pictures }) => pictures ? eagerImages(node) : node) });
   const editor = new Editor(EditorState.create({ schema, doc }), undefined, false);
   let view: EditorView | undefined;
   try {
     document.body.append(host);
     view = new EditorView(mount, editor, { dropCursor: false });
+    const images = view.dom.querySelectorAll('img');
+    if (images.length) await Promise.allSettled(Array.from(images, image => image.decode()));
     const rendered = view.dom.querySelectorAll('table');
     if (rendered.length !== tables.length) return;
-    tables.forEach(({ node, index }, i) => {
+    tables.forEach(({ node: original, index, grid: measureGrid, pictures }, i) => {
       const table = rendered[i];
+      const node = pictures ? fitImages(original, table) : original;
+      if (!node) return;
+      content[index] = node;
+      if (!measureGrid) return;
       const grid = TableMap.create(doc.child(i));
       if (grid.problems.length || grid.height !== table.rows.length) return;
       // A rowspan can shift every subsequent DOM cell index. Bind edges to
@@ -45,7 +105,7 @@ export function measureWordTables(content: NodeJSON[], width: number) {
       for (const [index, cell] of grid.cells.entries()) {
         const dom = table.rows[cell.row].cells[cell.path[1]];
         if (!dom || dom.colSpan !== cell.colspan || dom.rowSpan !== cell.rowspan) return;
-        if (cell.rowspan > 1 && getComputedStyle(dom).verticalAlign === 'middle') centered.add(index);
+        if ((pictures || cell.rowspan > 1) && getComputedStyle(dom).verticalAlign === 'middle') centered.add(index);
         const rect = dom.getBoundingClientRect();
         edges.set(cell.column, rtl ? -rect.right : rect.left);
         edges.set(cell.column + cell.colspan, rtl ? -rect.left : rect.right);
@@ -66,7 +126,7 @@ export function measureWordTables(content: NodeJSON[], width: number) {
           const appearance = cell.attrs?.appearance as object | undefined;
           return { ...cell, attrs: {
             ...cell.attrs, colwidth: columns.slice(column, column + colspan),
-            // Word defaults to top alignment even for vertically merged cells.
+            // Word defaults to top alignment beside figures and in merged cells.
             ...(centered.has(index) && { appearance: { unit: 'pt', verticalAlign: 'center', ...appearance } }),
           } };
         }),

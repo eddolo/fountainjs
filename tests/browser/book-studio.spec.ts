@@ -106,6 +106,62 @@ test('measures merged Word grids across rows without guessing hidden boundaries'
   expect(restored.child(0).child(1).attrs.colwidth).toEqual(grids[0].slice(1).map(value => value / 15));
 });
 
+test('fits embedded illustrations to Word table cells at page preview dimensions', async ({ page }, info) => {
+  const png = Buffer.from(unzipSync(makeEPUB())[imagePath]!);
+  const src = 'data:image/png;base64,' + png.toString('base64');
+  const label = (text: string) => ({ type: 'table_cell', content: [
+    { type: 'paragraph', content: [{ type: 'text', text }] },
+  ] });
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'pictures', title: 'Illustrated readings', author: 'Field team',
+    language: 'en', description: '', sections: [
+      { id: 'one', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+        { type: 'table', content: [
+          { type: 'table_row', content: [label('Cove'), { type: 'table_cell', content: [
+            { type: 'image_super', attrs: { src, alt: 'Cove chart', width: '80%', height: 'auto' } },
+          ] }] },
+          { type: 'table_row', content: [label('Ridge'), { type: 'table_cell', content: [
+            { type: 'paragraph', content: [
+              { type: 'text', text: 'Trend ' },
+              { type: 'inline_image', attrs: { src, alt: 'Ridge chart', width: 'auto', height: '3em' } },
+            ] },
+          ] }] },
+        ] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'illustrated.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const table = preview.locator('[data-fountain-page] table').filter({ hasText: 'Cove' }).first();
+  await expect(table.locator('img')).toHaveCount(2);
+  await table.screenshot({ path: info.outputPath('illustrated-preview.png') });
+  const sizes = await table.locator('img').evaluateAll(images => images.map(img => [
+    (img as HTMLImageElement).offsetWidth, (img as HTMLImageElement).offsetHeight,
+  ]));
+  const proportion = await table.evaluate(el => el.querySelector('td')!.offsetWidth / (el as HTMLElement).offsetWidth);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const path = info.outputPath('illustrated.docx');
+  await (await pending).saveAs(path);
+  const parts = unzipSync(await readFile(path));
+  const xml = strFromU8(parts['word/document.xml']!);
+  expect(Object.entries(parts).some(([name, data]) => name.startsWith('word/media/') && png.equals(data))).toBe(true);
+  const dimensions = Array.from(xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g),
+    match => [Math.round(Number(match[1]) / 9525), Math.round(Number(match[2]) / 9525)]);
+  expect(dimensions).toEqual(sizes);
+  const restored = importDOCX(await readFile(path), bookStudioSchema).document.content.find(node => node.type.name === 'table')!;
+  for (const row of restored.content) expect(row.child(0).attrs.appearance).toMatchObject({ verticalAlign: 'center' });
+  const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
+  expect(Math.abs(grid[0] / (grid[0] + grid[1]) - proportion)).toBeLessThan(.01);
+});
+
 test('retains author widths and explicit header color when exporting a Word table', async ({ page }) => {
   const widths = [260, 90, 110];
   const book: Book = {

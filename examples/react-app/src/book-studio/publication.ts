@@ -296,7 +296,7 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   }
   if (typeof window !== 'undefined' && content.some(block => block.type === 'table')) {
     const { measureWordTables } = await import('./word-table-widths');
-    measureWordTables(content, bodyWidth);
+    await measureWordTables(content, bodyWidth);
   }
   for (const [index, block] of content.entries()) {
     content[index] = wordParagraphs(block, directions[index], content[index - 1]?.type === 'table');
