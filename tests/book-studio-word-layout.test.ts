@@ -410,6 +410,43 @@ it('locates a repeated Word export warning in each affected section, including a
   expect([...(locations?.get(message!) ?? [])]).toEqual([second.id, first.id]);
 });
 
+it('reopens authored Word outlines independently of heading levels and keeps edited contents visible', async () => {
+  const book = newBook();
+  book.title = 'River survey';
+  book.author = 'Field team';
+  const opening = section('front', 'Opening pages');
+  opening.omitTitle = true;
+  opening.body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'For the team' }] }] };
+  const chapter = section('chapter', 'Findings');
+  chapter.titleFromHeading = true;
+  const heading = (level: number, id: number, text: string) => ({
+    type: 'heading', attrs: { level }, content: [
+      { type: 'html_anchor', attrs: { id: 'epub-bookmark-' + id } }, { type: 'text', text },
+    ],
+  });
+  chapter.body = { type: 'doc', content: [heading(2, 1, 'Findings'), heading(1, 2, 'Depths')] };
+  book.sections = [opening, chapter];
+  book.contents = { title: 'Navigation', entries: [{ label: 'Results', target: 'epub-bookmark-1',
+    children: [{ label: 'Water depth', target: 'epub-bookmark-2', children: [] }] }] };
+  const reopen = (blob: Blob) => importManuscript(new File([blob], 'renamed.docx'), new AbortController().signal);
+  const { blob } = await publication(book, 'docx');
+  const first = await reopen(blob);
+  for (const draft of [first, await reopen((await publication(first, 'docx')).blob)]) {
+    readBook(JSON.parse(JSON.stringify(draft)));
+    expect(draft).toMatchObject({ title: book.title, author: book.author });
+    expect(draft.sections.map(s => s.kind)).toEqual(['front', 'front', 'chapter']);
+    expect(draft.sections[1]).toMatchObject({ omitTitle: true, title: 'Opening pages' });
+    expect(draft.sections[2].body.content?.filter(n => n.type === 'heading')).toHaveLength(2);
+    expect(draft.contents?.entries.find(item => item.label === 'Results')?.children[0].label).toBe('Water depth');
+  }
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']).replace('</w:hyperlink>',
+    '</w:hyperlink><w:r><w:t>Personal note</w:t></w:r>'));
+  const changed = await reopen(new Blob([Uint8Array.from(zipSync(files))]));
+  expect(changed.contents).toBeUndefined();
+  expect(schema.nodeFromJSON(changed.sections[1].body).textContent).toContain('Personal note');
+});
+
 it('keeps Word contents in reading order when a section is added or moved out of its group', async () => {
   const source = makeEPUB({ layout: '<dc:creator>Field team</dc:creator>', contents: `<nav epub:type="toc"><h1>Contents</h1><ol>
     <li><a href="Text/observations.xhtml">Field observations</a><ol>

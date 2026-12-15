@@ -40,14 +40,20 @@ export function chaptersByHeading(document: Node, body: NodeJSON, title: string,
     });
     chapterNotes.clear();
   };
+  // Authored Word outlines may use any heading level and untitled opening pages.
+  let insideOutline = false;
   document.content.forEach((node, index) => {
-    if (node.type.name === 'heading' && node.attrs.level === 1 && node.textContent.trim()) {
+    const first = blocks[index]?.content?.[0];
+    const marked = format === 'Word' && first?.type === 'html_anchor' &&
+      /^FountainToc(Chapter|Front|Back)_\d+$/.test(String(first.attrs?.id));
+    if (marked) insideOutline = true;
+    if (marked || (!insideOutline && node.type.name === 'heading' && node.attrs.level === 1 && node.textContent.trim())) {
       if (index <= lastSharedReference) {
         changes.add(`Headings connected by a shared footnote stay together when splitting this ${format} file into chapters.`);
       } else {
         collect(index);
         start = index;
-        heading = node.textContent.trim();
+        heading = node.type.name === 'heading' ? node.textContent.trim() || undefined : undefined;
       }
     }
     for (const id of references.get(index) ?? []) {
@@ -55,6 +61,6 @@ export function chaptersByHeading(document: Node, body: NodeJSON, title: string,
       lastSharedReference = Math.max(lastSharedReference, lastReference.get(id)!);
     }
   });
-  if (heading !== undefined) collect(blocks.length);
+  if (heading !== undefined || insideOutline) collect(blocks.length);
   return byHeading;
 }

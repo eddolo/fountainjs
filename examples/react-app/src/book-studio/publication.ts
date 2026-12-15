@@ -100,11 +100,12 @@ function wordContents(book: Book, chapters: ReturnType<typeof parts>, authored: 
     let id = chapter.bookmark;
     const opening = chapter.content[0]?.content?.[0];
     const existing = opening?.type === 'html_anchor' && opening.attrs?.id;
-    if (!positions && !authored) {
+    if (!positions) {
       // Native Word bookmark names carry the outline role even without a
       // numbering restart. Keep separately referenced destinations intact.
       const role = chapter.id && roles.get(chapter.id);
-      const prefix = role === 'back' ? (chapter.omitFromContents ? 'FountainBackUnlisted_' : 'FountainBack_')
+      const prefix = authored ? (role === 'front' ? 'FountainTocFront_' : role === 'back' ? 'FountainTocBack_' : 'FountainTocChapter_')
+        : role === 'back' ? (chapter.omitFromContents ? 'FountainBackUnlisted_' : 'FountainBack_')
         : chapter.omitFromContents ? 'FountainUnlisted_' : role === 'front' ? 'FountainFront_' : 'FountainChapter_';
       if (id) chapter.content = withBookmark(chapter.content, id);
       if (typeof existing === 'string' && existing.startsWith(prefix) && /^\d+$/.test(existing.slice(prefix.length))) {

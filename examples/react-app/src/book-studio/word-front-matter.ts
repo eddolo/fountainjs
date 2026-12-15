@@ -1,4 +1,5 @@
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
+import { openingBookmarks } from './book-contents';
 import { isBookCover, schema, type Book, type BookSection } from './project';
 
 function contentsLink(line: NodeJSON | undefined, id: string) {
@@ -8,6 +9,73 @@ function contentsLink(line: NodeJSON | undefined, id: string) {
       || !text.marks?.some(mark => mark.type === 'link' && mark.attrs?.href === '#' + id && !mark.attrs.title)
       || !text.marks.every(mark => ['link', 'underline', 'font_family', 'font_size'].includes(mark.type))) return;
   return text.text;
+}
+
+// Studio's authored list can link to the title page and to arbitrary
+// paragraphs. Recover only plain linked rows with unique live destinations.
+function authoredContents(book: Book, title: BookSection, part: BookSection, chapters: BookSection[]) {
+  const [heading, ...lines] = part.body.content ?? [];
+  if (lines.at(-1)?.type === 'page_break') lines.pop();
+  const name = heading?.content?.[0];
+  if (heading?.type !== 'heading' || heading.content?.length !== 1 || !name?.text?.trim() ||
+      name.text.length > 512 || name.marks?.some(m => !['font_family', 'font_size', 'strong'].includes(m.type))
+      || !lines.length || lines.length > 1200) return;
+  const parts = [title, ...chapters];
+  const anchors = new Map<string, number>();
+  const inspect = (node: NodeJSON) => {
+    const id = node.attrs?.id;
+    if (node.type === 'html_anchor' && typeof id === 'string') anchors.set(id, (anchors.get(id) ?? 0) + 1);
+    node.content?.forEach(inspect);
+  };
+  parts.forEach(section => inspect(section.body));
+  type Entry = { label: string; target: string; children: Entry[] };
+  const entries: Entry[] = [], stack = [entries];
+  const targets = new Map<string, string>(), labels = new Map<string, string>();
+  for (const line of lines) {
+    const href = line.content?.[0].marks?.find(mark => mark.type === 'link')?.attrs?.href;
+    if (typeof href !== 'string' || !href.startsWith('#')) return;
+    const id = href.slice(1);
+    const label = contentsLink(line, id);
+    const depth = ((line.attrs?.layout as ParagraphLayout | undefined)?.indentStart ?? 0) / 14;
+    if (!label || label.length > 512 || anchors.get(id) !== 1 ||
+        !Number.isInteger(depth) || depth < 0 || depth >= stack.length || depth >= 16) return;
+    const target = targets.get(id) ?? 'epub-bookmark-' + (targets.size + 1);
+    targets.set(id, target);
+    labels.set(id, label);
+    const children: Entry[] = [];
+    stack[depth].push({ label, target, children });
+    stack.length = depth + 1;
+    stack.push(children);
+  }
+  const updates: Partial<BookSection>[] = [];
+  let body = false, back = false;
+  for (const chapter of chapters) {
+    const opening = chapter.body.content?.[0]?.content?.[0];
+    const id = String(opening?.attrs?.id);
+    const role = /^FountainToc(Front|Chapter|Back)_\d+$/.exec(id)?.[1];
+    if (opening?.type !== 'html_anchor' || !role || (role === 'Front' && body) ||
+        (role === 'Back' && !body) || (back && role !== 'Back')) return;
+    if (role === 'Chapter') body = true;
+    if (role === 'Back') back = true;
+    updates.push({ kind: role === 'Front' ? 'front' : back ? 'back' : 'chapter',
+      ...(!chapter.titleFromHeading && { omitTitle: true, title: openingBookmarks(chapter).map(key => labels.get(key)).find(Boolean) ?? 'Untitled section' }) });
+  }
+  if (!body) return;
+  // Word bookmark names cannot contain the hyphens used by EPUB navigation.
+  // Rename the corresponding manuscript links in the same pass.
+  const convert = (node: NodeJSON): NodeJSON => {
+    const id = node.type === 'html_anchor' && targets.get(String(node.attrs?.id));
+    return { ...node, ...(id && { attrs: { ...node.attrs, id } }),
+      ...(node.marks && { marks: node.marks.map(mark => {
+        const href = mark.attrs?.href;
+        const target = mark.type === 'link' && typeof href === 'string' && href.startsWith('#') && targets.get(href.slice(1));
+        return target ? { ...mark, attrs: { ...mark.attrs, href: '#' + target } } : mark;
+      }) }),
+      ...(node.content && { content: node.content.map(convert) }) };
+  };
+  for (const section of parts) section.body = convert(section.body);
+  book.contents = { title: name.text, entries };
+  return updates;
 }
 
 // Only regenerate a complete list of matching destinations in reading order.
@@ -102,7 +170,8 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
     image.attrs?.alt === book.sections[1]?.title + ' cover' && isBookCover(image.attrs.src) ? image.attrs.src : undefined;
   const offset = cover ? 1 : 0;
   const [title, contents, ...chapters] = book.sections.slice(offset);
-  const updates = chapters.length && title.titleFromHeading && generatedContents(contents, chapters, firstChapter);
+  const updates = chapters.length && title.titleFromHeading && (generatedContents(contents, chapters, firstChapter)
+    ?? authoredContents(book, title, contents, chapters));
   if (updates) {
     if (cover) {
       book.coverImage = cover;
@@ -118,11 +187,13 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
     if (standalone && byline?.type === 'paragraph' && byline.content?.length === 1
         && byline.content[0].type === 'text') book.author = byline.content[0].text ?? '';
     book.sections.splice(1, 1);
-    notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
-  } else if (roman || (contents?.title === 'Contents' && chapters.some(part => {
+    if (book.contents) notes.push('Restored the linked Word contents and their nesting from the manuscript.');
+    else notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
+  } else if (roman || chapters.some(part => {
     const opening = part.body.content?.[0].content?.[0];
-    return opening?.type === 'html_anchor' && /^Fountain(Front|Chapter|Unlisted|Back|BackUnlisted|Bookmark)_/.test(String(opening.attrs?.id));
-  }))) {
+    return opening?.type === 'html_anchor' && (contents?.title === 'Contents' || String(opening.attrs?.id).startsWith('FountainToc')) &&
+      /^Fountain(Toc)?(Front|Chapter|Unlisted|Back|BackUnlisted|Bookmark)_/.test(String(opening.attrs?.id));
+  })) {
     notes.push('The original opening pages remain in the manuscript. Check for duplicate title or contents pages before publishing.');
   }
   if (!updates && !roman) return;
