@@ -759,7 +759,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
   const { missing, ambiguous, duplicates } = chapterLinkReview(book);
   const sections = reviewSections(book, missing, 'link');
   const conflicts = duplicates.size ? reviewSections(book, ambiguous, 'link') : new Map<string, ReviewTarget[]>();
-  const headings: { section: string; path: number[]; title: string }[] = [];
+  const bookmarkConflicts: { section: string; path: number[]; title: string; kind: 'heading' | 'paragraph' }[] = [];
   let links = 0;
   let images = 0;
   let localImages = 0, webImages = 0;
@@ -784,11 +784,11 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
         // common leftovers after splitting or clearing a chapter.
         hasBody = !chapterSkeleton.has(node.type) || !!node.text?.trim();
       }
-      if (duplicates.size && !section.titlePage && path.length === 1 && node.type === 'heading' &&
+      if (duplicates.size && !section.titlePage && path.length === 1 && (node.type === 'heading' || node.type === 'paragraph') &&
           node.content?.some(child => child.type === 'html_anchor' && !child.content?.length &&
             typeof child.attrs?.id === 'string' && duplicates.has(child.attrs.id))) {
         const title = schema.nodeFromJSON(node).textContent.trim();
-        if (title) headings.push({ section: section.id, path: [...path], title });
+        if (title) bookmarkConflicts.push({ section: section.id, path: [...path], title, kind: node.type });
       }
       if (node.type === 'image_super' || node.type === 'inline_image') {
         ordinal++;
@@ -815,7 +815,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     if (!hasBody) emptyChapters.push(section);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, emptyChapters, links, duplicates, headings, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
+  return { sections, emptyChapters, links, duplicates, bookmarkConflicts, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {

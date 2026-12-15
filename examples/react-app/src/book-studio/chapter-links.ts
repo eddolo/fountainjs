@@ -171,40 +171,44 @@ export function chapterDestinations(book: Book, referencedOnly: boolean) {
 
 const epubBookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 
-function bookmarkedHeadings(book: Book, duplicates: Set<string>, target: string, epubOnly = false) {
-  const headings = new Map<string, { title: string; label: string }>();
+function bookmarkedBlocks(book: Book, duplicates: Set<string>, target: string, kind: 'heading' | 'paragraph', epubOnly = false) {
+  const choices = new Map<string, { title: string; label: string }>();
   for (const [index, section] of inReadingOrder(book).entries()) {
     if (section.titlePage) continue;
     let number = 0;
     for (const block of section.body.content ?? []) {
-      if (block.type !== 'heading') continue;
+      if (block.type !== kind) continue;
       number++;
-      // A merged chapter opening can share a heading with its original bookmark.
-      // Offer one destination, preserving the exact anchor of a link being edited.
-      let bookmark: string | undefined;
+      let bookmarks: string[] | undefined;
       for (const child of block.content ?? []) {
-        if (child.type !== 'html_anchor' || child.content?.length) break;
+        if (child.type !== 'html_anchor' || child.content?.length) {
+          if (kind === 'heading') break;
+          continue;
+        }
         const id = child.attrs?.id;
         if (typeof id !== 'string' || !/^[A-Za-z_][\w.:-]*$/u.test(id) || duplicates.has(id) || (epubOnly && !epubBookmark.test(id))) continue;
-        bookmark ??= id;
-        if (id === target) {
-          bookmark = id;
-          break;
-        }
+        // Merged heading openings can have several equivalent IDs. Keep
+        // the exact one being edited. Paragraph anchors can be far apart.
+        if (kind === 'heading' && bookmarks && id !== target) continue;
+        if (kind === 'heading' && id === target) { bookmarks = [id]; break; }
+        (bookmarks ??= []).push(id);
       }
-      if (!bookmark) continue;
-      const title = schema.nodeFromJSON(block).textContent.trim();
-      if (title) headings.set(bookmark, { title, label: (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled') });
+      if (!bookmarks) continue;
+      const text = schema.nodeFromJSON(block).textContent.trim();
+      const title = kind === 'paragraph' ? Array.from(text.slice(0, 162)).slice(0, 80).join('') : text;
+      if (!title) continue;
+      const label = (index + 1) + '.' + number + ' ' + title + ' — ' + (section.title || 'Untitled');
+      for (const id of bookmarks) choices.set(id, { title, label: bookmarks.length > 1 ? label + ' (#' + id + ')' : label });
     }
   }
-  return headings;
+  return choices;
 }
 
 export function contentsLinkInventory(book: Book, deleted?: BookSection) {
   const { existing, references, duplicates } = linkInventory(book);
   const used = new Set([...references, ...existing.keys()]);
   if (deleted) for (const id of reservedChapterLinks({ ...book, sections: [deleted] })) used.add(id);
-  return { used, duplicates, headings: bookmarkedHeadings(book, duplicates, '', true), existing };
+  return { used, duplicates, headings: bookmarkedBlocks(book, duplicates, '', 'heading', true), existing };
 }
 
 export function chapterLinkChoices(book: Book, activeId: string, target: string, deleted?: BookSection) {
@@ -213,7 +217,8 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
   const currentSection = inventory.existing.get(target);
   const self = destinations.get(activeId) === target;
   destinations.delete(activeId);
-  const headings = bookmarkedHeadings(book, inventory.duplicates, target);
+  const headings = bookmarkedBlocks(book, inventory.duplicates, target, 'heading');
+  const paragraphs = bookmarkedBlocks(book, inventory.duplicates, target, 'paragraph');
   const reserved = new Set([...inventory.references, ...inventory.existing.keys()]);
   // Restoring a section must not create duplicate anchors or retarget its unresolved links.
   if (deleted) {
@@ -230,13 +235,13 @@ export function chapterLinkChoices(book: Book, activeId: string, target: string,
   let number = 999999;
   while (number && reserved.has('epub-bookmark-' + number)) number--;
   const nextBookmark = number ? 'epub-bookmark-' + number : undefined;
-  const selected = [...destinations.values()].includes(target) || headings.has(target) ? target : '';
-  const hint = !target || (selected && !headings.has(target)) ? ''
+  const selected = [...destinations.values()].includes(target) || headings.has(target) || paragraphs.has(target) ? target : '';
+  const hint = !target || (selected && !headings.has(target) && !paragraphs.has(target)) ? ''
     : inventory.duplicates.has(target) ? 'Several bookmarks share this destination. Use Check links and images to locate them.'
     : currentSection ? 'This link points to a bookmark in “' + (currentSection.title || 'Untitled') + '”.'
     : self ? 'This link points to the start of this section.'
     : 'No matching chapter or bookmark was found for this link.';
-  return { destinations, selected, hint, headings, nextBookmark, duplicates: inventory.duplicates };
+  return { destinations, selected, hint, headings, paragraphs, nextBookmark, duplicates: inventory.duplicates };
 }
 
 function sectionTargets(book: Book, referencedOnly: boolean, { existing, references }: ReturnType<typeof linkInventory>) {

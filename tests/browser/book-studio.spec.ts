@@ -14136,8 +14136,11 @@ test('omits ambiguous manuscript destinations from printed PDF links', async ({ 
   } finally { await output.close(); }
 });
 
-test('repairs duplicate heading bookmarks in an older project without guessing the intended link', async ({ page }) => {
+for (const kind of ['heading', 'paragraph'] as const) test('repairs duplicate ' + kind + ' bookmarks in an older project without guessing the intended link', async ({ page }, info) => {
   const book = duplicateStationBookmarks();
+  if (kind === 'paragraph') for (const section of book.sections.slice(0, 2)) {
+    section.body = { type: 'doc', content: [{ type: 'paragraph', content: section.body.content![0].content }] };
+  }
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
@@ -14166,12 +14169,14 @@ test('repairs duplicate heading bookmarks in an older project without guessing t
   }
   await check.click();
   await expect(button('Find link · See readings')).toBeVisible();
-  await expect(button('Find heading · North readings')).toBeVisible();
-  await button('Find heading · Central readings').click();
+  await expect(button('Find ' + kind + ' · North readings')).toBeVisible();
+  await button('Find ' + kind + ' · Central readings').click();
   await button('Link to chapter').click();
-  await button('Give this heading a new bookmark').click();
+  if (info.project.name === 'chromium' && kind === 'paragraph')
+    await page.getByRole('dialog', { name: 'Link to chapter' }).screenshot({ path: info.outputPath('repair.png') });
+  await button('Give this ' + kind + ' a new bookmark').click();
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
-  const anchor = writer.locator('h2 a[id]');
+  const anchor = writer.locator(kind === 'heading' ? 'h2 a[id]' : 'p a[id]');
   await expect(anchor).toHaveCount(1);
   const id = await anchor.getAttribute('id');
   expect(id).not.toBe('station');

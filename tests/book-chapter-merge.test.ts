@@ -42,6 +42,20 @@ it('keeps duplicate contents destinations unresolved while retaining valid neste
   expect(book.contents.entries[0].target).toBe(repeated);
 });
 
+it('offers distinct anchors inside a paragraph after a bookmark repair', () => {
+  const book = newBook(), chapter = book.sections[0];
+  const anchor = (id: string) => schema.node('html_anchor', { id });
+  chapter.body = schema.node('doc', {}, [schema.node('paragraph', {}, [
+    anchor('start'), schema.text('First reading. '), anchor('repaired'), schema.text('Next reading.'),
+    anchor('shared'), anchor('shared'),
+  ])]).toJSON();
+  const choices = chapterLinkChoices(book, chapter.id, 'repaired');
+  expect(choices.selected).toBe('repaired');
+  expect([...choices.paragraphs.keys()]).toEqual(['start', 'repaired']);
+  expect(choices.paragraphs.get('repaired')?.label).toContain('(#repaired)');
+  expect(choices.paragraphs.get('start')?.label).toContain('(#start)');
+});
+
 it('keeps repaired openings distinct from deleted, stale and unresolved links through recovery and merge', () => {
   const book = newBook();
   const first = book.sections[0], second = section('chapter', 'Winter'), deleted = section('chapter', 'Summer');

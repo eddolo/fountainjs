@@ -41,7 +41,7 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
   }
   function apply() {
     const section = book.sections.find(item => draft?.choices.destinations.get(item.id) === destination);
-    const heading = draft?.choices.headings.get(destination);
+    const heading = draft?.choices.headings.get(destination) ?? draft?.choices.paragraphs.get(destination);
     if ((!section && !heading) || !restore() || !editLink(editor, '#' + destination, {
       target: '_self', text: heading?.title || section?.title.trim() || 'Untitled', title: draft?.active?.title,
     })) {
@@ -53,13 +53,15 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
   const caret = draft?.state.selection;
   const path = caret?.kind === 'text' && caret.isCollapsed && caret.path.length === 2 ? caret.path : undefined;
   const block = path && draft?.state.doc.content[path[0]];
-  const atHeading = block?.type.name === 'heading' && block.textContent.trim() &&
+  const atHeading = block?.type.name === 'heading';
+  const canBookmark = (atHeading || block?.type.name === 'paragraph') && block.textContent.trim() &&
     !book.sections.find(section => section.id === activeId)?.titlePage;
   const bookmarked = block?.content[0]?.type.name === 'html_anchor' &&
     draft?.choices.headings.has(String(block.content[0].attrs.id));
   const duplicate = block?.content.findIndex(node => node.type.name === 'html_anchor' && !node.childCount &&
     typeof node.attrs.id === 'string' && draft?.choices.duplicates.has(node.attrs.id)) ?? -1;
-  function bookmarkHeading() {
+  const blockName = atHeading ? 'heading' : 'paragraph';
+  function bookmarkBlock() {
     const id = draft?.choices.nextBookmark;
     if (!block || !path || !id || !caret || !restore() || !editor.editable) return;
     const content = [...block.content];
@@ -72,7 +74,7 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
       .step(new ReplaceNodeStep([path[0]], [block.copy(content)]))
       .setSelection(Selection.cursor([path[0], path[1] + Number(duplicate < 0)], caret.from));
     if (editor.dispatch(transaction)) dialog.current?.close();
-    else setError('Could not bookmark this heading.');
+    else setError('Could not bookmark this ' + blockName + '.');
   }
   const image = draft?.state.selection.kind === 'node' && draft.state.selection.nodeType === 'inline_image';
   return <>
@@ -82,23 +84,27 @@ export function ChapterLink({ editor, book, deleted, activeId, focusEditor }: {
       <h2 id={title}>Link to chapter</h2>
       <form onSubmit={event => { event.preventDefault(); apply(); }}>
         {draft.choices.hint && <p>{draft.choices.hint}</p>}
-        {atHeading && (duplicate >= 0 ? <>
+        {canBookmark && duplicate >= 0 && <>
           <p>This bookmark is shared by multiple destinations. Existing links will keep pointing to the old bookmark. Review those links before publishing.</p>
-          <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkHeading}>Give this heading a new bookmark</button>
-        </> : bookmarked ? <p>This heading is available as a link destination.</p> :
-          <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkHeading}>Bookmark this heading</button>)}
-        {!draft.choices.destinations.size && !draft.choices.headings.size ? <p>No destinations yet. Bookmark a heading or add another section.</p>
+          <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkBlock}>Give this {blockName} a new bookmark</button>
+        </>}
+        {canBookmark && atHeading && duplicate < 0 && (bookmarked ? <p>This heading is available as a link destination.</p> :
+          <button type="button" disabled={!draft.choices.nextBookmark} onClick={bookmarkBlock}>Bookmark this heading</button>)}
+        {!draft.choices.destinations.size && !draft.choices.headings.size && !draft.choices.paragraphs.size ? <p>No destinations yet. Bookmark a heading or add another section.</p>
           : <><p>{image ? 'Use the selected image as the chapter link.' : draft.state.selection.isCollapsed
             ? draft.choices.hint ? 'Choose a new destination or remove the link to keep just the text.'
               : draft.active ? 'Change the destination and keep the current link text.' : 'Insert the destination title at the cursor.'
             : 'Use the selected words as the link text.'}</p>
           <label>Destination
             <select required value={destination} onChange={event => setDestination(event.target.value)}>
-              <option value="">Choose a section or heading</option>
+              <option value="">Choose a destination</option>
               {inReadingOrder(book).map((section, index) => draft.choices.destinations.has(section.id) &&
                 <option key={section.id} value={draft.choices.destinations.get(section.id)}>{index + 1}. {section.title || 'Untitled'}</option>)}
               {!!draft.choices.headings.size && <optgroup label="Bookmarked headings">
                 {[...draft.choices.headings].map(([id, heading]) => <option key={id} value={id}>{heading.label}</option>)}
+              </optgroup>}
+              {!!draft.choices.paragraphs.size && <optgroup label="Bookmarked paragraphs">
+                {[...draft.choices.paragraphs].map(([id, paragraph]) => <option key={id} value={id}>{paragraph.label}</option>)}
               </optgroup>}
             </select>
           </label></>}

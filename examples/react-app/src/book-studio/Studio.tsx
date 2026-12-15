@@ -141,7 +141,7 @@ function CompareDrafts({ db, book, combine, edition }: {
 }
 
 type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
-type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
+type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
 const isManuscript = (name: string) => manuscriptExtensions.has('.' + name.split('.').pop()?.toLowerCase());
@@ -990,7 +990,7 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
         if (jump.target.kind === 'equation' || jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
         else if (jump.target.kind === 'character') {
           selectText(editor, jump.target.path, jump.target.offset, jump.target.offset + 1);
-        } else if (jump.target.kind === 'heading') {
+        } else if (jump.target.kind === 'heading' || jump.target.kind === 'paragraph') {
           // An empty heading has no leaf. A text position there would redirect
           // the correction to the following paragraph.
           const path = jump.target.path ?? [0];
@@ -1020,7 +1020,7 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
           editor.dispatch(editor.state.createTransaction().setSelection(jump.target.selection).setMeta('addToHistory', false));
         } else selectText(editor, jump.target.path, 0);
         view.focus();
-        if (jump.target.kind === 'heading') {
+        if (jump.target.kind === 'heading' || jump.target.kind === 'paragraph') {
           const native = window.getSelection();
           if (native?.anchorNode && view.dom.contains(native.anchorNode))
             native.anchorNode.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -2190,8 +2190,8 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
                 {manuscriptCheck && <>
                   {manuscriptCheck.links > 0 && <p>{manuscriptCheck.links === 1 ? '1 missing link destination.' : manuscriptCheck.links + ' missing link destinations.'}</p>}
                   {!!manuscriptCheck.duplicates.size && <p>
-                    Multiple destinations share a bookmark. {manuscriptCheck.headings.length
-                      ? <>Find the heading that needs a new bookmark and choose <b>Link to chapter</b>.</>
+                    Multiple destinations share a bookmark. {manuscriptCheck.bookmarkConflicts.length
+                      ? <>Find the heading or paragraph that needs a new bookmark and choose <b>Link to chapter</b>.</>
                       : 'Review duplicate anchors in the source document.'} Check each affected link before publishing.
                   </p>}
                   {manuscriptCheck.images > 0 && <p>
@@ -2240,14 +2240,14 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
                   return true;
                 }} />}
               {!!manuscriptCheck?.missingContents && repairContents}
-              {!!manuscriptCheck?.headings.length && <ul>
-                {manuscriptCheck.headings.map(({ section, path, title }) => (
+              {!!manuscriptCheck?.bookmarkConflicts.length && <ul>
+                {manuscriptCheck.bookmarkConflicts.map(({ section, path, title, kind }) => (
                   <li key={section + ':' + path.join('.')}>
                     {book.sections.find(item => item.id === section)?.title || 'Untitled'}
                     <button onClick={() => {
                       go(section, true);
-                      setJump({ section, target: { kind: 'heading', path } });
-                    }}>Find heading · {title.slice(0, 80)}</button>
+                      setJump({ section, target: { kind, path } });
+                    }}>Find {kind} · {title.slice(0, 80)}</button>
                   </li>
                 ))}
               </ul>}
