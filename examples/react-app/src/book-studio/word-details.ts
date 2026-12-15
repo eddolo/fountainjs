@@ -5,6 +5,9 @@ import type { XMLElement } from '../../../../src/docx/xml-types';
 import type { Book } from './project';
 
 const relationships = 'http://schemas.openxmlformats.org/package/2006/relationships';
+// LibreOffice Writer 24.2 uses this legacy relationship on DOCX resave.
+const coreLinks = new Set([relationships + '/metadata/core-properties',
+  'http://schemas.openxmlformats.org/officedocument/2006/relationships/metadata/core-properties']);
 const core = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const dc = 'http://purl.org/dc/elements/1.1/';
 const children = (node: XMLElement) => node.children.filter((value): value is XMLElement => typeof value !== 'string');
@@ -28,7 +31,7 @@ export function restoreWordDetails(book: Book, source: Uint8Array, notes: string
       return roots[0];
     }
     const links = children(root('_rels/.rels', relationships + '|Relationships')).filter(node =>
-      expandedXMLName(node) === relationships + '|Relationship' && node.attrs.Type === relationships + '/metadata/core-properties');
+      expandedXMLName(node) === relationships + '|Relationship' && coreLinks.has(node.attrs.Type));
     if (links.length !== 1 || ![undefined, 'Internal'].includes(links[0].attrs.TargetMode) ||
         !['docProps/core.xml', '/docProps/core.xml'].includes(links[0].attrs.Target)) throw Error();
     const fields = children(root('docProps/core.xml', core + '|coreProperties'));

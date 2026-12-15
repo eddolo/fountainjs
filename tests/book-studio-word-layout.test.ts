@@ -431,7 +431,14 @@ it('reopens authored Word outlines independently of heading levels and keeps edi
   const reopen = (blob: Blob) => importManuscript(new File([blob], 'renamed.docx'), new AbortController().signal);
   const { blob } = await publication(book, 'docx');
   const first = await reopen(blob);
-  for (const draft of [first, await reopen((await publication(first, 'docx')).blob)]) {
+  // Writer reverses consecutive zero-width bookmarks at one destination.
+  const writer = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const source = strFromU8(writer['word/document.xml']);
+  const reordered = source.replace(/(<w:bookmarkStart [^>]+w:name="FountainTocChapter_\d+"\/><w:bookmarkEnd [^>]+\/>)(<w:bookmarkStart [^>]+\/><w:bookmarkEnd [^>]+\/>)/, '$2$1');
+  expect(reordered).not.toBe(source);
+  writer['word/document.xml'] = strToU8(reordered);
+  for (const draft of [first, await reopen((await publication(first, 'docx')).blob),
+    await reopen(new Blob([Uint8Array.from(zipSync(writer))]))]) {
     readBook(JSON.parse(JSON.stringify(draft)));
     expect(draft).toMatchObject({ title: book.title, author: book.author });
     expect(draft.sections.map(s => s.kind)).toEqual(['front', 'front', 'chapter']);
@@ -694,6 +701,11 @@ it('keeps separate Word publishing details through reopening without rewriting t
   expect(reopened.importReports?.[0].notes.join(' ')).toContain('Word properties differ');
   expect(titlePageUpdate(reopened)?.author).toBe('Survey team');
   const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  const rels = strFromU8(files['_rels/.rels']);
+  files['_rels/.rels'] = strToU8(rels.replace('/package/2006/relationships/metadata/core-properties',
+    '/officedocument/2006/relationships/metadata/core-properties'));
+  expect(await open(new Blob([Uint8Array.from(zipSync(files))]))).toMatchObject({ title: book.title, author: book.author });
+  files['_rels/.rels'] = strToU8(rels);
   const xml = strFromU8(files['docProps/core.xml']);
   for (const bad of [xml.replace('</dc:title>', '</dc:title><dc:title>Other</dc:title>'), 'x'.repeat(1024 * 1024 + 1)]) {
     files['docProps/core.xml'] = strToU8(bad);

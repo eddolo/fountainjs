@@ -49,6 +49,16 @@ describe('Word body bookmarks', () => {
     expect(reopened.child(1).child(0).attrs.id).toBe('FountainBookmark_1');
     expect(reopened.child(1).textContent).toBe('Depth survey');
 
+    // Writer duplicates the start without an end on an empty destination.
+    const start = '<w:bookmarkStart w:id="1" w:name="FountainBookmark_1"/>';
+    const shadow = '<w:bookmarkStart w:id="9" w:name="FountainBookmark_1"/>';
+    for (const between of ['', '<w:r><w:t>Other location</w:t></w:r>', '<w:bookmarkEnd w:id="9"/>']) {
+      parts['word/document.xml'] = strToU8(document.replace(start, shadow + between + start));
+      const restored = importDOCX(zipSync(parts), schema).document;
+      expect(restored.child(0).child(0).marks.some(mark => mark.type.name === 'link')).toBe(between === '');
+      expect(restored.child(1).content.filter(node => node.type.name === 'html_anchor')).toHaveLength(between ? 0 : 1);
+    }
+
     parts['word/document.xml'] = strToU8(document.replace('<w:bookmarkEnd w:id="1"/>', ''));
     const dangling = importDOCX(zipSync(parts), schema);
     expect(dangling.document.child(0).child(0).marks.some(mark => mark.type.name === 'link')).toBe(false);

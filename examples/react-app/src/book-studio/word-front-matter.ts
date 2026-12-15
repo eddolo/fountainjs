@@ -1,4 +1,5 @@
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
+import { authoredMarker, openingMarker } from './chapters-by-heading';
 import { openingBookmarks } from './book-contents';
 import { isBookCover, schema, type Book, type BookSection } from './project';
 
@@ -50,10 +51,9 @@ function authoredContents(book: Book, title: BookSection, part: BookSection, cha
   const updates: Partial<BookSection>[] = [];
   let body = false, back = false;
   for (const chapter of chapters) {
-    const opening = chapter.body.content?.[0]?.content?.[0];
-    const id = String(opening?.attrs?.id);
-    const role = /^FountainToc(Front|Chapter|Back)_\d+$/.exec(id)?.[1];
-    if (opening?.type !== 'html_anchor' || !role || (role === 'Front' && body) ||
+    const id = openingMarker(chapter.body.content?.[0], authoredMarker);
+    const role = id && authoredMarker.exec(id)?.[1];
+    if (!role || (role === 'Front' && body) ||
         (role === 'Back' && !body) || (back && role !== 'Back')) return;
     if (role === 'Chapter') body = true;
     if (role === 'Back') back = true;

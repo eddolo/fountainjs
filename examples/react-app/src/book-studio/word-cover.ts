@@ -1,4 +1,5 @@
 import type { NodeJSON } from 'fountainjs-editor';
+import { openingMarker } from './chapters-by-heading';
 import { isBookCover, type Book, type BookSection } from './project';
 
 // Word has no EPUB cover role. A short native bookmark identifies the image
@@ -11,11 +12,10 @@ export async function coverBookmark(source: string) {
 
 export async function restoreInlineCover(book: Book, title: BookSection, notes: string[]) {
   const [first, ...rest] = title.body.content ?? [];
-  const anchor = first?.content?.[0];
-  const id = anchor?.attrs?.id;
-  if (anchor?.type !== 'html_anchor' || typeof id !== 'string' || !/^FountainCover_[0-9a-f]{24}$/.test(id)) return;
+  const id = openingMarker(first, /^FountainCover_[0-9a-f]{24}$/);
+  if (!id) return;
   // Consume the export marker so removing the cover in Studio stays permanent.
-  title.body = { ...title.body, content: [{ ...first, content: first.content!.slice(1) }, ...rest] };
+  title.body = { ...title.body, content: [{ ...first, content: first.content!.filter(child => child.type !== 'html_anchor' || child.attrs?.id !== id) }, ...rest] };
   const pictures = new Set<string>();
   function visit(node: NodeJSON) {
     const src = node.attrs?.src;

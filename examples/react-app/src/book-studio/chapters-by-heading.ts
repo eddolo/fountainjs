@@ -2,6 +2,16 @@ import type { Node, NodeJSON } from 'fountainjs-editor';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { section, type BookSection } from './project';
 
+// Writer may reorder several bookmarks at the same text position.
+export function openingMarker(block: NodeJSON | undefined, pattern: RegExp) {
+  for (const child of block?.content ?? []) {
+    if (child.type !== 'html_anchor') break;
+    if (typeof child.attrs?.id === 'string' && pattern.test(child.attrs.id)) return child.attrs.id;
+  }
+}
+
+export const authoredMarker = /^FountainToc(Chapter|Front|Back)_\d+$/;
+
 // Use the parsed top-level blocks so code fences, nested headings and
 // reference definitions keep their meaning across chapter boundaries.
 export function chaptersByHeading(document: Node, body: NodeJSON, title: string, format: 'Markdown' | 'Word', changes: Set<string>) {
@@ -43,9 +53,7 @@ export function chaptersByHeading(document: Node, body: NodeJSON, title: string,
   // Authored Word outlines may use any heading level and untitled opening pages.
   let insideOutline = false;
   document.content.forEach((node, index) => {
-    const first = blocks[index]?.content?.[0];
-    const marked = format === 'Word' && first?.type === 'html_anchor' &&
-      /^FountainToc(Chapter|Front|Back)_\d+$/.test(String(first.attrs?.id));
+    const marked = format === 'Word' && openingMarker(blocks[index], authoredMarker);
     if (marked) insideOutline = true;
     if (marked || (!insideOutline && node.type.name === 'heading' && node.attrs.level === 1 && node.textContent.trim())) {
       if (index <= lastSharedReference) {
