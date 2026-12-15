@@ -200,6 +200,44 @@ function verifyEquations(adapter) {
     }
   }
 }
+async function verifyWordEmphasis() {
+  const { exportDOCX, importDOCX } = await load('docx');
+  const schema = new core.Schema(core.StarterKit.schema);
+  const source = schema.node('doc', {}, [
+    schema.node('heading', { level: 1, emphasis: 'explicit' }, [
+      schema.text('Normal '), schema.text('Bold', [schema.mark('strong')]), schema.text(' Italic', [schema.mark('em')]),
+    ]),
+    schema.node('blockquote', {}, [schema.node('paragraph', { emphasis: 'explicit' }, [schema.text('Upright')])]),
+  ]);
+  const imported = importDOCX(exportDOCX(source).bytes, schema).document.toJSON();
+  const original = open(retained, { content: imported });
+  const normalized = connected(original.editor);
+  // StarterKit appends an editable paragraph after the quote.
+  assert.deepEqual(normalized.content.slice(0, 2), imported.content);
+  const a = transfer(sparse, connected(original.editor));
+  const b = open(sparse, { bytes: save(a) });
+  const heading = a.editor.state.doc.child(0);
+  a.editor.dispatch(a.editor.createTransaction().setNodeAttrs([0], { ...heading.attrs, emphasis: undefined }));
+  b.editor.dispatch(b.editor.createTransaction().insertText([0, 0], 0, 'Peer '));
+  const peer = connected(b.editor);
+  sync(a, b);
+  sync(b, a);
+  assert.equal(b.editor.state.doc.child(0).attrs.emphasis, undefined);
+  assert.deepEqual(connected(a.editor), connected(b.editor));
+  assert.ok(core.undoCollaboration(a.editor));
+  assert.deepEqual(connected(a.editor), peer);
+  assert.ok(core.redoCollaboration(a.editor));
+  assert.equal(a.editor.state.doc.child(0).attrs.emphasis, undefined);
+  assert.ok(core.undoCollaboration(a.editor));
+  const reopened = open(sparse, { bytes: save(a) });
+  assert.deepEqual(connected(reopened.editor), peer);
+  const restored = transfer(retained, connected(reopened.editor));
+  const word = importDOCX(exportDOCX(restored.editor.state.doc).bytes, schema).document;
+  assert.deepEqual(word.child(0).toJSON(), peer.content[0]);
+  assert.deepEqual(word.child(1).toJSON(), peer.content[1]);
+  assert.deepEqual(connected(original.editor), normalized);
+}
+
 async function verifyManuscript() {
   const { PagesExtension } = await load('pages');
   const extensions = [core.HTMLAnchorExtension, PagesExtension];
@@ -902,6 +940,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
 } else try {
   verifyIsolation();
   verifyBreaks();
+  await verifyWordEmphasis();
   await verifyManuscript();
   verifyRootEdits();
   verifyCompoundRootEdits();
@@ -988,7 +1027,7 @@ if (process.argv[3] === '--sqlite-reader' && process.argv[4]) {
   assert.deepEqual(save(original), snapshot);
   assert.deepEqual(connected(open(retained, { bytes: snapshot }).editor), before);
   console.log(
-    'Room isolation, incomplete admission, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, page break, chapter anchor, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
+    'Room isolation, incomplete admission, offline draft protection, staged retained / sparse / retained model transfer, concurrent edits, undo, redo, root fields, image metadata and caption edits, equation conflicts and replacement, divider, page break, chapter anchor, Word heading and quote emphasis, code, direction scope, inline directional text and hard break transfer, unsupported nested break rejection and original snapshot passed.'
   );
 } finally {
   for (const resource of resources.reverse()) resource.destroy();

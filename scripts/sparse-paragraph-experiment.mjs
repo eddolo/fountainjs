@@ -435,6 +435,12 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         b = prior?.attrs ?? { align: 'left' };
       if (a.layout !== b.layout) writeLayout(id, a.layout, b.layout);
       if (a.nodeId !== b.nodeId) blocks.set(id + '/nodeId', a.nodeId ?? null);
+      // Word's normal-weight heading and upright quote defaults are
+      // independent of inline bold/italic marks and paragraph layout.
+      if (a.emphasis !== b.emphasis) {
+        if (a.emphasis === undefined) blocks.delete(id + '/emphasis');
+        else blocks.set(id + '/emphasis', a.emphasis);
+      }
       if (a.level !== b.level) blocks.set(id + '/level', a.level ?? null);
       // An explicit direction detaches a paragraph from automatic resolution.
       // Preserve the scalar encoding for paragraphs without a group.
@@ -467,6 +473,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       if (layout) attrs.layout = layout;
       const nodeId = blocks.get(id + '/nodeId');
       if (nodeId != null) attrs.nodeId = nodeId;
+      const emphasis = blocks.get(id + '/emphasis');
+      if (emphasis !== undefined) attrs.emphasis = emphasis;
       if (level != null) attrs.level = level;
       if (Array.isArray(dir)) {
         if (dir[0] != null) attrs.dir = dir[0];
@@ -494,6 +502,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             (key) =>
               (key === 'nodeId' && typeof node.attrs.nodeId === 'string') ||
               ['align', 'alignExplicit', 'dir', 'directionGroup', 'layout'].includes(key) ||
+              (key === 'emphasis' && node.attrs.emphasis === 'explicit') ||
               (key === 'level' && node.type.name === 'heading')
           ))) &&
       node.content.every(

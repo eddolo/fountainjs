@@ -186,7 +186,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                         ]
                       : (duplicate ? ['same', 'same'] : multiline ? ['water', 'fall'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
-                          ...(layoutCheck && { attrs: { nodeId: 'opening', layout: { unit: 'pt' } } }),
+                          ...(layoutCheck && { attrs: { nodeId: 'opening', emphasis: 'explicit', layout: { unit: 'pt' } } }),
                           content: [{ type: 'text', text }],
                         })),
                   },
@@ -591,8 +591,23 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await check(true, true);
       await history('b');
       await check(true, false);
+      await caret('a', 0, 3);
+      assert.ok(await page.evaluate(() => window.fixture.core.setBlockType(window.rooms.a.editor, 'heading', { level: 2 })));
+      const checkEmphasis = async tag => {
+        await sync(['watersfall']);
+        for (const id of ['a', 'b']) {
+          const block = page.locator('#' + id + ' ' + tag);
+          assert.equal(await block.getAttribute('data-fountain-emphasis'), 'explicit');
+          assert.equal(await block.evaluate(el => getComputedStyle(el).fontWeight), '400');
+        }
+      };
+      await checkEmphasis('h2');
+      await history('a');
+      await checkEmphasis('p');
+      await history('a', true);
+      await checkEmphasis('h2');
       assert.deepEqual(errors, []);
-      console.log(engine.name(), browser.version(), 'passed paragraph spacing, pagination, peer typing and independent undo');
+      console.log(engine.name(), browser.version(), 'passed spacing, pagination, normal-weight heading, peer typing and independent undo');
       continue;
     }
     if (metadata) {

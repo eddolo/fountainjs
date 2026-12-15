@@ -2037,6 +2037,34 @@ were 11,664,649 bytes standard and 4,744,415 bytes compact. These are sample
 sizes for one manuscript. The check starts after EPUB import and excludes
 package metadata, visual layout, opening latency and live room migration.
 
+### Word heading and quote emphasis in compact rooms
+
+The private adapter now stores explicit paragraph and heading emphasis separately
+from inline marks and spacing. Without this field it rejected a document
+imported from Word with a normal-weight heading and upright quote. Both
+compact peers must use the revised adapter. Older prototypes can ignore the
+field. This change does not modify the public retained format.
+
+After building, run the following checks.
+
+```sh
+node scripts/check-sparse-migration.mjs dist
+node scripts/check-sparse-keys.mjs dist --sparse --layout
+node scripts/check-sparse-keys.mjs dist --structured-layout
+```
+
+The first check creates and imports a DOCX with normal, bold and italic
+heading runs and an upright quotation. It transfers the document through the
+public and compact adapters, changes heading emphasis while a peer types,
+checks undo and redo, reopens the compact snapshot and returns to the public
+adapter. It compares both blocks after another DOCX export and import.
+
+The two browser checks passed in Chromium 151, Firefox 153 and WebKit 26.5.
+Both peers retained computed weight 400 when converting a paragraph to a
+heading, undoing and redoing the conversion. These checks cover browser
+rendering and FountainJS document semantics. They do not measure opening speed
+or verify rendering in Microsoft Word.
+
 ### Opening a formatted manuscript
 
 Run `node scripts/compare-yjs-formats.mjs dist --sparse --layout --manuscript=local.epub`.
