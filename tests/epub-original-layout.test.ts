@@ -1707,6 +1707,14 @@ it('keeps inferred title-page artwork distinct from a new library cover', async 
   expect(single.sections[0].titlePage).toBe(true);
   expect(single.sections[0].body.content).toEqual(book.sections[0].body.content!.slice(0, -1));
   expect(single.sections.slice(1).map(s => s.body)).toEqual(book.sections.slice(1).map(s => s.body));
+  const printed = structuredClone(book);
+  printed.sections[0].title = 'Tide';
+  printed.sections[0].body.content![0].content!.find(node => node.type === 'text')!.text = 'Tide';
+  const retitled = await project(await exportOriginalLayoutEPUB(printed));
+  expect(retitled.title).toBe(book.title);
+  expect(retitled.sections[0].titlePage).toBe(true);
+  expect(retitled.sections[0].body).toEqual(printed.sections[0].body);
+  expect(retitled.sections.slice(1).map(s => s.body)).toEqual(book.sections.slice(1).map(s => s.body));
   const protectedImage = strFromU8(files[firstChapter]).replace('<img ', '<img id="cover-target" ');
   const linked = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files, [firstChapter]: strToU8(protectedImage) }));
   await expect(prepareOriginalLayoutEPUB(linked, 'kindle-layout')).rejects.toThrow(/cover|title page/);

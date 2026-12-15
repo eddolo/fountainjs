@@ -1192,6 +1192,52 @@ test('tracks the visible section while scrolling a shared EPUB file and can revi
   await expect(page.getByRole('article', { name: 'Conclusion' })).toBeVisible();
 });
 
+test('edits a printed title after reopening a single-cover Kindle EPUB', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'illustrated.epub', illustratedReport());
+  const download = async (action: () => Promise<unknown>) => {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), action()]);
+    return readFile(await file.path());
+  };
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  await button('EPUB preview').click();
+  await page.getByRole('combobox', { name: 'Edition', exact: true }).selectOption('kindle-layout');
+  await expect(page.getByText(/Moved the title-page illustration/)).toBeVisible();
+  const kindle = await download(() => button('Download this EPUB').click());
+  await button('Write').click();
+  await chooseEPUB(page, 'kindle.epub', kindle);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button');
+  await expect(tabs).toHaveCount(3);
+  const title = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).locator('h1').first();
+  await expect(button('Export Kindle EPUB with one cover')).toHaveCount(0);
+  await expect(title).toHaveText('Creek discharge');
+  await title.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.insertText('Tide');
+  await expect(title).toHaveText('Tide');
+  await page.keyboard.press('Control+z');
+  await expect(title).toHaveText('Creek discharge');
+  await page.keyboard.press('Control+y');
+  await expect(title).toHaveText('Tide');
+  const project = await download(() => page.keyboard.press('Control+s'));
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'edited.fbook', mimeType: 'application/json', buffer: project });
+  await expect(tabs).toHaveCount(4);
+  await expect(title).toHaveText('Tide');
+  const result = await download(() => button('Export EPUB with original layout').click());
+  const files = unzipSync(result);
+  expect(strFromU8(files[firstChapter])).toContain('Tide');
+  expect(strFromU8(files[firstChapter])).toContain('data-fountain-illustrated-title="separate"');
+  expect(files[imagePath]).toEqual(unzipSync(kindle)[imagePath]);
+  await chooseEPUB(page, 'edited.epub', result);
+  await expect(tabs).toHaveCount(5);
+  await expect(title).toHaveText('Tide');
+  await expect(button('Observations')).toBeVisible();
+  await expect(button('Conclusion')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('sample.png') });
+});
+
 test('previews optional EPUB repairs and keeps the original available', async ({ page }) => {
   const { mimetype, ...files } = unzipSync(illustratedReport());
   files[firstChapter] = strToU8(strFromU8(files[firstChapter])

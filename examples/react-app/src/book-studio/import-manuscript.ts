@@ -135,7 +135,7 @@ async function illustratedTitle(blocks: readonly Node[], titles: readonly string
   const page = blocks.slice(0, boundary);
   const first = page.findIndex(block => block.textContent.trim());
   const initial = page[first]?.textContent.trim() ?? '';
-  if (initial.length < 5 || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
+  if (!initial || page[first].attrs.align !== 'center' || !['paragraph', 'heading'].includes(page[first].type.name)) return;
   const picture = page.at(-1)!;
   const media = picture.type.name === 'image_super' ? picture
     : picture.attrs.align === 'center' && picture.content.every(node =>
@@ -152,7 +152,8 @@ async function illustratedTitle(blocks: readonly Node[], titles: readonly string
     cover = media.attrs.src;
     const width = Number.parseFloat(String(media.attrs.width)), height = Number.parseFloat(String(media.attrs.height));
     if (!(height > width && width >= 100)) return;
-    if (!titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase())) && await markedOpening(bytes, path) !== 'true') return;
+    if ((initial.length < 5 || !titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase())))
+      && await markedOpening(bytes, path) !== 'true') return;
   }
   const byline = page.findIndex(block => /^by$/i.test(block.textContent.trim()));
   const author = byline > first ? page[byline + 1]?.textContent.trim() : undefined;

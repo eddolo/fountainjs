@@ -2091,7 +2091,7 @@ function chapterEdits() {
 function findPatches(
   path: string, source: string, { edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
   targetAllowed: boolean, plan: IllustrationPlan, resources: Map<string, string>, archive: Record<string, Uint8Array>,
-  stylesheets: ReadonlySet<string | undefined> | undefined, legacySpacing: boolean, sectionDirection?: string,
+  stylesheets: ReadonlySet<string | undefined> | undefined, legacySpacing: boolean, sectionDirection?: string, printedTitle?: string,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
   const found = edits.map((): TextMatch => ({ priority: 0, count: 0 }));
   const paragraphEdits = new Map<string, { edit: RangeEdit; index: number }[]>();
@@ -2149,7 +2149,12 @@ function findPatches(
       if (candidates?.length) locateTextAcrossSpans(path, source, node, inFootnote, candidates, found);
     }
     if (sourceNeedsParagraphs && 'tagName' in node && paragraphTag.test(node.tagName)) {
-      const key = sourceParagraphKey(node, false);
+      const originalKey = sourceParagraphKey(node, false);
+      // Import promotes the centered opening paragraph to a heading. Match
+      // its full text before looking for loose runs in later captions.
+      const key = printedTitle && originalKey === paragraphKey('p', printedTitle)
+        ? paragraphKey('h1', printedTitle) : originalKey;
+      if (originalKey) printedTitle = undefined;
       paragraph = key ? { node, key } : undefined;
       const candidates = key && paragraphEdits.get(key);
       if (candidates) locateTextAcrossSpans(path, source, node, inFootnote, candidates, found);
@@ -2595,7 +2600,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
         if (sharedHeading) {
           // Split chapters get their names from the opening heading, not the
           // shared XHTML title. The body patch handles the heading itself.
-          if (section.kind !== 'chapter' || !section.titleFromHeading || same(body, updated))
+          if ((section.kind !== 'chapter' && !section.titlePage) || !section.titleFromHeading || same(body, updated))
             throw failure(index, 'Use Export EPUB to rename a section without its own chapter heading.');
           if (!labels && previousContents && book.contents) {
             const after = linkedContents(book)!;
@@ -2657,7 +2662,12 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   if (coverChanged && current.coverImage !== undefined && !isBookCover(current.coverImage)) throw Error('Invalid embedded book cover.');
   const packageChanged = statements.length || listChanged || credits !== undefined || resources.size || coverChanged || authorEdits.size || detailEdits.size;
   const automaticParagraph = styles.some(edit => edit.direction === 'auto');
-  if (packageChanged || writesLinks || sectionChanges.size || automaticParagraph) {
+  const opening = source.state.sections[0];
+  const printedTitle = originalOrder[0]?.title;
+  const markOpening = opening?.titlePage && !generatedContents && printedTitle &&
+    (detailEdits.has('title') || printedTitle !== opening.title) &&
+    (printedTitle.length < 5 || !current.details.title.toLowerCase().startsWith(printedTitle.toLowerCase()));
+  if (packageChanged || writesLinks || sectionChanges.size || automaticParagraph || markOpening) {
     const { replaceCreatorList, replaceContributors, replaceEPUBBookDetails, isEPUB3Package, changePackageCover, addPackageIllustrations } = await import('./epub-package-metadata');
     let opf = decoder.decode(archive[source.packagePath]);
     modern = isEPUB3Package(opf);
@@ -2681,7 +2691,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     const xhtml = decoder.decode(archive[path]);
     let result: ReturnType<typeof findPatches>;
     try {
-      result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing, desired.get(path)?.direction);
+      result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing,
+        desired.get(path)?.direction, opening?.titlePage && path === source.sectionPaths[0] && !generatedContents ? opening.title : undefined);
     } catch (error) {
       // A single XHTML file can span multiple outline entries. Never guess
       // which one contains an ambiguous match.
@@ -2699,9 +2710,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     }
     if (pieces.length) archive[path] = strToU8(xhtml.slice(0, limit) + pieces.reverse().join(''));
   }
-  const opening = source.state.sections[0];
-  if (modern && opening?.titlePage && !generatedContents && detailEdits.has('title') &&
-      !current.details.title.toLowerCase().startsWith(opening.title.toLowerCase())) {
+  if (modern && markOpening) {
     const path = source.sectionPaths[0];
     sectionChanges.set(path, { ...sectionChanges.get(path), illustratedTitle: true });
   }
