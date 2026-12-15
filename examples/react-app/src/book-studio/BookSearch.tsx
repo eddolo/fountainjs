@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
-import { countTextMatches, findText, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
+import { countPassages, findPassages, type Passage } from './manuscript-search';
+import { findText, type NodeJSON, type SearchOptions } from 'fountainjs-editor';
 import type { WritingPlace } from './library';
 import { replacePassages, type PassageCursor } from './replace-passages';
 import { hiddenCharacters, revealHidden } from './hidden-characters';
@@ -17,7 +18,7 @@ export function titleMatches(title: string, query: string, options: SearchOption
 
 export type Replacement = { before: BookSection; after: BookSection; count: number; place?: WritingPlace };
 
-type Match = ReturnType<typeof findText>[number];
+type Match = Passage;
 type Review = Replacement & {
   positions: ReadonlyMap<Match, Match>;
   passages: Match[];
@@ -46,7 +47,9 @@ function context(before: BookSection, hit: Match, title: boolean, proposed = fal
       const result: ReactNode[] = [];
       for (let i = from; remaining >= 0 && i >= 0 && i < nodes.length; i += step) {
         const node = nodes[i];
-        if (node.type === 'inline_direction' && node.content) {
+        if (node.type === 'html_anchor') {
+          if (node.content) result.push(<span key={i}>{siblings(node.content, step < 0 ? node.content.length - 1 : 0)}</span>);
+        } else if (node.type === 'inline_direction' && node.content) {
           result.push(isolate(node, siblings(node.content, step < 0 ? node.content.length - 1 : 0), i));
         } else if (node.type === 'text') result.push(clip(node.text ?? ''));
         else { remaining = -1; break; }
@@ -60,6 +63,25 @@ function context(before: BookSection, hit: Match, title: boolean, proposed = fal
     : hit.text ? <ins>{revealHidden(hit.text)}</ins>
     : <span className="deletion-point" role="img" aria-label="Deletion point" />;
   if (title) return <>{left.clip(before.title.slice(0, hit.from))}{mark}{right.clip(before.title.slice(hit.to))}</>;
+  if (hit.pieces) {
+    // The two ends can belong to different inline parents.
+    function edge(path: readonly number[], offset: number, step: -1 | 1) {
+      const walker = step < 0 ? left : right;
+      const parents = [before.body];
+      for (const index of path) parents.push(parents.at(-1)!.content![index]);
+      const text = parents.pop()!.text!;
+      let result: ReactNode = walker.clip(step < 0 ? text.slice(Math.max(0, offset - 61), offset) : text.slice(offset, offset + 61));
+      for (let i = path.length - 1; i >= 0; i--) {
+        const parent = parents[i];
+        const rest = walker.siblings(parent.content!, path[i] + step);
+        result = step < 0 ? <>{rest}{result}</> : <>{result}{rest}</>;
+        if (parent.type === 'inline_direction') result = isolate(parent, result);
+        else if (parent.type !== 'html_anchor') break;
+      }
+      return result;
+    }
+    return <>{edge(hit.path, hit.from, -1)}{mark}{edge(hit.endPath, hit.to, 1)}</>;
+  }
   const parents = [before.body];
   for (const child of hit.path.slice(0, -1)) parents.push(parents.at(-1)!.content![child]);
   let block = parents.pop()!;
@@ -71,10 +93,10 @@ function context(before: BookSection, hit: Match, title: boolean, proposed = fal
   const prefix = gap ? null : left.clip(runs[start].text!.slice(Math.max(0, hit.from - 61), hit.from));
   const suffix = gap ? null : right.clip(runs[end].text!.slice(hit.to, hit.to + 61));
   let preview = <>{left.siblings(runs, start - 1)}{prefix}{mark}{suffix}{right.siblings(runs, gap ? start : end + 1)}</>;
-  while (block.type === 'inline_direction' && parents.length) {
+  while ((block.type === 'inline_direction' || block.type === 'html_anchor') && parents.length) {
     const index = hit.path[parents.length - 1];
     const parent = parents.pop()!;
-    preview = <>{left.siblings(parent.content!, index - 1)}{isolate(block, preview)}{right.siblings(parent.content!, index + 1)}</>;
+    preview = <>{left.siblings(parent.content!, index - 1)}{block.type === 'html_anchor' ? preview : isolate(block, preview)}{right.siblings(parent.content!, index + 1)}</>;
     block = parent;
   }
   return preview;
@@ -125,7 +147,18 @@ function prepareSection(before: BookSection, titles: Match[], passages: Match[],
   const body = passages.filter(hit => !skipped.has(hit));
   const positions = new Map<Match, Match>();
   const cursor: PassageCursor | undefined = place?.section === before.id ? { original: place } : undefined;
-  if (body.length) doc = replacePassages(doc, body, replacement, positions, cursor);
+  if (body.length) {
+    // For a match spanning wrappers, insert once at the first text run and
+    // erase only the remaining matched characters inside their own parents.
+    const tails = new Set<Match>();
+    const edits = body.flatMap(hit => {
+      if (!hit.pieces) return hit;
+      for (const part of hit.pieces.slice(1)) tails.add(part);
+      return hit.pieces;
+    });
+    doc = replacePassages(doc, edits, hit => tails.has(hit) ? '' : replacement, positions, cursor);
+    for (const hit of body) if (hit.pieces) positions.set(hit, positions.get(hit.pieces[0])!);
+  }
   schema.validate(doc);
   if (usesBodyHeading(before) && body.some(hit => hit.path[0] === 0)) title = doc.child(0).textContent.trim();
   const after = { ...before, title, body: body.length ? doc.toJSON() : before.body };
@@ -137,7 +170,7 @@ function planChanges(book: Book, query: string, replacement: string, options: Se
   for (const before of inReadingOrder(book)) {
     const titles = usesBodyHeading(before) ? [] : titleMatches(before.title, query, options).filter(hit => hit.text !== replacement);
     const doc = schema.nodeFromJSON(before.body);
-    const body = findText(doc, query, options).filter(hit => hit.text !== replacement);
+    const body = findPassages(doc, query, options).filter(hit => hit.text !== replacement);
     if (titles.length || body.length) changes.push(prepareSection(before, titles, body, replacement, place, new Set(), doc));
   }
   return changes;
@@ -169,7 +202,7 @@ function MatchBrowser({ entries, query, options, initial, select, dismiss }: {
   const matches = useMemo(() => {
     const headings = first < titles ? titleMatches(section.title, query, options).slice(first, end) : [];
     if (!body || end <= titles) return headings;
-    return [...headings, ...findText(body, query, options, {
+    return [...headings, ...findPassages(body, query, options, {
       offset: Math.max(0, first - titles), limit: end - Math.max(first, titles),
     })];
   }, [section.title, body, query, options, titles, first, end]);
@@ -271,7 +304,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request, p
       const titles = usesBodyHeading(section) ? 0 : titleMatches(section.title, query, options).length;
       let body = counts.get(section.body);
       if (body === undefined) {
-        body = countTextMatches(schema.nodeFromJSON(section.body), query, options);
+        body = countPassages(schema.nodeFromJSON(section.body), query, options);
         counts.set(section.body, body);
       }
       if (titles + body) entries.push({ section, start: total, titles, count: titles + body });

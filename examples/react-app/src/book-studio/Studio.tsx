@@ -2,7 +2,7 @@ import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { composeExtensions, createEditor, EditorState, findText, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
+import { composeExtensions, createEditor, EditorState, JSONExporter, Selection, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
@@ -53,6 +53,7 @@ import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
 import { ColumnDivider, restoreColumnWidths } from './ColumnDivider';
 import { titlePageUpdate } from './title-page';
+import { findPassages } from './manuscript-search';
 import { BookSearch, titleMatches, type BookHit, type Replacement } from './BookSearch';
 import { Contributors } from './Contributors';
 import { BookCover, KindleCoverReview, kindleTitleBody, matchingArtwork, optionalKindleArtwork, replaceArtwork } from './BookCover';
@@ -833,7 +834,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             title.scrollIntoView({ block: 'center' });
           }
         } else {
-          const match = findText(editor.state.doc, jump.query, jump.options, { offset: jump.index, limit: 1 })[0];
+          const match = findPassages(editor.state.doc, jump.query, jump.options, { offset: jump.index, limit: 1 })[0];
           if (match) {
             const selection = Selection.range(match.path, match.from, match.endPath, match.to);
             editor.dispatch(editor.state.createTransaction().setSelection(selection).setMeta('addToHistory', false));

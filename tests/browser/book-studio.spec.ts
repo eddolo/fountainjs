@@ -2301,6 +2301,48 @@ test('edits one repeated label inside an RTL phrase and reopens the original EPU
   await expect(writer.locator('bdi[dir="rtl"] strong')).toHaveText('Label');
 });
 
+test('finds and corrects words across EPUB bookmarks and direction spans without removing the targets', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'dawn.epub', makeEPUB({
+    extraMarkup: '<p>Before Sun<a id="dawn"></a>ri<bdi dir="ltr">se near</bdi> us.</p>',
+  }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const paragraph = writer.locator('p').filter({ hasText: 'Before Sun' });
+  await expect(paragraph).toHaveText('Before Sunrise near us.');
+  await page.getByRole('button', { name: 'Find in book' }).click();
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const input = search.getByRole('textbox', { name: 'Search manuscript' });
+  await search.getByLabel('Whole words').check();
+  await input.fill('Sun');
+  await expect(search.getByRole('status')).toHaveText('No matches');
+  await input.fill('Sunrise');
+  await input.press('Enter');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Sunrise');
+  await search.getByRole('button', { name: 'Replace in book…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Replace in book' });
+  await dialog.getByLabel('Replace with').fill('Daybreak');
+  await dialog.getByRole('button', { name: 'Review changes' }).click();
+  await expect(dialog.getByRole('group', { name: 'Original text in Observations' }).locator('p')).toHaveText('Before Sunrise near us.');
+  await expect(dialog.getByRole('group', { name: 'Proposed text in Observations' }).locator('p')).toHaveText('Before Daybreak near us.');
+  await dialog.screenshot({ path: info.outputPath('review.png') });
+  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  const changed = writer.locator('p').filter({ hasText: 'Before Daybreak' });
+  await expect(changed).toHaveText('Before Daybreak near us.');
+  await expect(changed.locator('a[id]')).toHaveCount(1);
+  await expect(changed.locator('bdi')).toHaveText(' near');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const saved: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  const body = bookStudioSchema.nodeFromJSON(saved.sections[0].body);
+  const corrected = body.content.find(node => node.textContent === 'Before Daybreak near us.');
+  expect(corrected?.content.find(node => node.type.name === 'html_anchor')?.attrs.id).toBe('dawn');
+  expect(corrected?.content.find(node => node.type.name === 'inline_direction')?.attrs.dir).toBe('ltr');
+  await search.getByRole('button', { name: 'Undo replacements' }).click();
+  await expect(paragraph).toHaveText('Before Sunrise near us.');
+  await expect(paragraph.locator('a[id]')).toHaveCount(1);
+  await expect(paragraph.locator('bdi')).toHaveText('se near');
+});
+
 test('reviews mixed-direction matches in reading order with surrounding prose', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'labels.epub', makeEPUB({
