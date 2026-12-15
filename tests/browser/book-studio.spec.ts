@@ -8631,6 +8631,49 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   expect(errors).toEqual([]);
 });
 
+test('distinguishes imported editions with the same book title after reload', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = (name: string, text: string) => ({ name, mimeType: 'application/epub+zip',
+    buffer: Buffer.from(makeEPUB({ extraMarkup: '<p>' + text + '</p>' })) });
+  await page.getByLabel('Open book project file').setInputFiles([
+    file('review.epub', 'Review draft'), file('corrected.epub', 'New wording'), file('review.epub', 'Another revision'),
+  ]);
+  const title = 'Creek discharge field report';
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const editions = tabs.getByRole('button', { name: title, exact: true });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editions).toHaveCount(3);
+  await expect(editions.first()).toHaveAccessibleDescription('1 of 2 · review.epub');
+  await expect(editions.last()).toHaveAccessibleDescription('2 of 2 · review.epub');
+  await expect(editions.nth(1)).toHaveAccessibleDescription('corrected.epub');
+  await expect(writer).toContainText('Review draft');
+  await editions.nth(1).click();
+  await expect(writer).toContainText('New wording');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(writer).toContainText('New wording');
+  await expect(editions.nth(1)).toHaveAttribute('aria-current', 'page');
+  await expect(editions.last()).toHaveAccessibleDescription('2 of 2 · review.epub');
+  if (info.project.name === 'chromium') await tabs.screenshot({ path: info.outputPath('editions.png') });
+  await editions.last().click();
+  await expect(writer).toContainText('Another revision');
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(title);
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const archive = unzipSync(await readFile(await (await pending).path()));
+  expect(strFromU8(archive['OEBPS/book.opf'])).toContain('<dc:title>' + title + '</dc:title>');
+  expect(strFromU8(archive[firstChapter])).toContain('Another revision');
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const project = JSON.parse(await readFile(await (await saved).path(), 'utf8'));
+  expect(project.title).toBe(title);
+  expect(project).not.toHaveProperty('importedFrom');
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const entries = page.getByRole('region', { name: 'Manuscript library' }).locator('.library-entry');
+  await expect(entries.filter({ hasText: 'review.epub' })).toHaveCount(2);
+  await expect(entries.filter({ hasText: 'corrected.epub' })).toHaveCount(1);
+});
+
 test('opens mixed manuscript batches from the picker and editor drop while keeping the active draft', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Current manuscript');

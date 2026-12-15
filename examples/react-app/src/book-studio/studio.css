@@ -313,6 +313,10 @@ button:disabled,
   border: 0;
   padding: 7px 12px;
 }
+.manuscript-tabs small {
+  display: block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis;
+  color: var(--muted); font-size: 12px; margin-top: 2px; text-align: start;
+}
 .manuscript-tabs [aria-current] {
   background: #fffefa;
   box-shadow: inset 0 2px #224c3d;
@@ -1053,6 +1057,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   margin: 4px;
 }
 .library-entry small {
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 @media (max-width: 1050px) {

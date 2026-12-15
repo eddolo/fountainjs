@@ -38,6 +38,7 @@ export function writingPlace(book: Book, place?: WritingPlace): WritingPlace | u
 
 export type CopyKind = 'recovery' | 'combined';
 export interface Draft {
+  importedFrom?: string;
   copyKind?: CopyKind;
   recoverySourceId?: string;
   lastEdit?: WritingPlace;
@@ -49,10 +50,17 @@ export interface Draft {
 export class DraftConflict extends Error {}
 export class UnreadableDraft extends Error {}
 export interface DraftListing {
+  importedFrom?: string;
   copyKind?: CopyKind;
   id: string;
   title: string;
   updated: number;
+}
+
+// A local hint for distinguishing editions. Never put it in the book payload.
+export function importName(value: unknown) {
+  if (typeof value !== 'string') return;
+  return value.split(/[\\/]/u).pop()?.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 512) || undefined;
 }
 
 function copyKindOf(record?: Partial<Draft> & { recoveryCopy?: boolean }): CopyKind | undefined {
@@ -83,6 +91,7 @@ export function listDrafts(db: IDBDatabase): Promise<DraftListing[]> {
         const updated = stored?.updated;
         titles.push({
           id: cursor.primaryKey,
+          importedFrom: importName(stored?.importedFrom),
           copyKind: copyKindOf(stored),
           title: typeof stored?.book?.title === 'string' ? stored.book.title : '',
           updated: typeof updated === 'number' && Number.isFinite(updated) ? updated : 0,
@@ -107,6 +116,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
     const draft: Draft = { book: await recoverImportedTitles(book), revision, updated };
+    draft.importedFrom = importName(record.importedFrom);
     draft.copyKind = copyKindOf(record);
     if (draft.copyKind === 'recovery' && typeof record.recoverySourceId === 'string' && record.recoverySourceId !== id)
       draft.recoverySourceId = record.recoverySourceId;
@@ -125,7 +135,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }
 }
-function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Draft, 'copyKind' | 'recoverySourceId'>, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
+function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Draft, 'copyKind' | 'recoverySourceId' | 'importedFrom'>, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction('books', 'readwrite');
     const store = tx.objectStore('books');
@@ -135,7 +145,7 @@ function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Dra
       if ((previous.result?.revision ?? 0) !== revision) {
         conflict = true;
         tx.abort();
-      } else store.put({ book, deleted, lastEdit, copyKind: origin.copyKind, recoverySourceId: origin.recoverySourceId, revision: revision + 1, updated: Date.now() } satisfies Draft);
+      } else store.put({ book, deleted, lastEdit, importedFrom: origin.importedFrom, copyKind: origin.copyKind, recoverySourceId: origin.recoverySourceId, revision: revision + 1, updated: Date.now() } satisfies Draft);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () =>
@@ -151,7 +161,7 @@ function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Dra
 export class DraftWriter {
   private next: Pick<Draft, 'book' | 'deleted' | 'lastEdit'> | undefined;
   private writing: Promise<void> | undefined;
-  constructor(private db: IDBDatabase | null, private revision: number, readonly origin: Pick<Draft, 'copyKind' | 'recoverySourceId'> = {}) {}
+  constructor(private db: IDBDatabase | null, private revision: number, readonly origin: Pick<Draft, 'copyKind' | 'recoverySourceId' | 'importedFrom'> = {}) {}
   async newerDraft(id: string) {
     if (!this.db) return;
     const saved = await readDraft(this.db, id);

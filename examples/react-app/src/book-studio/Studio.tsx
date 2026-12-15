@@ -11,7 +11,7 @@ import { hasIncomingLinks, manuscriptClipboard } from './chapter-links';
 import { bookContents, ContentsLabelError, missingContentsLinks, openingBookmarks } from './book-contents';
 import { VersionComparison } from './VersionComparison';
 import { Versions } from './Versions';
-import { DraftConflict, DraftWriter, UnreadableDraft, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
+import { DraftConflict, DraftWriter, UnreadableDraft, importName, listDrafts, openLibrary, readDraft, restoreSection, writingPlace, type WritingPlace, type DeletedSection, type Draft, type DraftListing } from './library';
 import {
   downloadFile,
   downloadProject,
@@ -71,9 +71,35 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { wordReview?: WordReview; db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
-type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; copyKind?: Draft['copyKind'] };
+type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; importedFrom?: string; copyKind?: Draft['copyKind'] };
 type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
-type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'copyKind'>[] };
+type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'copyKind' | 'importedFrom'>[] };
+function tabHints(tabs: ManuscriptTab[]) {
+  const groups = new Map<string, ManuscriptTab[]>();
+  const hints = new Map<string, string>();
+  for (const tab of tabs) {
+    const title = tab.title.trim() || 'Untitled manuscript';
+    const group = groups.get(title) ?? [];
+    group.push(tab);
+    groups.set(title, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const sources = new Map<string, ManuscriptTab[]>();
+    for (const tab of group) {
+      const name = tab.importedFrom ?? '';
+      const matches = sources.get(name) ?? [];
+      matches.push(tab);
+      sources.set(name, matches);
+    }
+    for (const [name, matches] of sources) matches.forEach((tab, index) => {
+      const number = matches.length > 1 ? (index + 1) + ' of ' + matches.length : '';
+      hints.set(tab.id, [number, name].filter(Boolean).join(' · '));
+    });
+  }
+  return hints;
+}
+
 function CompareDrafts({ db, book, combine }: {
   db: IDBDatabase; book: Book; combine?: { sourceId: string; open: (copy: Book) => void };
 }) {
@@ -131,7 +157,7 @@ function rememberedWorkspace(): RememberedWorkspace | undefined {
     if (!stored || typeof stored.active !== 'string' || !Array.isArray(stored.tabs)) return;
     const tabs = new Map<string, RememberedWorkspace['tabs'][number]>();
     for (const tab of stored.tabs) {
-      if (typeof tab?.id === 'string' && typeof tab.title === 'string') tabs.set(tab.id, { id: tab.id, title: tab.title, copyKind: tab.copyKind === 'combined' || tab.copyKind === 'recovery' ? tab.copyKind : undefined });
+      if (typeof tab?.id === 'string' && typeof tab.title === 'string') tabs.set(tab.id, { id: tab.id, title: tab.title, importedFrom: importName(tab.importedFrom), copyKind: tab.copyKind === 'combined' || tab.copyKind === 'recovery' ? tab.copyKind : undefined });
     }
     return { active: stored.active, tabs: [...tabs.values()] };
   } catch { /* Optional preference. */ }
@@ -199,6 +225,7 @@ export function Studio() {
     try { localStorage.setItem('book-studio-spellcheck', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
   }
   const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
+  const hints = useMemo(() => tabHints(tabs), [tabs]);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
@@ -240,7 +267,7 @@ export function Studio() {
   }, []);
   const stage = useCallback((session: SessionData) => {
     const { id, title } = session.draft.book;
-    const tab = { key: crypto.randomUUID(), id, session, title, copyKind: session.draft.copyKind };
+    const tab = { key: crypto.randomUUID(), id, session, title, importedFrom: session.draft.importedFrom, copyKind: session.draft.copyKind };
     setTabs(current => current.some(item => item.id === id) ? current : [...current, tab]);
     return id;
   }, []);
@@ -274,7 +301,7 @@ export function Studio() {
       if (restoringTab.current !== request) return;
       if (!draft) throw Error('This draft was not saved locally.');
       setTabs(items => items.map(item => item.key === tab.key
-        ? { ...item, title: draft.book.title, copyKind: draft.copyKind, session: { db, draft } }
+        ? { ...item, title: draft.book.title, importedFrom: draft.importedFrom, copyKind: draft.copyKind, session: { db, draft } }
         : item));
       activateTab();
     }).catch(error => {
@@ -389,7 +416,7 @@ export function Studio() {
           const book = await importManuscript(manuscript, signal, pictures, selectedWord);
           if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
-          const id = stage({ db, draft: fresh(book), wordReview });
+          const id = stage({ db, draft: { ...fresh(book), importedFrom: importName(file.name) }, wordReview });
           firstImported ??= id;
         } catch (error) {
           if (!signal.aborted) report(file.name, errorText(error));
@@ -426,12 +453,12 @@ export function Studio() {
     void resume(workspace?.active).then(session => {
       if (closed) { session.db?.close(); return; }
       const { id, title } = session.draft.book;
-      const copyKind = session.draft.copyKind;
+      const { copyKind, importedFrom } = session.draft;
       const remembered = session.db ? (workspace?.tabs ?? []) : [];
       const tabs: ManuscriptTab[] = remembered
         .filter(tab => tab.id !== workspace?.active || tab.id === id)
-        .map(tab => ({ ...tab, key: crypto.randomUUID(), ...(tab.id === id && { title, session, copyKind }) }));
-      if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session, copyKind });
+        .map(tab => ({ ...tab, key: crypto.randomUUID(), ...(tab.id === id && { title, session, copyKind, importedFrom }) }));
+      if (!tabs.some(tab => tab.id === id)) tabs.unshift({ key: crypto.randomUUID(), id, title, session, copyKind, importedFrom });
       setTabs(tabs);
       activate(id);
     });
@@ -446,7 +473,7 @@ export function Studio() {
   useEffect(() => {
     if (!active || !tabs.length) return;
     try {
-      sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title, copyKind }) => ({ id, title, copyKind })) }));
+      sessionStorage.setItem(workspaceKey, JSON.stringify({ active, tabs: tabs.map(({ id, title, copyKind, importedFrom }) => ({ id, title, copyKind, importedFrom })) }));
     } catch { /* Optional preference. */ }
   }, [active, tabs]);
   const updateTab = useCallback((previousId: string, { id, title }: Book) => {
@@ -530,10 +557,12 @@ export function Studio() {
       tabs.some(tab => tab.id === backgroundImport) && 'Import complete. Find your book under Open manuscripts.'}</span>
     {tabs.length > 1 && <nav className="manuscript-tabs" aria-label="Open manuscripts">
       {tabs.map(({ key, id, title, copyKind }) => <button key={key} ref={id === active ? activeTab : undefined}
+        aria-describedby={hints.get(id) ? 'edition-' + key : undefined}
         aria-current={id === active ? 'page' : undefined}
         onClick={event => activateOpenManuscript(id, { trigger: event.currentTarget })}>
         {title || 'Untitled manuscript'}
         {copyKind && tabs.some(other => other.id !== id && other.title === title) && (copyKind === 'combined' ? ' · Combined copy' : ' · Recovery copy')}
+        {hints.get(id) && <small aria-hidden="true" id={'edition-' + key} title={hints.get(id)}><bdi>{hints.get(id)}</bdi></small>}
       </button>)}
     </nav>}
     {tabStatus && <div role="status" className="notice">
@@ -736,7 +765,7 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
   const [saveIssue, setSaveIssue] = useState('');
   const writer = useRef<DraftWriter>(null);
   writer.current ??= new DraftWriter(session.db, session.draft.revision, {
-    copyKind: session.draft.copyKind, recoverySourceId: session.draft.recoverySourceId,
+    importedFrom: session.draft.importedFrom, copyKind: session.draft.copyKind, recoverySourceId: session.draft.recoverySourceId,
   });
   const [dragging, setDragging] = useState(false);
   const [previewURL, setPreviewURL] = useState<string>();
@@ -1445,7 +1474,7 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
     if (status !== 'conflict') return;
     const original = current.current;
     pendingCopy.current = true;
-    writer.current = new DraftWriter(session.db, 0, { copyKind: 'recovery', recoverySourceId: original.id });
+    writer.current = new DraftWriter(session.db, 0, { copyKind: 'recovery', recoverySourceId: original.id, importedFrom: writer.current?.origin.importedFrom });
     change({ ...original, id: crypto.randomUUID(), publicationId: original.publicationId ?? original.id });
   };
   const offerDownload = (result: Pick<NonNullable<typeof prepared>, 'blob' | 'warnings' | 'contentsWarning' | 'locations' | 'targets'>,
@@ -1648,6 +1677,7 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
           {library.map((d) => (
             <button className="library-entry" key={d.id} onClick={() => void openFromLibrary(d)}>
               <strong>{d.title || 'Untitled manuscript'}</strong>
+              {d.importedFrom && <small><bdi>{d.importedFrom}</bdi></small>}
               {d.copyKind && <small>{d.copyKind === 'combined' ? 'Combined copy' : 'Recovery copy'}</small>}
               {d.updated > 0 && <small>{new Date(d.updated).toLocaleString()}</small>}
             </button>
