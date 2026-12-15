@@ -101,7 +101,9 @@ export async function docxMathJourney(page: Page, info: TestInfo) {
   await expect(root.locator('[data-import-status]')).toContainText('7 equations restored');
   await expect(root.locator('[data-import-status]')).toContainText('1 equations converted from supported native Word semantics');
   await expect(root.getByRole('list', { name: 'Reopen warnings' })).toContainText('Equation OMML changed');
-  await expect(root.getByRole('list', { name: 'Reopen warnings' })).toContainText('Supported Word equation semantics were converted to editable TeX');
+  const conversion = root.getByRole('list', { name: 'Reopen warnings' }).getByRole('listitem').filter({ hasText: 'office-math-imported-experimental' });
+  await expect(conversion).toContainText('editable TeX');
+  await expect(conversion).toContainText('Original OMML and styling are lost');
   await expect(root.locator('[data-source]')).not.toContainText('[Word equation: import not yet supported]');
   await expect(root.locator('[data-source] [data-document-mathjax] svg')).toHaveCount(8);
   await first.click();

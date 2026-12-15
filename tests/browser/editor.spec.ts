@@ -7360,10 +7360,7 @@ test('checks actual DOCX retention and visible table headings beside an independ
       { type: 'font_size', attrs: { size: '11pt' } },
     ] }],
   };
-  const expected = { ...defaults, content: defaults.content!.map((node, index) => index === 2 ? projectedImage
-    : index === 4 ? { ...node, content: node.content!.map((row, rowIndex) => rowIndex ? row : {
-      ...row, content: row.content!.map(cell => ({ ...cell, attrs: { ...cell.attrs, background: '#ede9fe' } })),
-    }) } : node) };
+  const expected = { ...defaults, content: defaults.content!.map((node, index) => index === 2 ? projectedImage : node) };
   expect(summary.reopened).toEqual(expected);
   const archive = unzipSync(Uint8Array.from(summary.bytes));
   const xml = strFromU8(archive['word/document.xml']);
@@ -7371,7 +7368,9 @@ test('checks actual DOCX retention and visible table headings beside an independ
   expect(imageParagraph).toContain('<w:spacing w:before="120" w:after="80"/>');
   expect(xml).toContain('Feature'); expect(xml).toContain('Result');
   expect(xml.match(/fh:scope="col"/g)).toHaveLength(2);
-  expect(xml.match(/<w:shd w:val="clear" w:color="auto" w:fill="EDE9FE"\/>/g)).toHaveLength(2);
+  // Uncolored headers retain their column role without acquiring an editor theme fill.
+  const table = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/)![0];
+  expect(table).not.toContain('<w:shd');
   expect(xml).toContain('<w:pStyle w:val="Caption"/>');
   expect(summary.viewerIssues).toEqual([]);
   expect(summary.viewerCells).toEqual(['Feature', 'Result', 'Embedded media', 'Visible']);

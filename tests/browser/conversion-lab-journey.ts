@@ -708,7 +708,7 @@ export async function conversionLabJourney(page: Page, info: TestInfo) {
     { name: 'private.md', mimeType: 'text/markdown', buffer: Buffer.from(source) },
     { name: 'article.html', mimeType: 'text/html', buffer: Buffer.from('<article><p>Imported HTML</p><img src="https://lab-private.invalid/tracker.png" alt="Remote image" /></article><script>window.labInjected=true</script>') },
     { name: 'word.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(word.bytes) },
-    { name: 'unsupported.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not supported') },
+    { name: 'unsupported.rtf', mimeType: 'application/rtf', buffer: Buffer.from('{\\rtf1 Unsupported}') },
     { name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{bad') },
   ]);
   await expect(page.getByRole('status').filter({ hasText: '3 imported; 2 could not' })).toBeVisible();
@@ -744,7 +744,7 @@ export async function conversionLabJourney(page: Page, info: TestInfo) {
   const pagedImage = wordWorkspace.locator('.fountain-page-preview__sheet img[alt="Embedded image proof"]');
   await expect(pagedImage).toBeVisible();
   await expect.poll(() => pagedImage.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(320);
-  await files.getByRole('button', { name: 'unsupported.pdf — not imported', exact: true }).click();
+  await files.getByRole('button', { name: 'unsupported.rtf — not imported', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Not supported');
   await files.getByRole('button', { name: 'broken.json — not imported', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
