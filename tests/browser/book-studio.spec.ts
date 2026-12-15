@@ -6830,6 +6830,58 @@ test('edits visible text across two sheets of the same paragraph without copying
   }
 });
 
+test('copies across chapter headings in reverse without silently dropping a table', async ({ page, browserName }) => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const table = { type: 'table', content: [{ type: 'table_row', content: [
+    { type: 'table_cell', content: [paragraph('One')] }, { type: 'table_cell', content: [paragraph('Two')] },
+  ] }] };
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'islands', title: 'Islands', author: 'Team',
+    language: 'en', description: '',
+    sections: [
+      { id: 'east', kind: 'chapter', title: 'East', body: { type: 'doc', content: [paragraph('Leaving port.')] } },
+      { id: 'west', kind: 'chapter', title: 'West', body: { type: 'doc', content: [
+        paragraph('Landing at dawn.'), table, paragraph('Returning home.'),
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'islands.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const output = frame.locator('#book-page-output');
+  await expect(output.locator('[data-fountain-page] [data-edit-section="west"][data-edit-block="2.0"]')).toBeAttached();
+  const select = (index: number) => output.evaluate((root, index) => {
+    const point = (id: string, block: number) => root.querySelector(
+      '[data-fountain-page] [data-edit-section="' + id + '"][data-edit-block="' + block + '.0"] .book-print-text-run',
+    )!.firstChild!;
+    root.ownerDocument.defaultView!.focus();
+    root.ownerDocument.getSelection()!.setBaseAndExtent(point('west', index), 7, point('east', 0), 8);
+  }, index);
+  await select(0);
+  const expected = 'port.\nWest\nLanding';
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+    const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text());
+    expect(html).toMatch(/<h1[^>]*>West<\/h1>/);
+  }
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
+  await select(2);
+  await button('Copy text').click();
+  await expect(page.getByText(/Copy stopped/)).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
+});
+
 test('edits consecutive paragraphs across automatic page turns but keeps manual breaks intact', async ({ page }, info) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await page.goto('book-studio.html');
@@ -6872,9 +6924,13 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
   // Windows WebKit does not dispatch synthetic copy events inside this sandbox.
   const events = info.project.name !== 'webkit' || process.platform !== 'win32';
   const copyButton = page.getByRole('button', { name: 'Copy text', exact: true });
-  if (events) expect(await copy()).toMatchObject({ handled: true, text: '', paragraphs: [] });
+  const acrossBreak = [first.slice(8), 'Overnight stop.', last, 'After'];
+  if (events) expect(await copy()).toEqual({ handled: true, text: acrossBreak.join('\n'), paragraphs: acrossBreak, bold: 'Overnight stop.' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
   await copyButton.click();
-  await expect(page.getByText(/Copy stopped/)).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', acrossBreak.join('\n'));
   await edit.click();
   await expect(page.getByText(/Avoid manual breaks/)).toBeVisible();
   await output.evaluate(root => {
@@ -6884,9 +6940,6 @@ test('edits consecutive paragraphs across automatic page turns but keeps manual 
   });
   const paragraphs = [first.slice(8), 'Overnight stop.', last.slice(0, -4)];
   if (events) expect(await copy()).toEqual({ handled: true, text: paragraphs.join('\n'), paragraphs, bold: 'Overnight stop.' });
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
-    writeText: async (text: string) => { document.body.dataset.copied = text; },
-  } }));
   await copyButton.click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', paragraphs.join('\n'));
   await expect(page.getByText(/Selected text copied/)).toBeVisible();

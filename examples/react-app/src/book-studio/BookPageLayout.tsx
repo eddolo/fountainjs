@@ -619,9 +619,65 @@ function ReferenceReview({ book, entries, apply, editText, summaryRef }: {
   </details>;
 }
 
+type PrintFlow = ReturnType<typeof bookPrintFlow>['flow'];
+
+// Unlike editing, copying can cross a manual break or a generated chapter
+// title. Read the exact snapshot used for these sheets, once per source
+// block. Never substitute hidden lines from a neighbouring sheet clone.
+function printedPassage(flow: PrintFlow, range: Range) {
+  function endpoint(node: Node, offset: number, start: boolean) {
+    const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+    const block = element?.closest<HTMLElement>('[data-fountain-source-path]');
+    const path = block?.dataset.fountainSourcePath;
+    if (!block || !path || !/^\d+$/.test(path) || !block.closest('[data-fountain-page] .fountain-page-preview__content')) return;
+    const index = Number(path);
+    const source = flow[index]?.node;
+    if (!source || block.textContent !== (source.content ?? []).map(run => run.text).join('')) return;
+    const position = manuscriptOffset(block, node, offset, start);
+    if (position !== undefined) return { index, position };
+  }
+  const first = endpoint(range.startContainer, range.startOffset, true);
+  const last = endpoint(range.endContainer, range.endOffset, false);
+  if (!first || !last || first.index >= last.index) return;
+  const blocks: NodeJSON[] = [];
+  for (let i = first.index; i <= last.index; i++) {
+    const { node } = flow[i];
+    if (node.type === 'page_break') continue;
+    if (node.type !== 'paragraph' && node.type !== 'heading') return;
+    const content: NodeJSON[] = [];
+    let offset = 0;
+    for (const run of node.content ?? []) {
+      if (run.type === 'html_anchor' && !run.content?.length) continue;
+      if (run.type !== 'text' || run.text === undefined) return;
+      const start = i === first.index ? Math.max(0, first.position - offset) : 0;
+      const end = i === last.index ? Math.max(0, last.position - offset) : run.text.length;
+      const text = run.text.slice(start, end);
+      if (text) content.push({ ...run, text });
+      offset += run.text.length;
+    }
+    if (content.length || (i !== first.index && i !== last.index)) blocks.push({ ...node, content });
+  }
+  return blocks.length ? blocks : undefined;
+}
+
+function selectedRuns(body: NodeJSON, target: Selection) {
+  // The verified endpoints share a paragraph container, including inside
+  // a quote, list item or cell. Leave its siblings and wrapper out of the copy.
+  let container = body;
+  for (const index of target.path.slice(0, -2)) container = container.content![index];
+  const [first, startRun] = target.path.slice(-2), [last, endRun] = target.endPath.slice(-2);
+  return container.content!.slice(first, last + 1).map((paragraph, index) => {
+    const left = index === 0, right = first + index === last;
+    const runs = paragraph.content!.slice(left ? startRun : 0, right ? endRun + 1 : undefined);
+    return { ...paragraph, content: runs.map((run, i) => ({
+      ...run, text: run.text!.slice(left && i === 0 ? target.from : 0, right && i === runs.length - 1 ? target.to : undefined),
+    })) };
+  });
+}
+
 // A native cross-sheet copy includes clipped lines and running text. Only
 // serialize the verified source runs, leaving the user's selection untouched.
-async function copyPassage(owner: Document, book: Book, notice: (message: string) => void, event?: ClipboardEvent) {
+async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice: (message: string) => void, event?: ClipboardEvent) {
   const selection = owner.getSelection();
   if (event?.defaultPrevented) return;
   if (!selection?.rangeCount || selection.isCollapsed) {
@@ -663,22 +719,11 @@ async function copyPassage(owner: Document, book: Book, notice: (message: string
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
   const target = block && manuscriptSelection(book, block, range);
   const section = book.sections.find(item => item.id === block?.dataset.editSection);
-  if (!section || !target) {
-    notice('Copy stopped. Select consecutive body text within one section, or copy from Write.');
+  const content = section && target ? selectedRuns(section.body, target) : printedPassage(flow, range);
+  if (!content) {
+    notice('Copy stopped. Select consecutive paragraphs and headings, or copy complex content from Write.');
     return;
   }
-  // The verified endpoints share a paragraph container, including inside
-  // a quote, list item or cell. Leave its siblings and wrapper out of the copy.
-  let container = section.body;
-  for (const index of target.path.slice(0, -2)) container = container.content![index];
-  const [first, startRun] = target.path.slice(-2), [last, endRun] = target.endPath.slice(-2);
-  const content = container.content!.slice(first, last + 1).map((paragraph, index) => {
-    const left = index === 0, right = first + index === last;
-    const runs = paragraph.content!.slice(left ? startRun : 0, right ? endRun + 1 : undefined);
-    return { ...paragraph, content: runs.map((run, i) => ({
-      ...run, text: run.text!.slice(left && i === 0 ? target.from : 0, right && i === runs.length - 1 ? target.to : undefined),
-    })) };
-  });
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
     const text = fragment.content.map(item => item.textContent).join('\n');
@@ -766,7 +811,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
   const [phase, setPhase] = useState('Preparing manuscript…');
   const [result, setResult] = useState<{
-    book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
+    book: Book; owner: Document; flow: PrintFlow; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
     references?: ReturnType<typeof typedReferences>;
     paperback?: ReturnType<typeof paperbackMarginCheck>;
   }>();
@@ -803,7 +848,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   useEffect(() => {
     if (!owner) return;
     const copy = (event: ClipboardEvent) => {
-      if (current?.pages) void copyPassage(owner, book, setEditNotice, event);
+      if (current?.pages) void copyPassage(owner, book, current.flow, setEditNotice, event);
       else event.preventDefault();
     };
     owner.addEventListener('copy', copy);
@@ -998,14 +1043,14 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
         ].filter(Boolean).join(' ');
-        setResult({ book: layoutBook, owner, attempt, pages: preview.pages.length, notice,
+        setResult({ book: layoutBook, owner, flow, attempt, pages: preview.pages.length, notice,
           canPrint, paperback, missingImages,
           references: canPrint && !live ? typedReferences(layoutBook, preview.pages, sections) : undefined });
       } catch (error) {
         if (!signal.aborted) {
           target.replaceChildren();
           lastJump.current = undefined;
-          setResult({ book: layoutBook, owner, attempt, pages: 0, canPrint: false, missingImages: [],
+          setResult({ book: layoutBook, owner, flow: [], attempt, pages: 0, canPrint: false, missingImages: [],
             notice: error instanceof Error ? error.message : 'Could not lay out this manuscript.' });
         }
       } finally {
@@ -1142,7 +1187,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
       <button disabled={!current?.pages} title="Copy the selected manuscript text without page numbers or running headers"
-        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, setEditNotice)}>Copy text</button>
+        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice)}>Copy text</button>
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
     </div>
