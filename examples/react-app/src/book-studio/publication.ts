@@ -467,6 +467,20 @@ export function markInvalidDestinations(doc: Document | HTMLElement, printing: b
 
 export type PreviewEquation = MathFallback & { section: string; title: string; path?: number[] };
 
+function manuscriptEquations(section: BookSection) {
+  const equations: { path: number[]; latex: unknown; display: boolean }[] = [];
+  function collect(node: NodeJSON, path: number[]) {
+    if (node.type === 'math_block' || node.type === 'inline_math') {
+      equations.push({ path, latex: node.attrs?.latex, display: node.type === 'math_block' });
+    }
+    node.content?.forEach((child, index) => collect(child, [...path, index]));
+  }
+  section.body.content?.forEach((block, index) => {
+    if (!isRunningTemplate(block)) collect(block, [index]);
+  });
+  return equations;
+}
+
 function previewSection(body: NodeJSON, original: BookSection, fallback: PreviewEquation[]) {
   const doc = schema.nodeFromJSON({ ...body, content: body.content?.filter(node => !isRunningTemplate(node)).map(previewBlock) });
   const html = HTMLExporter.export(doc, { document: false });
@@ -474,19 +488,11 @@ function previewSection(body: NodeJSON, original: BookSection, fallback: Preview
   if (rendered.fallbacks.length) {
     // Preview can add heading bookmarks and replace local images with text.
     // Match by equation order, then use the manuscript path for editing.
-    const paths: number[][] = [];
-    function collect(node: NodeJSON, path: number[]) {
-      if (node.type === 'math_block' || node.type === 'inline_math') paths.push(path);
-      node.content?.forEach((child, index) => collect(child, [...path, index]));
-    }
-    original.body.content?.forEach((block, index) => {
-      if (!isRunningTemplate(block)) collect(block, [index]);
-    });
+    const equations = manuscriptEquations(original);
     for (const item of rendered.fallbacks) {
-      const sourcePath = paths[item.ordinal - 1];
-      const source = sourcePath?.reduce<NodeJSON | undefined>((parent, index) => parent?.content?.[index], original.body);
+      const source = equations[item.ordinal - 1];
       fallback.push({ ...item, section: original.id, title: original.title,
-        path: source?.attrs?.latex === item.latex ? sourcePath : undefined });
+        path: source?.latex === item.latex ? source.path : undefined });
     }
   }
   return rendered.html;
@@ -551,13 +557,34 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
 }
 
 export type ReviewTarget = CharacterTarget | {
-  kind: 'link' | 'image';
+  kind: 'link' | 'image' | 'equation';
   linkedImage?: boolean;
   path: number[];
   label: string;
 };
 
 export type ReviewLocations = Map<string, Map<string, ReviewTarget[]>>;
+
+// Generated headings, contents, and Kindle cover removal can shift paths.
+// Match the whole sequence before offering a jump, even for identical formulas.
+function equationTargets(originals: BookSection[], exported: { latex: unknown; display: boolean }[]) {
+  const expected = originals.flatMap(section =>
+    manuscriptEquations(section).map((eq, j) => ({ ...eq, id: section.id, ordinal: j + 1 })));
+  if (expected.length !== exported.length || expected.some((eq, j) =>
+    exported[j].latex !== eq.latex || exported[j].display !== eq.display)) return;
+  return expected.map(({ id, path, ordinal, latex }) => ({
+    id, target: { kind: 'equation' as const, path, label: ordinal + ' · ' + latex },
+  }));
+}
+
+function addEquationTarget(targets: ReviewLocations, message: string, id: string, target: ReviewTarget) {
+  const sections = targets.get(message) ?? new Map<string, ReviewTarget[]>();
+  const entries = sections.get(id) ?? [];
+  entries.push(target);
+  sections.set(id, entries);
+  targets.set(message, sections);
+}
+
 type Omissions = Map<string, Set<string>>;
 
 function recordOmission(omitted: Omissions, id: string | undefined, source: string) {
@@ -796,8 +823,35 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     }
     const imagesByWarning = new Map<string, Omissions>();
     const linksByWarning = new Map<string, Omissions>();
+    const mathWarnings = new Map<string, string>();
     for (const issue of result.report.issues) {
       if (issue.code === 'page-settings-defaulted') continue;
+      if (issue.code === 'native-math-experimental') {
+        const message = 'Check editable equations in Word. The file includes the original TeX, but editing and saving in Word may change the appearance or prevent source recovery.';
+        warnings.push(message);
+        if (issue.path?.length) locate(message, sectionIds[issue.path[0]]);
+        continue;
+      }
+      if (issue.path?.length && issue.code === 'math-projection-failed') {
+        const message = issue.message.replace('Native math was rejected; source text was retained.', 'Word will show the TeX source for this equation.');
+        warnings.push(message);
+        locate(message, sectionIds[issue.path[0]]);
+        mathWarnings.set(issue.path.join('.'), message);
+        continue;
+      }
+      if (issue.path?.length && (issue.code === 'inline-fallback' || issue.code === 'block-fallback')) {
+        const key = issue.path.join('.');
+        // The exporter reports the compiler error before its text fallback.
+        if (mathWarnings.has(key)) continue;
+        const node = issue.path.reduce<typeof document | undefined>((parent, index) => parent?.content[index], document);
+        if (node?.type.name === 'math_block' || node?.type.name === 'inline_math') {
+          const message = 'Word will show the TeX source for this equation.';
+          warnings.push(message);
+          locate(message, sectionIds[issue.path[0]]);
+          mathWarnings.set(key, message);
+          continue;
+        }
+      }
       warnings.push(issue.message);
       if (!issue.path?.length) continue;
       const id = sectionIds[issue.path[0]];
@@ -825,6 +879,24 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     }
     for (const [message, omitted] of linksByWarning) targets.set(message, reviewSections(book, omitted, 'link'));
     for (const [message, omitted] of imagesByWarning) targets.set(message, reviewSections(book, omitted, 'image'));
+    if (mathWarnings.size) {
+      const formulas = new Map<string, { latex: unknown; display: boolean; warning?: string }[]>();
+      document.descendants((node, path) => {
+        const id = sectionIds[path[0]];
+        if (!id || (node.type.name !== 'math_block' && node.type.name !== 'inline_math')) return;
+        const list = formulas.get(id) ?? [];
+        list.push({ latex: node.attrs.latex, display: node.type.name === 'math_block', warning: mathWarnings.get(path.join('.')) });
+        formulas.set(id, list);
+      });
+      for (const section of draft.sections) {
+        const list = formulas.get(section.id);
+        if (!list?.some(item => item.warning)) continue;
+        equationTargets([section], list)?.forEach(({ id, target }, j) => {
+          const message = list[j].warning;
+          if (message) addEquationTarget(targets, message, id, target);
+        });
+      }
+    }
     return {
       targets,
       blob: new Blob([Uint8Array.from(result.bytes)], {
@@ -1002,6 +1074,24 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     warnings.push(message);
     if (issue.code === 'epub-link-omitted') targets.set(message, reviewSections(book, omittedLinks, 'link'));
     if (issue.code === 'epub-image-omitted') targets.set(message, reviewSections(book, omittedImages, 'image'));
+    if (issue.code === 'epub-math-as-source') {
+      // A reading file can span sections. Check the complete sequence against
+      // the editable draft before offering paths, including repeated formulas.
+      const originals = new Map(draft.sections.map(section => [section.id, section]));
+      for (const index of issue.chapterIndexes ?? []) {
+        const exported = Array.from(parse('EPUB/' + readingFiles[index]).querySelectorAll('[data-fountain-math]'));
+        const source = groups[index].flatMap(i => {
+          const section = originals.get(sections[i].id ?? '');
+          return section ? [section] : [];
+        });
+        equationTargets(source, exported.map(el => ({
+          latex: el.getAttribute('data-latex'), display: el.getAttribute('data-fountain-math') === 'block',
+        })))?.forEach(({ id, target }, j) => {
+          if (!exported[j].getElementsByTagNameNS('http://www.w3.org/1998/Math/MathML', 'math').length)
+            addEquationTarget(targets, message, id, target);
+        });
+      }
+    }
     for (const index of issue.chapterIndexes ?? []) for (const i of groups[index] ?? []) locate(message, sections[i].id);
     // The Kindle export can omit cover art, so resolve text paths in the editable draft.
     if (issue.code === 'epub-xml-character-replaced') {

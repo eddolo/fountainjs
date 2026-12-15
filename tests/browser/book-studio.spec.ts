@@ -42,6 +42,49 @@ test('reviews equation fallbacks across chapters and returns to the exact formul
   await expect(page.getByRole('status').filter({ hasText: /equation on page \d+ will print as LaTeX/ })).toBeVisible();
 });
 
+for (const format of ['EPUB', 'Word']) test('finds a repeated TeX fallback in ' + format + ' and repairs the exact occurrence', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'study.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Intro\n\nOne $x$.\n\n# Results\n\nFirst $\\unknown{x}$, then $y$, last $\\unknown{x}$.'),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('study');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  const publish = page.getByRole('button', { name: format === 'EPUB' ? /^Export EPUB \u2193$/ : /^Export Word document$/ });
+  await publish.click();
+  const find = page.getByRole('button', { name: /^Find equation/ });
+  await expect(find).toHaveCount(2);
+  await expect(find.last()).toContainText('3');
+  if (format === 'Word') {
+    await expect(page.getByText(/Word will show the TeX source.*Undefined control sequence/)).toHaveCount(1);
+    await expect(page.getByText(/inline_math was exported/)).toHaveCount(0);
+  }
+  await page.screenshot({ path: info.outputPath('export-equations.png') });
+  await find.last().click();
+  await page.getByRole('button', { name: 'Edit equation', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit equation' });
+  await expect(dialog.getByLabel('LaTeX source')).toHaveValue('\\unknown{x}');
+  await dialog.getByLabel('LaTeX source').fill('z^2');
+  await dialog.getByRole('button', { name: 'Save equation' }).click();
+  const formulas = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).locator('[data-fountain-math]');
+  await expect(formulas.first()).toHaveAttribute('data-latex', '\\unknown{x}');
+  await expect(formulas.nth(2)).toHaveAttribute('data-latex', 'z^2');
+  await publish.click();
+  await expect(find).toHaveCount(1);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const files = unzipSync(await readFile(await (await download).path()));
+  if (format === 'EPUB') {
+    const results = strFromU8(files['EPUB/chapter-3.xhtml']!);
+    expect(results.match(/<code>\\unknown\{x\}<\/code>/g)).toHaveLength(1);
+    expect(results).toContain('<msup>');
+  } else {
+    const results = strFromU8(files['word/document.xml']!);
+    expect(results.match(/\\unknown\{x\}/g)).toHaveLength(1);
+    expect(results).toContain('<m:sSup>');
+  }
+});
+
 test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));
