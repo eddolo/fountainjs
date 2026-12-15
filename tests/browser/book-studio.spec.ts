@@ -4491,6 +4491,39 @@ test('imports publisher spacing and indents as editable values matching the sour
   await proof.close();
 });
 
+test('reviews an empty chapter and writes in it without changing its title', async ({ page }, info) => {
+  const book = coastalNotesWithBrokenLinks();
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  book.sections[0].body = { type: 'doc', content: [paragraph('At sunrise.')] };
+  book.sections[1].body = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Central' }] },
+    paragraph(''), { type: 'page_break' },
+  ] };
+  book.sections[1].titleFromHeading = true;
+  book.sections[2].kind = 'back';
+  book.sections[2].body = { type: 'doc', content: [paragraph('')] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Coast.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toHaveText('At sunrise.');
+  const check = page.getByRole('button', { name: 'Check links and images' });
+  await check.click();
+  const review = page.getByRole('list', { name: 'Empty chapters' });
+  await expect(review.getByRole('button')).toHaveText(['Review chapter · Central']);
+  await page.locator('.publish .export-review').first().screenshot({ path: info.outputPath('empty.png') });
+  await review.getByRole('button').click();
+  await expect(writer).toBeFocused();
+  await page.keyboard.insertText('At noon.');
+  await expect(writer.locator('h1')).toHaveText('Central');
+  await expect(writer.locator('p').first()).toHaveText('At noon.');
+  await expect(review).toHaveCount(0);
+  await check.click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText('No missing chapter links or blank image descriptions found.')).toBeVisible();
+});
+
 test('keeps Last edit through book replacements, batch undo and reload', async ({ page }) => {
   await page.goto('book-studio.html');
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });

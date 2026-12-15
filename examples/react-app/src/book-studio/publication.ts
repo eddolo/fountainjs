@@ -58,6 +58,12 @@ export function outlinedSections(book: Book, format: 'epub' | 'docx' | 'original
   });
 }
 
+function continuesHeading(prior: BookSection | undefined, s: BookSection) {
+  return prior?.leadsIntoHeading && prior.importedSectionIndex !== undefined
+    && s.importedSectionIndex === prior.importedSectionIndex + 1 && s.kind === 'chapter' && prior.kind === 'chapter'
+    && prior.body.content?.length === 1 && usesBodyHeading(prior) && usesBodyHeading(s);
+}
+
 export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'epub' | 'docx' = 'epub'): Array<Pick<BookSection, 'title' | 'language' | 'direction' | 'contentsLabel' | 'omitFromContents'> & { continueHeading?: boolean; subheadings?: Subheading[]; id?: string; bookmark?: string; content: readonly NodeJSON[] }> {
   const originalTitle = originalTitlePage(book);
   const links = chapterDestinations(book, true);
@@ -65,9 +71,7 @@ export function parts(book: Book, positions?: Map<NodeJSON, number>, format: 'ep
     ...(!originalTitle ? [{ title: 'Title page', content: [textBlock('heading', book.title), textBlock('paragraph', bookByline(book))] }] : []),
     ...outlinedSections(book, format).map((s, index, all) => {
       const prior = all[index - 1];
-      const continueHeading = prior?.leadsIntoHeading && prior.importedSectionIndex !== undefined
-        && s.importedSectionIndex === prior.importedSectionIndex + 1 && s.kind === 'chapter' && prior.kind === 'chapter'
-        && prior.body.content?.length === 1 && usesBodyHeading(prior) && usesBodyHeading(s);
+      const continueHeading = continuesHeading(prior, s);
       const body = s.body.content ?? [];
       if (positions) body.forEach((node, index) => positions.set(node, index));
       const content = s.titlePage || s.omitTitle || usesBodyHeading(s) ? body : [textBlock('heading', s.title), ...body];
@@ -534,6 +538,11 @@ function recordOmission(omitted: Omissions, id: string | undefined, source: stri
   omitted.set(id, sources);
 }
 
+// Unknown or specialized content (media, tables, tasks, notes) is a reason
+// to keep a chapter. Only flag a known empty text or layout skeleton.
+const chapterSkeleton = new Set(['doc', 'paragraph', 'heading', 'text', 'blockquote', 'direction_scope',
+  'inline_direction', 'html_anchor', 'hard_break', 'horizontal_rule', 'page_break']);
+
 export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
   const pendingImages = new Set<string>();
   if (book.coverImage && !failed) pendingImages.add(book.coverImage);
@@ -546,7 +555,14 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
   let links = 0;
   let images = 0;
   let localImages = 0, webImages = 0;
-  for (const section of book.sections) {
+  const emptyChapters: BookSection[] = [];
+  const ordered = inReadingOrder(book);
+  for (const [index, section] of ordered.entries()) {
+    const following = ordered[index + 1];
+    // Imported title/subtitle pairs can share a single reading file.
+    let hasBody = section.kind !== 'chapter' || section.titlePage ||
+      (following && continuesHeading(section, following));
+    const skipHeading = usesBodyHeading(section);
     const targets = sections.get(section.id) ?? [];
     links += targets.length;
     targets.push(...(conflicts.get(section.id) ?? []));
@@ -555,6 +571,11 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     let ordinal = 0;
     const path: number[] = [];
     function visit(node: NodeJSON) {
+      if (!hasBody && !(skipHeading && path[0] === 0)) {
+        // Whitespace, bookmarks, page breaks and separators alone are
+        // common leftovers after splitting or clearing a chapter.
+        hasBody = !chapterSkeleton.has(node.type) || !!node.text?.trim();
+      }
       if (duplicates.size && !section.titlePage && path.length === 1 && node.type === 'heading' &&
           node.content?.some(child => child.type === 'html_anchor' && !child.content?.length &&
             typeof child.attrs?.id === 'string' && duplicates.has(child.attrs.id))) {
@@ -583,9 +604,10 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
       });
     }
     visit(section.body);
+    if (!hasBody) emptyChapters.push(section);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, links, duplicates, headings, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
+  return { sections, emptyChapters, links, duplicates, headings, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {

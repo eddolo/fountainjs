@@ -191,7 +191,9 @@ When you copy a passage that includes a bookmarked heading and a link to it, the
 
 Select an inline image and choose **Link to chapter** to make the illustration a link. You can change the destination or choose **Remove link** while keeping the image and its alternative text. When words on either side of an image share its destination, you can change each text link and the image link independently. This applies to images within a paragraph. Separate figure blocks are outside this workflow.
 
-Before publishing, choose **Publish manuscript → Check links and images**. Studio scans every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage or select the linked inline image in **Write**, then use **Link to chapter** to repair it.
+Before publishing, choose **Publish manuscript → Check links and images**. The check lists chapters with only a title, whitespace, bookmarks, separators or page breaks. Choose **Review chapter** to open one in Write. For a chapter with only its heading, press Enter at the end of the heading to start writing. The check skips front and back matter, illustration chapters and imported titles paired with a following heading. Intentional blanks can stay. Run the check again after editing.
+
+Studio scans every section for missing chapter and bookmark destinations. Choose **Find link** to open the passage or select the linked inline image in **Write**, then use **Link to chapter** to repair it.
 
 Choose **Find image** to select an illustration with blank alternative text, then **Edit selected image** to describe it. Image numbers count all illustrations in the section, including ones with descriptions. Reusing the same file in two places lets you describe it differently in each. Leave decorative images blank. The check is advisory and excludes the separate book cover.
 

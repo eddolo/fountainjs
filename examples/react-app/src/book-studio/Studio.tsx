@@ -1996,6 +1996,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             <button ref={checkButton} aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
               Check links and images
             </button>
+            <small>Also checks for empty chapters.</small>
             {replacements?.kind === 'images' && canUndoBatch && <button onClick={() => {
               if (replaceSections(replacements.changes, replacements.originals)) {
                 checkButton.current?.focus();
@@ -2031,6 +2032,22 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
                     !manuscriptCheck.duplicates.size && !manuscriptCheck.missingContents && !manuscriptCheck.sections.size && <p>No missing chapter links or blank image descriptions found.</p>}
                 </>}
               </div>
+              {!!manuscriptCheck?.emptyChapters.length && <div className="chapter-review">
+                <p role="status">{manuscriptCheck.emptyChapters.length === 1
+                  ? '1 chapter has no body content.' : manuscriptCheck.emptyChapters.length + ' chapters have no body content.'}
+                  {' '}Keep intentional blanks or open a chapter to write.</p>
+                <ul aria-label="Empty chapters">
+                  {manuscriptCheck.emptyChapters.map(section => {
+                    const { id } = section;
+                    const boundary = usesBodyHeading(section) ? 1 : 0;
+                    return <li key={id}><button onClick={() => {
+                      go(id, true);
+                      if (section.body.content?.[boundary]) setJump({ section: id, boundary });
+                      else setReviewTarget(id);
+                    }}>Review chapter · {section.title || 'Untitled'}</button></li>;
+                  })}
+                </ul>
+              </div>}
               {manuscriptCheck && (manuscriptCheck.localImages > 0 || manuscriptCheck.webImages > 0) && <AttachImages
                 key={manuscriptCheck.localImages + ':' + manuscriptCheck.webImages} book={book}
                 count={manuscriptCheck.localImages} webCount={manuscriptCheck.webImages}

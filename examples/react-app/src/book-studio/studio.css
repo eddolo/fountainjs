@@ -788,6 +788,10 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .export-review h3:focus { outline: 2px solid var(--pine); outline-offset: 3px; }
 .export-review h3 + p { margin-top: .25rem; }
 .export-review { overflow-wrap: anywhere; }
+.chapter-review { border-inline-start: 3px solid var(--pine); padding-inline-start: .7rem; }
+.chapter-review p { margin-bottom: .5rem; }
+.export-review .chapter-review ul { list-style: none; padding: 0; }
+.chapter-review button { overflow-wrap: anywhere; text-align: start; }
 .export-review .match-web-images {
   display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 40px;
   color: inherit; font-size: 14px; margin: 6px 0;
