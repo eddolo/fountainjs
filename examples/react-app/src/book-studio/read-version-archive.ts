@@ -1,3 +1,4 @@
+import { epubSizeError } from './epub-limits';
 import { ZipPassThrough } from 'fflate';
 import { maxCoverBytes, maxEPUBBytes } from './project';
 import { recoverImportedTitles } from './import-manuscript';
@@ -55,7 +56,7 @@ export async function readStudioArchive(file: File, signal: AbortSignal) {
   const cover = entries.has('cover.jpg') ? 'cover.jpg' : 'cover.png';
   if (kindle) {
     requireArchive(count === 2 && entries.has(cover));
-    if (entries.get('manuscript.epub')!.size > maxEPUBBytes) throw Error('Choose an EPUB of 8 MiB or smaller.');
+    if (entries.get('manuscript.epub')!.size > maxEPUBBytes) throw Error(epubSizeError);
     if (entries.get(cover)!.size > maxCoverBytes) throw Error('Choose a cover of 4 MiB or smaller.');
   } else if (stored) requireArchive(!entries.has('cover.jpg') && !entries.has('cover.png'));
 

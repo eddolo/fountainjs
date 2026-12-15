@@ -1,3 +1,4 @@
+import { studioLimits } from './epub-limits';
 import { children, openPackage } from '../../../../src/epub/archive';
 import { DC, OPF } from '../../../../src/epub/profile';
 import { qualifiedAttribute } from '../../../../src/docx/xml-names';
@@ -16,7 +17,7 @@ function text(element: XMLElement) {
 // Read only the package, even for a book with hundreds of chapters. Never
 // copy source XML, arbitrary attributes or IDs into the new publication.
 export function readCredits(bytes: Uint8Array, warnings: string[]) {
-  const [packageNode] = openPackage(bytes);
+  const [packageNode] = openPackage(bytes, studioLimits);
   const metadata = packageNode && children(packageNode, OPF, 'metadata')[0];
   if (!metadata) throw Error('Missing EPUB metadata');
   const refs = new Map<string, Detail[]>();

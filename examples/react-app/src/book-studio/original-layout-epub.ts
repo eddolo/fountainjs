@@ -1,3 +1,4 @@
+import { maxExpandedEPUBBytes } from './epub-limits';
 import { mathAttribute, readMathML, writeMathML } from '../../../../src/mathml/presentation';
 import { renderChartPicture } from './epub-charts';
 import { decodeBase64 } from '../../../../src/core/base64';
@@ -2491,7 +2492,7 @@ export function unpackOriginalEPUB(bytes: Uint8Array) {
   let expanded = 0;
   return unzipSync(bytes, { filter: file => {
     expanded += file.originalSize;
-    if (expanded > 24 * 1024 * 1024) throw Error('The original EPUB is too large to open with its layout intact.');
+    if (expanded > maxExpandedEPUBBytes) throw Error('The original EPUB is too large to open with its layout intact.');
     return true;
   } });
 }

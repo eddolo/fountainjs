@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { SaxesParser } from 'saxes';
-import { MAX_CHAPTER_BYTES, MAX_ARCHIVE_BYTES, OPF } from '../../../../src/epub/profile';
+import { maxReadingFileBytes, maxEPUBBytes } from './epub-limits';
+import { OPF } from '../../../../src/epub/profile';
 import { changePackageCover, isEPUB3Package } from './epub-package-metadata';
 import { illustratedTitleMarker } from './import-manuscript';
 import { epubPreviewAddress } from './epub-preview-document';
@@ -144,7 +145,7 @@ export function repairLayout(archive: Record<string, Uint8Array>, packagePath: s
   parser.write(opf).close();
   const counts = { rules: 0, imports: 0, titles: 0 };
   for (const path of paths) {
-    if (!archive[path] || archive[path].length > MAX_CHAPTER_BYTES) throw Error('Cannot inspect the EPUB reading file.');
+    if (!archive[path] || archive[path].length > maxReadingFileBytes) throw Error('Cannot inspect the EPUB reading file.');
     const xml = decoder.decode(archive[path]);
     const fixed = repairPage(xml, navigation.has(path), counts);
     if (fixed !== xml) archive[path] = strToU8(fixed);
@@ -163,6 +164,6 @@ export function repairLayout(archive: Record<string, Uint8Array>, packagePath: s
   if (!notes.length) return;
   const { mimetype, ...entries } = archive;
   const bytes = Uint8Array.from(zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 }));
-  if (bytes.length > MAX_ARCHIVE_BYTES) throw Error('The repaired EPUB exceeds the size limit.');
+  if (bytes.length > maxEPUBBytes) throw Error('The repaired EPUB exceeds the size limit.');
   return { bytes, notes };
 }

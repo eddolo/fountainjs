@@ -1,3 +1,4 @@
+import { maxEPUBBytes } from './epub-limits';
 import { rasterType } from '../../../../src/core/raster-type';
 import katex from 'katex';
 import { createMathExtension, createKaTeXRenderer, composeExtensions, HTMLAnchorExtension, isDocumentPageSettings, Schema, StarterKit, type DocumentPageSettings, type NodeJSON } from 'fountainjs-editor';
@@ -324,7 +325,7 @@ export function bookPrintSetup(book: Book) {
     marginTop: margin, marginRight: margin, marginBottom: margin, marginLeft: margin };
   return { label: size.label, size, margins: bookMarginMm, word };
 }
-export const maxEPUBBytes = 8 * 1024 * 1024;
+export { maxEPUBBytes };
 
 function isOriginalEPUB(value: Book['originalEPUB']): boolean {
   if (!value || typeof value.name !== 'string' || value.name.length > 255 || !/^[^/\\\u0000-\u001f\u007f]+\.epub$/i.test(value.name)) return false;
@@ -354,7 +355,10 @@ export function downloadOriginalEPUB(source: NonNullable<Book['originalEPUB']>) 
 }
 
 export function originalEPUBBytes(source: NonNullable<Book['originalEPUB']>) {
-  return Uint8Array.from(atob(source.base64), character => character.charCodeAt(0));
+  const raw = atob(source.base64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
 }
 export const maxCoverBytes = 4 * 1024 * 1024;
 export function isBookIllustration(source: unknown): source is string {

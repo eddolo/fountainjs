@@ -1,3 +1,4 @@
+import { maxReadingFileBytes, epubSizeError, maxEPUBBytes, maxExpandedEPUBBytes, studioEPUB } from './epub-limits';
 import { wordMediaBytes } from './word-limits';
 import { renderChartPicture } from './epub-charts';
 import { previewBlock, unreadableImages } from './book-images';
@@ -5,7 +6,7 @@ import { localImagePath, webImage } from './markdown-images';
 import { bookmarkContainer, chapterDestinations, chapterLinkReview, reservedChapterLinks, withBookmark } from './chapter-links';
 import { ebookContents } from './ebook-contents';
 import { addReaderMargins } from './epub-margins';
-import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
+import { MAX_CHAPTER_BYTES } from '../../../../src/epub/profile';
 import { renderLabHTMLMath, type MathFallback } from '../conversion-html-math';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
 import { resolveParagraphGap, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
@@ -1148,6 +1149,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     for (const i of groups[index] ?? []) recordOmission(omitted, sections[i].id, source);
   };
   const result = exportEPUB(await epubCharts(doc, warnings), {
+    ...studioEPUB,
     resolveMath,
     onUnresolvedLink: collect(omittedLinks),
     onOmittedImage: collect(omittedImages),
@@ -1246,18 +1248,18 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     if (titlePage) page.getElementsByTagName('body')[0].setAttribute('data-fountain-book-title-page', 'true');
     addReaderMargins(page);
     files[name] = serialize(page);
-    if (files[name].length > MAX_CHAPTER_BYTES) throw Error('EPUB XHTML exceeds the 1 MiB per-part limit.');
+    if (files[name].length > maxReadingFileBytes) throw Error('EPUB XHTML exceeds the 8 MiB per-part limit.');
   }
   files['EPUB/package.opf'] = serialize(opf);
   files['EPUB/nav.xhtml'] = serialize(nav);
   // Studio adds metadata and navigation after the engine has checked part sizes.
   if (files['EPUB/package.opf'].length > MAX_CHAPTER_BYTES) throw Error('EPUB package metadata exceeds 1 MiB. Shorten the book details.');
   if (files['EPUB/nav.xhtml'].length > MAX_CHAPTER_BYTES) throw Error('EPUB contents exceed 1 MiB. Shorten the contents labels.');
-  if (Object.values(files).reduce((total, file) => total + file.length, 0) > MAX_EXPANDED_BYTES)
+  if (Object.values(files).reduce((total, file) => total + file.length, 0) > maxExpandedEPUBBytes)
     throw Error('EPUB exceeds the expanded-content limit.');
   const { mimetype, ...entries } = files;
   const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
-  if (bytes.length > MAX_ARCHIVE_BYTES) throw Error('EPUB exceeds the 8 MiB archive limit.');
+  if (bytes.length > maxEPUBBytes) throw Error(epubSizeError);
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
     const message = issue.code === 'epub-xml-character-replaced'

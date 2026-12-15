@@ -3,7 +3,8 @@ import type { Node, Schema } from '../core/schema';
 import { rasterDataURL, rasterType } from '../core/raster-type';
 import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
-import { pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
+export type { EPUBProfileOptions } from './profile';
+import { epubLimits, type EPUBProfileOptions, pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
 import { children, decoder, openPackage, partPath, xmlPart } from './archive';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation, flowContainers } from './navigation';
@@ -190,8 +191,9 @@ function prepareChapter(
 }
 
 /** Import reflowable XHTML spine content and verified packaged images without a DOM. */
-export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPUBImportResult {
-  const [packageNode, packagePath, renditionCount, archive, read] = openPackage(input);
+export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, options: EPUBProfileOptions = {}): EPUBImportResult {
+  const limits = epubLimits(options);
+  const [packageNode, packagePath, renditionCount, archive, read] = openPackage(input, limits);
   const manifest = packageNode && children(packageNode, OPF, 'manifest')[0];
   const spine = packageNode && children(packageNode, OPF, 'spine')[0];
   if (!packageNode || !manifest || !spine) throw new Error('EPUB package must have a manifest and spine.');
@@ -247,7 +249,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
     chapters.push(item.path);
   }
   if (!chapters.length) throw new Error('EPUB has no supported linear XHTML chapters.');
-  read(new Set(chapters), false, MAX_CHAPTER_BYTES);
+  read(new Set(chapters), false, limits.chapter);
   // A file can be referenced more than once. Count each placement before parsing any chapters.
   let readingBytes = 0;
   for (const chapter of chapters) {
@@ -319,7 +321,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
       && typeof node.attrs.src === 'string' && assets.get(node.attrs.src);
     if (!asset) return result;
     projectedImageBytes += asset.byteLength;
-    if (projectedImageBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the 24 MiB placed-image limit.');
+    if (projectedImageBytes > limits.expanded) throw new RangeError(`EPUB exceeds the ${limits.expanded / 1048576} MiB placed-image limit.`);
     return result.withAttrs({ ...result.attrs, src: asset.source });
   };
   const projectedChapters: { path: string; nodes: readonly Node[]; metadata: ReturnType<typeof chapterMetadata> }[] = [];
@@ -354,7 +356,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema): EPU
         if (source && source.length <= epubStylesheetLimit) return decoder.decode(source);
       } catch { /* Optional or unreadable styling must not prevent editable import. */ }
     }, (code, message) => report(code, message, chapter), chapter, navigation);
-    const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: 2 * MAX_CHAPTER_BYTES });
+    const parsed = ServerHTMLImporter.parseFragmentWithReport(html, schema, { maxInputBytes: Math.min(2 * limits.chapter, 8 * MAX_CHAPTER_BYTES), maxNodes: Math.max(50_000, limits.nodes) });
     for (const issue of parsed.issues) report(issue.code, issue.message, chapter);
     projectedChapters.push({ path: chapter, nodes: parsed.nodes.map(restoreImages), metadata: chapterMetadata(body) });
   }

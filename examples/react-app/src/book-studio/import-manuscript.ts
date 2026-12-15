@@ -1,4 +1,4 @@
-import { MAX_CHAPTER_BYTES } from '../../../../src/epub/profile';
+import { epubSizeError, maxReadingFileBytes, studioEPUB } from './epub-limits';
 import { slug, simpleTitle } from './markdown-headings';
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
 import { bookByline, bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
@@ -139,7 +139,7 @@ export const illustratedTitleMarker = 'data-fountain-illustrated-title';
 
 async function markedOpening(bytes: Uint8Array, path: string) {
   const { unzipSync, strFromU8 } = await import('fflate');
-  const file = unzipSync(bytes, { filter: entry => entry.name === path && entry.originalSize <= MAX_CHAPTER_BYTES })[path];
+  const file = unzipSync(bytes, { filter: entry => entry.name === path && entry.originalSize <= maxReadingFileBytes })[path];
   if (!file) return false;
   const source = strFromU8(file);
   if (!source.includes(illustratedTitleMarker)) return false;
@@ -200,11 +200,11 @@ function sectionsAtTopHeadings(blocks: readonly Node[]) {
 }
 
 export async function readEPUB(file: File, book: Book, retainOriginal = true) {
-  if (file.size > maxEPUBBytes) throw Error('Choose an EPUB of 8 MiB or smaller.');
+  if (file.size > maxEPUBBytes) throw Error(epubSizeError);
   const { EPUBChapterExtension, importEPUB, readEPUBContents } = await import('fountainjs-editor/epub');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
-  const result = importEPUB(bytes, new Schema(kit.schema));
+  const result = importEPUB(bytes, new Schema(kit.schema), studioEPUB);
   const { title, creator, description, language, identifier } = result.metadata;
   book.title = title || book.title;
   book.author = creator ?? '';

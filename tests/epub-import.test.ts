@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createLabContext, labImages, labSchema, detectLabFormat, exportLab, importLab } from '../examples/react-app/src/conversion-lab';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
-import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
+import { chartAlt, pngChunk, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
   it('retains page progression independently of chapter text direction', () => {
@@ -466,12 +466,44 @@ describe('reflowable EPUB import', () => {
     expect(labImages(reopened.document)).toHaveLength(0);
     expect(reopened.chapters).toHaveLength(2);
   });
+  it('counts repeated image placements against the selected profile', () => {
+    const small = unzipSync(makeEPUB())[imagePath]!;
+    // A valid, compressible private ancillary chunk keeps the ZIP small.
+    const firstImage = Buffer.concat([small.subarray(0, -12), pngChunk('foUn', new Uint8Array(3 * 1024 * 1024)), small.subarray(-12)]);
+    const book = (copies: number) => makeEPUB({ firstImage,
+      extraMarkup: '<figure><img src="../Images/discharge%20chart.png" alt="Detail"/></figure>'.repeat(copies) });
+    const source = book(8);
+    const options = { profile: 'illustrated' } as const;
+    expect(() => importEPUB(source, labSchema)).toThrow(/24 MiB placed-image limit/);
+    const opened = importEPUB(source, labSchema, options);
+    expect(labImages(opened.document)).toHaveLength(9);
+    expect(() => exportEPUB(opened.document)).toThrow(/export size limit/);
+    const saved = exportEPUB(opened.document, options);
+    expect(labImages(importEPUB(saved.bytes, labSchema, options).document)).toHaveLength(9);
+    expect(() => importEPUB(book(27), labSchema, options)).toThrow(/80 MiB placed-image limit/);
+  });
+
+  it('keeps long illustrated chapters intact only when explicitly requested', () => {
+    const { schema } = createLabContext({ epubNavigation: true });
+    const options = { profile: 'illustrated' } as const;
+    const body = 'a'.repeat(550_000);
+    const source = makeEPUB({ extraMarkup: '<p>' + body + '</p><p>' + body + '</p>' });
+    expect(() => importEPUB(source, schema)).toThrow(/expanded-content limit/);
+    const book = importEPUB(source, schema, options);
+    expect(() => exportEPUB(book.document)).toThrow(/1 MiB per-part limit/);
+    const saved = exportEPUB(book.document, options);
+    const reopened = importEPUB(saved.bytes, schema, options);
+    expect(reopened.chapters).toHaveLength(2);
+    expect(reopened.document.textContent === book.document.textContent).toBe(true);
+  });
+
   it('bounds repeated chapter placements by their total reading size', () => {
     const { mimetype, ...files } = unzipSync(makeEPUB({ extraMarkup: '<p>' + 'a'.repeat(250_000) + '</p>' }));
     const opf = strFromU8(files['OEBPS/book.opf']!);
     files['OEBPS/book.opf'] = strToU8(opf.replace('<itemref idref="observations"/>', '<itemref idref="observations"/>'.repeat(110)));
     const archive = zipSync({ mimetype: [mimetype!, { level: 0 }], ...files });
     expect(() => importEPUB(archive, labSchema)).toThrow(/expanded reading-order limit/);
+    expect(() => importEPUB(archive, labSchema, { profile: 'illustrated' })).toThrow(/expanded reading-order limit/);
   });
   it('reads a complete book in spine order in pure Node and preserves packaged image bytes', () => {
     expect(typeof globalThis.document).toBe('undefined');

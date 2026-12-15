@@ -31,7 +31,7 @@ export const crossChapterNotes = {
   </aside>`,
 };
 
-function pngChunk(name: string, bytes: Uint8Array): Buffer {
+export function pngChunk(name: string, bytes: Uint8Array): Buffer {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(bytes.length);
   const content = Buffer.concat([Buffer.from(name), bytes]);

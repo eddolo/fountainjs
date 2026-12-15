@@ -2,6 +2,28 @@
 
 Use the [Conversion Lab](https://eddolo.github.io/fountainjs/conversion-lab.html) when the deployed build lists EPUB in its file picker. Open a book, review the import issues, and edit the chapters. Choose EPUB under **Export and reopen** to produce a new reading copy. Download the untouched original to compare with an EPUB reader.
 
+## Illustrated books
+
+Book Studio in this source build opts into the illustrated profile. For an image-heavy manuscript, pass the same option when opening and saving. An application using the default profile may reject a larger book.
+
+```ts
+const options = { profile: 'illustrated' } as const;
+const opened = importEPUB(bytes, schema, options);
+const saved = exportEPUB(opened.document, { ...opened.metadata, ...options });
+```
+
+| Limit | Standard | Illustrated |
+| --- | ---: | ---: |
+| Compressed archive | 8 MiB | 64 MiB |
+| Selected expanded content | 24 MiB | 80 MiB |
+| Raster bytes counted per placement on import | 24 MiB | 80 MiB |
+| Individual XHTML chapter | 1 MiB | 8 MiB |
+| Document nodes on export | 20,000 | 100,000 |
+
+Both profiles limit individual images to 4 MiB and total reading-order XHTML to 24 MiB. Metadata and navigation files still have a 1 MiB limit. Processing happens in memory. A book with many repeated illustrations can exceed a placement limit even when its archive is small.
+
+## Using the adapter
+
 Applications can use the optional `fountainjs-editor/epub` entry in Node.js or in the browser. Pass your editor's schema so the imported document uses the same node and mark rules as the rest of your application.
 
 When manuscript text contains a character forbidden in XML, including NUL, `exportEPUB` writes U+FFFD at that position and reports `epub-xml-character-replaced` with zero-based `chapterIndexes`. The original document remains unchanged. Check the issues before offering the file for download.
@@ -28,7 +50,7 @@ For reflowable books, the development build writes the figure width and physical
 The development build also accepts `onOmittedImage(src, chapterIndex)`. It runs for each reading-file image that falls back to alternative text, including repeated occurrences. The index uses the same zero-based reading order as link warnings. Cover images are handled separately. The exporter does not fetch missing files. Keep sources private because they can contain embedded data or sensitive URLs.
 
 - The importer assembles supported linear XHTML chapters in their reading order. It exposes the title, language, publication identifier, the archive-relative `packagePath`, and imported chapter paths separately from the editable document. [EPUB 3.3 specification](https://www.w3.org/TR/epub-33/)
-- Each exported XHTML reading file has a 1 MiB limit. For large chapters the exporter shares adjacent font wrappers and omits redundant top-level paragraph metadata when the inline CSS restores the same layout. It preserves chapter boundaries. If a chapter still exceeds the limit, split it at a suitable heading before export.
+- By default, each exported XHTML reading file has a 1 MiB limit. For large chapters the exporter shares adjacent font wrappers and omits redundant top-level paragraph metadata when the inline CSS restores the same layout. It preserves chapter boundaries. If a chapter still exceeds the limit, split it at a suitable heading before export.
 - Compose `EPUBChapterExtension` from `fountainjs-editor/epub` into the editor schema to keep chapters as editable blocks. Each chapter carries its XHTML title, language, and direction when available. The Conversion Lab enables the extension for EPUB uploads. Schemas that omit the extension receive a continuous document.
 - Referenced PNG, JPEG, GIF and WebP files are embedded when the archive contains them and their signatures match the declared media type. Unavailable image sources fall back to their alternative text where supplied.
 - A supported raster cover declared by the EPUB 3 manifest or EPUB 2 metadata is returned as `coverImage`, even when the image is outside the reading order. Passing it to `exportEPUB` packages the original image and marks it as the cover. The Conversion Lab carries this field on EPUB-to-EPUB exports.
@@ -42,7 +64,7 @@ The development build also accepts `onOmittedImage(src, chapterIndex)`. It runs 
 - For headings and paragraphs, `break-after:avoid` requests that the following block stay with the current one. `break-inside:avoid` requests that the lines stay together. Both settings survive import and export, including the `avoid-page` value and legacy `page-break-*` aliases. The reading app decides where pages actually break.
 - Paragraphs and headings import CSS margins in points, pixels, or unitless zero. The importer expands `margin`, `margin-inline`, and `margin-block` alongside individual edges. In horizontal text, an explicit or inherited `dir="rtl"` puts the start indent on the right. Relative units such as `em`, percentages, and `auto` margins are outside this editable subset.
 - Paragraphs and headings inherit supported line heights and first-line indents from their chapter containers. Unitless line heights scale with the paragraph font. Absolute values in points or pixels retain their length. A paragraph can reset to the reader's normal line height or zero indent. These settings round-trip through editable Fountain documents and EPUB export.
-- Encrypted and fixed-layout books are rejected. The API limits compressed input to 8 MiB and accepts up to 1,200 archive files and 1,200 reading-order entries. Selected expanded content, chapter bytes counted in reading order, and placed raster bytes each have a 24 MiB limit. Referencing the same file several times counts each placement toward its reading budget. The lab accepts EPUB files up to 4 MiB and applies each destination's limits when reopening an export.
+- Encrypted and fixed-layout books are rejected. The default profile limits compressed input to 8 MiB and accepts up to 1,200 archive files and 1,200 reading-order entries. Selected expanded content, chapter bytes counted in reading order, and placed raster bytes each have a 24 MiB limit. Referencing the same file several times counts each placement toward its reading budget. The lab accepts EPUB files up to 4 MiB and applies each destination's limits when reopening an export.
 
 The exporter writes EPUB 3 metadata and one reflowable reading file for each top-level chapter. The spine follows the current draft order. Both body links and contents links follow their bookmarks across chapter files after a reorder. The export keeps the authored contents hierarchy where destinations resolve, drops unavailable links with a report, and falls back to chapter headings if no authored destinations remain. A continuous draft exports to one reading file. It packages supported embedded PNG, JPEG, GIF and WebP images and retains their captions. External images and audio/video playback fall back to text or captions and appear in the export report. The lab reuses the imported title, language and publication identifier when available. Exports from other formats use the first heading as the title when present and use `und` for unspecified language.
 

@@ -2,7 +2,7 @@ import { unzipSync } from 'fflate';
 import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
-import { CONTAINER, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { CONTAINER, type epubLimits, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -33,9 +33,9 @@ function assertMimetypeHeader(bytes: Uint8Array): void {
   }
 }
 
-export function openPackage(input: ArrayBuffer | Uint8Array) {
+export function openPackage(input: ArrayBuffer | Uint8Array, limits: ReturnType<typeof epubLimits>) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  if (bytes.length > MAX_ARCHIVE_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
+  if (bytes.length > limits.archive) throw new RangeError(`EPUB exceeds the ${limits.archive / 1048576} MiB archive limit.`);
   assertMimetypeHeader(bytes);
   const entries = new Set<string>();
   const cached = new Map<string, Uint8Array>();
@@ -54,7 +54,7 @@ export function openPackage(input: ArrayBuffer | Uint8Array) {
       }
       if (!wanted.has(file.name) || cached.has(file.name)) return false;
       selectedBytes += file.originalSize;
-      if (file.originalSize > limit || expanded + selectedBytes > MAX_EXPANDED_BYTES) {
+      if (file.originalSize > limit || expanded + selectedBytes > limits.expanded) {
         throw new RangeError('EPUB exceeds the selected expanded-content limit.');
       }
       return true;

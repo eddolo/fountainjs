@@ -14,9 +14,9 @@ import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
 import { contentsHierarchyMessage } from './contents-order';
 import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
-import { pageProgression, progression, CONTAINER, DC, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { pageProgression, progression, CONTAINER, DC, epubLimits, type EPUBProfileOptions, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
-export interface EPUBExportOptions {
+export interface EPUBExportOptions extends EPUBProfileOptions {
   readonly title?: string;
   readonly language?: string;
   readonly identifier?: string;
@@ -74,9 +74,9 @@ function packageText(label: string, value: string, limit: number): string {
   return text;
 }
 
-function xhtml(title: string, language: string, body: string, navigation = false, direction = '') {
+function xhtml(title: string, language: string, body: string, navigation = false, direction = '', limit = MAX_CHAPTER_BYTES) {
   const bytes = strToU8(`${XML}<html xmlns="${XHTML}"${navigation || body.includes(' epub:type=') ? ' xmlns:epub="http://www.idpf.org/2007/ops"' : ''} xml:lang="${language}" lang="${language}"${direction ? ` dir="${direction}"` : ''}><head><title>${title}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>${body}</body></html>`);
-  if (bytes.length > MAX_CHAPTER_BYTES) throw new RangeError('EPUB XHTML exceeds the 1 MiB per-part limit.');
+  if (bytes.length > limit) throw new RangeError(`EPUB XHTML exceeds the ${limit / 1048576} MiB per-part limit.`);
   return bytes;
 }
 
@@ -111,17 +111,18 @@ function readingParts(nodes: readonly HTML.ChildNode[], structured: boolean): Re
 /** Package a document as a self-contained, reflowable EPUB 3 publication. */
 export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPUBExportResult {
   if (document.type !== document.type.schema.topNodeType) throw new TypeError('EPUB export needs a complete document.');
+  const limits = epubLimits(options);
   const structured = document.content.some(node => node.type.name === chapterNode);
   const model = [{ node: document, depth: 0 }];
   let count = 0;
   let textLength = 0;
   let sourceLength = 0;
   for (let entry = model.pop(); entry; entry = model.pop()) {
-    if (++count > 20_000 || entry.depth > 64) throw new RangeError('EPUB document exceeds the export structure limit.');
+    if (++count > limits.nodes || entry.depth > 64) throw new RangeError('EPUB document exceeds the export structure limit.');
     textLength += entry.node.text?.length ?? 0;
     const source = entry.node.attrs.src;
     if (typeof source === 'string') sourceLength += source.length;
-    if (textLength > (structured ? MAX_EXPANDED_BYTES : MAX_CHAPTER_BYTES) || sourceLength > MAX_EXPANDED_BYTES * 4 / 3) {
+    if (textLength > (structured ? MAX_EXPANDED_BYTES : limits.chapter) || sourceLength > limits.expanded * 4 / 3) {
       throw new RangeError('EPUB text or referenced media exceeds the export size limit.');
     }
     for (const node of entry.node.content) model.push({ node, depth: entry.depth + 1 });
@@ -274,7 +275,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     const mime = rasterType(bytes);
     if (!mime || bytes.length > MAX_IMAGE_BYTES || mime !== match[1]!.toLowerCase().replace('image/jpg', 'image/jpeg')) return;
     expanded += bytes.length;
-    if (expanded > MAX_EXPANDED_BYTES || assets.size >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
+    if (expanded > limits.expanded || assets.size >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
     const href = `images/image-${assets.size + 1}.${mime.slice(6)}`;
     assets.set(href, { href, mime, bytes });
     return href;
@@ -389,7 +390,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       catch { report('epub-chapter-language-omitted', 'Invalid chapter language. Used book language.'); }
     }
     const direction = ['ltr', 'rtl', 'auto'].includes(part.direction ?? '') ? part.direction : '';
-    const bytes = xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction);
+    const bytes = xhtml(label, partLanguage, part.nodes.map(node => render(node, part)).join(''), false, direction, limits.chapter);
     contentFiles.push({ path: `EPUB/${part.file}`, bytes });
     const entries = part.toc.map(item => `<li><a href="${part.file}#${escape(item.id)}">${escape(item.label)}</a></li>`).join('');
     links.push(reading.length === 1 && entries ? entries
@@ -426,9 +427,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   for (const { path, bytes } of contentFiles) archive[path] = bytes;
   for (const { href, bytes } of assets.values()) archive[`EPUB/${href}`] = [bytes, { level: 0 }];
   const expandedText = contentFiles.reduce((sum, part) => sum + part.bytes.length, container.length + opf.length + nav.length + STYLES.length);
-  if (expanded + expandedText > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded-content limit.');
+  if (expanded + expandedText > limits.expanded) throw new RangeError('EPUB exceeds the expanded-content limit.');
   const bytes = zipSync(archive, { level: 6, mtime: new Date(2000, 0, 1) });
-  if (bytes.length > MAX_ARCHIVE_BYTES) throw new RangeError('EPUB exceeds the 8 MiB archive limit.');
+  if (bytes.length > limits.archive) throw new RangeError(`EPUB exceeds the ${limits.archive / 1048576} MiB archive limit.`);
   for (const issue of issues.values()) {
     if (issue.chapterIndexes) Object.freeze(issue.chapterIndexes);
     Object.freeze(issue);
