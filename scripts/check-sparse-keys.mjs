@@ -969,17 +969,28 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         else if (key === 'Enter') await page.keyboard.press(key);
         else await page.keyboard.type(key);
         const replaced = multiline ? ('wat' + key + 'll').split(/\r?\n/) : key === 'Enter' ? ['wat', 'll'] : ['watXll'];
-        await sync(replaced);
-        await history('a');
-        await sync(['water', 'fall']);
-        await history('a', true);
-        await sync(replaced);
-        await history('a');
-        await sync(['water', 'fall']);
+        for (const redo of [false, true]) {
+          if (redo) await history('a', true);
+          if (multiline) {
+            await page.keyboard.type('Z');
+            await sync(('wat' + key + 'Zll').split(/\r?\n/));
+            await history('a');
+          }
+          await sync(replaced);
+          if (multiline) await caret('a', 0, 1);
+          await history('a');
+          await sync(['water', 'fall']);
+          if (multiline) {
+            assert.deepEqual(await page.evaluate(() => {
+              const range = window.rooms.a.editor.state.selection;
+              return [range.path, range.from, range.endPath, range.to];
+            }), [[0, 0], 3, [1, 0], 2]);
+          }
+        }
       }
       if (multiline) {
         assert.deepEqual(errors, []);
-        console.log(engine.name(), browser.version(), 'passed multiline paste, undo and redo across independent paragraphs');
+        console.log(engine.name(), browser.version(), 'passed multiline paste, undo selection and typing after redo across independent paragraphs');
         continue;
       }
       await history('a');

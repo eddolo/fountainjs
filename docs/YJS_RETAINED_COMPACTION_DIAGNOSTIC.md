@@ -1982,6 +1982,24 @@ and verified both views through undo and redo. Run
 `--retained-paste` to include concurrent suffix edits, both delivery orders
 and reopening. The cases include leading, middle and trailing blank lines.
 
+### Restoring the caret after Redo
+
+In the compact experiment, redoing a multiline paste could put the next
+character in the first paragraph even though both editors displayed the
+right pasted text. Each local history entry now keeps relative text
+positions from before and after the edit. Undo and Redo carry these
+positions to the inverse entry. They stay local to the session. When
+a position cannot be resolved, the adapter falls back to the current
+selection mapping.
+
+The `--multiline` browser checks above type immediately after both paste
+and Redo, move the caret before Undo, and verify the restored selection
+endpoints. Both adapters passed in Chromium 151, Firefox 153 and WebKit
+26.5. The Node checks also insert a peer character before the selection,
+verify the shifted endpoints in both delivery orders, and undo the peer
+edit without losing text typed after Redo. These checks cover text
+selections. They do not establish structural selection history parity.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),

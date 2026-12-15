@@ -1311,6 +1311,14 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
 
     const bookmark = Symbol('sparse selection');
+    const historyRange = Symbol('sparse history range');
+    function pinHistory(document, selection) {
+      // Structural selections and transient empty blocks may not have a
+      // shared text position. Keep normal projection fallback for those.
+      if (!ids.length || !selection) return;
+      try { return pinRange(document, selection); }
+      catch { return undefined; }
+    }
     let nativeBackward;
     // Yjs can start a formatting cleanup transaction while rebuilding
     // the local order. The new editor paths cannot be pinned to the old IDs.
@@ -1485,7 +1493,10 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         attrs,
         content: wrap(content),
       });
-      const selection = restore(transaction?.meta.get(bookmark), next);
+      const saved = transaction && transaction.origin === history
+        ? history.currStackItem?.meta.get(historyRange) : undefined;
+      const selection = restore(history?.undoing ? saved?.before : saved?.after, next)
+        ?? restore(transaction?.meta.get(bookmark), next);
       const changed = !next.eq(ctx.editor.state.doc) || (selection && !selection.eq(ctx.editor.state.selection));
       if (changed) nativeBackward = undefined;
       if (changed && !ctx.applyRemoteDocument(next, { selection })) throw Error('Projection rejected');
@@ -1683,7 +1694,10 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             }
           );
           restoreFormatHistory = trackHistory(Y, history);
-          history.on('stack-item-added', ({ stackItem, changedParentTypes }) => {
+          history.on('stack-item-added', ({ stackItem, changedParentTypes, origin: source }) => {
+            // Yjs allocates a new inverse entry even when redoing an undo.
+            const saved = source === history && history.currStackItem?.meta.get(historyRange);
+            if (saved) stackItem.meta.set(historyRange, saved);
             if (changedParentTypes.has(shown)) stackItem.meta.set(shown, true);
             if (fillTarget) stackItem.meta.set(texts, fillTarget);
           });
@@ -1737,21 +1751,28 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           cursorIndex = undefined;
           const { before, document, transaction } = update;
           const rootStep = step => step instanceof core.SetNodeAttrsStep && !step.path.length;
+          const prior = history.undoStack.at(-1);
+          const start = pinHistory(before, update.beforeSelection);
           if (!transaction.steps.some(rootStep)) {
             if (before.attrs !== document.attrs && JSON.stringify(before.attrs) !== JSON.stringify(document.attrs))
               throw Error('Expected explicit root metadata steps');
-            return this[write](update);
+            this[write](update);
+          } else {
+            // Root attribute steps leave every body path intact. Preflight their
+            // values first because Yjs transactions do not roll back on throw.
+            const changes = rootChanges(before, document);
+            const steps = transaction.steps.filter(step => !rootStep(step));
+            doc.transact(() => {
+              if (steps.length) this[write]({ before, document, transaction: {
+                steps, selection: transaction.selection, getMeta: key => transaction.getMeta(key),
+              } });
+              for (const [key, value] of changes) rootFields.set(key, value);
+            }, origin);
           }
-          // Root attribute steps leave every body path intact. Preflight their
-          // values first because Yjs transactions do not roll back on throw.
-          const changes = rootChanges(before, document);
-          const steps = transaction.steps.filter(step => !rootStep(step));
-          doc.transact(() => {
-            if (steps.length) this[write]({ before, document, transaction: {
-              steps, selection: transaction.selection, getMeta: key => transaction.getMeta(key),
-            } });
-            for (const [key, value] of changes) rootFields.set(key, value);
-          }, origin);
+          const item = history.undoStack.at(-1);
+          if (item && item !== prior) {
+            item.meta.set(historyRange, { before: start, after: pinHistory(document, update.selection) });
+          }
         } catch (error) {
           stop(error);
         } finally {

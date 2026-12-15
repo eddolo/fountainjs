@@ -571,6 +571,26 @@ for (const reverse of [false, true]) {
     undo(left); sync();
     assert.deepEqual(left.getJSON(), saved);
   }, across ? [block('ABx'), block('yCD')] : [block('ABxyCD')]);
+  // History must follow surrounding peer text even if the writer moves
+  // the caret before Undo and Redo.
+  pair(reverse, (left, right, sync) => {
+    const select = core.Selection.range([0, 0], 3, [1, 0], 2);
+    left.dispatch(left.createTransaction().setSelection(select));
+    assert.ok(core.insertPlainText(left, 'first\n\nlast'));
+    assert.ok(right.dispatch(right.createTransaction().insertText([0, 0], 1, '!')));
+    sync(['w!atfirst', '', 'lastll']);
+    caret(left, 0, 0);
+    undo(left);
+    sync(['w!ater', 'fall']);
+    assert.ok(left.state.selection.eq(core.Selection.range([0, 0], 4, [1, 0], 2)));
+    caret(left, 0, 0);
+    redo(left);
+    sync(['w!atfirst', '', 'lastll']);
+    assert.ok(core.insertText(left, 'Z'));
+    sync(['w!atfirst', '', 'lastZll']);
+    undo(right);
+    sync(['watfirst', '', 'lastZll']);
+  }, [block('water'), block('fall')]);
   if (publicPaste) continue;
   pair(reverse, (left, right, sync) => {
     const set = (editor, path, dir) => {
