@@ -16,6 +16,43 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
 }
 
+test('keeps chapter dividers visible across the printable text width', async ({ page, context, browserName }, info) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'dividers', title: 'Field notes', author: 'Survey team',
+    language: 'en', description: '', sections: [
+      { id: 'one', kind: 'chapter', title: 'Water levels', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Morning readings' }] },
+        { type: 'horizontal_rule' },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Evening readings' }] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'dividers.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheet = preview.locator('[data-fountain-page]').filter({ hasText: 'Morning readings' });
+  await expect(sheet).toContainText('Evening readings');
+  const rule = sheet.locator('hr');
+  await expect(rule).toBeVisible();
+  expect(await rule.evaluate(el => {
+    const text = el.previousElementSibling!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return Math.abs(text.left - box.left) < 1 && Math.abs(text.right - box.right) < 1 && box.height > 0;
+  })).toBe(true);
+  await sheet.screenshot({ path: info.outputPath('divider.png') });
+  if (browserName === 'chromium') {
+    const print = await context.newPage();
+    try {
+      await print.setContent(await preview.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+      await print.pdf({ preferCSSPageSize: true, path: info.outputPath('divider.pdf') });
+    } finally { await print.close(); }
+  }
+});
+
 test('uses page layout proportions for automatic Word tables without shading clear headers', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

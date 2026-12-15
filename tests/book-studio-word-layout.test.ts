@@ -42,6 +42,60 @@ it('exports plain and rich picture captions in Studio type while retaining autho
   }
 });
 
+it('exports uniform EPUB line heights as editable Word spacing across styled runs and breaks', async () => {
+  const line = { type: 'line_height', attrs: { lineHeight: '1.15' } };
+  const chapter = section('chapter', 'Field log');
+  chapter.body = { type: 'doc', content: [
+    { type: 'ordered_list', content: [{ type: 'list_item', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Gauge', marks: [line, { type: 'strong' }] },
+      { type: 'hard_break', marks: [line] },
+      { type: 'text', text: 'Depth', marks: [line] },
+    ] }] }] },
+    ...['125%', '1.5em', '24px'].map(lineHeight => ({ type: 'paragraph', content: [
+      { type: 'text', text: 'Height ' + lineHeight, marks: [{ type: 'line_height', attrs: { lineHeight } }] },
+    ] })),
+  ] };
+  const book = { ...newBook(), title: 'Measurements', author: 'Team', sections: [chapter] };
+  const before = JSON.stringify(book);
+  const { blob, warnings } = await publication(book, 'docx');
+  expect(JSON.stringify(book)).toBe(before);
+  expect(warnings).toEqual([]);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const xml = strFromU8(unzipSync(bytes)['word/document.xml']);
+  const rows = xml.match(/<w:p(?: |>)[\s\S]*?<\/w:p>/gu)!;
+  const item = rows.find(row => row.includes('Gauge'))!;
+  expect(item).toContain('w:line="276" w:lineRule="auto"');
+  expect(item).toContain('<w:b/>');
+  expect(item).toContain('<w:br/>');
+  for (const [label, value] of [['125%', '300'], ['1.5em', '360'], ['24px', '360']]) {
+    const row = rows.find(row => row.includes('Height ' + label));
+    expect(row).toContain('w:line="' + value + '" w:lineRule="' + (label === '24px' ? 'exact' : 'auto') + '"');
+  }
+  let count = 0;
+  importDOCX(bytes, schema).document.descendants(node => {
+    if (node.type.name === 'paragraph' && node.textContent.includes('Gauge')) {
+      expect(node.attrs.layout).toMatchObject({ lineHeight: 1.15, lineHeightUnit: 'multiple', lineHeightRule: 'auto' });
+      count++;
+    }
+  });
+  expect(count).toBe(1);
+});
+
+it('keeps mixed line heights visible in Word review and respects explicit paragraph spacing', async () => {
+  const chapter = section('chapter', 'Measurements');
+  const marked = { type: 'text', text: 'Marked', marks: [{ type: 'line_height', attrs: { lineHeight: '1.5' } }] };
+  chapter.body = { type: 'doc', content: [
+    { type: 'paragraph', content: [marked, { type: 'text', text: ' plain' }] },
+    { type: 'paragraph', attrs: { layout: { unit: 'pt', lineHeight: 2, lineHeightUnit: 'multiple', lineHeightRule: 'auto' } },
+      content: [marked] },
+  ] };
+  const { blob, warnings } = await publication({ ...newBook(), title: 'Study', author: 'Team', sections: [chapter] }, 'docx');
+  expect(warnings).toContain('Word export omitted the line_height mark.');
+  const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+  expect(xml).toContain('w:line="480"');
+  expect(xml).not.toContain('w:line="360"');
+});
+
 it('keeps Studio body and subheading type in Word without overriding author typography', async () => {
   const chapter = section('chapter', 'Measurements');
   chapter.body = { type: 'doc', content: [

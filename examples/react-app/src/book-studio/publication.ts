@@ -230,6 +230,24 @@ function headerText(node: NodeJSON): NodeJSON {
   return node.content?.length ? { ...node, content: node.content.map(headerText) } : node;
 }
 
+// Some EPUBs repeat the same line height on every run, including breaks.
+// Word only has paragraph spacing. Leave mixed runs for the loss report.
+function wordLineSpacing(node: NodeJSON, layout?: ParagraphLayout) {
+  if (layout?.lineHeightRule || !node.content?.length) return;
+  const height = (run: NodeJSON) => run.marks?.find(mark => mark.type === 'line_height')?.attrs?.lineHeight;
+  const value = height(node.content[0]);
+  if (typeof value !== 'string' || !node.content.every(run =>
+    (run.type === 'text' || run.type === 'hard_break') && height(run) === value)) return;
+  const match = /^(\d+(?:\.\d+)?)(px|em|%)?$/.exec(value);
+  if (!match) return;
+  const amount = Number(match[1]);
+  const spacing = match[2] === 'px'
+    ? { lineHeight: amount * .75, lineHeightUnit: 'pt', lineHeightRule: 'exact' }
+    : { lineHeight: match[2] === '%' ? amount / 100 : amount, lineHeightUnit: 'multiple', lineHeightRule: 'auto' };
+  const content = node.content.map(run => ({ ...run, marks: run.marks?.filter(mark => mark.type !== 'line_height') }));
+  return { spacing, content };
+}
+
 function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], afterTable = false, header = false): NodeJSON {
   const direction = node.attrs?.dir ?? inherited;
   const dir = direction === 'ltr' || direction === 'rtl' ? direction : undefined;
@@ -250,8 +268,9 @@ function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], aft
   const fontSize = node.type === 'heading' ? wordHeadingPoints[Number(node.attrs?.level ?? 1) - 1] : 13;
   const layout = node.attrs?.layout as ParagraphLayout | undefined;
   const body = header && node.attrs?.emphasis !== 'explicit' ? headerText(node) : node;
-  return { ...body, attrs: { ...node.attrs, ...(dir && { dir }), layout: {
-    unit: 'pt', fontFamily: 'Georgia', fontSize,
+  const line = wordLineSpacing(body, layout);
+  return { ...body, ...(line && { content: line.content }), attrs: { ...node.attrs, ...(dir && { dir }), layout: {
+    unit: 'pt', fontFamily: 'Georgia', fontSize, ...line?.spacing,
     // Tables have a 1.25em bottom margin in the page preview.
     ...(afterTable && !layout?.pageBreakBefore && { spacingBefore: 16 }),
     ...layout,

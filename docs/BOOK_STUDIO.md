@@ -105,6 +105,12 @@ Word's nearest half point. An explicit paragraph font or inline font takes
 precedence. If the requested font is unavailable, the reader may substitute
 another font and wrap lines differently.
 
+When all text and line breaks in a paragraph share one line height,
+Studio converts unitless, percentage and em values to Word line spacing
+multiples and pixel lengths to exact points. Explicit paragraph spacing
+takes precedence. Review mixed values or root-relative sizes in the export
+warnings. Page breaks can still differ between reading applications.
+
 Image captions use 11-point Georgia in Word to match the page preview.
 Explicit caption fonts and sizes take precedence, including formatting on
 individual words.

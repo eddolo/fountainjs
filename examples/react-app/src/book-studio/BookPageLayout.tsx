@@ -32,6 +32,10 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       display: flex; flex-direction: column; align-items: stretch; min-width: 0;
     }
     #book-page-measure > .fountain-editor > *, .fountain-page-preview__content > * { flex-shrink: 0; }
+    /* Browser auto margins collapse a horizontal rule in a column flexbox. */
+    :is(#book-page-measure > .fountain-editor, .fountain-page-preview__content) > hr:not([data-fountain-page-break]) {
+      margin-inline: 0; border: 0; border-top: 1px solid currentColor;
+    }
     /* Measure the unbroken formula itself before pagination, even when its
        display container would normally provide a horizontal scrollbar. */
     .fountain-math--display .fountain-math__output:has(math) {
