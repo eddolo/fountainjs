@@ -439,6 +439,30 @@ it('locates a repeated Word export warning in each affected section, including a
   expect([...(locations?.get(message!) ?? [])]).toEqual([second.id, first.id]);
 });
 
+it('distinguishes reopening a Studio book from explicitly splitting the same file at Heading 1', async () => {
+  const book = newBook();
+  book.title = 'Coastal observations';
+  book.author = 'Survey team';
+  const opening = section('front', 'Dedication');
+  opening.omitTitle = true;
+  opening.body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'To the crew' }] }] };
+  const chapter = section('chapter', 'The estuary');
+  chapter.titleFromHeading = true;
+  chapter.body = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: chapter.title }] },
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Field notes' }] },
+  ] };
+  book.sections = [opening, chapter];
+  const { blob } = await publication(book, 'docx');
+  const file = new File([blob], 'survey.docx');
+  const imported = await readChapter(file);
+  expect(imported.byHeading.map(item => item.title)).toEqual([book.title, 'Contents', 'Field notes']);
+  const restored = await importManuscript(file, new AbortController().signal);
+  expect(restored.sections.map(item => item.title)).toEqual([book.title, 'Dedication', 'The estuary']);
+  expect(restored.sections[1]).toMatchObject({ kind: 'front', omitTitle: true });
+  expect(restored.sections[2].body.content).toHaveLength(2);
+});
+
 it('reopens authored Word outlines independently of heading levels and keeps edited contents visible', async () => {
   const book = newBook();
   book.title = 'River survey';

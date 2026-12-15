@@ -12,9 +12,11 @@ export function openingMarker(block: NodeJSON | undefined, pattern: RegExp) {
 
 export const authoredMarker = /^FountainToc(Chapter|Front|Back)_\d+$/;
 
+export const generatedMarker = /^Fountain(Front|Unlisted|Chapter|Back|BackUnlisted)_\d+$/;
+
 // Use the parsed top-level blocks so code fences, nested headings and
 // reference definitions keep their meaning across chapter boundaries.
-export function chaptersByHeading(document: Node, body: NodeJSON, title: string, format: 'Markdown' | 'Word', changes: Set<string>) {
+export function chaptersByHeading(document: Node, body: NodeJSON, title: string, format: 'Markdown' | 'Word', changes: Set<string>, restoreOutline = false) {
   const byHeading: BookSection[] = [];
   let start = 0;
   let heading: string | undefined;
@@ -50,10 +52,11 @@ export function chaptersByHeading(document: Node, body: NodeJSON, title: string,
     });
     chapterNotes.clear();
   };
-  // Authored Word outlines may use any heading level and untitled opening pages.
+  // Opening a complete Studio manuscript uses its bookmarks. The explicit
+  // chapter import option always splits at Heading 1.
   let insideOutline = false;
   document.content.forEach((node, index) => {
-    const marked = format === 'Word' && openingMarker(blocks[index], authoredMarker);
+    const marked = restoreOutline && (openingMarker(blocks[index], authoredMarker) || openingMarker(blocks[index], generatedMarker));
     if (marked) insideOutline = true;
     if (marked || (!insideOutline && node.type.name === 'heading' && node.attrs.level === 1 && node.textContent.trim())) {
       if (index <= lastSharedReference) {

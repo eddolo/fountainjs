@@ -1,5 +1,5 @@
 import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
-import { authoredMarker, openingMarker } from './chapters-by-heading';
+import { authoredMarker, generatedMarker, openingMarker } from './chapters-by-heading';
 import { openingBookmarks } from './book-contents';
 import { isBookCover, schema, type Book, type BookSection } from './project';
 
@@ -91,8 +91,8 @@ function generatedContents(part: BookSection, chapters: BookSection[], firstChap
   let index = 0;
   let body = false, back = false;
   for (const chapter of chapters) {
-    const anchor = chapter.body.content?.[0].content?.[0];
-    const id = anchor?.type === 'html_anchor' && anchor.attrs?.id;
+    const first = chapter.body.content?.[0];
+    const id = openingMarker(first, generatedMarker) ?? openingMarker(first, /^FountainBookmark_\d+$/);
     if (typeof id !== 'string') return;
     const role = /^Fountain(Front|Unlisted|Chapter|Back|BackUnlisted|Bookmark)_\d+$/.exec(id)?.[1];
     if (!role) return;
@@ -103,12 +103,15 @@ function generatedContents(part: BookSection, chapters: BookSection[], firstChap
     if ((body && front) || (firstChapter !== undefined && front !== (chapter.kind === 'front'))) return;
     if (!front) body = true;
     if (role === 'Unlisted' || role === 'BackUnlisted') {
-      updates.push({ kind: ending ? 'back' : 'front', omitFromContents: true });
+      updates.push({ kind: ending ? 'back' : 'front', omitFromContents: true,
+        ...(!chapter.titleFromHeading && { omitTitle: true, title: ending ? 'Back matter' : 'Front matter' }) });
       continue;
     }
     const label = contentsLink(lines[index++], id);
     if (!label || label.length > 512) return;
-    const update: Partial<BookSection> = { kind: front ? 'front' : ending ? 'back' : 'chapter', ...(label !== chapter.title && { contentsLabel: label }) };
+    const update: Partial<BookSection> = { kind: front ? 'front' : ending ? 'back' : 'chapter' };
+    if (!chapter.titleFromHeading) Object.assign(update, { omitTitle: true, title: label });
+    else if (label !== chapter.title) update.contentsLabel = label;
     if (!front && !ending && indent(lines[index]) === 14) {
       for (const block of chapter.body.content?.slice(1) ?? []) {
         if (block.type !== 'heading' || Number(block.attrs?.level ?? 1) < 2) continue;

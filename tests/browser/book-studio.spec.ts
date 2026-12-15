@@ -5787,6 +5787,44 @@ test('keeps separate EPUB authors through original layout and rebuilt publicatio
   await expect(page.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('Lin, A.');
 });
 
+test('reopens an illustrated EPUB through Word with the same cover and linked outline', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const source = illustratedReport();
+  await chooseEPUB(page, 'river.epub', source);
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toHaveValue('Creek discharge field report');
+  const outline = page.locator('.book-outline .section-link');
+  const names = await outline.allTextContents();
+  const publish = async (name: string) => {
+    const download = page.waitForEvent('download', { timeout: 10000 });
+    await page.getByRole('button', { name, exact: true }).click();
+    const confirm = page.getByRole('button', { name: 'Download with these changes' });
+    if (await Promise.race([download.then(() => false), confirm.waitFor().then(() => true)])) await confirm.click();
+    return download;
+  };
+  const path = info.outputPath('field-report.docx');
+  await (await publish('Export Word document')).saveAs(path);
+  await title.fill('Other draft');
+  await page.getByLabel('Open book project file').setInputFiles(path);
+  await expect(title).toHaveValue('Creek discharge field report');
+  await expect(outline).toHaveText(names);
+  await expect(page.getByRole('img', { name: 'Manuscript cover' })).toBeVisible();
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const sheets = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]');
+  await expect(sheets.first().locator('img')).toBeVisible();
+  await sheets.first().screenshot({ path: info.outputPath('restored-title.png') });
+  const files = unzipSync(await readFile(await (await publish('Export EPUB ↓')).path()));
+  const cover = /href="([^"]+)"[^>]+properties="cover-image"/u.exec(strFromU8(files['EPUB/package.opf']))?.[1];
+  expect(files['EPUB/' + cover]).toEqual(unzipSync(source)[imagePath]);
+  const nav = strFromU8(files['EPUB/nav.xhtml']);
+  for (const label of ['Observations', 'Conclusion']) {
+    const href = new RegExp('href="([^"]+)">' + label + '</a>').exec(nav)?.[1];
+    expect(href).toBeTruthy();
+    const [chapter, anchor] = href!.split('#');
+    expect(strFromU8(files['EPUB/' + chapter])).toContain('id="' + anchor + '"');
+  }
+});
+
 test('carries publishing details from a reopened Word manuscript into EPUB', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const open = page.getByLabel('Open book project file');

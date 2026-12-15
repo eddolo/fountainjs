@@ -49,7 +49,7 @@ function restoreDirection(part: BookSection) {
   part.body = inherit(part.body);
 }
 
-export async function readChapter(file: File, includeSource = false): Promise<WordChapter> {
+export async function readChapter(file: File, wholeManuscript = false): Promise<WordChapter> {
   const maxArchiveBytes = 25 * 1024 * 1024;
   if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
   const { importDOCX } = await import('fountainjs-editor/docx');
@@ -72,7 +72,7 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
   if (first?.type.name === 'heading' && first.attrs.level === 1 && first.textContent.trim() === title) {
     chapter.titleFromHeading = true;
   }
-  const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes);
+  const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes, wholeManuscript);
   const blocks = body.content ?? [];
   const firstChapter = result.romanFrontMatterBlocks === undefined ? undefined :
     byHeading.findIndex(part => part.body.content?.[0] === blocks[result.romanFrontMatterBlocks!]);
@@ -97,7 +97,7 @@ export async function readChapter(file: File, includeSource = false): Promise<Wo
   restoreDirection(chapter);
   byHeading.forEach(restoreDirection);
   return {
-    source: includeSource ? source : undefined,
+    source: wholeManuscript ? source : undefined,
     firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
     mixedChapter,

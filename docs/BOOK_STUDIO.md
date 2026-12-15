@@ -544,7 +544,15 @@ The original and revised editions of a local 254-page anthology each passed
 in Chromium 151.0.7922.34. Matching Studio pages do not establish identical
 pagination in Kindle Previewer or on a physical device.
 
-**Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
+### Reopen a book after editing it in Word
+
+To open a complete book, drop the DOCX on **Drop or open manuscripts or PDFs**. Studio opens a new project and uses the bookmarks it wrote during Word export to recover sections, including chapters that start with Heading 2 or an untitled paragraph. When the linked contents still match, Studio restores the title page and publishing details. It can also recover nested navigation from plain linked entries and match an unchanged title-page picture to the EPUB cover. Check **Book details** and **Import notes** before publishing.
+
+If another application changes the artwork or removes bookmarks, check the cover and chapter boundaries. Extra prose added to the contents list stays editable in the manuscript. Check for a duplicate contents page before exporting. Page breaks can move with fonts and paragraph spacing. Keep the original project file for the retained EPUB source and Studio settings.
+
+### Add Word chapters to an existing book
+
+**Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. This option follows Heading 1 even if the file contains Studio bookmarks. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
 
 Supported Word footnotes stay editable in their chapter and appear on the page where they are first referenced. Word export keeps them as native notes. If two imported chapters each start at footnote 1, Studio numbers their separate notes in reading order. Older projects keep their stored chapter data. Recovering sections into a new copy separates reused local note numbers and stops if a cross-chapter reference could point to either definition. Headings that share one note stay together during import so the same note can still serve both references.
 
