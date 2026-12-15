@@ -6,7 +6,7 @@ import { composeExtensions, createEditor, EditorState, JSONExporter, Selection, 
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
 import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
-import type { FountainEditorHandle } from 'fountainjs-editor/react';
+import { useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks, manuscriptClipboard } from './chapter-links';
 import { bookContents, ContentsLabelError, missingContentsLinks, openingBookmarks } from './book-contents';
 import { VersionComparison } from './VersionComparison';
@@ -26,6 +26,7 @@ import {
   PublicationFieldError,
   copyrightPage,
   PublicationTextError,
+  PublicationImageError,
   PublicationSectionError,
   recordImport,
   schema,
@@ -523,6 +524,33 @@ function ManuscriptPane({ active, outlet, children }: {
   }, [active, outlet, pane]);
   return createPortal(children, pane);
 }
+function PictureRepair({ issue, editor, find, finish }: {
+  issue: PublicationImageError;
+  editor?: Editor;
+  find: () => void;
+  finish: (message: string) => void;
+}) {
+  const selection = useFountainState(editor ?? null)?.selection;
+  const { field, value, offset, target } = issue;
+  if (!editor || selection?.kind !== 'node' || selection.nodePath.length !== target.path.length ||
+      !selection.nodePath.every((part, i) => part === target.path[i])) {
+    return <button className="notice-section" onClick={find}>Find image</button>;
+  }
+  return <button className="notice-section" onClick={() => {
+    const { state } = editor;
+    const node = target.path.reduce<typeof state.doc | undefined>((parent, index) => parent?.content[index], state.doc);
+    if (!state.selection.eq(selection) || !node || !['image_super', 'inline_image'].includes(node.type.name) ||
+        node.attrs[field] !== value) {
+      finish('The picture changed. Export again to check the current manuscript.');
+      return;
+    }
+    const next = value.slice(0, offset) + value.slice(offset + 1);
+    if (editor.dispatch(state.createTransaction().setNodeAttrs(target.path, { ...node.attrs, [field]: next }))) {
+      finish('');
+    } else finish('Could not change this picture. Check the image settings and try again.');
+  }}>Remove {target.label}</button>;
+}
+
 function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
   activateOpenManuscript: (id: string) => boolean;
@@ -819,6 +847,7 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
     setReviewTarget(undefined);
   }, [reviewTarget, active.id, editor]);
   const [jump, setJump] = useState<WriterJump>();
+  const imageWarning = useRef<HTMLDivElement>(null);
   const [noteTrail, setNoteTrail] = useState<NoteTrail>();
   useEffect(() => {
     if (!jump || mode !== 'write' || jump.section !== active.id || !editor) return;
@@ -913,6 +942,16 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
             native.anchorNode.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
           else view.scrollSelectionIntoView();
         } else view.scrollSelectionIntoView();
+        if (jump.target.kind === 'image' && imageWarning.current) {
+          // Let the browser finish its native image selection and the toolbar
+          // replace Find image before moving keyboard focus to the warning.
+          const warning = imageWarning.current;
+          requestAnimationFrame(() => {
+            const focused = document.activeElement;
+            if (warning.isConnected && (focused === document.body || view.dom.contains(focused) || warning.contains(focused)))
+              warning.focus({ preventScroll: true });
+          });
+        }
         setJump(undefined);
         return;
       }
@@ -1418,6 +1457,10 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         editLabels.current(e);
       } else if (e instanceof PublicationSectionError) {
         setNotice(e);
+        if (e instanceof PublicationImageError &&
+          (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
+          goToReviewTarget(e.sectionId, e.target);
+        }
       } else if (e instanceof PublicationTextError) {
         setNotice(e.message);
         if (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body)) {
@@ -1510,9 +1553,18 @@ function Workspace({ session, open, activateOpenManuscript, updateTab, chooseFil
         <button onClick={() => setSaveIssue('')} aria-label="Dismiss save message">×</button>
       </div>}
       {notice && (
-        <div className="notice" role="status">
-          {typeof notice === 'string' ? notice : notice.message}{' '}
-          {notice instanceof PublicationSectionError && book.sections.some(section => section.id === notice.sectionId) &&
+        <div className="notice" role="status" {...(notice instanceof PublicationImageError && {
+          ref: imageWarning, tabIndex: -1, className: 'notice picture-warning',
+        })}>
+          <span>{typeof notice === 'string' ? notice : notice.message}</span>{' '}
+          {notice instanceof PublicationImageError ? (
+            <PictureRepair issue={notice} editor={mode === 'write' && active.id === notice.sectionId ? editor : undefined}
+              find={() => goToReviewTarget(notice.sectionId, notice.target)}
+              finish={message => {
+                composer.current?.view?.focus();
+                setNotice(message);
+              }} />
+          ) : notice instanceof PublicationSectionError && book.sections.some(section => section.id === notice.sectionId) &&
             <button className="notice-section" onClick={() => {
               go(notice.sectionId, true);
               setJump({ section: notice.sectionId, boundary: 0 });

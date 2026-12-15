@@ -2472,7 +2472,13 @@ for (const format of ['Word', 'EPUB']) test(`repairs omitted ${format} images in
   if (format === 'Word') {
     const xml = strFromU8(files['word/document.xml']!);
     expect(xml.match(/<w:drawing>/g)).toHaveLength(2);
-    expect(xml).toContain('<wp:extent cx="372533" cy="139700"');
+    // The inline drawing is 1em tall in a 13pt Studio paragraph. Word
+    // stores font sizes in half points and extents in 12,700 EMUs per pt.
+    const paragraph = xml.match(/<w:p(?: |>)[\s\S]*?<\/w:p>/gu)!.find(p => p.includes('See inline data'))!;
+    const points = Number(paragraph.match(/<w:sz w:val="(\d+)"/)?.[1]) / 2;
+    expect(points).toBe(13);
+    const height = points * 12700;
+    expect(paragraph).toContain('<wp:extent cx="' + Math.round(height * 320 / 120) + '" cy="' + height + '"');
     expect(files['word/media/image1.png']).toEqual(Uint8Array.from(image));
     const { document } = importDOCX(bytes, bookStudioSchema);
     const photos: string[] = [];
@@ -3644,6 +3650,71 @@ test('rejects oversized EPUB details after escaping and invalid generated conten
   await publish.press('Enter');
   await expect(page.getByText(/EPUB package metadata exceeds 1 MiB/)).toBeVisible();
   expect(downloads).toEqual([]);
+});
+
+test('repairs only the flagged Word picture field and lets the author undo it', async ({ page }, info) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'xml-pictures', title: 'Field notes', author: 'Field team',
+    description: '', language: 'en', sections: [
+      { id: 'one', kind: 'chapter', title: 'Summary', body: { type: 'doc', content: [
+        { type: 'image_super', attrs: { src, alt: 'Overview chart' } },
+      ] } },
+      { id: 'two', kind: 'chapter', title: 'Observations', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Trend ' },
+          { type: 'inline_image', attrs: { src, alt: 'Day \u{1f438}\u0001 chart', title: 'See\u0002 details', width: 'auto', height: '2em' } }] },
+        { type: 'image_super', attrs: { src, alt: 'Night chart', caption: 'Moon\u000b light' } },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'pictures.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const publish = page.getByRole('button', { name: 'Export Word document', exact: true });
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  const repair = async (code: string, field: string) => {
+    await publish.press('Enter');
+    const notice = page.getByRole('status').filter({ hasText: 'Word cannot store ' + code });
+    await expect(notice).toContainText('Observations');
+    await expect(notice).toContainText('in the ' + field);
+    await expect(page.getByRole('button', { name: 'Edit selected image', exact: true })).toBeVisible();
+    const remove = notice.getByRole('button', { name: 'Remove ' + code, exact: true });
+    await expect(notice).toBeFocused();
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    if (field === 'alternative text') {
+      await page.screenshot({ path: info.outputPath('image-warning.png') });
+      await page.locator('.sheet img[alt="Night chart"]').click();
+      await expect(remove).toHaveCount(0);
+      await notice.getByRole('button', { name: 'Find image' }).click();
+      await expect(notice).toBeFocused();
+    }
+    if (field === 'image title') await page.screenshot({ path: info.outputPath('narrow-warning.png') });
+    await page.keyboard.press('Tab');
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Enter');
+  };
+  await repair('U+0001', 'alternative text');
+  const inline = page.locator('.sheet img[data-fountain-inline-image]');
+  await expect(inline).toHaveAttribute('alt', 'Day \u{1f438} chart');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(inline).toHaveAttribute('alt', 'Day \u{1f438}\u0001 chart');
+  await repair('U+0001', 'alternative text');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await repair('U+0002', 'image title');
+  await repair('U+000B', 'image caption');
+  expect(downloads).toEqual([]);
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const bytes = await readFile(await file.path());
+  const xml = strFromU8(unzipSync(bytes)['word/document.xml']!);
+  expect(xml).toContain('Overview chart');
+  expect(xml).toContain('Day \u{1f438} chart');
+  expect(xml).toContain('See details');
+  expect(xml).toContain('Moon light');
+  expect(xml.match(/<w:drawing>/g)).toHaveLength(3);
+  expect(downloads).toHaveLength(1);
 });
 
 test('Word export selects invalid metadata and later chapter text before offering a readable file', async ({ page }) => {

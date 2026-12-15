@@ -37,8 +37,23 @@ export const invalidXMLText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\uD800-\uD
 export type CharacterTarget = { kind: 'character'; label: string; offset: number; path: number[] };
 
 export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | undefined {
+  return invalidManuscriptCharacter(body);
+}
+
+const imageFields = { alt: 'alternative text', title: 'image title', caption: 'image caption' };
+
+function invalidManuscriptCharacter(body: NodeJSON, wordSection?: BookSection): CharacterTarget | undefined {
   const path: number[] = [];
   function visit(node: NodeJSON): CharacterTarget | undefined {
+    if (wordSection && (node.type === 'image_super' || node.type === 'inline_image')) {
+      for (const field of ['alt', 'title', 'caption'] as const) {
+        if (field === 'caption' && (node.type === 'inline_image' || node.content?.length)) continue;
+        const value = node.attrs?.[field];
+        if (typeof value !== 'string') continue;
+        const match = invalidXMLText.exec(value);
+        if (match) throw new PublicationImageError(wordSection, path, field, value, match.index);
+      }
+    }
     if (node.text) {
       const match = invalidXMLText.exec(node.text);
       if (!match) return;
@@ -59,6 +74,17 @@ export function firstInvalidXMLCharacter(body: NodeJSON): CharacterTarget | unde
 export class PublicationSectionError extends Error {
   constructor(readonly sectionId: string, title: string, reason: string) {
     super('“' + (title.trim() || 'Untitled section') + '” — ' + reason);
+  }
+}
+
+export class PublicationImageError extends PublicationSectionError {
+  readonly target: { kind: 'image'; path: number[]; label: string };
+  constructor(section: BookSection, path: number[], readonly field: keyof typeof imageFields,
+    readonly value: string, readonly offset: number) {
+    const label = 'U+' + value.charCodeAt(offset).toString(16).toUpperCase().padStart(4, '0');
+    super(section.id, section.title, 'Word cannot store ' + label + ' in the ' + imageFields[field] +
+      '. Remove this character or choose Edit selected image to revise the field.');
+    this.target = { kind: 'image', path, label };
   }
 }
 
@@ -91,7 +117,7 @@ export function validateXMLDetails(book: Book, format: 'EPUB' | 'Word') {
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
     if (format === 'Word') {
-      const target = firstInvalidXMLCharacter(section.body);
+      const target = invalidManuscriptCharacter(section.body, section);
       if (target) throw new PublicationTextError(section, target, format);
     }
     if (section.titlePage) continue;

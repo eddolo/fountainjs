@@ -54,9 +54,11 @@ If a required detail is missing, Book Studio opens **Book details** and focuses 
 **Export Word document** stops if the manuscript contains a character that
 Word XML cannot store. Stay on the export button and Studio selects the
 character in the affected book detail or passage, even in another chapter.
-Correct it and export again. For a character in an image description, use
-**Edit selected image** to correct the description. The draft stays unchanged
-until you edit it.
+Correct it and export again. For alternative text, an image title or a plain
+caption, Studio selects the affected picture. Choose **Remove U+…** to delete
+only the identified character, or **Edit selected image** to rewrite the field.
+**Undo** restores the character. If you move away, choose **Find image** to
+return to the same occurrence. Export never edits the draft automatically.
 
 If the title, author or description contains a character that XML cannot represent, EPUB export selects it in **Book details** and shows its Unicode code point. Replace or delete it and export again. Studio checks the final package metadata and navigation file against its 1 MiB per-file limit after adding your details and contents labels.
 

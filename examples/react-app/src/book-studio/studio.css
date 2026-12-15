@@ -867,6 +867,22 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   border-bottom: 1px solid #d4c8a9;
   padding: 12px clamp(16px, 3vw, 48px);
 }
+.notice.picture-warning {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.picture-warning span { overflow-wrap: anywhere; max-height: 18vh; overflow-y: auto; }
+.picture-warning button { flex: none; }
+@media (max-width: 600px) {
+  .notice.picture-warning { flex-wrap: wrap; gap: 6px; }
+  .picture-warning span { width: 100%; }
+  .picture-warning button:last-child { margin-left: auto; }
+}
 .notice button:not(.notice-section) {
   float: right;
 }
