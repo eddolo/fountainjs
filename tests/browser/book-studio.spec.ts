@@ -10715,6 +10715,28 @@ test('rescues a named version when the latest manuscript is unreadable', async (
   await show();
   await library.getByText('Saved versions of this manuscript').click();
   await expect(library.getByText('Harbour', { exact: true })).toBeVisible();
+
+  // The last tab can close without leaving an editor around to host recovery.
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await title.fill('Restored archive');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  const close = page.getByRole('button', { name: 'Close tab', exact: true });
+  for (let i = 0; i < 3; i++) await close.click();
+  const home = page.getByRole('main', { name: 'Manuscript library' });
+  const damaged = home.getByRole('button', { name: /^Island journal/ });
+  await damaged.click();
+  const rescue = home.locator('.book-versions');
+  await expect(rescue.locator('summary')).toBeFocused();
+  await expect(rescue.getByText('Harbour', { exact: true })).toBeVisible();
+  await expect(rescue.getByRole('button', { name: 'Delete version' })).toHaveCount(0);
+  await rescue.getByRole('button', { name: 'Open copy' }).click();
+  await expect(editor).toHaveText('Safe before the storm.');
+  await title.fill('Recovered from library');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await close.click();
+  await expect(home.getByRole('button', { name: /^Recovered from library/ })).toBeVisible();
+  await damaged.click();
+  await expect(rescue.getByText('Harbour', { exact: true })).toBeVisible();
 });
 
 test('recovers the local Library from an unreadable manuscript and opens the latest saved draft', async ({ page, context }, info) => {

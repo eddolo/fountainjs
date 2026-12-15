@@ -248,6 +248,7 @@ function LibraryHome({ db, open, children }: {
   db: IDBDatabase | null; open: (session: SessionData, focusTab: boolean) => void; children: React.ReactNode;
 }) {
   const [entries, setEntries] = useState<DraftListing[]>();
+  const [recovery, setRecovery] = useState<DraftListing>();
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<symbol | null>(null);
@@ -256,6 +257,7 @@ function LibraryHome({ db, open, children }: {
     let live = true;
     setError('');
     setEntries(undefined);
+    setRecovery(undefined);
     if (db) void listDrafts(db).then(items => {
       if (live) setEntries(items);
     }).catch(e => { if (live) setError(errorText(e)); });
@@ -264,6 +266,7 @@ function LibraryHome({ db, open, children }: {
   const reopen = async (entry: DraftListing) => {
     if (!db) return;
     const token = request.current = Symbol();
+    setRecovery(undefined);
     setError('');
     try {
       const draft = await readDraft(db, entry.id);
@@ -271,7 +274,9 @@ function LibraryHome({ db, open, children }: {
       if (!draft) throw Error('This manuscript is no longer in the Library.');
       open({ db, draft }, true);
     } catch (e) {
-      if (request.current === token) setError(errorText(e));
+      if (request.current !== token) return;
+      if (e instanceof UnreadableDraft) setRecovery(entry);
+      setError(errorText(e));
     }
   };
   return <div className="studio-app">
@@ -290,6 +295,8 @@ function LibraryHome({ db, open, children }: {
       </div>
       {children}
       {error && <p role="alert">{error}</p>}
+      {db && recovery && <Versions key={recovery.id} recovery={recovery}
+        open={(copy, versionNotice) => open({ db, draft: fresh(copy), versionNotice }, true)} />}
       {db && <section>
         <h2>Saved in this browser</h2>
         {!entries && !error && <p role="status">Loading manuscripts...</p>}
