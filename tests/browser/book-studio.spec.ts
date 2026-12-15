@@ -3646,6 +3646,43 @@ test('rejects oversized EPUB details after escaping and invalid generated conten
   expect(downloads).toEqual([]);
 });
 
+test('Word export selects invalid metadata and later chapter text before offering a readable file', async ({ page }) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'xml', title: 'Field notes', author: 'Field\u000bteam',
+    description: '', language: 'en', sections: ['Overview', 'Observations'].map((title, i) => ({
+      id: String(i), title, kind: 'chapter', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: i ? 'A \u{1f438} is re\u0001dy.' : 'Introduction' }] },
+      ] },
+    })),
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'notes.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const author = page.getByLabel('Author', { exact: true });
+  await expect(author).toHaveValue(book.author);
+  const publish = page.getByRole('button', { name: 'Export Word document', exact: true });
+  const downloads: string[] = [];
+  page.on('download', file => downloads.push(file.suggestedFilename()));
+  await publish.press('Enter');
+  await expect(author).toBeFocused();
+  await expect(author).toHaveAccessibleDescription(/Word cannot store U\+000B/);
+  await page.keyboard.insertText(' & ');
+  await publish.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Word cannot store U+0001' })).toBeVisible();
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(editor).toBeFocused();
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('\u0001');
+  expect(downloads).toEqual([]);
+  await page.keyboard.insertText('a');
+  await expect(editor).toContainText('A \u{1f438} is ready.');
+  const [file] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const bytes = await readFile(await file.path());
+  expect(importDOCX(bytes, bookStudioSchema).document.textContent).toContain('A \u{1f438} is ready.');
+  expect(strFromU8(unzipSync(bytes)['docProps/core.xml']!)).toContain('Field &amp; team');
+  expect(downloads).toHaveLength(1);
+});
+
 test('protects EPUB metadata from invalid XML and selects the offending character', async ({ page }) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'study.epub', makeEPUB({ layout: '<dc:creator>Field team</dc:creator>' }));

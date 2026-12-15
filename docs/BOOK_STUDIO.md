@@ -51,6 +51,13 @@ If you need to correct a credited name and change the list, export the correctio
 
 If a required detail is missing, Book Studio opens **Book details** and focuses the first field to correct. If a section has no title, it opens that section in **Write** and selects its title field or imported heading. Correct the highlighted content, then export again. Original-layout EPUB exports also flag leading or trailing spaces in changed metadata so you can decide what to remove.
 
+**Export Word document** stops if the manuscript contains a character that
+Word XML cannot store. Stay on the export button and Studio selects the
+character in the affected book detail or passage, even in another chapter.
+Correct it and export again. For a character in an image description, use
+**Edit selected image** to correct the description. The draft stays unchanged
+until you edit it.
+
 If the title, author or description contains a character that XML cannot represent, EPUB export selects it in **Book details** and shows its Unicode code point. Replace or delete it and export again. Studio checks the final package metadata and navigation file against its 1 MiB per-file limit after adding your details and contents labels.
 
 **Review these export changes** names the file awaiting confirmation. When exporting with the keyboard, focus moves to the review heading if you are still on the export button. Press **Tab** to reach the review actions or **Escape** within the review to cancel. Cancelling or confirming the download returns focus to the export button. When Word or EPUB reports a change at a known manuscript location, choose **View section** to inspect the affected text. A repeated warning lists each affected section once. For unresolved EPUB or Word text links with a known location, choose **Find link** to place the caret in the linked phrase. In **Book preview**, a dotted underline marks a missing internal destination. Choose **Check links and images** to locate it in the manuscript. Use **Add or edit link** to correct its destination or **Remove link** to keep the words without a link. This checks whether the address can be included in the EPUB. It does not contact websites to check availability. For an illustration that would export as text in Word or EPUB, choose **Find image**. Open **Edit selected image** if the image panel is closed, confirm the alternative text and choose **Replace file** to embed a local image. Each occurrence is separate, even when several images share a URL. Changes without a known section remain book-wide. Editing the manuscript clears the prepared download. Export again after making corrections, or choose **Cancel export** to discard the pending file.

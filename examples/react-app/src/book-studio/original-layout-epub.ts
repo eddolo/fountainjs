@@ -7,7 +7,7 @@ import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON,
 import { scanInvisibleCharacters } from 'fountainjs-editor/integrity';
 import type { EPUBBookDetail } from './epub-package-metadata';
 import { epubPreviewAddress } from './epub-preview-document';
-import { bookContents, validateBookEPUB, linkedContents, openingBookmarks } from './book-contents';
+import { bookContents, validateBookXML, linkedContents, openingBookmarks } from './book-contents';
 import { wordingChanges } from './recover-words';
 import { illustratedTitleMarker, readEPUB } from './import-manuscript';
 import { validContributors, additionalAuthors, PublicationSectionError, PublicationFieldError, PublicationTextError, firstInvalidXMLCharacter, invalidXMLText, inReadingOrder, isBookCover, isBookIllustration, isSectionDirection, isSectionLanguage, maxEPUBBytes, newBook, originalEPUBBytes, schema, type Book } from './project';
@@ -2473,7 +2473,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   };
   const credits = book.epubContributors;
   if (credits !== undefined && !validContributors(credits)) throw Error('Invalid EPUB contributor credits.');
-  validateBookEPUB(book);
+  validateBookXML(book);
   const sections = inReadingOrder(book);
   for (const section of sections) {
     const target = firstInvalidXMLCharacter(section.body);

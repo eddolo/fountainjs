@@ -13,6 +13,19 @@ const schema = new Schema(StarterKit.schema);
 const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const ONE_PIXEL_DATA_URL = `data:image/png;base64,${ONE_PIXEL_PNG}`;
 
+it('rejects illegal XML in Word text, metadata and drawing descriptions without changing valid Unicode', () => {
+  const doc = (text: string) => schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text(text)])]);
+  for (const character of ['\u0000', '\u000b', '\u001f', '\ud83d', '\udfff', '\ufffe', '\uffff']) {
+    const code = 'U+' + character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+    expect(() => exportDOCX(doc('A' + character + 'B'))).toThrow(code);
+    expect(() => exportDOCX(doc('Text'), { creator: 'A' + character + 'B' })).toThrow(code);
+  }
+  const picture = schema.node('image_super', { src: ONE_PIXEL_DATA_URL, alt: 'Map\u0002legend' });
+  expect(() => exportDOCX(schema.node('doc', {}, [picture]))).toThrow('U+0002');
+  const valid = 'A\u00a0& <B> \u{1f438}\u200d\u{1f30d} e\u0301';
+  expect(importDOCX(exportDOCX(doc(valid)).bytes, schema).document.textContent).toBe(valid);
+});
+
 it('keeps directional runs editable and restores isolation around the current Word contents', () => {
   const original = ServerHTMLImporter.parse('<p>Before <bdi dir="rtl">ABC <strong>Badge</strong><br>'
     + '<bdi dir="auto"><a href="https://example.org/">Visit</a></bdi></bdi> after.</p>', schema);

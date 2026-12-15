@@ -1,7 +1,16 @@
 export function xmlEscape(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
-  })[character]!);
+  return String(value ?? '').replace(/[&<>"'\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, character => {
+    const entity = ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character];
+    if (entity) return entity;
+    const code = character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
+    throw new TypeError('DOCX cannot store U+' + code + ' in XML. Replace or delete this character before exporting.');
+  });
+}
+
+// Review annotations have historically used a replacement character for
+// malformed text. Keep that policy separate from document serialization.
+export function escapeReviewText(text: string): string {
+  return xmlEscape(text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
 }
 
 export const REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';

@@ -10,7 +10,7 @@ import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
-import { bookContents, missingContentsLinks, validateBookEPUB, type BookContentsEntry } from './book-contents';
+import { bookContents, missingContentsLinks, validateBookXML, type BookContentsEntry } from './book-contents';
 import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
 import { additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
@@ -800,7 +800,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
   const resolveMath = book.sections.some(section => needsMath(section.body))
     ? (await import('../mathjax-docx')).compileTeXForDOCX : undefined;
-  if (kind === 'epub') validateBookEPUB(book);
+  validateBookXML(book, kind === 'docx' ? 'Word' : 'EPUB');
   validatePublication(book);
   const sections = parts(book, undefined, kind);
   const authored = bookContents(book);

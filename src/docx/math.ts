@@ -1,3 +1,4 @@
+import { xmlEscape as escape } from './opc';
 import type { MathExpression } from '../core/math-expression';
 
 /** Backwards-compatible DOCX name for Fountain's platform-neutral semantic math. */
@@ -10,7 +11,6 @@ const allowed: Record<string, readonly string[]> = {
   nary: ['symbol', 'body', 'sub', 'sup', 'limits'], matrix: ['rows'], accent: ['body', 'character'],
   function: ['name', 'argument'], limit: ['base', 'limit', 'position'], equation_array: ['rows'],
 };
-const escape = (value: string) => value.replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char]!);
 const invalidExpression = (): never => { throw new TypeError('Invalid.'); };
 
 /** Internal serializer. Fails closed on unknown semantics rather than dropping them. */
@@ -18,9 +18,7 @@ export function serializeDOCXMath(expression: DOCXMathExpression, display: boole
   let nodes = 0;
   let characters = 0;
   const text = (value: unknown, single = false): string => {
-    if (typeof value !== 'string' || /[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(value)) {
-      throw new TypeError('Math text must contain valid XML characters.');
-    }
+    if (typeof value !== 'string') return invalidExpression();
     if (single && Array.from(value).length > 1) throw new TypeError('Math symbols and delimiters must be single characters.');
     characters += value.length;
     if (characters > 100_000) throw new RangeError('Math expression exceeds 100,000 text characters.');

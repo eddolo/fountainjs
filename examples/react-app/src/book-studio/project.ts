@@ -63,12 +63,12 @@ export class PublicationSectionError extends Error {
 }
 
 export class PublicationTextError extends Error {
-  constructor(readonly section: BookSection, readonly target: CharacterTarget) {
-    super('EPUB cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');
+  constructor(readonly section: BookSection, readonly target: CharacterTarget, format: 'EPUB' | 'Word' = 'EPUB') {
+    super(format + ' cannot store ' + target.label + ' in "' + section.title + '". Replace or delete this character and try again.');
   }
 }
 
-export function validateEPUBDetails(book: Book) {
+export function validateXMLDetails(book: Book, format: 'EPUB' | 'Word') {
   function check(field: PublicationFieldError['field'], value: string, label: string, section?: BookSection, entryIndex?: number) {
     const match = invalidXMLText.exec(value);
     if (!match) return;
@@ -76,18 +76,24 @@ export function validateEPUBDetails(book: Book) {
       // A linked heading can span several marks. Its trimmed outline title
       // does not give a reliable offset into any individual text leaf.
       const target = firstInvalidXMLCharacter(section.body.content![0]);
-      if (target) throw new PublicationTextError(section, { ...target, path: [0, ...target.path] });
+      if (target) throw new PublicationTextError(section, { ...target, path: [0, ...target.path] }, format);
     }
     const code = match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0');
     throw new PublicationFieldError(field,
-      'EPUB cannot store U+' + code + ' in the ' + label + '. Replace or delete the selected character.',
+      format + ' cannot store U+' + code + ' in the ' + label + '. Replace or delete the selected character.',
       section?.id, match.index, entryIndex);
   }
-  for (const key of ['publishers', 'rights'] as const)
-    book[key]?.forEach((value, i) => check(key, value, key === 'rights' ? 'rights notice' : 'publisher', undefined, i));
+  if (format === 'EPUB') {
+    for (const key of ['publishers', 'rights'] as const)
+      book[key]?.forEach((value, i) => check(key, value, key === 'rights' ? 'rights notice' : 'publisher', undefined, i));
+  }
   if (book.additionalAuthors) check('additionalAuthors', book.additionalAuthors, 'additional authors');
   for (const field of ['title', 'author', 'description'] as const) check(field, book[field], field);
   for (const section of inReadingOrder(book)) {
+    if (format === 'Word') {
+      const target = firstInvalidXMLCharacter(section.body);
+      if (target) throw new PublicationTextError(section, target, format);
+    }
     if (section.titlePage) continue;
     check('section', section.title, 'section title', section);
     if (!section.omitFromContents && section.contentsLabel)

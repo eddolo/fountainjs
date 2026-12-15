@@ -3,7 +3,7 @@ import type { Mark, Node, Schema } from '../core/schema';
 import { normalizeTrackedChangeList, TRACKED_CHANGE_MARK, TRACKED_NODE_ATTRIBUTE, trackParagraphBoundary, validateTrackedDocument, type TrackedChangeBase, type TrackedChangeRecord, type TrackedChangesUser } from '../tracked-changes/model';
 import { nativeParagraphRevision, nativeRevisionDateMissing, nativeRevisionIsDeletion, nativeTextRevision, renderNativeRevisionRuns, sameParagraphPresentation } from '../tracked-changes/native-text';
 import type { DOCXIssue } from './index';
-import { xmlEscape } from './opc';
+import { escapeReviewText as escaped } from './opc';
 import { expandedXMLName, qualifiedWordAttribute as wordAttr } from './xml-names';
 import type { XMLElement } from './xml-types';
 
@@ -281,7 +281,6 @@ export function writeWordRevisions(document: Node, issues: DOCXIssue[]) {
   const warn = (code: string, message: string) => {
     if (!issues.some(issue => issue.code === code)) issues.push({ code, severity: 'warning', message });
   };
-  const escaped = (value: string) => xmlEscape(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd'));
   const revisionAttrs = (record: TrackedChangeRecord) => {
     if (next >= maxRevisions) throw new RangeError('DOCX exceeds the supported Word revision count.');
     if (emittedIds.has(record.id) || record.component.startsWith('replacement')) warn('docx-revision-split', 'Word export stores replacement parts, grouped splits and joins, disjoint ranges and separate formatting runs as separate review decisions.');

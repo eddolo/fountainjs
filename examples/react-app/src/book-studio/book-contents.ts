@@ -2,7 +2,7 @@ import { contentsLinkInventory } from './chapter-links';
 import type { NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { orderContentsByChapter } from '../../../../src/epub/contents-order';
-import { inReadingOrder, schema, validateEPUBDetails, type Book, type BookSection } from './project';
+import { inReadingOrder, schema, validateXMLDetails, type Book, type BookSection } from './project';
 
 export interface BookContentsEntry extends EPUBContentsEntry {
   readonly sectionIndex?: number;
@@ -127,8 +127,8 @@ export function contentsLabelError(key: string, value: string) {
   if (match) return new ContentsLabelError(key, match.index, match[0]);
 }
 
-export function validateBookEPUB(book: Book) {
-  validateEPUBDetails(book);
+export function validateBookXML(book: Book, format: 'EPUB' | 'Word' = 'EPUB') {
+  validateXMLDetails(book, format);
   const contents = linkedContents(book);
   if (!contents) return;
   // Use the imported order and numbering shown in the labels dialog, even

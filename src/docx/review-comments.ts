@@ -5,7 +5,7 @@ import { nativeCommentDateMissing, nativeCommentDocument, nativeCommentHref, nat
 import type { Mark, Node, Schema } from '../core/schema';
 import { positionToTextPoint, textPointToPosition } from '../core/transaction/mapping';
 import type { DOCXIssue } from './index';
-import { OFFICE_REL_NS, REL_NS, relationshipXML, relationshipsXML, xmlEscape } from './opc';
+import { OFFICE_REL_NS, REL_NS, relationshipXML, relationshipsXML, escapeReviewText as escaped } from './opc';
 import { expandedXMLName, qualifiedAttribute, qualifiedWordAttribute as wordAttr } from './xml-names';
 import type { XMLElement } from './xml-types';
 import { readWordCommentThreads, WORD_COMMENT_PARA_NS, WORD_COMMENT_THREADS_NS, wordCommentParaId } from './comment-threads';
@@ -19,8 +19,6 @@ const word = (element: XMLElement) => {
   const name = expandedXMLName(element);
   return name.startsWith(`${WORD}|`) ? name.slice(WORD.length + 1) : '';
 };
-const clean = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, '\ufffd');
-const escaped = (text: string) => xmlEscape(clean(text));
 const maxComments = 1000;
 const maxCommentText = 100_000;
 const maxTotalText = 1_000_000;

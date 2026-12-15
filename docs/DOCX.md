@@ -1,5 +1,13 @@
 # Word DOCX interchange
 
+## XML character safety
+
+When text, metadata or an image description would put an illegal character
+in the Word XML, `exportDOCX` throws a `TypeError` naming the code point.
+Keep the document available for correction. Valid emoji, combining accents
+and zero-width joiners can remain in the text. Review annotations retain
+their existing replacement-character handling.
+
 ## Review comments
 
 `importDOCX(bytes, schema)` returns `comments` separately from the document.
