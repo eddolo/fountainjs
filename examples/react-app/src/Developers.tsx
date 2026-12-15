@@ -4,8 +4,10 @@ import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
+import roomReport from '../../../docs/yjs-matched-2e6b339a.json';
 import publishedStarter from '../../starters/published-version.json';
 
+const reportURL = new URL('../../../docs/yjs-matched-2e6b339a.json', import.meta.url).href;
 const composeExample = `import {
   CoreExtension,
   HistoryExtension,
@@ -955,12 +957,29 @@ const editor = createEditor({
                   <caption>Median of 10 runs per editor, in milliseconds</caption>
                   <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
                   <tbody>
-                    <tr><th scope="row">FountainJS with stock Yjs</th><td>256.20</td><td>20.85</td></tr>
-                    <tr><th scope="row">FountainJS with trusted V1</th><td>186.70</td><td>24.50</td></tr>
-                    <tr><th scope="row">Tiptap 2.27.3</th><td>86.55</td><td>11.90</td></tr>
+                    {(['retained', 'trusted', 'tiptap'] as const).map(key => {
+                      const { openThroughLayout, editThroughLayout } = roomReport.results[key].median;
+                      const label = key === 'retained' ? 'FountainJS with stock Yjs' : key === 'trusted'
+                        ? 'FountainJS with trusted V1' : 'Tiptap ' + roomReport.results.tiptap.versions['@tiptap/core'];
+                      return <tr key={key}><th scope="row">{label}</th>
+                        <td>{openThroughLayout.toFixed(2)}</td><td>{editThroughLayout.toFixed(2)}</td></tr>;
+                    })}
                   </tbody>
                 </table>
-                <p>Tiptap was faster for both operations. The two FountainJS loaders used identical snapshots. These local results exclude network, admission and paint. <a href="https://github.com/eddolo/fountainjs/blob/master/docs/PERFORMANCE.md#matched-collaboration-opening-on-8f732984">Reproduce the comparison</a> for development build <code>8f732984</code>.</p>
+                <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
+                <p>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code> in Chromium {roomReport.chromium}.</p>
+                <a href={reportURL} download="yjs-matched-2e6b339a.json">Download benchmark data (JSON)</a>
+                <details>
+                  <summary>Reproduce the comparison</summary>
+                  <p>Use the FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and build the library.</p>
+                  <pre><code>{`pnpm install --frozen-lockfile
+pnpm build
+pnpm exec playwright install chromium`}</code></pre>
+                  <p>In a separate empty directory, install the pinned comparison packages.</p>
+                  <pre><code>npm install @tiptap/core@2.27.3 @tiptap/pm@2.27.3 @tiptap/starter-kit@2.27.3 @tiptap/extension-collaboration@2.27.3 yjs@13.6.32</code></pre>
+                  <p>Return to the FountainJS root. Replace <code>path/to/fixture</code> with that directory. The script drops two warmups per editor and reports ten timed runs.</p>
+                  <pre><code>node scripts/compare-yjs-formats.mjs dist --trusted-v1 --layout --tiptap=path/to/fixture</code></pre>
+                </details>
               </section>
             </details>
             <h4>Open an existing XML room in 0.5</h4>

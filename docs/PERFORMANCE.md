@@ -54,6 +54,35 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Matched collaboration opening on 2e6b339a
+
+[Chromium 151 samples and exact commit](yjs-matched-2e6b339a.json) for 5,000 plain
+paragraphs. The browser mounted every paragraph and inserted one character at
+the end. Each column shows the median in milliseconds over ten runs per adapter
+after two warmups. Layout is synchronous. Network, admission and paint are excluded.
+
+| Adapter | Apply snapshot | Open through mount | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS with stock Yjs replay | 142.45 | 209.40 | 242.35 | 16.70 |
+| FountainJS with trusted V1 replay | 72.95 | 143.10 | 175.05 | 22.40 |
+| Tiptap 2.27.3 | 19.35 | 61.90 | 87.50 | 11.80 |
+
+Both FountainJS paths used the same 3,618,345-byte snapshot. Tiptap represented
+the same text in 260,589 bytes. Snapshot replay alone accounts for 53.60 ms of
+the gap between trusted FountainJS and Tiptap. The trusted helper requires a
+complete, verified snapshot. One first edit does not measure sustained typing.
+
+To reproduce, check out the recorded commit, install dependencies with
+`pnpm install --frozen-lockfile`, run `pnpm build` and install Chromium with
+`pnpm exec playwright install chromium`. In a separate empty folder install
+`@tiptap/core@2.27.3`, `@tiptap/pm@2.27.3`, `@tiptap/starter-kit@2.27.3`,
+`@tiptap/extension-collaboration@2.27.3` and `yjs@13.6.32`. From the
+FountainJS checkout, run the following with that folder's path.
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --trusted-v1 --layout --tiptap=path/to/fixture
+```
+
 ## Matched collaboration opening on 8f732984
 
 Run `pnpm build` followed by

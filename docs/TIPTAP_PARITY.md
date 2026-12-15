@@ -208,12 +208,12 @@ checks.
 separate post-tag measurements against Tiptap. Each shows an improvement over
 the preceding Fountain revision and a remaining large-document latency gap.
 
-**Large-room opening remains slower.** On development build `8f732984`,
-5,000 plain paragraphs opened through browser layout in 186.70 ms with
-the optional trusted V1 loader, 256.20 ms with stock V1 and 86.55 ms
-with Tiptap 2.27.3. The first edit through layout took 24.50, 20.85 and
-11.90 ms respectively. These local Chromium medians exclude network,
-admission and paint. [Matched timings, scope and reproduction](PERFORMANCE.md#matched-collaboration-opening-on-8f732984).
+**Large-room opening remains slower.** On development build `2e6b339a`,
+5,000 plain paragraphs opened through browser layout in 175.05 ms with
+the optional trusted V1 loader, 242.35 ms with stock V1 and 87.50 ms
+with Tiptap 2.27.3. The first edit through layout took 22.40, 16.70 and
+11.80 ms respectively. These local Chromium medians exclude network,
+admission and paint. [Matched timings, scope and reproduction](PERFORMANCE.md#matched-collaboration-opening-on-2e6b339a).
 
 Local collaborative typing follow-up (2026-11-28). A 5,000-paragraph
 loopback benchmark records a 16.2 ms median from keydown to the receiving
