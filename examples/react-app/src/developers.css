@@ -70,6 +70,7 @@
 
 .dev-code { max-width: 100%; padding: 25px; margin: 36px 0 0; overflow: auto; color: #d7d1fb; background: #201d30; border: 1px solid #39354e; border-radius: 13px; box-shadow: 0 16px 45px rgb(29 24 50 / 9%); font: 11px/1.8 'DM Mono', monospace; tab-size: 2; }
 .dev-code code { white-space: pre; }
+#shared-paragraphs .dev-code code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .system-map { display: grid; gap: 13px; padding: clamp(22px, 4vw, 42px); margin: 42px 0; color: #eeeaff; background: #17152a; border-radius: 18px; }
 .system-map > i { color: #777087; text-align: center; font: normal 9px 'DM Mono', monospace; text-transform: uppercase; letter-spacing: .11em; }

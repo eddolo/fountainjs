@@ -50,6 +50,7 @@ const edgePaste = prefixPaste || suffixPaste;
 const pasteCheck = multi || edgePaste || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
+const paragraphExample = resolve('examples/react-app/src/shared-paragraphs.ts');
 const bundle = await build({
   configFile: false,
   resolve: { dedupe: ['yjs'] },
@@ -57,13 +58,18 @@ const bundle = await build({
   plugins: [
     {
       name: 'sparse-keys',
-      resolveId(id) {
+      resolveId(id, importer) {
+        if (id === 'virtual:paragraph-example') return paragraphExample;
+        if (importer?.replaceAll('\\', '/') === paragraphExample.replaceAll('\\', '/') && id.startsWith('fountainjs-editor')) {
+          const name = id.split('/')[1] ?? 'index';
+          return resolve(process.argv[2] ?? 'dist', name + '.js');
+        }
         if (id === entry) return entry;
         if (id === 'virtual:awareness') return awarenessEntry;
       },
       load(id) {
         if (id === entry && (retainedMove || ((directedTask || direction || layoutCheck || metadata || awarenessEntry || mathCheck || codeCheck || breaks || discussion || rejoin || captionCheck || pasteCheck || markedReplace) && !process.argv.includes('--sparse'))))
-          return reviewImport + (structuredLayout ? "export {defineStructuredAttribute} from './structured-attributes.js';" : '')
+          return reviewImport + (structuredLayout ? "export {sharedParagraphs} from 'virtual:paragraph-example';" : '')
             + "import * as core from './index.js';import * as Y from 'yjs';import * as adapter from './yjs.js';export {core,Y,adapter};";
         if (id === entry)
           return (
@@ -99,10 +105,6 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.evaluate(
       ({ duplicate, multiline, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
-        const layout = window.fixture.defineStructuredAttribute?.({
-          nodeType: 'paragraph', attribute: 'layout', root: 'object',
-          atomicGroups: [['firstLineIndent', 'hangingIndent'], ['lineHeight', 'lineHeightRule', 'lineHeightUnit']],
-        });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
         function destination() {
@@ -132,15 +134,15 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           if (direction || markedReplace || layoutCheck) document.clientID = seed ? 202 : 101;
           if (edgePaste) document.clientID = seed === prefixPaste ? 202 : 101;
           const awareness = window.fixture.protocol && new window.fixture.protocol.Awareness(document);
-          const kit = core.composeExtensions([
+          const user = { id, name: id, color: '#7048e8' };
+          const kit = window.fixture.sharedParagraphs?.({ document, user, captureTimeout: 0 }) ?? core.composeExtensions([
             ...(mathCheck ? [core.MathExtension] : []),
             ...core.StarterKit.extensions.filter((e) => e.name !== 'history'),
             adapter.createYjsCollaborationExtension({
               document,
-              ...(layout && { structuredAttributes: { definitions: [layout] } }),
               captureTimeout: 0,
               awareness, ...(burst ? {} : { presenceThrottleMs: 0 }),
-              user: { id, name: id, color: '#7048e8' },
+              user,
             }),
             ...(reviews ? [window.fixture.comments.createCommentsExtension({
               user: { id, name: id }, adapter: () => reviews.createAdapter(),
@@ -149,7 +151,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           const editor = core.createEditor({
             schema: kit.schema,
             plugins: kit.plugins,
-            ...(seed || layoutCheck
+            ...(seed || (layoutCheck && !window.fixture.sharedParagraphs)
               ? {
                   content: {
                     type: 'doc',
@@ -189,7 +191,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                         ]
                       : (duplicate ? ['same', 'same'] : multiline ? ['water', 'fall'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
-                          ...(layoutCheck && { attrs: { nodeId: 'opening', emphasis: 'explicit', layout: { unit: 'pt', firstLineIndent: 3 } } }),
+                          ...(layoutCheck && { attrs: { ...(!window.fixture.sharedParagraphs && { nodeId: 'opening' }), emphasis: 'explicit', layout: { unit: 'pt', firstLineIndent: 3 } } }),
                           content: [{ type: 'text', text }],
                         })),
                   },
@@ -625,6 +627,61 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await check(true, true);
       await history('b');
       await check(true, false);
+      if (structuredLayout) {
+        const ids = () => page.evaluate(() => window.rooms.a.editor.getJSON().content.map(n => n.attrs.nodeId));
+        const [original] = await ids();
+        assert.ok(original);
+        await caret('a', 0, 5);
+        await page.keyboard.press('Enter');
+        await sync(['water', 'sfall']);
+        const splitIds = await ids();
+        assert.equal(splitIds[0], original);
+        assert.ok(splitIds[1] && splitIds[1] !== splitIds[0]);
+        await history('a');
+        await check(true, false);
+        await history('a', true);
+        await sync(['water', 'sfall']);
+        assert.deepEqual(await ids(), splitIds);
+        await history('a');
+        await check(true, false);
+        await caret('a', 0, 5);
+        const paste = rich => page.evaluate(rich => {
+          const clip = new DataTransfer();
+          if (rich) clip.setData('text/html', '<p>One</p><p><strong>Middle</strong></p><p>Two</p>');
+          clip.setData('text/plain', ' one\nMiddle\nTwo ');
+          const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clip });
+          if (event.clipboardData?.getData('text/plain') !== clip.getData('text/plain') || (rich && event.clipboardData.getData('text/html') !== clip.getData('text/html')))
+            Object.defineProperty(event, 'clipboardData', { value: clip });
+          window.rooms.a.view.dom.dispatchEvent(event);
+        }, rich);
+        await paste(false);
+        await sync(['water one', 'Middle', 'Two sfall']);
+        const pasted = await ids();
+        assert.equal(new Set(pasted).size, 3);
+        assert.ok(pasted.every(Boolean));
+        await history('a');
+        await check(true, false);
+        await caret('a', 0, 5);
+        await paste(true);
+        const richBlocks = ['water', 'One', 'Middle', 'Two', 'sfall'];
+        await sync(richBlocks);
+        const richIds = await ids();
+        assert.equal(new Set(richIds).size, richBlocks.length);
+        assert.ok(richIds.every(Boolean));
+        assert.equal(await page.locator('#b strong').textContent({ timeout: 2000 }), 'Middle');
+        await history('a');
+        await check(true, false);
+        await history('a', true);
+        await sync(richBlocks);
+        assert.deepEqual(await ids(), richIds);
+        await caret('b', 2, 3);
+        await page.keyboard.type('X');
+        await sync(['water', 'One', 'MidXdle', 'Two', 'sfall']);
+        await history('b');
+        await sync(richBlocks);
+        await history('a');
+        await check(true, false);
+      }
       await caret('a', 0, 3);
       assert.ok(await page.evaluate(() => window.fixture.core.setBlockType(window.rooms.a.editor, 'heading', { level: 2 })));
       const checkEmphasis = async tag => {

@@ -2,6 +2,7 @@ import bpmnLicenseURL from 'bpmn-js/LICENSE?url&no-inline';
 import { SiteHeader } from './SiteHeader';
 import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
+import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
 import publishedStarter from '../../starters/published-version.json';
 
@@ -904,6 +905,21 @@ insertChart(editor, {
             <p>The isolated <code>fountainjs-editor/structured-attributes</code> entry defines bounded object/array attributes and path-based set, delete, insert, and range-delete commands without importing Yjs or a browser. Every accepted change remains one schema-validated Fountain transaction and ordinary JSON.</p>
             <Code>{structuredAttributesExample}</Code>
             <p>Opting the same definitions into the Yjs adapter mirrors those selected values into nested <code>Y.Map</code> and <code>Y.Array</code> trees addressed by stable node ID. Separate nested keys and concurrent list insertions survive; same-leaf edits remain real deterministic conflicts. Local undo preserves a peer’s field, hostile shared values fail closed, and the canonical flat attribute is repaired after convergence. Exercise the controls beneath the <a href="./#collaboration">two-editor demo</a>, or read the <a href="https://github.com/eddolo/fountainjs/blob/master/docs/STRUCTURED_ATTRIBUTES.md">complete concurrency and rollout contract</a>.</p>
+            <details id="shared-paragraphs">
+              <summary>Share paragraph formatting across edits and paste</summary>
+              <p>This example requires the unreleased <code>atomicGroups</code> option. Start a new room with the same setup on every peer. Each new paragraph needs a unique ID and a layout, including paragraphs pasted from other apps.</p>
+              <Code>{sharedParagraphSource}</Code>
+              <Code>{`import { createEditor } from 'fountainjs-editor'
+import { sharedParagraphs } from './shared-paragraphs'
+
+const editor = createEditor({
+  ...sharedParagraphs({ document: ydoc, user }),
+  content: { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Opening' }] },
+  ] },
+})`}</Code>
+              <p>Use one initial writer and sync its Yjs state to joining peers. The example handles ordinary outer spacing. See the <a href="https://github.com/eddolo/fountainjs/blob/master/docs/COLLABORATION.md#sharing-paragraph-settings">layout guide</a> for contextual spacing and room compatibility.</p>
+            </details>
             <h3>First-party modules remain opt-in</h3>
             <p>Mentions, emoji, typography, character limits, and slash commands live in the optional <code>fountainjs-editor/document-utilities</code> entry. Mention, emoji, and slash queries use one headless, abortable suggestion controller with stale-result protection; React menus are merely renderers over that state. <code>EmojiExtension</code> keeps a curated catalogue, while <code>fountainjs-editor/emoji-data</code> offers more than 1,900 searchable RGI base entries without loading them into applications that do not ask for them. Typography rules are individually replaceable or removable, and character limits are enforced through the public transaction-filter contract.</p>
             <Code>{documentUtilitiesExample}</Code>

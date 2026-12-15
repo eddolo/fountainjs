@@ -5768,6 +5768,21 @@ test('pairs the optional AI demo with developer recipes for every public workflo
   expect(errors).toEqual([]);
 });
 
+test('shows the browser-tested shared paragraph setup in the developer guide', async ({ page }, info) => {
+  await page.goto('/developers.html#shared-paragraphs');
+  const example = page.locator('#shared-paragraphs');
+  await example.locator('summary').click();
+  const source = await readFile('examples/react-app/src/shared-paragraphs.ts', 'utf8');
+  expect(await example.locator('pre code').first().textContent()).toBe(source);
+  await expect(example.locator('pre').last()).toContainText('sharedParagraphs({ document: ydoc, user })');
+  await expect(example).toContainText('unreleased');
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect.poll(() => example.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect.poll(() => example.locator('pre').evaluateAll(blocks => blocks.every(block => block.scrollWidth <= block.clientWidth))).toBe(true);
+  await example.evaluate(el => window.scrollBy({ top: el.getBoundingClientRect().top - 190, behavior: 'instant' }));
+  await page.screenshot({ path: info.outputPath('paragraphs.png') });
+});
+
 test('checks an edited large room against both V1 loaders without replacing the writer', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1050 });
   await page.goto('/developers.html#collaboration');

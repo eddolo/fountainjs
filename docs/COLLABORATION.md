@@ -405,30 +405,33 @@ Suppose one author sets 12 pt of space after a paragraph while another
 sets 6 pt before it and chooses **Keep lines together**. Both edits change
 the same `layout` attribute. The default adapter keeps one author's entire
 object. In a two-editor browser check, one peer's settings disappeared on
-sync in Chromium, Firefox and WebKit. Either author can win. For independent settings, configure every peer with
-the same definition before editing.
+sync in Chromium, Firefox and WebKit. Either author can win.
+
+For independent settings, use the [tested shared paragraph setup](../examples/react-app/src/shared-paragraphs.ts)
+on every peer. This example requires the unreleased `atomicGroups` option.
+Save the linked file as `shared-paragraphs.ts` beside your editor code.
 
 ```ts
-import { defineStructuredAttribute } from 'fountainjs-editor/structured-attributes'
-import { createYjsCollaborationExtension } from 'fountainjs-editor/yjs'
+import { createEditor } from 'fountainjs-editor'
+import { sharedParagraphs } from './shared-paragraphs'
 
-const paragraphLayout = defineStructuredAttribute({
-  nodeType: 'paragraph', attribute: 'layout', root: 'object',
-  atomicGroups: [
-    ['firstLineIndent', 'hangingIndent'],
-    ['lineHeight', 'lineHeightUnit', 'lineHeightRule'],
-  ],
-})
-const collaboration = createYjsCollaborationExtension({
-  document: ydoc, user,
-  structuredAttributes: { definitions: [paragraphLayout] },
+const editor = createEditor({
+  ...sharedParagraphs({ document: ydoc, user }),
+  content: { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Opening' }] },
+  ] },
 })
 ```
 
-Give each paragraph a unique, stable `nodeId` and initialize its layout
-with `{ unit: 'pt' }` on creation. Include those fields in the initial
-content of joining editors too. The example uses the unreleased
-`atomicGroups` option. Each group shares one outcome when peers edit it
+Seed the document once. Sync that state to joining clients and omit
+`content` on those peers. The setup registers the stable ID extension
+before collaboration. It assigns IDs on creation and repairs duplicates
+after Enter or paste. The schema supplies a default layout of
+`{ unit: 'pt' }` for new paragraphs, including pasted HTML without
+spacing information. Supplying IDs and layouts only on the initial
+document leaves later edits vulnerable to a disconnect.
+
+Each group shares one outcome when peers edit it
 concurrently. First-line and hanging indents cannot coexist. The grouped
 definition keeps a complete choice and lets an author undo their choice
 without erasing the other author's concurrent setting. The same principle
