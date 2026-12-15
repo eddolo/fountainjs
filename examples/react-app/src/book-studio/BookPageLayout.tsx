@@ -87,7 +87,8 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
     }
     :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
     :is(#book-page-measure, #book-page-output) table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
-    :is(#book-page-measure, #book-page-output) table { max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; }
+    :is(#book-page-measure, #book-page-output) table { max-width: 100%; overflow-wrap: anywhere; }
+    :is(#book-page-measure, #book-page-output) table:has([data-colwidth]) { table-layout: fixed !important; }
     :is(#book-page-measure, #book-page-output) img {
       max-width: 100%; max-height: var(--book-image-height); object-fit: contain;
     }

@@ -606,7 +606,8 @@ button:disabled,
 .stream-selection span { position: absolute; background: Highlight; forced-color-adjust: none; }
 .stream-edit { margin-bottom: 1rem; }
 .writing-layout .fountain-editor img { max-width: 100%; height: auto; object-fit: contain; }
-.writing-layout .fountain-editor table { max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; box-sizing: border-box; }
+.writing-layout .fountain-editor table { max-width: 100%; overflow-wrap: anywhere; box-sizing: border-box; }
+.writing-layout .fountain-editor table:has([data-colwidth]) { table-layout: fixed !important; }
 .writing-layout .fountain-editor table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
 .writing-layout .fountain-editor :is(th, td) { min-width: 0; overflow-wrap: anywhere; }
 .stream-page,

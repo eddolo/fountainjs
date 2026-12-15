@@ -473,7 +473,8 @@ const previewStyles = `
   .title-page { padding-top: 0; }
   .title-page img { width: auto !important; height: auto !important; max-height: 68vh; object-fit: contain; }
   blockquote { padding-inline-start: 1em; border-inline-start: 2px solid #87998c; }
-  table { border-collapse: collapse; width: 100%; max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; }
+  table { border-collapse: collapse; width: 100%; max-width: 100%; overflow-wrap: anywhere; }
+  table:has([data-colwidth]) { table-layout: fixed !important; }
   table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
