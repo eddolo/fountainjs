@@ -1,7 +1,7 @@
 import { wordArchiveMiB, wordImportLimits } from './word-limits';
 import { useEffect, useRef, useState } from 'react';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
-import { readWordFile } from './word-file';
+import { readWordFile, type WordProgress } from './word-file';
 import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
@@ -94,7 +94,12 @@ function restoreDirection(part: BookSection) {
   part.body = inherit(part.body);
 }
 
-export function WordReadProgress({ percent, arranging }: { percent: number; arranging?: boolean }) {
+export function WordReadProgress({ percent, arranging }: { percent: WordProgress; arranging?: boolean }) {
+  if (typeof percent !== 'number') return <div className="book-read-progress">
+    <progress aria-label="Checking Word blocks" max={percent.total} value={percent.checked} />
+    <span role="status">Checking Word blocks</span>
+    <span>{percent.checked.toLocaleString()} of {percent.total.toLocaleString()}</span>
+  </div>;
   const reading = percent < 100;
   const label = arranging ? 'Building chapters and preparing images' : reading ? 'Reading Word file' : 'Processing Word document';
   return <div className="book-read-progress">
@@ -104,7 +109,7 @@ export function WordReadProgress({ percent, arranging }: { percent: number; arra
   </div>;
 }
 
-export async function readChapter(file: File, wholeManuscript = false, signal = new AbortController().signal, progress?: (percent: number) => void): Promise<WordChapter> {
+export async function readChapter(file: File, wholeManuscript = false, signal = new AbortController().signal, progress?: (value: WordProgress) => void): Promise<WordChapter> {
   if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
   const { source, result } = await readWordFile(file, signal, progress);
   const workbookNotes = result.chartWorkbooks?.length
@@ -122,7 +127,8 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
     const { findTrackedSuggestions, resolveTrackedSuggestion,
       normalizeTrackedChangeList, TRACKED_NODE_ATTRIBUTE } =
       await import('fountainjs-editor/tracked-changes');
-    const { result: tracked } = await readWordFile(source, signal);
+    progress?.(100);
+    const { result: tracked } = await readWordFile(source, signal, progress);
     if (!tracked.report.issues.some(revision)) {
       const edits = findTrackedSuggestions(tracked.document);
       // The DOCX adapter only exposes independent rows with a stable table grid.
@@ -403,7 +409,7 @@ export function WordChapterImport({
   const [proposal, setProposal] = useState<WordChapter>();
   const [pending, setPending] = useState<WordChapter>();
   const clear = () => { setProposal(undefined); setPending(undefined); };
-  const [percent, setPercent] = useState<number>();
+  const [percent, setPercent] = useState<WordProgress>();
   const reading = percent !== undefined;
   const chooseButton = useRef<HTMLButtonElement>(null);
   const activeRead = useRef<AbortController | null>(null);

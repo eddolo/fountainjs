@@ -54,6 +54,7 @@ import { chapterNumber } from './chapter-starts';
 import { ChapterGaps, SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
 import { readChapter, WordChapterImport, WordOpeningDialog, WordReadProgress, type WordOpening, type WordReview } from './WordChapterImport';
+import type { WordProgress } from './word-file';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
@@ -367,7 +368,7 @@ export function Studio() {
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
   const intake = useRef<{ controller: AbortController; files: ManuscriptInput[]; keepCurrent: boolean } | null>(null);
-  const [opening, setOpening] = useState<{ name: string; position: number; count: number; percent?: number; arranging?: boolean }>();
+  const [opening, setOpening] = useState<{ name: string; position: number; count: number; percent?: WordProgress; arranging?: boolean }>();
   const [backgroundImport, setBackgroundImport] = useState<string>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [wordOpening, setWordOpening] = useState<WordOpening>();
@@ -529,7 +530,7 @@ export function Studio() {
           }
           let selectedWord;
           if (/\.docx$/i.test(manuscript.name)) {
-            const progress = (percent: number) => {
+            const progress = (percent: WordProgress) => {
               if (!signal.aborted) setOpening(previous => previous && { ...previous, percent });
             };
             progress(0);

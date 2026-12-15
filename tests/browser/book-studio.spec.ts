@@ -74,6 +74,44 @@ test('cancel a large Word read and retry without changing the current manuscript
   await expect(page.locator('.sheet [contenteditable=true]').first()).not.toContainText('Illustrated survey');
 });
 
+test('cancels Word validation after the reader finishes without replacing the open draft', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (data: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+      if (!(data instanceof File) || data.name !== 'Long.docx') return Reflect.apply(send, this, [data, options]);
+      const block = { type: 'paragraph', content: [{ type: 'text', text: 'Unfinished manuscript' }] };
+      this.dispatchEvent(new MessageEvent('message', { data: {
+        source: new Uint8Array(), document: { type: 'doc', content: Array(20000).fill(block) },
+        details: { comments: [], report: { issues: [] } },
+      } }));
+    };
+  });
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('Original draft');
+  for (const [input, cancel] of [['Open book project file', 'Cancel opening'], ['Word chapter file', 'Cancel chapter import']]) {
+    // Act on the first rendered batch, even on machines faster than a locator poll.
+    await page.evaluate(label => {
+      delete document.body.dataset.interrupted;
+      const observer = new MutationObserver(() => {
+        const meter = document.querySelector<HTMLProgressElement>('progress[aria-label="Checking Word blocks"]');
+        const button = [...document.querySelectorAll('button')].find(item => item.textContent === label);
+        if (!meter || !button || meter.max !== 20000 || meter.value <= 0 || meter.value >= meter.max) return;
+        observer.disconnect();
+        document.body.dataset.interrupted = label;
+        button.click();
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    }, cancel);
+    await page.getByLabel(input).setInputFiles({ name: 'Long.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.alloc(1024 * 1024) });
+    await expect(page.locator('body')).toHaveAttribute('data-interrupted', cancel);
+    await expect(page.locator('.book-read-progress')).toHaveCount(0);
+    await expect(title).toHaveValue('Original draft');
+    await expect(page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Long' })).toHaveCount(0);
+  }
+});
+
 test('illustrated Word opening pages scroll into editable chapters and tables fit the sheet', async ({ page }) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const heading = (text: string) => ({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] });

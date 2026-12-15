@@ -10,7 +10,7 @@ If an older Word import numbers the cover and Contents as chapters, choose **Fix
 
 **EPUB preview** opens a reflowable ebook with the packaged images and styles. Use **Next file** or the contents menu to navigate. Rebuilt drafts can be previewed before adding an author. Downloads still require an author. For large rebuilt ebooks, Studio runs conversion and final compression in background workers when available. Switch back to Write to stop a running preview. Preparing the manuscript and laying out the reading file still use the browser’s main thread.
 
-When you open a Word book or import a chapter, the percentage measures how much of the file Studio has read locally. **Processing Word document** means the file has been read and Studio is converting its contents. **Cancel opening** stops the reader. **Cancel chapter import** stops adding a chapter to the current book.
+When you open a Word book or import a chapter, the percentage measures how much of the file Studio has read locally. **Processing Word document** means the file has been read and Studio is converting its contents. For large imports, **Checking Word blocks** counts the paragraphs, tables and other top-level blocks Studio has validated for editing. **Cancel opening** and **Cancel chapter import** still work during this step.
 
 In **Page layout**, the preparation percentage counts manuscript blocks. Once Studio measures the text and images, the next bar counts printed sheets. Switch to **Write** at any time to stop layout and continue editing.
 
