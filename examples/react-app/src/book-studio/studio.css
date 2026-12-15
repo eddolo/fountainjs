@@ -939,6 +939,8 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   border-bottom: 1px solid #d4c8a9;
   padding: 12px clamp(16px, 3vw, 48px);
 }
+.backup-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.backup-check span { flex: 1 1 22rem; }
 .background-save-warning {
   display: flex;
   flex-wrap: wrap;

@@ -42,6 +42,7 @@ import {
 import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { manuscriptBody, manuscriptWriter } from './manuscript-body';
+import { VerifyProjectBackup } from './VerifyProjectBackup';
 import { ManuscriptCount } from './ManuscriptCount';
 import { SectionGroup, SectionOrder, useSectionDrag } from './SectionOrder';
 import { splitChapter } from './split-chapter';
@@ -601,6 +602,7 @@ export function Studio() {
         activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
           // A lazily restored neighbor can finish after editing has resumed.
           if (!canClose()) return false;
+          reportSave(key);
           setTabs(current => current.filter(tab => tab.key !== key));
           return true;
         } });
@@ -1653,6 +1655,8 @@ function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, 
         </div>
       </header>
       {importFeedback}
+      {close && saveProblem && <VerifyProjectBackup book={book} hasDeleted={!!deletedSection}
+        close={trigger => close(trigger, () => current.current === book && !deleted.current)} />}
       {saveIssue && <div className="notice" role="alert">
         {saveIssue}{' '}
         <button onClick={() => setSaveIssue('')} aria-label="Dismiss save message">×</button>

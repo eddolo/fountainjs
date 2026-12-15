@@ -9200,6 +9200,66 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('closes a storage-disabled tab only after checking a current project backup', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...args) {
+      if (name === 'fountain-book-studio') throw new Error('Storage unavailable');
+      return open.call(this, name, ...args);
+    };
+  });
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.fill('Keep the first manuscript.');
+  const open = page.getByLabel('Open book project file');
+  await open.setInputFiles({ name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('First version') });
+  await expect(editor).toHaveText('First version');
+  await expect(button('Close tab')).toBeDisabled();
+  const download = async () => {
+    const pending = page.waitForEvent('download');
+    await button('Save project file').click();
+    return { name: 'Notes.fbook', mimeType: 'application/json', buffer: await readFile(await (await pending).path()) };
+  };
+  const verify = async (file: Awaited<ReturnType<typeof download>>) => {
+    const choosing = page.waitForEvent('filechooser');
+    await button('Check project backup').click();
+    await (await choosing).setFiles(file);
+  };
+  const first = await download();
+  const close = button('Close backed-up tab');
+  await expect(close).toHaveCount(0);
+  await verify(first);
+  await expect(close).toBeVisible();
+  await editor.fill('Later version');
+  await expect(close).toHaveCount(0);
+  await verify(first);
+  await expect(page.getByText(/does not match the current draft/)).toBeVisible();
+  await expect(close).toHaveCount(0);
+  const latest = await download();
+  await verify({ ...latest, buffer: Buffer.alloc(latest.buffer.length, 32) });
+  await expect(page.getByText(/could not reopen this file/)).toBeVisible();
+  await expect(close).toHaveCount(0);
+  await verify(latest);
+  await expect(close).toBeVisible();
+  await expect(page.locator('.save-state')).toHaveText('Local save failed');
+  if (info.project.name === 'chromium') await page.locator('.backup-check').screenshot({ path: info.outputPath('backup.png') });
+  await close.click();
+  await expect(editor).toHaveText('Keep the first manuscript.');
+  await open.setInputFiles(latest);
+  await expect(editor).toHaveText('Later version');
+  await button('Add chapter').click();
+  await editor.fill('Recover this section');
+  page.once('dialog', prompt => prompt.accept());
+  await button('Delete section').click();
+  await expect(page.getByText(/Project files exclude the deleted section/)).toBeVisible();
+  await expect(button('Check project backup')).toHaveCount(0);
+  await expect(close).toHaveCount(0);
+  await button('Restore section').click();
+  await expect(editor).toHaveText('Recover this section');
+  await expect(button('Check project backup')).toBeVisible();
+});
+
 test('shows a background save failure and returns to the affected draft for retry', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
