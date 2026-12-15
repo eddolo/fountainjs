@@ -8631,6 +8631,52 @@ test('open text, Markdown and Word as independent manuscripts and recover from a
   expect(errors).toEqual([]);
 });
 
+test('pairs renamed and repeated chapters for comparison without saving the matches', async ({ page }, info) => {
+  const file = (name: string, chapters: [string, string][]) => {
+    const book: Book = {
+      id: name, title: 'Station notes', author: 'Field team', format: 'fountain-book', version: 1, language: 'en', description: '',
+      sections: chapters.map(([title, text], index) => ({ kind: 'chapter', id: name + index, title, body: {
+        type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+      } })),
+    };
+    return { name: name + '.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)) };
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles([
+    file('old', [['Notes', 'First reading.'], ['Notes', 'Use the west sensor.']]),
+    file('new', [['Notes', 'First reading.'], ['Field notes', 'Use the east sensor.']]),
+  ]);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await tabs.getByRole('button').filter({ hasText: 'new.fbook' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  const compare = page.locator('.library-item').filter({ hasText: 'old.fbook' }).getByRole('button', { name: 'Compare with current draft' });
+  await compare.click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript', exact: true });
+  const chapters = dialog.locator('section');
+  const second = chapters.filter({ hasText: 'Field notes' });
+  await expect(chapters).toHaveCount(4);
+  await second.getByRole('button', { name: 'Match saved section' }).click();
+  await second.getByRole('combobox', { name: 'Saved section', exact: true }).selectOption({ label: '2. Notes · Use the west sensor.' });
+  await expect(chapters).toHaveCount(3);
+  await expect(second.locator('del')).toHaveText('west');
+  await expect(second.locator('ins')).toHaveText('east');
+  await expect(second.getByRole('button', { name: 'Unpair' })).toBeFocused();
+  await chapters.first().getByRole('button', { name: 'Match saved section' }).click();
+  const remaining = chapters.first().getByRole('combobox', { name: 'Saved section', exact: true });
+  await expect(remaining.locator('option:enabled')).toHaveCount(1);
+  await remaining.selectOption({ index: 1 });
+  await expect(chapters).toHaveCount(2);
+  await expect(chapters.first()).toContainText('No section changes');
+  await second.getByRole('button', { name: 'Show edits' }).click();
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('paired.png') });
+  await second.getByRole('button', { name: 'Unpair' }).click();
+  await expect(chapters).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Close comparison' }).click();
+  await compare.click();
+  await expect(chapters).toHaveCount(4);
+  await expect(dialog.getByRole('button', { name: 'Unpair' })).toHaveCount(0);
+});
+
 test('compares two independently imported EPUB editions without changing either manuscript', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const file = (name: string, word: string) => ({ name, mimeType: 'application/epub+zip',

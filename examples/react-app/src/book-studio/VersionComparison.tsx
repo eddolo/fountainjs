@@ -31,11 +31,40 @@ function editionMatches(previous: BookSection[], next: BookSection[]) {
   return matches;
 }
 
-function sectionChanges(saved: Book, current: Book, edition: boolean) {
+function sectionExcerpt(section: BookSection) {
+  let text = '';
+  function visit(node: NodeJSON) {
+    if (node.text) text += node.text.slice(0, 80);
+    for (const child of node.content ?? []) {
+      if (text.length >= 80) break;
+      visit(child);
+    }
+  }
+  for (const block of section.body.content ?? []) {
+    visit(block);
+    if (text.trim() && text.trim() !== section.title) break;
+    text = '';
+  }
+  return Array.from(text.trim()).slice(0, 64).join('');
+}
+
+function sectionChanges(saved: Book, current: Book, edition: boolean, pairs: ReadonlyMap<string, string>) {
   const groups = edition ? undefined : recoveryGroups(current, saved);
   const previous = inReadingOrder(saved);
   const next = inReadingOrder(current);
   const matches = edition ? editionMatches(previous, next) : undefined;
+  const manual = new Set<string>();
+  if (matches && pairs.size) {
+    const oldIds = new Set(previous.map(section => section.id));
+    const newIds = new Set(next.map(section => section.id));
+    const matched = new Set(matches.values());
+    for (const [now, old] of pairs) {
+      if (!oldIds.has(old) || !newIds.has(now) || oldIds.has(now) || newIds.has(old)
+        || matches.has(old) || matched.has(now)) continue;
+      matches.set(old, now);
+      manual.add(now);
+    }
+  }
   const before = new Map(previous.map((section, index) => [matches?.get(section.id) ?? section.id, { section, index }]));
   const after = new Map(next.map((section, index) => [section.id, { section, index }]));
   return [...new Set([...after.keys(), ...before.keys()])].flatMap(id => {
@@ -68,7 +97,10 @@ function sectionChanges(saved: Book, current: Book, edition: boolean) {
     const edited = !!old && !!now && JSON.stringify(old.section.body) !== JSON.stringify(now.section.body);
     if (edited) changes.push('Edited');
     const recoverable = (selectable || edited) && (!group || group.earlier[0]?.id === id);
-    return changes.length ? [{ id, changes, edited, recoverable, group, independent: !related, old: old?.section, now: now?.section }] : [];
+    const paired = manual.has(id);
+    if (paired && !changes.length) changes.push('No section changes');
+    return changes.length ? [{ id, changes, edited, recoverable, group, independent: !related, paired,
+      old: old?.section, now: now?.section, previousIndex: old?.index, currentIndex: now?.index }] : [];
   });
 }
 
@@ -277,7 +309,10 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const [expanded, setExpanded] = useState<string>();
   useEffect(() => { dialog.current?.showModal(); }, []);
   const comparingEditions = !!edition;
-  const sections = useMemo(() => sectionChanges(saved, current, comparingEditions), [saved, current, comparingEditions]);
+  const [pairs, setPairs] = useState(new Map<string, string>());
+  const [pairing, setPairing] = useState<string>();
+  const sections = useMemo(() => sectionChanges(saved, current, comparingEditions, pairs), [saved, current, comparingEditions, pairs]);
+  const unmatched = comparingEditions ? sections.filter(section => !section.now) : [];
   const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
     ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
@@ -357,9 +392,38 @@ export function VersionComparison({ saved, current, label, close, open, recovery
       }}>{recoverySourceId ? 'Open combined copy' : 'Open recovered copy'} ({count})</button>
       {problem && <p role="alert">{problem}</p>}
     </div>}
-    {sections.map(({ id, changes, edited, old, now, recoverable, group, independent }) => <section key={id}>
-      <h3>{(now ?? old)!.title || 'Untitled section'}</h3>
+    {sections.map(({ id, changes, edited, old, now, recoverable, group, independent, paired, previousIndex, currentIndex }) => <section key={id}>
+      <h3>{edition && (!old || !now || paired) && ((currentIndex ?? previousIndex!) + 1) + '. '}
+        <bdi>{(now ?? old)!.title || 'Untitled section'}</bdi></h3>
+      {edition && (!old || !now) && <p className="paper-settings-note"><bdi>{sectionExcerpt((now ?? old)!)}</bdi></p>}
       <p>{changes.join(' \u00b7 ')}</p>
+      {edition && now && (paired || (!old && unmatched.length > 0)) && <div className="edition-pair">
+        {paired && <span>Matched with saved section {previousIndex! + 1}</span>}
+        <button type="button" aria-expanded={paired ? undefined : pairing === id} onClick={() => {
+          if (paired) {
+            const next = new Map(pairs);
+            next.delete(id);
+            setPairs(next);
+            if (expanded === id) setExpanded(undefined);
+          }
+          setPairing(!paired && pairing !== id ? id : undefined);
+        }}>{paired ? 'Unpair' : pairing === id ? 'Cancel match' : 'Match saved section'}</button>
+        {pairing === id && !paired && <label>Saved section
+          <select defaultValue="" onChange={event => {
+            const choice = event.currentTarget.value;
+            if (!choice) return;
+            event.currentTarget.closest('.edition-pair')?.querySelector('button')?.focus();
+            setPairs(new Map(pairs).set(id, choice));
+            setPairing(undefined);
+            setExpanded(id);
+          }}>
+            <option disabled value="">Choose a section to compare</option>
+            {unmatched.map(item => <option value={item.id} key={item.id}>
+              {item.previousIndex! + 1}. {item.old!.title || 'Untitled section'} · {sectionExcerpt(item.old!)}
+            </option>)}
+          </select>
+        </label>}
+      </div>}
       {open && recoverable && old && <label className="recover-selection">
         <input type="checkbox" checked={selected.has(id)} onChange={event => {
           const next = new Set(selected);

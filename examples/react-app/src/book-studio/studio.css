@@ -1028,6 +1028,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 .version-comparison .recover-selection { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; cursor: pointer; }
 .recover-selection input { width: 18px; height: 18px; flex: none; }
 .recover-version { background: #eef4ee; border-radius: 6px; padding: 8px 14px 12px; }
+.edition-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.edition-pair label { width: 100%; min-width: 0; }
+.edition-pair select { width: 100%; }
 .version-comparison h3 { margin: 0; }
 .version-comparison :is(del, ins, .compare-source, .compare-copy) { white-space: pre-wrap; padding-inline: 3px; }
 .version-comparison .compare-source, .version-comparison del { color: #86321c; background: #fce6db; }
