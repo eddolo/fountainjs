@@ -402,6 +402,19 @@ export class InputManager {
     }
   };
 
+  private textInput(event: InputEvent, data: string): boolean {
+    const { state } = this.editor;
+    const { from, to } = state.selection;
+    for (const plugin of state.plugins) {
+      if (plugin.spec.props?.handleBeforeInput?.(this.editor, event)) return true;
+    }
+    for (const plugin of state.plugins) {
+      if (plugin.spec.props?.handleTextInput?.(this.editor, from, to, data)) return true;
+    }
+    return this.runGroupedInput(event.inputType === 'insertReplacementText' ? 'replacement' : 'typing', () =>
+      data ? insertText(this.editor, data) : deleteSelection(this.editor));
+  }
+
   private onBeforeInput = (event: InputEvent): void => {
     const pendingPaste = this.pendingNativeRichPaste;
     this.clearPendingNativePaste();
@@ -425,6 +438,27 @@ export class InputManager {
     this.selections.capture();
     const { state } = this.editor;
     const selection = state.selection;
+    const replacement = event.inputType === 'insertReplacementText';
+    const data = event.data ?? (replacement ? event.dataTransfer?.getData('text/plain') || null : null);
+    if ((replacement || event.inputType === 'insertText') && data !== null) {
+      const ranges = replacement ? event.getTargetRanges?.() : undefined;
+      if (!ranges?.length) {
+        this.textInput(event, data);
+        event.preventDefault();
+        return;
+      }
+      const target = ranges.length === 1 && this.selections.replacementRange(ranges[0]);
+      if (target && target.eq(selection)) this.textInput(event, data);
+      // Run plugins against the browser's word, without publishing an interim
+      // selection or redirecting a rejected correction to the visible caret.
+      else if (target) this.editor.runCommandBatch(() => {
+        if (!this.editor.dispatch(state.createTransaction().setSelection(target))) return false;
+        const temporary = this.editor.state;
+        return this.textInput(event, data) && this.editor.state !== temporary;
+      });
+      event.preventDefault();
+      return;
+    }
     for (const plugin of state.plugins) {
       if (plugin.spec.props?.handleBeforeInput?.(this.editor, event)) {
         event.preventDefault();
@@ -446,18 +480,6 @@ export class InputManager {
       const html = event.dataTransfer?.getData('text/html') ?? '';
       this.insertRichClipboard(event, text, html,
         fountain, fallback, !html.trim());
-      return;
-    }
-
-    if ((event.inputType === 'insertText' || event.inputType === 'insertReplacementText') && event.data !== null) {
-      for (const plugin of state.plugins) {
-        if (plugin.spec.props?.handleTextInput?.(this.editor, selection.from, selection.to, event.data)) {
-          event.preventDefault();
-          return;
-        }
-      }
-      event.preventDefault();
-      this.runGroupedInput('typing', () => event.data ? insertText(this.editor, event.data) : deleteSelection(this.editor));
       return;
     }
 

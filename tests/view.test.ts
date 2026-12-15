@@ -1154,6 +1154,33 @@ describe('EditorView', () => {
     view.destroy();
   });
 
+  it('keeps a blocked spelling replacement off the caret and exposes the target to input plugins', () => {
+    const seen: number[][] = [];
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'The grean field' }] },
+    ] }, plugins: [new Plugin({ props: {
+      handleBeforeInput: ({ state }) => { seen.push([state.selection.from, state.selection.to]); return true; },
+    } })] });
+    const mount = document.createElement('div');
+    document.body.append(mount);
+    const view = new EditorView(mount, editor);
+    const text = view.dom.querySelector('[data-fountain-text-path]')!.firstChild!;
+    const before = editor.state;
+    for (const node of [text, document.createTextNode('The grean field')]) {
+      const event = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertReplacementText', data: 'green' });
+      Object.defineProperty(event, 'getTargetRanges', { value: () => [
+        { startContainer: node, startOffset: 4, endContainer: node, endOffset: 9 },
+      ] });
+      view.dom.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(editor.state).toBe(before);
+    }
+    expect(seen).toEqual([[4, 9]]);
+    view.destroy();
+    editor.destroy();
+    mount.remove();
+  });
+
   it('accepts composition commit ordering and mobile beforeinput variants exactly once', () => {
     const editor = createEditor({ schema: CoreSchemaSpec, plugins: [createHistoryPlugin()] });
     const mount = document.createElement('div');

@@ -333,6 +333,27 @@ export class SelectionHandler {
     return result;
   }
 
+  /** Spellcheck may address a word independently of the visible caret. */
+  replacementRange(range: StaticRange): Selection | null {
+    if (this.canCapture?.() === false) return null;
+    const start = this.readPoint(range.startContainer, range.startOffset);
+    const end = this.readPoint(range.endContainer, range.endOffset);
+    if (!start || !end) return null;
+    const from = parsePath(start.element), to = parsePath(end.element);
+    // Never let a stale correction remove a block boundary or an inline atom.
+    if (!from.length || from.length !== to.length || from.slice(0, -1).some((part, i) => part !== to[i])) return null;
+    const first = from.at(-1)!, last = to.at(-1)!;
+    let block = this.editor.state.doc;
+    for (const index of from.slice(0, -1)) {
+      if (!block.content[index]) return null;
+      block = block.child(index);
+    }
+    if (!block.content[first] || !block.content[last] || first > last || (first === last && start.offset > end.offset)) return null;
+    for (let i = first; i <= last; i++) if (!block.child(i).isText) return null;
+    if (start.offset > block.child(first).text!.length || end.offset > block.child(last).text!.length) return null;
+    return Selection.range(from, start.offset, to, end.offset);
+  }
+
   capture(allowGapMovement = false): AnySelection | null {
     if (this.canCapture?.() === false) return null;
     const direction = this as SelectionHandler & DirectionState;

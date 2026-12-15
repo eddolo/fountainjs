@@ -4311,6 +4311,35 @@ for (const mode of ['typing', 'composition'] as const) {
   });
 }
 
+for (const transfer of [false, true]) test('applies spelling replacements away from the caret via ' + (transfer ? 'dataTransfer' : 'data'), async ({ page }) => {
+  const editor = page.getByRole('textbox', { name: 'Browser contract editor', exact: true });
+  const paragraphs = () => page.evaluate(() => {
+    const { doc } = (globalThis as any).fountainBrowserTest.editor.state;
+    return [doc.child(0).textContent, doc.child(1).textContent];
+  });
+  await editor.locator('[data-fountain-path="1"]').click();
+  await page.keyboard.press('End');
+  const result = await editor.evaluate((dom, transfer) => {
+    const [first, last] = dom.querySelectorAll('.tested-range');
+    const target = new StaticRange({ startContainer: first.firstChild!, startOffset: 0,
+      endContainer: last.firstChild!, endOffset: 2 });
+    const data = new DataTransfer();
+    data.setData('text/plain', 'First');
+    const event = new InputEvent('beforeinput', { cancelable: true, bubbles: true, inputType: 'insertReplacementText',
+      ...(transfer ? { dataTransfer: data } : { data: 'First' }), targetRanges: [target] });
+    // WebKit drops dataTransfer on constructed InputEvents. Supply the
+    // same payload explicitly on engines that omit constructor fields.
+    if (transfer && !event.dataTransfer) Object.defineProperty(event, 'dataTransfer', { value: data });
+    if (!event.getTargetRanges().length) Object.defineProperty(event, 'getTargetRanges', { value: () => [target] });
+    dom.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, transfer);
+  expect(result).toBe(true);
+  expect(await paragraphs()).toEqual(['First Beta', 'Second paragraph']);
+  await page.keyboard.press('Control+z');
+  expect(await paragraphs()).toEqual(['Alpha Beta', 'Second paragraph']);
+});
+
 test('commits cross-browser composition sequences once and supports replacement input', async ({ page }) => {
   await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.selectText([0, 0], 0, 5));
   await page.waitForTimeout(0);
