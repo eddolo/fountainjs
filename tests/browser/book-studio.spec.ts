@@ -8709,6 +8709,37 @@ test('pairs renamed and repeated chapters for comparison without saving the matc
   await expect(dialog.getByRole('button', { name: 'Unpair' })).toHaveCount(0);
 });
 
+test('compares nested contents and their destinations across EPUB editions', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const file = (name: string, contents?: string) => ({ name, mimeType: 'application/epub+zip',
+    buffer: Buffer.from(makeEPUB({ contents, extraMarkup: '<h2 id="readings">Sensor readings</h2>' })) });
+  await page.getByLabel('Open book project file').setInputFiles([file('old.epub'), file('new.epub', pairedContents)]);
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await tabs.getByRole('button').filter({ hasText: 'new.epub' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.locator('.library-item').filter({ hasText: 'old.epub' }).getByRole('button', { name: 'Compare with current draft' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compare manuscript', exact: true });
+  const toggle = dialog.getByText('Compare contents and destinations');
+  await expect(dialog.locator('.outline-comparison li')).toHaveCount(0);
+  await toggle.click();
+  const before = dialog.getByRole('figure', { name: 'Saved outline' });
+  const after = dialog.getByRole('figure', { name: 'Current outline' });
+  await expect(before.locator('li')).toHaveCount(2);
+  await expect(after.locator('li')).toHaveCount(3);
+  await expect(after.locator('li li')).toContainText('Readings & trend');
+  await expect(after.locator('li li .contents-destination')).toContainText('1. Observations / Sensor readings');
+  await expect(after.locator('li').last()).toContainText('Field procedure');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('outlines.png') });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(() => after.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
+    await before.evaluate(element => element.getBoundingClientRect().bottom));
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  if (info.project.name === 'chromium') await dialog.screenshot({ path: info.outputPath('phone.png') });
+  await toggle.click();
+  await expect(dialog.locator('.outline-comparison li')).toHaveCount(0);
+});
+
 test('compares two independently imported EPUB editions without changing either manuscript', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const file = (name: string, word: string) => ({ name, mimeType: 'application/epub+zip',

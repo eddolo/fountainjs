@@ -412,6 +412,8 @@ To compare separate editions, open the newer draft and choose **Library → Comp
 
 Studio matches sections by shared ID first. For independent imports it can also pair a title that appears exactly once in each book within the same group (front matter, chapters or back matter). A renamed or repeated title without a shared ID can appear as separate removals and additions. The comparison covers manuscript content and selected book settings. It does not compare the entire EPUB archive or visual page layout.
 
+For imported EPUBs, expand **Compare contents and destinations** to inspect differences in the linked outlines. Each side shows its own reading order, nested labels and the sections or headings they lead to. Reviewing the outlines leaves the links intact.
+
 If a title was reused for different material, choose **Unpair** on the title match. Sections with a shared ID stay linked. For a chapter listed as **Added**, choose **Match saved section** and select the corresponding removed chapter by its reading position, title and opening words. Studio shows the differences and marks that saved chapter as paired. Choose **Unpair** to try another match. Closing the comparison clears all manual matches without changing the manuscripts.
 
 Open **Library → Saved versions of this manuscript**, give the current draft a name and choose **Save version**. After editing or restarting, return to the same manuscript and choose **Open copy** beside a saved version. The copy opens in its own tab with independent edits and the same publication identifier. The original draft and the saved version remain available. **Delete version** asks for confirmation and removes only that version.

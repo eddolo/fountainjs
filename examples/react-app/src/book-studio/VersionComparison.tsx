@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NodeJSON } from 'fountainjs-editor';
 import { applyWords, wordEdits } from './recover-words';
 import type { VersionChange } from 'fountainjs-editor/versions';
-import { contentsDestinations } from './book-contents';
+import { bookContents, contentsDestinations, type BookContentsEntry } from './book-contents';
 import { chapterComparison, type BlockChoice, contentsComparison, recoverVersion, recoveryGroups, savedSectionOrder } from './recover-version';
 import { inReadingOrder, isBookCover, schema, type Book, type BookSection } from './project';
 
@@ -120,6 +120,40 @@ function displayValue(value: unknown) {
   // Never load an external resource or print a full encoded attachment in a diff.
   if (/^data:/i.test(value)) return '(embedded file)';
   return value;
+}
+
+// Resolve each outline against its own manuscript. Bookmark strings can
+// be reused across editions even when the chapter order has changed.
+function importedOutline(book: Book) {
+  const outline = bookContents(book);
+  if (!outline) return;
+  const sections = inReadingOrder(book);
+  const destinations = contentsDestinations(sections, true);
+  interface Row { label: string; destination?: string; children: Row[] }
+  const row = (entry: BookContentsEntry): Row => {
+    const index = outline.indexOf(entry);
+    const title = entry.target ? destinations.get(entry.target) : sections[index]?.title;
+    const destination = entry.target || entry.sectionIndex !== undefined
+      ? (index + 1) + '. ' + (title || 'Untitled section') : undefined;
+    return { label: entry.label, destination, children: entry.children.map(row) };
+  };
+  return { title: outline.title, entries: outline.completeEntries.map(row) };
+}
+
+type Outline = ReturnType<typeof importedOutline>;
+
+function ContentsOutline({ outline, label }: { outline: Outline; label: string }) {
+  function list(entries: NonNullable<Outline>['entries']) {
+    return <ol>{entries.map((entry, index) => <li key={index}>
+      <bdi>{entry.label}</bdi>
+      {entry.destination && <div className="contents-destination">→ <bdi>{entry.destination}</bdi></div>}
+      {!!entry.children.length && list(entry.children)}
+    </li>)}</ol>;
+  }
+  return <figure aria-label={label}>
+    <figcaption>{label}</figcaption>
+    {outline ? <><bdi>{outline.title}</bdi>{list(outline.entries)}</> : <span>No linked outline</span>}
+  </figure>;
 }
 
 function Artwork({ source, label, alt }: { source: unknown; label: string; alt?: unknown }) {
@@ -306,6 +340,12 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const coverChanged = saved.coverImage !== current.coverImage;
   const [labels, setLabels] = useState(new Set<string>());
   const contents = useMemo(() => current.contents === saved.contents ? undefined : contentsComparison(current, saved), [current, saved]);
+  const [showOutlines, setShowOutlines] = useState(false);
+  const outlines = useMemo(() => {
+    if (!saved.contents && !current.contents) return;
+    const before = importedOutline(saved), after = importedOutline(current);
+    if (JSON.stringify(before) !== JSON.stringify(after)) return { before, after };
+  }, [saved, current]);
   const destinations = useMemo(() => contents?.changes.length ? contentsDestinations(current.sections) : undefined, [contents, current.sections]);
   const count = [...blocks.values()].reduce((sum, choice) => sum + choice.indices.size, selected.size) + Number(orderChanged && restoreOrder) + Number(coverChanged && restoreCover) + labels.size;
   const [problem, setProblem] = useState('');
@@ -319,7 +359,7 @@ export function VersionComparison({ saved, current, label, close, open, recovery
   const unmatched = comparingEditions ? sections.filter(section => !section.now) : [];
   const fields = (['title', 'author', 'additionalAuthors', 'language', 'description'] as const).filter(key => saved[key] !== current[key]);
   const settings = [
-    ['Contents', !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
+    ['Contents', !outlines && !contents && JSON.stringify(saved.contents) !== JSON.stringify(current.contents)],
     ['Contents heading', (saved.contentsHeading?.trim() || 'Contents') !== (current.contentsHeading?.trim() || 'Contents')],
     ['EPUB page direction', (saved.pageProgression ?? 'default') !== (current.pageProgression ?? 'default')],
     ['EPUB page references', saved.hideEbookPageNumbers !== current.hideEbookPageNumbers],
@@ -349,6 +389,13 @@ export function VersionComparison({ saved, current, label, close, open, recovery
       <Artwork source={current.coverImage} label="Current cover" />
     </div>}
     {settings.map(([name, changed]) => changed && <p key={name}>{name} changed</p>)}
+    {outlines && <details className="outline-comparison" onToggle={event => setShowOutlines(event.currentTarget.open)}>
+      <summary>Compare contents and destinations</summary>
+      {showOutlines && <div className="artwork-comparison">
+        <ContentsOutline outline={outlines.before} label="Saved outline" />
+        <ContentsOutline outline={outlines.after} label="Current outline" />
+      </div>}
+    </details>}
     {!!contents?.changes.length && <fieldset className="recover-contents">
       <legend>{open ? 'Restore saved contents labels' : 'Contents labels'}</legend>
       {open && <p>Labels that follow chapter titles will use the chapter titles in the recovered copy.</p>}

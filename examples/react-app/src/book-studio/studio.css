@@ -1021,6 +1021,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
 }
 .artwork-comparison figcaption { font-weight: 600; }
 .artwork-comparison img { width: 100%; height: 12rem; object-fit: contain; }
+.outline-comparison summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.outline-comparison ol { margin: 0; }
+.outline-comparison .contents-destination { font-size: .85rem; }
 .version-comparison .row { flex-wrap: wrap; gap: 8px; }
 .version-comparison section { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
 .recover-contents { min-inline-size: 0; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
