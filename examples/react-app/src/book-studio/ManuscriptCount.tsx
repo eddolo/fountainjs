@@ -4,6 +4,10 @@ import type { AnySelection, Editor, Node, NodeJSON, Selection } from 'fountainjs
 import { createPortal } from 'react-dom';
 import { inReadingOrder, type Book, type BookSection } from './project';
 
+// Editor nodes are immutable. Keep no manuscript text here and let the
+// cache expire with the block, including when undo history is discarded.
+const blockWords = new WeakMap<Node, { language: string; words: number }>();
+
 // A formatting boundary can fall inside a word. Separate blocks and hard
 // breaks, while reading adjacent text runs as a single passage.
 function countBody(body: NodeJSON | Node | Node[], language: string, range?: Selection, details = false) {
@@ -53,8 +57,19 @@ function countBody(body: NodeJSON | Node | Node[], language: string, range?: Sel
         const type = typeof child.type === 'string' ? child.type : child.type.name;
         const inline = type === 'html_anchor' || type === 'inline_direction';
         if (!inline) flush();
+        // Only reuse complete top-level blocks. Formatting, bookmarks and
+        // both edges of a partial selection still flow through the tokenizer.
+        const block = !details && !depth && !inline && !left && !right &&
+          typeof child.type !== 'string' ? child as Node : undefined;
+        const cached = block && blockWords.get(block);
+        if (cached?.language === language) {
+          total += cached.words;
+          continue;
+        }
+        const previous = total;
         if (child.content?.length) visit(child, depth + 1, left, right);
         if (!inline) flush();
+        if (block) blockWords.set(block, { language, words: total - previous });
       }
     }
   }
@@ -120,7 +135,10 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
         const language = item.language || book.language;
         let cached = counts.get(item.body);
         if (cached?.language !== language) {
-          cached = { language, words: countBody(item.body, language).words };
+          // The active editor shares unchanged blocks across transactions.
+          // Inactive sections only need their saved JSON and section total.
+          const body = item === active && state ? state.doc : item.body;
+          cached = { language, words: countBody(body, language).words };
           counts.set(item.body, cached);
         }
         total += cached.words;
@@ -129,7 +147,7 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
       setResult({ section, total });
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [active.id, book.sections, book.language]);
+  }, [active, book.sections, book.language, state?.doc]);
   return <>
     <button type="button" className="manuscript-count" aria-haspopup="dialog" title="View manuscript statistics"
       onClick={event => {

@@ -9200,6 +9200,41 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('recounts only changed blocks after typing in a long chapter', async ({ page }) => {
+  await page.addInitScript(() => {
+    const segment = Intl.Segmenter.prototype.segment;
+    const calls: string[] = [];
+    Object.assign(window, { countProbes: calls });
+    Intl.Segmenter.prototype.segment = function (text: string) {
+      if (text.startsWith('Station report ') && this.resolvedOptions().granularity === 'word') calls.push(text);
+      return segment.call(this, text);
+    };
+  });
+  const book = coastalNotesWithBrokenLinks();
+  book.sections = [book.sections[0]];
+  book.sections[0].body = { type: 'doc', content: Array.from({ length: 500 }, (_, index) => ({
+    type: 'paragraph', content: [{ type: 'text', text: 'Station report ' + index }],
+  })) };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Observations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const count = page.locator('.sheet .manuscript-count');
+  await expect(count).toHaveText('1,500 words here · 1,500 in book');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Station report 250', { exact: true }).click();
+  await page.keyboard.press('End');
+  const probes = () => page.evaluate(() => (window as typeof window & { countProbes: string[] }).countProbes.splice(0));
+  expect(new Set(await probes()).size).toBe(500);
+  await page.keyboard.insertText(' revised');
+  await expect(count).toHaveText('1,501 words here · 1,501 in book');
+  const measured = new Set(await probes());
+  expect(measured.size).toBe(1);
+  expect(measured.has('Station report 250 revised')).toBe(true);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(count).toHaveText('1,500 words here · 1,500 in book');
+});
+
 test('counts manuscript words across formatting, chapters, undo and reopening', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });

@@ -1,5 +1,20 @@
 # Performance and memory contract
 
+## Book Studio live word counts
+
+The active editor reuses word totals for unchanged, immutable top-level blocks
+in the same language. It still visits the chapter's block list. A changed
+table or list is counted as a whole. Partial selections always count their
+edge text, and the detailed statistics dialog computes character counts
+separately.
+
+Run the Book Studio browser test matching `recounts only changed blocks`.
+It counts distinct paragraph strings passed to the browser's word segmenter
+after editing paragraph 251 of 500. Chromium on d3547b5b processed all 500.
+With block reuse, Chromium and WebKit processed one. The test also checks
+the initial count, edited total and undo. This measures segmentation work
+only. It gives no estimate of total typing latency or collaboration startup.
+
 ## Collaboration format trade-offs
 
 Run `pnpm build` and then `node scripts/compare-yjs-formats.mjs` with
