@@ -1585,10 +1585,21 @@ applies to cursor updates in an open room. Cold opening remains separate.
 The compact trial previously rejected paragraphs and headings with layout
 attributes. It now stores only populated groups in a separate Y.Map. Line
 height, its unit and rule travel together. First-line and hanging indents
-share a register, as do spacing values and their contextual rules. Concurrent
-changes within a group choose a single winner. Independent groups merge.
-Plain paragraphs add no layout records. Older experimental clients reject
-the new root, so use matching builds in isolated test rooms.
+share a register. Concurrent changes within a group choose a single winner.
+Plain paragraphs add no layout records.
+
+New experimental rooms use `compact-v2`. Each edge stores its spacing and
+inner-padding flag together, so one author's explicit zero before a paragraph
+survives another author's spacing after it. The spacing group and contextual
+rule stay together. A group takes precedence over inner padding. Removing
+the group clears hidden padding flags without rewriting unchanged outer
+lengths. Two changes to the same edge still compete.
+
+The prototype can reopen and edit `compact-v1` rooms using their original
+single spacing register. Those rooms retain the older conflict behavior.
+Older readers reject the new identity. Use matching builds in isolated test
+rooms. These are experiment identifiers, independent of Yjs update encoding
+and the public retained adapter.
 
 Run `node scripts/check-sparse-paragraphs.mjs dist` for both delivery orders,
 multi-paragraph edits, reset, peer typing, undo, redo, conflicts and reopen.
@@ -1597,7 +1608,7 @@ with spacing, keep-with-next and a forced page break in the handoff fixture.
 
 With the same seeded paragraph, `node scripts/check-sparse-keys.mjs dist --layout --sparse`
 and the [public structured-attribute configuration](COLLABORATION.md#sharing-paragraph-settings)
-both preserved concurrent spacing and keep-lines-together edits, peer text
+both preserved 6 pt before and 12 pt after, keep-lines-together, peer text
 and independent undo in Chromium 151, Firefox 153 and WebKit 26.5. The public
 default kept only one layout edit. These are correctness checks. The earlier
 opening timings predate this change.

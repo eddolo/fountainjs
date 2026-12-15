@@ -402,9 +402,10 @@ limits, headless use, and the complete conflict matrix.
 ### Sharing paragraph settings
 
 Suppose one author sets 12 pt of space after a paragraph while another
-chooses **Keep lines together**. Both edits change the same `layout`
-attribute. The default adapter converges on one author's object, so either
-setting can disappear. For independent settings, configure every peer with
+sets 6 pt before it and chooses **Keep lines together**. Both edits change
+the same `layout` attribute. The default adapter keeps one author's entire
+object. In a two-editor browser check, one peer's settings disappeared on
+sync in Chromium, Firefox and WebKit. Either author can win. For independent settings, configure every peer with
 the same definition before editing.
 
 ```ts
@@ -430,7 +431,9 @@ produce a combination the paragraph schema rejects.
 After building, compare `node scripts/check-sparse-keys.mjs dist --layout`
 with `node scripts/check-sparse-keys.mjs dist --structured-layout`. The
 first reports which settings survived the default conflict. The second
-requires both settings and checks each author's undo alongside peer typing.
+requires both margins and the pagination setting, and checks each author's
+undo alongside peer typing. With the structured configuration, all three
+browsers preserved those independent edits.
 
 ## Presence and relative selections
 

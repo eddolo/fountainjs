@@ -34,7 +34,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       const token = gate.get(0);
       if (failure) throw failure;
       if (gate.length !== 1 || typeof token !== 'string' ||
-          !/^compact-v1:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token) ||
+          !/^compact-v[12]:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token) ||
           (expectedIdentity !== undefined && expectedIdentity !== token) ||
           (identity && identity !== token) || foreignRoots())
         throw Error('Invalid or conflicting compact room identity. Preserve the draft and replace the session.');
@@ -371,12 +371,34 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     const layoutGroups = [
       ['unit'], ['lineHeight', 'lineHeightUnit', 'lineHeightRule'],
       ['firstLineIndent', 'hangingIndent'],
-      ['spacingBefore', 'spacingAfter', 'innerSpacing', 'spacingGroup', 'contextualSpacing'],
       ['indentStart'], ['indentEnd'], ['keepWithNext'], ['keepLinesTogether'], ['pageBreakBefore'],
       ['fontFamily'], ['fontSize'], ['background'], ['borders'],
     ];
+    // Old rooms keep their original composite spacing register. New
+    // rooms let peers change opposite edges without replacing each other.
+    const legacyGroups = [...layoutGroups, ['spacingBefore', 'spacingAfter', 'innerSpacing', 'spacingGroup', 'contextualSpacing']];
+    const edgeGroups = [...layoutGroups, ['spacingGroup', 'contextualSpacing']];
+    const edges = [['spacingBefore', 'before'], ['spacingAfter', 'after']];
+    const inside = (layout, edge) => layout?.innerSpacing === edge || layout?.innerSpacing === 'both';
     function writeLayout(id, next, prior) {
-      for (const keys of layoutGroups) {
+      const legacy = identity.startsWith('compact-v1:');
+      if (!legacy) for (const [name, edge] of edges) {
+        const key = id + '/' + name;
+        const value = next?.[name];
+        if (value === undefined) {
+          if (prior?.[name] !== undefined) layouts.delete(key);
+          continue;
+        }
+        // Grouped spacing takes precedence over inner spacing. On leaving
+        // a group, clear any hidden inner flag left by a concurrent edit.
+        const inner = inside(next, edge);
+        if (value === prior?.[name] && (next.spacingGroup !== undefined ||
+            prior?.spacingGroup === undefined && inner === inside(prior, edge))) continue;
+        const encoded = JSON.stringify([value, inner]);
+        // Removing grouping alone must not compete with a peer's new length.
+        if (layouts.get(key) !== encoded) layouts.set(key, encoded);
+      }
+      for (const keys of legacy ? legacyGroups : edgeGroups) {
         const encode = layout => JSON.stringify(keys.map(key => layout?.[key]));
         const value = encode(next);
         if (value === encode(prior)) continue;
@@ -387,7 +409,8 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
     function readLayout(id) {
       let layout;
-      for (const keys of layoutGroups) {
+      const legacy = identity.startsWith('compact-v1:');
+      for (const keys of legacy ? legacyGroups : edgeGroups) {
         const raw = layouts.get(id + '/' + keys[0]);
         if (raw === undefined) continue;
         const values = JSON.parse(raw);
@@ -397,6 +420,16 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         keys.forEach((key, i) => {
           if (values[i] !== null) layout[key] = values[i];
         });
+      }
+      if (!legacy) for (const [name, edge] of edges) {
+        const raw = layouts.get(id + '/' + name);
+        if (raw === undefined) continue;
+        const pair = JSON.parse(raw);
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'number' || typeof pair[1] !== 'boolean')
+          throw Error('Invalid paragraph edge spacing');
+        layout ??= { unit: 'pt' };
+        layout[name] = pair[0];
+        if (pair[1] && layout.spacingGroup === undefined) layout.innerSpacing = layout.innerSpacing ? 'both' : edge;
       }
       return layout;
     }
@@ -1684,7 +1717,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             throw Error('Expected a fresh synthetic document');
           validateRootValue(root.attrs);
           ids = leaves.map((_, i) => i.toString(36));
-          identity = 'compact-v1:' + crypto.randomUUID();
+          identity = 'compact-v2:' + crypto.randomUUID();
           doc.transact(() => {
             gate.push([identity]);
             if (Object.keys(root.attrs).length) blocks.set('/root', JSON.stringify(root.attrs));

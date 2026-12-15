@@ -107,6 +107,31 @@ const cell = (editor, r, c, offset = 0) =>
   editor.dispatch(editor.createTransaction().setSelection(core.Selection.cursor([1, r, c, 0, 0], offset)));
 const grid = (editor) =>
   editor.state.doc.child(1).content.map((row) => row.content.map((item) => item.textContent));
+if (!publicPaste) {
+  // Recreate the V1 single-register layout on an otherwise plain seed.
+  const doc = new Y.Doc();
+  try {
+    open(doc, true).destroy();
+    const gate = doc.getArray('experiment:gate');
+    assert.match(gate.get(0), /^compact-v2:/);
+    gate.delete(0, 1);
+    gate.push(['compact-v1:' + crypto.randomUUID()]);
+    const layouts = doc.getMap('experiment:layouts');
+    layouts.set('0/unit', '["pt"]');
+    layouts.set('0/spacingBefore', '[4,7,"both",null,null]');
+    const editor = open(doc, false);
+    try {
+      const attrs = editor.state.doc.child(0).attrs;
+      assert.deepEqual(attrs.layout, { unit: 'pt', spacingBefore: 4, spacingAfter: 7, innerSpacing: 'both' });
+      editor.dispatch(editor.createTransaction().setNodeAttrs([0], {
+        ...attrs, layout: { ...attrs.layout, spacingAfter: 9 },
+      }));
+      assert.equal(layouts.get('0/spacingBefore'), '[4,9,"both",null,null]');
+      assert.equal(layouts.has('0/spacingAfter'), false);
+    } finally { editor.destroy(); }
+  } finally { doc.destroy(); }
+}
+
 for (const reverse of [false, true]) {
   pair(
     reverse,
@@ -815,6 +840,35 @@ for (const reverse of [false, true]) {
       check(true);
     }, seed);
   }
+  pair(reverse, (left, right, sync) => {
+    const set = (editor, layout) => {
+      const attrs = { ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...layout } };
+      assert.ok(editor.dispatch(editor.createTransaction().setNodeAttrs([0], attrs)));
+    };
+    const check = layout => {
+      sync();
+      assert.deepEqual(left.getJSON().content[0].attrs.layout, { unit: 'pt', ...layout });
+    };
+    const before = { spacingBefore: 0, innerSpacing: 'before' };
+    const after = { spacingAfter: 12, innerSpacing: 'after' };
+    set(left, before);
+    set(right, after);
+    check({ spacingBefore: 0, spacingAfter: 12, innerSpacing: 'both' });
+    undo(left);
+    check(after);
+    redo(left);
+    check({ spacingBefore: 0, spacingAfter: 12, innerSpacing: 'both' });
+    set(left, { spacingAfter: 12, spacingGroup: 'Body', contextualSpacing: true });
+    set(right, { spacingBefore: 0, spacingAfter: 18, innerSpacing: 'both' });
+    check({ spacingAfter: 18, spacingGroup: 'Body', contextualSpacing: true });
+    set(left, { spacingAfter: 18 });
+    check({ spacingAfter: 18 });
+    set(left, { spacingAfter: 18, spacingGroup: 'Body' });
+    check({ spacingAfter: 18, spacingGroup: 'Body' });
+    set(right, { spacingAfter: 18 });
+    set(left, { spacingAfter: 24, spacingGroup: 'Body' });
+    check({ spacingAfter: 24 });
+  });
   pair(reverse, (left, right, sync) => {
     const spacing = { unit: 'pt', innerSpacing: 'both', spacingBefore: 4, spacingAfter: 4 };
     const paging = { unit: 'pt', keepLinesTogether: true };

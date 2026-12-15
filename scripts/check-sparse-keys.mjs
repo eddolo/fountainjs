@@ -559,7 +559,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       await page.keyboard.type('s');
       await page.evaluate(() => {
         const { a, b } = window.rooms;
-        for (const [room, settings] of [[a, { spacingAfter: 12 }], [b, { keepLinesTogether: true }]]) {
+        for (const [room, settings] of [[a, { spacingAfter: 12 }], [b, { spacingBefore: 6, keepLinesTogether: true }]]) {
           const { editor } = room;
           editor.dispatch(editor.createTransaction().setNodeAttrs([0], {
             ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...settings },
@@ -569,8 +569,9 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       const check = async (spacing, together) => {
         await sync(['watersfall']);
         for (const id of ['a', 'b']) {
-          const style = await page.locator('#' + id + ' p').evaluate(el => [el.style.marginBlockEnd, el.style.breakInside]);
-          assert.deepEqual(style, [spacing ? '12pt' : '', together ? 'avoid' : '']);
+          const style = await page.locator('#' + id + ' p').evaluate(el =>
+            [el.style.marginBlockStart, el.style.marginBlockEnd, el.style.breakInside]);
+          assert.deepEqual(style, [together ? '6pt' : '', spacing ? '12pt' : '', together ? 'avoid' : '']);
         }
       };
       if (!structuredLayout && !process.argv.includes('--sparse')) {
@@ -776,7 +777,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           const { awareness } = window.rooms.a;
           const value = awareness.getLocalState().fountain;
           window.originalCursor = value;
-          awareness.setLocalStateField('fountain', { ...value, room: 'compact-v1:' + crypto.randomUUID() });
+          awareness.setLocalStateField('fountain', { ...value, room: 'compact-v2:' + crypto.randomUUID() });
         });
         await send();
         assert.deepEqual(await presence(), []);
