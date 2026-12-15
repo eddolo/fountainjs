@@ -54,6 +54,29 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Editing a shared chapter with headings and lists
+
+A built-in heading or list previously forced full document reconstruction on
+each text edit. The retained adapter now reuses unchanged branches when the
+heading level, list start and list layout rules are unchanged. Changing a rule
+still triggers full validation. The two-peer tests in
+`tests/yjs-retained-document.test.ts` exercise edits in a heading, a numbered
+list starting at zero and a bulleted list.
+
+[Chromium samples](yjs-chapters-c6078648.json) for 5,000 blocks with a centered
+heading every 100 blocks and bold every tenth block. Each figure is the median
+in milliseconds after dropping the first two of twelve runs, including layout.
+
+| Loader | First edit before | First edit after | Opening before | Opening after |
+| --- | ---: | ---: | ---: | ---: |
+| Stock V1 | 59.10 | 22.10 | 245.05 | 262.80 |
+| Trusted V1 | 38.90 | 22.05 | 202.70 | 205.50 |
+
+Build `a87708fc` and `c6078648` separately with `pnpm build` and run
+`node scripts/compare-yjs-formats.mjs dist --trusted-v1 --layout --chapters`.
+The snapshots matched across builds. The edit improved while opening took longer
+in the second run. This fixture excludes lists, images and custom validators.
+
 ## Matched collaboration opening on 2e6b339a
 
 [Chromium 151 samples and exact commit](yjs-matched-2e6b339a.json) for 5,000 plain
