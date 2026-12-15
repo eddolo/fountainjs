@@ -354,6 +354,30 @@ it('rebuilds bilingual contents with the same direction after reopening Word', a
   expect(entry?.attrs.dir).toBe('rtl');
 });
 
+it('derives manuscript chapter names from the selected tracked Word headings', async () => {
+  const doc = schema.node('doc', {}, [
+    schema.node('heading', { level: 1 }, [schema.text('First heading')]),
+    schema.node('paragraph', {}, [schema.text('River survey')]),
+    schema.node('heading', { level: 1 }, [schema.text('Field notes')]),
+    schema.node('paragraph', {}, [schema.text('Site two')]),
+  ]);
+  const parts = unzipSync(exportDOCX(doc).bytes);
+  const path = 'word/document.xml';
+  parts[path] = strToU8(strFromU8(parts[path]!).replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*?First heading<\/w:t><\/w:r>/u,
+    '<w:del w:id="1" w:author="Sam"><w:r><w:delText>Original name</w:delText></w:r></w:del>' +
+    '<w:ins w:id="2" w:author="Sam"><w:r><w:t>Updated name</w:t></w:r></w:ins>'));
+  const file = new File([Uint8Array.from(zipSync(parts))], 'survey.docx');
+  const proposed = await readChapter(file, true);
+  expect(proposed.earlier).toBeDefined();
+  for (const [selected, title, discarded] of [[proposed, 'Updated name', 'Original name'],
+    [proposed.earlier!.chapter, 'Original name', 'Updated name']] as const) {
+    const book = await importManuscript(file, new AbortController().signal, [], selected);
+    expect(book.sections.map(section => section.title)).toEqual([title, 'Field notes']);
+    expect(JSON.stringify(book)).not.toContain(discarded);
+    expect(JSON.stringify(book)).not.toContain('docx-revision-');
+  }
+});
+
 it('restores the earlier Word formatting without changing the proposed chapter', async () => {
   const source = readFileSync('tests/fixtures/native-docx/format-review.docx');
   const result = await readChapter(new File([Uint8Array.from(source)], 'vials.docx'));

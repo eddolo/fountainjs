@@ -562,11 +562,13 @@ Expand **Word comments** before adding a chapter, or choose **Read Word feedback
 
 Keep the original DOCX. Closing the manuscript or reloading Studio clears the feedback. Only the thread count goes into the import notes. Comment text and reviewer names stay out of the saved project and publication.
 
-### Choose a version of a reviewed Word chapter
+### Choose a version of a reviewed Word manuscript or chapter
 
-In **Import Word chapter**, expand **Review edits** to inspect the author and affected text for supported insertions, deletions and formatting changes. **Apply tracked edits** is the default. **Use wording before edits** restores the earlier text and supported formatting for the whole chapter. Choose the version before splitting by heading. Changing versions clears the split selection so you can check the headings again.
+Drop or open a DOCX with tracked changes to see **Review Word manuscript** before Studio creates a new book. Each file has its own choice. **Skip file** or Escape skips just that file and continues with the rest. Studio builds the chapter outline from the selected version.
 
-Only the selected version becomes editable. Keep the original DOCX for individual decisions and review history. If Studio detects a revision it cannot reverse, including structural changes, it warns you and withholds the earlier version. Opening a DOCX as a whole manuscript still uses the standard import and records conversion notes.
+In this dialog or **Import Word chapter**, expand **Review edits** to inspect the author and affected text for supported insertions, deletions and formatting changes. **Apply tracked edits** is the default. **Use wording before edits** restores the earlier text and supported formatting for the whole file. When adding chapters to an existing book, choose the version before splitting by heading. Changing versions clears the split selection so you can check the headings again.
+
+Only the selected version becomes editable. Keep the original DOCX for individual decisions and review history. If Studio detects a revision it cannot reverse, including structural changes, it warns you and withholds the earlier version. You can skip the file or continue with the standard import and check the conversion notes.
 
 ### Add Word chapters to an existing book
 

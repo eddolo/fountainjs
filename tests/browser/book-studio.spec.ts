@@ -520,6 +520,47 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('opens reviewed Word manuscripts independently and skips one file in a batch', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Book title', { exact: true }).fill('Existing draft');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.click();
+  await page.keyboard.insertText('Keep my unsent edits.');
+  const buffer = await readFile('tests/fixtures/native-docx/sample-revisions.docx');
+  await page.getByLabel('Open book project file').setInputFiles(['Skipped', 'Earlier', 'Proposed'].map(name => ({
+    name: name + '.docx', buffer, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  })));
+  const dialog = page.getByRole('dialog', { name: 'Review Word manuscript' });
+  await expect(dialog).toContainText('Skipped.docx');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toContainText('Earlier.docx');
+  await dialog.getByLabel('Use wording before edits').check();
+  await dialog.getByText('Review edits (2)').click();
+  await expect(dialog.getByText(/Deleted by Mina Park .*old/)).toBeVisible();
+  if (info.project.name === 'chromium') await page.screenshot({ path: info.outputPath('manuscript.png') });
+  await dialog.getByRole('button', { name: 'Open manuscript' }).click();
+  await expect(dialog).toContainText('Proposed.docx');
+  await expect(dialog.getByLabel('Apply tracked edits')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Open manuscript' }).click();
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  const tab = (name: string) => tabs.getByRole('button', { name, exact: true });
+  await expect(tab('Earlier')).toBeVisible();
+  await expect(tab('Skipped')).toHaveCount(0);
+  for (const [name, sentence] of [['Earlier', 'Keep the chilled bottles and the old labels.'],
+    ['Proposed', 'Keep the sealed, chilled bottles and the labels.']] as const) {
+    await tab(name).click();
+    await expect(editor).toContainText(sentence);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save project file' }).click();
+    const saved = await readFile(await (await download).path(), 'utf8');
+    expect(saved).not.toMatch(/Mina Park|docx-revision-/u);
+    const book: Book = JSON.parse(saved);
+    expect(book.sections.map(section => bookStudioSchema.nodeFromJSON(section.body).textContent).join(' ')).toContain(sentence);
+  }
+  await tab('Existing draft').click();
+  await expect(editor).toHaveText('Keep my unsent edits.');
+});
+
 test('chooses the earlier or proposed Word chapter without leaking discarded edits', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const file = 'tests/fixtures/native-docx/sample-revisions.docx';
@@ -561,6 +602,19 @@ test('warns instead of offering a partial earlier Word chapter', async ({ page }
   await expect(dialog.getByRole('note')).toContainText('Check tracked changes in Word');
   await expect(dialog.getByLabel('Use wording before edits')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel import' }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).not.toContainText('Uncredited');
+
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'partial.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(zipSync(parts)),
+  });
+  const warning = page.getByRole('dialog', { name: 'Review Word manuscript' });
+  await expect(warning.getByRole('note')).toContainText('Check tracked changes in Word');
+  await expect(warning.getByLabel('Use wording before edits')).toHaveCount(0);
+  await expect(warning.getByRole('button', { name: 'Open manuscript' })).toBeInViewport();
+  await warning.getByRole('button', { name: 'Skip file' }).click();
+  await expect(warning).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true })).not.toContainText('Uncredited');
 });
 

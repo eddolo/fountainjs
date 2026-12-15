@@ -7,7 +7,7 @@ import { chapterDestinations } from './chapter-links';
 import { chaptersByHeading } from './chapters-by-heading';
 import { restoreTitleLinks } from './book-contents';
 import { openProjectFile } from './project-file';
-import { readChapter, wordImportNotes, type WordReview } from './WordChapterImport';
+import { readChapter, wordImportNotes, type WordChapter } from './WordChapterImport';
 import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
 import { contentsRowDirection, generatedMarkerSpace, addReadingLandmarks, setGeneratedHeading, setContentsLanguage } from './publication';
 
@@ -384,7 +384,7 @@ function bindMarkdownHeadings(book: Book, document: Node) {
   }
 }
 
-export async function importManuscript(file: File, signal: AbortSignal, illustrations: File[] = [], onReview?: (review: WordReview) => void): Promise<Book> {
+export async function importManuscript(file: File, signal: AbortSignal, illustrations: File[] = [], selectedWord?: WordChapter): Promise<Book> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const book = newBook();
   book.title = file.name.replace(/\.[^.]+$/, '') || book.title;
@@ -396,8 +396,7 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
   }
   if (extension === 'epub') ({ notes } = await readEPUB(file, book));
   else if (extension === 'docx') {
-    const result = await readChapter(file, true);
-    if (result.comments.length) onReview?.({ filename: result.filename, comments: result.comments });
+    const result = selectedWord ?? await readChapter(file, true);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];
     if (result.defaultLanguage) {
       book.language = result.defaultLanguage;

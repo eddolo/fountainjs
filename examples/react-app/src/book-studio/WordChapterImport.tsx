@@ -42,7 +42,7 @@ function ReviewThreads({ review }: { review: WordReview }) {
   );
 }
 
-interface WordChapter extends WordReview {
+export interface WordChapter extends WordReview {
   reviewWarning?: string;
   earlier?: { chapter: WordChapter; edits: string[] };
   source?: Uint8Array;
@@ -98,7 +98,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
     code === 'accepted-insertion' || code === 'omitted-deletion' || code.includes('revision');
-  if (wholeManuscript || !result.report.issues.some(revision)) return current;
+  if (!result.report.issues.some(revision)) return current;
   const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
   try {
     const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedDocument } =
@@ -117,9 +117,9 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
           resolveTrackedDocument(tracked.document.copy([block]), 'reject').child(0)));
         if (!findTrackedSuggestions(before).length && before.childCount === result.document.childCount) {
           const document = schema.nodeFromJSON(before.toJSON());
-          const earlier = prepareChapter(file, { ...tracked, document }, false);
-          earlier.changes.unshift('Imported the chapter before tracked edits. The original Word file retains the review history.');
-          current.changes.unshift('Imported the chapter with tracked edits applied. The original Word file retains the review history.');
+          const earlier = prepareChapter(file, { ...tracked, document }, wholeManuscript, current.source);
+          earlier.changes.unshift('Imported the version before tracked edits. The original Word file retains the review history.');
+          current.changes.unshift('Imported the version with tracked edits applied. The original Word file retains the review history.');
           current.earlier = { chapter: earlier, edits: edits.map(edit => {
             const action = edit.type === 'delete' ? 'Deleted' : edit.type === 'insert' ? 'Inserted' : 'Changed formatting';
             return action + ' by ' + edit.user.name + ' \u2014 ' + (edit.replacedText || edit.text || 'Line break');
@@ -190,6 +190,50 @@ function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: b
     changes: [...changes],
     filename: file.name,
   };
+}
+
+function WordVersions({ proposal, beforeEdits, select }: {
+  proposal: WordChapter; beforeEdits: boolean; select: (before: boolean) => void;
+}) {
+  return <>
+    {proposal.reviewWarning && <p role="note">{proposal.reviewWarning}</p>}
+    {proposal.earlier && <fieldset className="word-revisions">
+      <legend>Tracked changes</legend>
+      <label><input type="radio" name="word-version" checked={!beforeEdits}
+        onChange={() => select(false)} /> Apply tracked edits</label>
+      <label><input type="radio" name="word-version" checked={beforeEdits}
+        onChange={() => select(true)} /> Use wording before edits</label>
+      <details>
+        <summary>Review edits ({proposal.earlier.edits.length})</summary>
+        <ul>{proposal.earlier.edits.map((edit, index) => <li dir="auto" key={index}>{edit}</li>)}</ul>
+      </details>
+      <p>Only the selected version enters the book. The Word file stays unchanged.</p>
+    </fieldset>}
+  </>;
+}
+
+export interface WordOpening {
+  proposal: WordChapter;
+  choose: (version?: WordChapter) => void;
+}
+
+export function WordOpeningDialog({ proposal, choose }: WordOpening) {
+  const [before, select] = useState(false);
+  const selected = before && proposal.earlier ? proposal.earlier.chapter : proposal;
+  return (
+    <dialog className="paragraph-spacing-dialog word-opening" aria-label="Review Word manuscript"
+      ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onCancel={() => choose()}>
+      <h2>Review Word manuscript</h2>
+      <p><bdi>{proposal.filename}</bdi></p>
+      <WordVersions proposal={proposal} beforeEdits={before} select={select} />
+      <p>Open as a new book. Your other manuscripts stay open.</p>
+      <div className="paragraph-spacing-actions">
+        <button onClick={() => choose()}>Skip file</button>
+        <button className="primary" onClick={() => choose(selected)}>Open manuscript</button>
+      </div>
+    </dialog>
+  );
 }
 
 export function WordChapterImport({
@@ -263,7 +307,7 @@ export function WordChapterImport({
         </dialog>
       </>}
       {error && <p role="alert">{error}</p>}
-      {pending && (
+      {proposal && pending && (
         <dialog ref={dialog} aria-label="Review Word import" onCancel={() => setProposal(undefined)}>
           <h2>{pending.filename}</h2>
           <p>
@@ -272,19 +316,8 @@ export function WordChapterImport({
               : 'Add the document body as one editable chapter.'}{' '}
             Published pages use the book’s layout.
           </p>
-          {pending.reviewWarning && <p role="note">{pending.reviewWarning}</p>}
-          {proposal?.earlier && <fieldset className="word-revisions">
-            <legend>Tracked changes</legend>
-            <label><input type="radio" name="word-version" checked={!beforeEdits}
-              onChange={() => { setBeforeEdits(false); setSplit(false); }} /> Apply tracked edits</label>
-            <label><input type="radio" name="word-version" checked={beforeEdits}
-              onChange={() => { setBeforeEdits(true); setSplit(false); }} /> Use wording before edits</label>
-            <details>
-              <summary>Review edits ({proposal.earlier.edits.length})</summary>
-              <ul>{proposal.earlier.edits.map((edit, index) => <li dir="auto" key={index}>{edit}</li>)}</ul>
-            </details>
-            <p>Only the selected version enters the book. The Word file stays unchanged.</p>
-          </fieldset>}
+          <WordVersions proposal={proposal} beforeEdits={beforeEdits}
+            select={value => { setBeforeEdits(value); setSplit(false); }} />
           {pending.byHeading.length > 0 && (
             <label>
               <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />

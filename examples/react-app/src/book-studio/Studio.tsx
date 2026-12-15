@@ -49,7 +49,7 @@ import { ImportedContents } from './ImportedContents';
 import { chapterNumber } from './chapter-starts';
 import { ChapterGaps, SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
-import { WordChapterImport, type WordReview } from './WordChapterImport';
+import { readChapter, WordChapterImport, WordOpeningDialog, type WordOpening, type WordReview } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
@@ -202,6 +202,7 @@ export function Studio() {
   const intake = useRef<{ controller: AbortController; files: ManuscriptInput[] } | null>(null);
   const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [wordOpening, setWordOpening] = useState<WordOpening>();
   const [backup, setBackup] = useState<{
     name: string; current: boolean; count: number; choices: { name: string; label: string }[]; choose: (name?: string) => void;
   }>();
@@ -354,8 +355,28 @@ export function Studio() {
               manuscript = await archive.read(selected);
             }
           }
-          let wordReview: WordReview | undefined;
-          const book = await importManuscript(manuscript, signal, pictures, review => { wordReview = review; });
+          let selectedWord;
+          if (/\.docx$/i.test(manuscript.name)) {
+            const proposal = await readChapter(manuscript, true);
+            signal.throwIfAborted();
+            selectedWord = proposal;
+            if (proposal.earlier || proposal.reviewWarning) {
+              selectedWord = await new Promise<typeof proposal | undefined>(resolve => {
+                const cancel = () => choose();
+                const choose: WordOpening['choose'] = version => {
+                  signal.removeEventListener('abort', cancel);
+                  setWordOpening(undefined);
+                  resolve(version);
+                };
+                signal.addEventListener('abort', cancel);
+                setWordOpening({ proposal, choose });
+              });
+              if (!selectedWord) continue;
+            }
+          }
+          const wordReview = selectedWord?.comments.length
+            ? { filename: selectedWord.filename, comments: selectedWord.comments } : undefined;
+          const book = await importManuscript(manuscript, signal, pictures, selectedWord);
           if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
           const id = stage({ db, draft: fresh(book), wordReview });
@@ -453,6 +474,7 @@ export function Studio() {
   }} onDrop={event => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }}>
+    {wordOpening && <WordOpeningDialog key={wordOpening.proposal.chapter.id} {...wordOpening} />}
     {backup && <dialog className="paper-settings-dialog paragraph-spacing-dialog" aria-label="Open a backup"
       ref={dialog => { if (dialog && !dialog.open) dialog.showModal(); }}
       onCancel={() => backup.choose()}>
