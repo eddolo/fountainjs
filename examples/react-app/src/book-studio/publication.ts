@@ -396,16 +396,28 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   return { document, sectionIds, languages, romanFrontMatterBlocks };
 }
 
+// A field made entirely of spacing and formatting controls can look empty
+// in a reader. Never strip joiners, directional marks or variation selectors.
+const hasVisibleText = (text: string) => /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
+
 export function validatePublication(book: Book) {
-  if (!book.title.trim()) throw new PublicationFieldError('title', 'Enter a book title before exporting.');
-  if (!book.author.trim()) throw new PublicationFieldError('author', 'Enter an author before exporting.');
+  if (!hasVisibleText(book.title)) throw new PublicationFieldError('title', 'Enter a book title with visible text before exporting.');
+  if (!hasVisibleText(book.author)) throw new PublicationFieldError('author', 'Enter an author name with visible text before exporting.');
+  if (additionalAuthors(book).some(name => !hasVisibleText(name)))
+    throw new PublicationFieldError('additionalAuthors', 'Enter a visible name on each author line or clear the line.');
+  if (!book.contents && book.contentsHeading?.trim() && !hasVisibleText(book.contentsHeading))
+    throw new PublicationFieldError('contentsHeading', 'Enter a visible contents heading or clear it to use the default.');
   try {
     if (!Intl.getCanonicalLocales(book.language).length) throw Error();
   } catch {
     throw new PublicationFieldError('language', 'Enter a valid publication language, such as en or it.');
   }
-  const untitled = inReadingOrder(book).find(section => !section.title.trim());
-  if (untitled) throw new PublicationFieldError('section', 'Enter a section title for the table of contents.', untitled.id);
+  for (const section of inReadingOrder(book)) {
+    if (!hasVisibleText(section.title))
+      throw new PublicationFieldError('section', 'Enter a section title with visible text for the table of contents.', section.id);
+    if (!book.contents && !section.omitFromContents && section.contentsLabel?.trim() && !hasVisibleText(section.contentsLabel))
+      throw new PublicationFieldError('contentsLabel', 'Enter a visible contents label or clear it to use the section title.', section.id);
+  }
 }
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -782,7 +794,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
       if (!hasBody && !(skipHeading && path[0] === 0)) {
         // Whitespace, bookmarks, page breaks and separators alone are
         // common leftovers after splitting or clearing a chapter.
-        hasBody = !chapterSkeleton.has(node.type) || !!node.text?.trim();
+        hasBody = !chapterSkeleton.has(node.type) || hasVisibleText(node.text ?? '');
       }
       if (duplicates.size && !section.titlePage && editable && (node.type === 'heading' || node.type === 'paragraph') &&
           node.content?.some(child => child.type === 'html_anchor' && !child.content?.length &&

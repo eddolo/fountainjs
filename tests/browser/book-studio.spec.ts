@@ -2540,6 +2540,34 @@ test('previews and downloads the rebuilt and one-cover EPUB editions independent
   await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
 });
 
+test('repairs invisible publication fields and preserves joiners in the downloaded EPUB', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const publish = page.getByRole('button', { name: /^Export EPUB \u2193$/ });
+  const hidden = '\u200b\u2060';
+  const author = '\u0645\u06cc\u200c\u0646\u0648\u06cc\u0633\u0645';
+  await field('Manuscript text').fill('A morning by the sea.');
+  await field('Author').fill(hidden);
+  await field('Book title').fill('Coastal notes');
+  await publish.press('Enter');
+  await expect(field('Author')).toBeFocused();
+  await expect(field('Author')).toHaveValue(hidden);
+  await expect(field('Author')).toHaveAccessibleDescription(/visible text/);
+  await field('Author').fill(author);
+  await page.getByText('Table of contents', { exact: true }).first().click();
+  const label = field('Contents label');
+  await label.fill(hidden);
+  await publish.press('Enter');
+  await expect(label).toBeFocused();
+  await expect(label).toHaveAccessibleDescription(/visible contents label/);
+  await label.fill('Morning');
+  const [download] = await Promise.all([page.waitForEvent('download'), publish.press('Enter')]);
+  const files = unzipSync(await readFile(await download.path()));
+  expect(strFromU8(files['EPUB/package.opf'])).toContain(author);
+  expect(strFromU8(files['EPUB/nav.xhtml'])).toContain('Morning');
+  expect(strFromU8(files['EPUB/chapter-2.xhtml'])).toContain('A morning by the sea.');
+});
+
 test('previews a new manuscript through its exported contents and refreshes edited metadata', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Estuary');

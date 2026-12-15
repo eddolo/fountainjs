@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newBook, section } from '../examples/react-app/src/book-studio/project';
-import { checkLinksAndImages } from '../examples/react-app/src/book-studio/publication';
+import { checkLinksAndImages, validatePublication } from '../examples/react-app/src/book-studio/publication';
 
 it('flags blank chapter bodies but keeps artwork, imported heading pairs and intentional front and back matter', () => {
   const book = newBook();
@@ -21,4 +21,25 @@ it('flags blank chapter bodies but keeps artwork, imported heading pairs and int
   expect(checkLinksAndImages(book).emptyChapters).toEqual([second, divider]);
   book.sections = [first, art, second];
   expect(checkLinksAndImages(book).emptyChapters).toEqual([first, second]);
+});
+
+it('flags invisible chapter text without changing multilingual text or optional blank fields', () => {
+  const book = newBook();
+  book.author = 'A\u200dB';
+  book.additionalAuthors = ' \n\u200eName\u200f\n';
+  book.contentsHeading = ' ';
+  const chapter = book.sections[0];
+  chapter.contentsLabel = ' ';
+  const text = ' \u00a0\u200b\u200d\u200c\u2060\ufeff\u200e\u200f\u00ad\ufe0f';
+  chapter.body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
+  const before = JSON.stringify(book);
+  validatePublication(book);
+  expect(checkLinksAndImages(book).emptyChapters).toEqual([chapter]);
+  expect(JSON.stringify(book)).toBe(before);
+  for (const field of ['title', 'author', 'additionalAuthors', 'contentsHeading'] as const) {
+    expect(() => validatePublication({ ...book, [field]: text })).toThrow(/visible/);
+  }
+  for (const field of ['title', 'contentsLabel'] as const) {
+    expect(() => validatePublication({ ...book, sections: [{ ...chapter, [field]: text }] })).toThrow(/visible/);
+  }
 });
