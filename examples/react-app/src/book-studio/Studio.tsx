@@ -1849,15 +1849,13 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             >
               <div className="binder-label">
                 <h2>Front matter</h2>
-                <button aria-label="Add front matter" onClick={() => add('front')}>
-                  ＋
-                </button>
+                <button aria-label="Add front matter" onClick={() => add('front')}>Add</button>
               </div>
               {!book.sections.some(s => s.titlePage) && <button
                 className="section-link title-page"
                 onClick={showBookDetails}
               >
-                <span>▤</span>Title page
+                <span aria-hidden="true">▤</span>Title page
               </button>}
               {buttons('front')}
               <div className="binder-label">
@@ -1866,7 +1864,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               {buttons('chapter')}
               <div className="binder-label">
                 <h2>Back matter</h2>
-                <button aria-label="Add back matter" onClick={() => add('back')}>＋</button>
+                <button aria-label="Add back matter" onClick={() => add('back')}>Add</button>
               </div>
               {buttons('back')}
               {book.contents && (

@@ -365,8 +365,12 @@ button:disabled,
   border-color: transparent;
 }
 .studio-app .binder-label button {
-  padding: 3px 7px;
-  font-size: 17px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-weight: 600;
+  color: var(--pine);
+  border-color: #9baa9c;
+  background: #fffefa;
 }
 .studio-app .section-link {
   display: flex;
@@ -398,7 +402,7 @@ button:disabled,
 .section-link span {
   flex: none;
   white-space: nowrap;
-  color: #5c705d;
+  color: #506451;
   font: 12px ui-monospace, monospace;
 }
 .studio-app .section-link[aria-current] {
@@ -1119,7 +1123,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
     margin-top: 8px;
   }
   .book-outline {
-    max-height: 32vh;
+    max-height: 38vh;
     margin: 8px 0;
   }
   .book-outline[data-open='false'] {
@@ -1153,6 +1157,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
     width: auto;
     vertical-align: middle;
     margin: 5px;
+  }
+  .binder-label {
+    margin: 10px 0 4px;
   }
   .binder-label h2 {
     font-size: 10px;

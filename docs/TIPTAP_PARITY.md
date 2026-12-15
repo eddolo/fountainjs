@@ -95,6 +95,20 @@ The [Conversion Lab audit](../tests/manual/nested-direction-real.spec.ts)
 checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
 [Direction model and format boundaries](HTML_CONTAINERS.md#format-only-list-and-quote-changes).
 
+### Book Studio outline and Quick guide checks (2026-12-15)
+
+The [browser contrast test](../tests/browser/site-copy-contrast.spec.ts)
+checks the outline, enabled toolbar SVG labels and Quick guide at 1280
+and 390 CSS pixels. In Chromium, Firefox and WebKit the lowest computed
+contrast among those targets was 5.22:1. The test checks the Text styles
+button's accessible name and the Title page label. It also verifies that
+both Add buttons fit inside the starter outline and that keyboard activation
+creates a preface and an appendix at phone width.
+
+These focused checks follow up on the inconclusive scan below. They cover
+the default colors and selected controls. Screen reader and physical
+device verification remain open.
+
 ### Book Studio accessibility checks — 2026-12-13
 
 Write, Quick guide, Library and Find in book passed 24 local checks at
