@@ -142,8 +142,8 @@ function CompareDrafts({ db, book, combine, edition }: {
   </>;
 }
 
-type SaveProblem = 'conflict' | 'failed';
-type SaveStatus = 'saving' | 'saved' | SaveProblem;
+type SaveProblem = 'conflict' | 'missing' | 'failed';
+type SaveStatus = 'checking' | 'saving' | 'saved' | SaveProblem;
 type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
@@ -767,10 +767,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
-  const saveProblem = status === 'failed' || status === 'conflict' ? status : undefined;
+  const saveProblem = status === 'failed' || status === 'conflict' || status === 'missing' ? status : undefined;
   const reported = useRef(false);
   useEffect(() => {
-    if (status === 'saving' || (!saveProblem && !reported.current)) return;
+    if (status === 'checking' || status === 'saving' || (!saveProblem && !reported.current)) return;
     reported.current = !!saveProblem;
     reportSave(tabKey, saveProblem);
   }, [status, saveProblem, tabKey, reportSave]);
@@ -830,6 +830,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     ...writingKit.plugins,
   ], []);
   const dirty = useRef(false);
+  const checking = useRef<Promise<void> | null>(null);
   const pendingCopy = useRef(false);
   const [saveIssue, setSaveIssue] = useState('');
   const writer = useRef<DraftWriter>(null);
@@ -879,18 +880,23 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     <p className="publication-error" id={problemId} role="alert">{problem?.message}</p>
   );
   const save = useCallback(
-    (next: Book) => {
-      dirty.current = true;
-      setStatus('saving');
+    (next: Book, verifyOnly = false) => {
+      if (!verifyOnly) dirty.current = true;
+      setStatus(verifyOnly ? 'checking' : 'saving');
       setSaveIssue('');
-      void writer.current!.save(next, deleted.current, lastEdit.current).then(
+      const operation = verifyOnly
+        ? writer.current!.verifyRevision(next.id)
+        : writer.current!.save(next, deleted.current, lastEdit.current);
+      checking.current = verifyOnly ? operation : null;
+      void operation.then(
         () => {
-          if (current.current === next) {
+          if (current.current === next && (!verifyOnly || checking.current === operation)) {
+            checking.current = null;
             dirty.current = false;
             setStatus('saved');
             if (pendingCopy.current) {
               pendingCopy.current = false;
-              setNotice('Your edits are in a separate manuscript. The newer draft is available in Library.');
+              setNotice('Your edits are in a separate manuscript.');
             }
           }
         },
@@ -898,8 +904,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           // Explicitly closed connections can reject the next transaction
           // without delivering a close event. Ignore stale handles.
           if (session.db && error instanceof DOMException && error.name === 'InvalidStateError') disconnect(session.db);
-          if (current.current === next) {
-            setStatus(error instanceof DraftConflict ? 'conflict' : 'failed');
+          if (current.current === next && (!verifyOnly || checking.current === operation)) {
+            checking.current = null;
+            dirty.current = true;
+            setStatus(error instanceof DraftConflict ? (error.missing ? 'missing' : 'conflict') : 'failed');
             setSaveIssue(errorText(error));
           }
         }
@@ -1240,7 +1248,13 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   useLayoutEffect(() => {
     if (!writer.current?.connect(session.db)) return;
     setLibrary(null);
-    if (session.db && dirty.current) save(current.current);
+    // An open connection can point at a newly created, empty library.
+    // Check clean tabs without writing or advancing their revisions.
+    if (session.db) save(current.current, !dirty.current);
+    else if (!dirty.current) {
+      checking.current = null;
+      setStatus('saved');
+    }
   }, [session.db, save]);
   useSessionLifetime(() => {
     if (!session.draft.revision) save(current.current);
@@ -1252,14 +1266,14 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   });
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
-      if (dirty.current) {
+      if (dirty.current || checking.current || !session.db) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, []);
+  }, [session.db]);
   useEffect(() => {
     try {
       sessionStorage.setItem('book-section-' + book.id, active.id);
@@ -1549,7 +1563,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     }
   };
   const saveLocalCopy = () => {
-    if (status !== 'conflict') return;
+    if (status !== 'conflict' && status !== 'missing') return;
     const original = current.current;
     pendingCopy.current = true;
     writer.current = new DraftWriter(session.db, 0, { copyKind: 'recovery', recoverySourceId: original.id, importedFrom: writer.current?.origin.importedFrom });
@@ -1681,8 +1695,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         <span className="brand-rule">/</span>
         <strong>Book Studio</strong>
         <div className="file-bar">
-          <span role="status" className="save-state" data-error={status === 'conflict' || status === 'failed'}>
-            {status === 'saved' ? (session.db ? 'Saved locally' : 'Autosave paused') : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
+          <span role="status" className="save-state" data-error={!!saveProblem}>
+            {status === 'saved' ? (session.db ? 'Saved locally' : 'Autosave paused') : status === 'checking' ? 'Checking local draft…' : status === 'missing' ? 'Local draft missing' : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
           </span>
           <StudioGuide details={showBookDetails}
             library={() => library ? libraryClose.current?.focus() : void listing()}
@@ -1696,8 +1710,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
           {status === 'failed' && session.db && <button onClick={() => save(current.current)}>Retry local save</button>}
           {status === 'conflict' && session.db && <CompareDrafts db={session.db} book={book} />}
-          {status === 'conflict' && <button onClick={saveLocalCopy}>Save as local copy</button>}
-          {close && <button disabled={status !== 'saved'}
+          {(status === 'conflict' || status === 'missing') && <button onClick={saveLocalCopy}>Save as local copy</button>}
+          {close && <button disabled={!session.db || status !== 'saved'}
             onClick={event => close(event.currentTarget, () => !dirty.current)}>Close tab</button>}
         </div>
       </header>

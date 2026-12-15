@@ -47,7 +47,13 @@ export interface Draft {
   revision: number;
   updated: number;
 }
-export class DraftConflict extends Error {}
+export class DraftConflict extends Error {
+  constructor(readonly missing: boolean) {
+    super(missing
+      ? 'This manuscript is missing from the local library. Save as a local copy or download a project file before leaving.'
+      : 'A newer draft exists in another tab. Save your edits as a local copy or download a project file.');
+  }
+}
 export class UnreadableDraft extends Error {}
 export interface DraftListing {
   importedFrom?: string;
@@ -103,12 +109,16 @@ export function listDrafts(db: IDBDatabase): Promise<DraftListing[]> {
   });
 }
 
-export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | undefined> {
-  const record = await new Promise<Partial<Draft> | undefined>((resolve, reject) => {
+function readRecord(db: IDBDatabase, id: string) {
+  return new Promise<Partial<Draft> | undefined>((resolve, reject) => {
     const request = db.transaction('books').objectStore('books').get(id);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | undefined> {
+  const record = await readRecord(db, id);
   if (record === undefined) return;
   try {
     const book = readBook(record.book);
@@ -140,19 +150,17 @@ function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Dra
     const tx = db.transaction('books', 'readwrite');
     const store = tx.objectStore('books');
     const previous = store.get(book.id);
-    let conflict = false;
+    let conflict: DraftConflict | undefined;
     previous.onsuccess = () => {
       if ((previous.result?.revision ?? 0) !== revision) {
-        conflict = true;
+        conflict = new DraftConflict(previous.result === undefined);
         tx.abort();
       } else store.put({ book, deleted, lastEdit, importedFrom: origin.importedFrom, copyKind: origin.copyKind, recoverySourceId: origin.recoverySourceId, revision: revision + 1, updated: Date.now() } satisfies Draft);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () =>
       reject(
-        conflict
-          ? new DraftConflict('A newer draft exists in another tab. Save your edits as a local copy or download a project file.')
-          : Error('Browser storage could not save your edits. Save a project file to keep a copy.')
+        conflict ?? Error('Browser storage could not save your edits. Save a project file to keep a copy.')
       );
   });
 }
@@ -168,6 +176,11 @@ export class DraftWriter {
     if (this.db === db) return false;
     this.db = db;
     return true;
+  }
+  async verifyRevision(id: string) {
+    if (!this.db) throw Error('Browser storage is unavailable.');
+    const record = await readRecord(this.db, id);
+    if (record?.revision !== this.revision) throw new DraftConflict(record === undefined);
   }
   async newerDraft(id: string) {
     if (!this.db) return;

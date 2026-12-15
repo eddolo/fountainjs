@@ -9200,7 +9200,7 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
-test('resumes interrupted autosaves and protects a newer revision after another disconnect', async ({ page, context }) => {
+async function monitorLibrary(page: Page) {
   await page.addInitScript(() => {
     const transaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (...args) {
@@ -9214,6 +9214,38 @@ test('resumes interrupted autosaves and protects a newer revision after another 
     db.close();
     if (notify) db.dispatchEvent(new Event('close'));
   }, notify);
+  return disconnect;
+}
+
+test('recovers an unchanged manuscript when the local library disappears', async ({ page }) => {
+  const disconnect = await monitorLibrary(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const text = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const status = page.locator('.save-state');
+  await page.goto('book-studio.html');
+  await text.fill('The only surviving copy');
+  await expect(status).toHaveText('Saved locally');
+  await disconnect(true);
+  await expect(status).toHaveText('Autosave paused');
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase('fountain-book-studio');
+    request.onsuccess = () => resolve();
+    request.onblocked = () => reject(Error('Library still open'));
+    request.onerror = () => reject(request.error);
+  }));
+  await button('Reconnect library').click();
+  await expect(status).toHaveText('Local draft missing');
+  await expect(text).toHaveText('The only surviving copy');
+  await text.fill('Recovered and edited');
+  await expect(status).toHaveText('Local draft missing');
+  await button('Save as local copy').click();
+  await expect(status).toHaveText('Saved locally');
+  await page.reload();
+  await expect(text).toHaveText('Recovered and edited');
+});
+
+test('resumes interrupted autosaves and protects a newer revision after another disconnect', async ({ page, context }) => {
+  const disconnect = await monitorLibrary(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const text = (tab: Page) => tab.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
