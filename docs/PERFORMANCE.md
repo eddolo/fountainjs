@@ -123,6 +123,24 @@ and mounted all 5,000 paragraphs. Timings vary across runs and exclude
 layout and paint. The index reduction is deterministic. This comparison
 does not measure total heap usage or performance against Tiptap.
 
+## Memory used by the retained node index
+
+The forward index now uses a prototype-free dictionary for root, decimal
+and dotted node paths. The reverse index still records one path per unique
+node identity. The two indexes are replaced together after structural edits.
+
+Run `node scripts/compare-yjs-seed.mjs 31b3e78e --reopen --edits --heap`.
+In [ten alternating Chromium pairs](yjs-path-index-31b3e78e.json), median
+JavaScript heap after two edits to paragraph 5,000 and two garbage collections
+fell from 29,716,290 to 29,545,724 bytes. This excludes native DOM memory.
+Median opening through mount changed from 162.5 to 157.2 ms, but snapshot
+loading alone varied by 13.5 ms with unchanged loader code. Model construction
+took 55.7 and 60.8 ms respectively. These results do not establish faster opening.
+
+The developer guide's large-room check also passed in Chromium, Firefox and
+WebKit. Editing the final paragraph invalidated an in-flight snapshot check.
+Both readers then reproduced the revised document and its exact update bytes.
+
 ## Retained path indexes
 
 The binding walk takes a separate path snapshot for each location. The store

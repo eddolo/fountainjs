@@ -612,6 +612,25 @@ it('does not introduce duplicate model identity when the input reuses the same i
   } finally { store.destroy(); document.destroy(); pair.destroy(); }
 });
 
+it('distinguishes nested path components and drops stale paths after moving a block to the root', () => {
+  const paragraph = () => ({ type: 'paragraph', content: [{ type: 'text', text: 'Same' }] });
+  const pair = fixture({ type: 'doc', content: Array.from({ length: 12 }, (_, index) =>
+    index === 1 || index === 11 ? { type: 'blockquote', content: Array.from({ length: 11 }, paragraph) } : paragraph()) });
+  try {
+    const paths = [[], [1], [1, 1], [1, 10], [11], [11, 0]];
+    const ids = paths.map(path => pair.store.identity(path)!);
+    expect(new Set(ids).size).toBe(paths.length);
+    ids.forEach((id, index) => expect(pair.store.path(id)).toEqual(paths[index]));
+    expect(pair.store.identity([1, 1, 0])).toBeUndefined();
+    pair.store.nodes.move(ids[3], 'root', 12);
+    pair.store.read();
+    expect(pair.store.identity([1, 10])).toBeUndefined();
+    expect(pair.store.identity([12])).toBe(ids[3]);
+    expect(pair.store.path(ids[3])).toEqual([12]);
+    expect(pair.store.identity([11, 0])).toBe(ids[5]);
+  } finally { pair.destroy(); }
+});
+
 it('keeps equal text in independently owned blocks distinct through a pending move', () => {
   const pair = fixture({ ...source, content: [source.content![0], source.content![0], source.content![1]] });
   try {

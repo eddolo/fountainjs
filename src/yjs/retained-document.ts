@@ -345,7 +345,9 @@ export class RetainedDocumentStore {
     this.frameGuard = undefined;
     this.textProjection = undefined;
   }
-  private nodePaths = new Map<string, string>();
+  // Top-level keys are dense decimal indexes. A prototype-free dictionary
+  // also accepts dotted nested paths and the empty root key.
+  private nodePaths: Record<string, string | undefined> = Object.create(null);
   private textPaths = new Map<string, Binding[]>();
   private identityPaths = new Map<string, readonly number[]>();
   private partitionPaths = new Map<string, PartitionEntry[]>();
@@ -370,7 +372,7 @@ export class RetainedDocumentStore {
   retainUndoAllocation(item: Y.Item, insertions: Y.Transaction['deleteSet']): boolean {
     return this.nodes.retainUndoAllocation(item, insertions) || this.text.retainUndoAllocation(item, insertions);
   }
-  identity(path: readonly number[]): string | undefined { return this.nodePaths.get(pathKey(path)); }
+  identity(path: readonly number[]): string | undefined { return this.nodePaths[pathKey(path)]; }
   path(identity: string): readonly number[] | undefined {
     const path = this.identityPaths.get(identity);
     return path && Object.freeze(path);
@@ -732,9 +734,11 @@ export class RetainedDocumentStore {
   }
 
   private reuseTextIndexes(result: Fragment, edit: TextIndexEdit,
-    previous: { model?: Node; nodes: Map<string, string>; identities: Map<string, readonly number[]>; paths: Map<string, Binding[]>;
+    previous: { model?: Node; identities: Map<string, readonly number[]>; paths: Map<string, Binding[]>;
       partitions: PartitionPaths }): boolean {
-    if (this.model !== previous.model || this.nodePaths !== previous.nodes || this.identityPaths !== previous.identities
+    // Both identity indexes are replaced together. The reverse map also
+    // provides the exact count of unique non-text nodes including the root.
+    if (this.model !== previous.model || this.identityPaths !== previous.identities
       || this.textPaths !== previous.paths || this.partitionPaths !== previous.partitions) return false;
     let changed: { path: readonly number[]; before: Binding; bindings: Binding[] } | undefined;
     let visited = 0;
@@ -777,7 +781,7 @@ export class RetainedDocumentStore {
     };
     // Every visited identity/binding has its unique former coordinate. Equal
     // counts also exclude dropped trailing nodes or text runs on remote edits.
-    if (!visit(result) || visited !== previous.nodes.size + previous.paths.size) return false;
+    if (!visit(result) || visited !== previous.identities.size + previous.paths.size) return false;
     if (changed) {
       const { before, path } = changed;
       const entries = previous.partitions.get(before.id), positions = entries?.filter(entry => entry.binding === before && entry.path === path);
@@ -796,7 +800,7 @@ export class RetainedDocumentStore {
     // data was checked by acquisition or the guarded native-write proof.
     const previousModel = this.model, previousIdentities = this.identityPaths;
     const previousBindings = this.partitionPaths;
-    const indexes = indexEdit && indexEdit !== 'projection' ? { model: previousModel, nodes: this.nodePaths, identities: previousIdentities,
+    const indexes = indexEdit && indexEdit !== 'projection' ? { model: previousModel, identities: previousIdentities,
       paths: this.textPaths, partitions: previousBindings } : undefined;
     const used = new Set<Node>();
     // The checked graph fixes text ownership. Without split ordering, it
@@ -930,7 +934,7 @@ export class RetainedDocumentStore {
       this.groups = groupStates; this.graph = projection.root; this.model = result.node;
       return result.node;
     }
-    const nodePaths = new Map<string, string>(), textPaths = new Map<string, Binding[]>();
+    const nodePaths: Record<string, string | undefined> = Object.create(null), textPaths = new Map<string, Binding[]>();
     const identityPaths = new Map<string, readonly number[]>();
     const partitionPaths = new Map<string, PartitionEntry[]>();
     // Index paths are private, read-only snapshots. Freeze only when a path
@@ -938,7 +942,7 @@ export class RetainedDocumentStore {
     const path: number[] = [];
     const bind = (fragment: Fragment, key: string) => {
       const snapshot = path.slice();
-      if (fragment.id) { nodePaths.set(key, fragment.id); identityPaths.set(fragment.id, snapshot); }
+      if (fragment.id) { nodePaths[key] = fragment.id; identityPaths.set(fragment.id, snapshot); }
       if (fragment.bindings) {
         textPaths.set(key, fragment.bindings);
         for (const binding of fragment.bindings) {
@@ -1217,7 +1221,7 @@ export class RetainedDocumentStore {
   private change(before: Node, after: Node, mapping: Mapping, step: Step, checked?: RetainedTextPlan, shared?: Y.Transaction, richPaste = false): Node {
     const plan = checked ?? planRetainedText(before, after, mapping, step instanceof ReplaceStep), oldNodes = this.nodePaths, oldBindings = this.textPaths;
     const join = (step as JoinStep).getRetainedJoin?.();
-    const right = join && oldNodes.get(pathKey([...join.slice(0, -1), join.at(-1)! + 1]));
+    const right = join && oldNodes[pathKey([...join.slice(0, -1), join.at(-1)! + 1])];
     const last = join && getTextLeaves(getNodeAtPath(before, join)).findLast(({ node }) => node.nodeSize > 0);
     const edge = last && oldBindings.get(pathKey([...join!, ...last.path]))?.at(-1);
     const joinAnchor = edge && this.text.relative(edge.id, edge.from + edge.length, -1);
@@ -1227,11 +1231,11 @@ export class RetainedDocumentStore {
     const collect = (raw: RetainedNodeProjection) => { values.set(raw.id, raw); raw.content.forEach(collect); };
     collect(this.graph!);
     for (const retained of planRetainedNodeStarts(before, after, mapping)) {
-      const id = oldNodes.get(pathKey(retained.before)); if (id) nextNodes.set(pathKey(retained.after), id);
+      const id = oldNodes[pathKey(retained.before)]; if (id) nextNodes.set(pathKey(retained.after), id);
     }
     const objects = new Map<Node, string | null>();
     const oldVisit = (node: Node, path: number[]) => {
-      const id = oldNodes.get(pathKey(path));
+      const id = oldNodes[pathKey(path)];
       if (id) objects.set(node, objects.has(node) ? null : id);
       node.content.forEach((child, index) => oldVisit(child, [...path, index]));
     };
@@ -1528,5 +1532,5 @@ export class RetainedDocumentStore {
     return this.finishChange(after, shared);
   }
 
-  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths.clear(); this.identityPaths.clear(); this.partitionPaths.clear(); }
+  destroy(): void { this.document.off('afterTransaction', this.sharedFrameChanged); this.clearFrame(); this.text.destroy(); this.model = undefined; this.graph = undefined; this.groups.clear(); this.textPaths.clear(); this.nodePaths = Object.create(null); this.identityPaths.clear(); this.partitionPaths.clear(); }
 }
