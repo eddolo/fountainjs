@@ -5866,6 +5866,41 @@ test('checks an edited large room against both V1 loaders without replacing the 
   await comparison.screenshot({ path: info.outputPath('comparison.png') });
 });
 
+for (const sample of ['Bold text', 'Mixed formatting']) {
+  test(`reopens a formatted large room after typing in a bold run (${sample})`, async ({ page }, info) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width: 390, height: 1050 });
+    await page.goto('/developers.html#collaboration');
+    await page.getByText('Compare two ways to open a trusted snapshot', { exact: false }).click();
+    const panel = page.getByRole('region', { name: 'Try a large shared document' });
+    await panel.getByRole('combobox', { name: 'Sample' }).selectOption({ label: sample });
+    await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.getByRole('button', { name: 'Open 5,000 paragraphs' }).click();
+    const status = panel.getByRole('status');
+    await expect(status).toContainText('Both readers matched', { timeout: 30000 });
+    await expect(status).toContainText('5,000 blocks');
+    const first = panel.getByRole('textbox').locator('p').first();
+    const bold = first.locator('strong');
+    await expect(bold).toHaveText('Paragraph 1');
+    await bold.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.insertText('X');
+    await expect(bold).toHaveText('PXaragraph 1');
+    await expect(status).toContainText('Document changed');
+    await panel.getByRole('button', { name: 'Check current snapshot' }).click();
+    await expect(status).toContainText('Both readers matched', { timeout: 30000 });
+    await expect(bold).toHaveText('PXaragraph 1');
+    if (sample === 'Mixed formatting') await expect(first.locator('em')).toHaveText('revised draft');
+    await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await panel.screenshot({ path: info.outputPath('formatted-room.png') });
+    await bold.click();
+    await page.keyboard.press('Control+z');
+    await expect(bold).toHaveText('Paragraph 1');
+  });
+}
+
 test('shows verified room setup before the legacy collaboration recipe', async ({ page }, info) => {
   await page.goto('/developers.html#collaboration');
   await expect(page.getByRole('heading', { name: 'New rooms in 0.5.0-beta.1' })).toBeVisible();

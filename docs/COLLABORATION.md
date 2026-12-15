@@ -80,7 +80,9 @@ them and apply ordinary transport limits.
 ### Opening a large room from a cached snapshot
 
 In the development site's developer guide, open **Collaboration** and expand
-**Compare two ways to open a trusted snapshot**. Choose **Open 5,000 paragraphs**,
+**Compare two ways to open a trusted snapshot**. Choose **Plain text**,
+**Bold text** or **Mixed formatting** before opening the writer. Mixed
+paragraphs include bold, italic and regular text. Choose **Open 5,000 paragraphs**,
 edit a paragraph and select **Check current snapshot**. The [local example](../examples/react-app/src/snapshot-room.ts)
 creates one V1 snapshot and independently restores it with stock Yjs and
 the trusted loader. Both readers must reproduce the writer's JSON and the

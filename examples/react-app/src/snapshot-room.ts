@@ -1,13 +1,13 @@
 import { EditorView, getCollaborationState } from 'fountainjs-editor';
 import { openTrustedYjsSnapshotV1 } from 'fountainjs-editor/yjs';
 import * as Y from 'yjs';
-import { checkSnapshot, connect, seedSnapshot, type Check } from './snapshot-readers';
+import { checkSnapshot, connect, seedSnapshot, type Check, type Sample } from './snapshot-readers';
 
 // The guide serializes checks. Only the local writer owns editable state.
 function readers() {
   let worker: Worker | undefined;
   let cancel: (() => void) | undefined;
-  async function run<T>(input: Check | null, fallback: () => T): Promise<T> {
+  async function run<T>(input: Check | Sample, fallback: () => T): Promise<T> {
     try {
       worker ??= new Worker(new URL('./snapshot-worker.ts', import.meta.url), { type: 'module' });
     } catch { return fallback(); }
@@ -27,19 +27,19 @@ function readers() {
     });
   }
   return {
-    seed: () => run(null, seedSnapshot),
+    seed: (sample: Sample) => run(sample, () => seedSnapshot(sample)),
     check: (data: Check) => run(data, () => checkSnapshot(data)),
     destroy() { worker?.terminate(); cancel?.(); },
   };
 }
 
-export async function mountSnapshotRoom(host: HTMLElement, changed: () => void, signal: AbortSignal) {
+export async function mountSnapshotRoom(host: HTMLElement, changed: () => void, signal: AbortSignal, sample: Sample) {
   const background = readers();
   signal.addEventListener('abort', background.destroy, { once: true });
   let writer: Y.Doc | undefined;
   let editor: ReturnType<typeof connect> | undefined;
   try {
-    const seed = await background.seed();
+    const seed = await background.seed(sample);
     signal.throwIfAborted();
     const document = writer = openTrustedYjsSnapshotV1(seed);
     let revision = 0;

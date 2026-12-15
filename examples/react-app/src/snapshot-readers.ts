@@ -17,12 +17,23 @@ export function connect(document: Y.Doc, content?: NodeJSON, changed?: () => voi
 
 export type Check = { bytes: Uint8Array; expected: string; trustedFirst: boolean };
 
-export function seedSnapshot() {
+export type Sample = 'Plain text' | 'Bold text' | 'Mixed formatting';
+
+function paragraph(sample: Sample, number: number): NodeJSON {
+  const text = 'Paragraph ' + number;
+  const bold = { type: 'text', text, marks: [{ type: 'strong' }] };
+  const content = sample === 'Mixed formatting' ? [
+    bold, { type: 'text', text: ' — Review the ' },
+    { type: 'text', text: 'revised draft', marks: [{ type: 'em' }] },
+    { type: 'text', text: ' before sharing.' },
+  ] : [sample === 'Bold text' ? bold : { type: 'text', text }];
+  return { type: 'paragraph', content };
+}
+
+export function seedSnapshot(sample: Sample) {
   const writer = new Y.Doc();
   try {
-    const editor = connect(writer, { type: 'doc', content: Array.from({ length: 5000 }, (_, i) => ({
-      type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + (i + 1) }],
-    })) });
+    const editor = connect(writer, { type: 'doc', content: Array.from({ length: 5000 }, (_, i) => paragraph(sample, i + 1)) });
     try { return Y.encodeStateAsUpdate(writer); }
     finally { editor.destroy(); }
   } finally { writer.destroy(); }

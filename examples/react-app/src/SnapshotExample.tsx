@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Sample } from './snapshot-readers';
 import type { mountSnapshotRoom } from './snapshot-room';
 
 type Room = Awaited<ReturnType<typeof mountSnapshotRoom>>;
@@ -6,6 +7,7 @@ type Room = Awaited<ReturnType<typeof mountSnapshotRoom>>;
 export function SnapshotExample() {
   const host = useRef<HTMLDivElement>(null);
   const room = useRef<Room | null>(null);
+  const [sample, setSample] = useState<Sample>('Plain text');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -27,7 +29,7 @@ export function SnapshotExample() {
       const { mountSnapshotRoom } = await import('./snapshot-room');
       if (!host.current || controller.signal.aborted) return;
       if (!room.current) {
-        const mounted = await mountSnapshotRoom(host.current, () => { setResult(undefined); setError(''); }, controller.signal);
+        const mounted = await mountSnapshotRoom(host.current, () => { setResult(undefined); setError(''); }, controller.signal, sample);
         if (controller.signal.aborted) { mounted.destroy(); return; }
         room.current = mounted;
         setReady(true);
@@ -51,7 +53,16 @@ export function SnapshotExample() {
   return <section className="dev-snapshot" aria-labelledby="local-snapshot">
     <h4 id="local-snapshot">Try a large shared document</h4>
     <p>Edit the sample and reopen its snapshot in two fresh readers. Your draft stays in this tab until you reload or leave.</p>
-    <button type="button" disabled={busy} onClick={run}>{busy ? ready ? 'Checking…' : 'Opening…' : ready ? 'Check current snapshot' : 'Open 5,000 paragraphs'}</button>
+    <div className="dev-snapshot__actions">
+      {ready ? <span>{sample}</span> : <label>Sample
+        <select value={sample} disabled={busy} onChange={e => setSample(e.target.value as Sample)}>
+          <option>Plain text</option>
+          <option>Bold text</option>
+          <option>Mixed formatting</option>
+        </select>
+      </label>}
+      <button type="button" disabled={busy} onClick={run}>{busy ? ready ? 'Checking…' : 'Opening…' : ready ? 'Check current snapshot' : 'Open 5,000 paragraphs'}</button>
+    </div>
     <div role="status">{error || (result
       ? <><strong>Both readers matched</strong> · {result.blocks.toLocaleString('en-US')} blocks · {result.bytes.toLocaleString('en-US')} identical bytes</>
       : busy ? ready ? 'Checking the snapshot. You can keep editing.' : 'Preparing the local room.' : ready ? 'Document changed. Check again to verify your edits.' : null)}</div>

@@ -42,7 +42,9 @@
 .dev-snapshot button { min-height: 44px; padding: 10px 16px; border: 0; border-radius: 8px; background: #5034bb; color: white; font: inherit; cursor: pointer; }
 .dev-snapshot button:disabled { opacity: .75; cursor: progress; }
 .dev-snapshot [role=status]:not(:empty), .dev-snapshot small { display: block; margin-top: 14px; }
-.dev-snapshot strong { color: #166044; }
+.dev-snapshot [role=status] strong { color: #166044; }
+.dev-snapshot__actions, .dev-snapshot__actions label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dev-snapshot__actions select { max-width: 100%; min-height: 44px; padding: 8px; font: inherit; color: inherit; background: white; border: 1px solid #aaa2bf; border-radius: 8px; }
 .dev-snapshot dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
 .dev-snapshot dl div { padding: 12px 16px; border-radius: 8px; background: #f2effc; }
 .dev-snapshot dd { margin: 4px 0 0; font: 500 22px 'DM Mono', monospace; }
