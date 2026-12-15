@@ -6830,6 +6830,78 @@ test('edits visible text across two sheets of the same paragraph without copying
   }
 });
 
+test('copies only selected text and column positions through merged print cells', async ({ page, browserName }) => {
+  const cell = (text: string, colspan = 1, rowspan = 1) => ({
+    type: 'table_cell', attrs: { colspan, rowspan },
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+  const rows = [
+    [cell('Outside selection', 2, 3), cell('Above'), cell('Above')],
+    [cell('Only alpha'), cell('Beta')],
+    [cell('Merged', 2)],
+    [cell('Rising', 1, 2), cell('End point'), cell('Hidden'), cell('Hidden')],
+    [cell('Below'), cell('Below'), cell('Below')],
+  ];
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'survey', title: 'Survey', author: 'Team',
+    language: 'en', description: '',
+    sections: [{ id: 'data', kind: 'chapter', title: 'Data', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Survey notes' }] },
+      { type: 'table', content: rows.map(content => ({ type: 'table_row', content })) },
+    ] } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const table = frame.locator('[data-fountain-page] table');
+  await expect(table.locator('tr')).toHaveCount(5);
+  await table.evaluate(element => {
+    const text = (row: number, column: number) =>
+      (element as HTMLTableElement).rows[row].cells[column].querySelector('.book-print-text-run')!.firstChild!;
+    element.ownerDocument.defaultView!.focus();
+    element.ownerDocument.getSelection()!.setBaseAndExtent(text(1, 0), 5, text(3, 1), 3);
+  });
+  const expected = '\t\talpha\tBeta\n\t\tMerged\t\nRising\tEnd\t\t';
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('ControlOrMeta+c');
+    const cells = await page.evaluate(async () => {
+      const html = await (await (await navigator.clipboard.read())[0].getType('text/html')).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return Array.from(doc.querySelectorAll('td'), td => [td.textContent, td.colSpan, td.rowSpan]);
+    });
+    expect(cells).toEqual([
+      ['', 2, 2], ['alpha', 1, 1], ['Beta', 1, 1],
+      ['Merged', 2, 1],
+      ['Rising', 1, 1], ['End', 1, 1], ['', 1, 1], ['', 1, 1],
+    ]);
+  }
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
+  if (browserName === 'chromium') {
+    await button('Write').click();
+    const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+    await writer.getByText('Survey notes', { exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(writer.locator('tr')).toHaveCount(3);
+    await expect(writer.locator('td')).toHaveText(['', 'alpha', 'Beta', 'Merged', 'Rising', 'End', '', '']);
+    await expect(writer.locator('td').first()).toHaveAttribute('colspan', '2');
+    await expect(writer.locator('td').first()).toHaveAttribute('rowspan', '2');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(writer.locator('tr')).toHaveCount(5);
+    await expect(writer).toContainText('Outside selection');
+  }
+});
+
 test('copies across chapter headings in reverse and pastes a split table and image once', async ({ page, browserName }) => {
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

@@ -4,7 +4,7 @@ import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
-import { clipboardText } from '../../../../src/core/clipboard-text';
+import { clipboardText, tableClipboardText } from '../../../../src/core/clipboard-text';
 import { manuscriptStarts } from './chapter-starts';
 import { referenceBookmarks } from './chapter-links';
 import { referenceHref, referenceTargets } from './ebook-contents';
@@ -666,6 +666,7 @@ function selectedTable(node: NodeJSON, range: Range, first?: PrintPoint, last?: 
   const output = table?.closest('#book-page-output');
   if (!output || index === undefined) return;
   const rows: NodeJSON[] = [];
+  const indices: number[] = [];
   let previous = -1;
   const selector = '[data-fountain-page] table[data-fountain-source-path="' + index + '"]';
   for (const part of output.querySelectorAll<HTMLTableElement>(selector)) {
@@ -699,15 +700,34 @@ function selectedTable(node: NodeJSON, range: Range, first?: PrintPoint, last?: 
         }
         content.push({ ...cell, content: blocks });
       }
+      indices.push(row);
       rows.push({ ...source, content });
     }
   }
   if (!rows.length) return;
-  const result = previewBlock({ ...node, content: rows });
-  // A slice starting inside a row span can appear rectangular but narrower
-  // than the original. Never shift the remaining cells into the wrong column.
-  const grid = TableMap.create(schema.nodeFromJSON(result));
-  if (grid.valid && grid.width === TableMap.create(schema.nodeFromJSON(node)).width) return result;
+  const grid = TableMap.create(schema.nodeFromJSON(node));
+  if (!grid.valid) return;
+  // Clip spans to the selected rows. A cell starting above the selection
+  // still occupies columns here, but its text must stay out of the clipboard.
+  const clipped = rows.map((row, i) => {
+    const content: NodeJSON[] = [];
+    for (let column = 0; column < grid.width; column++) {
+      const cell = grid.cellAt(indices[i], column)!;
+      if (cell.column !== column || (i && grid.cellAt(indices[i - 1], column) === cell)) continue;
+      let rowspan = 1;
+      while (i + rowspan < indices.length && indices[i + rowspan] < cell.row + cell.rowspan) rowspan++;
+      if (cell.row < indices[i]) {
+        content.push({ type: cell.node.type.name, attrs: { colspan: cell.colspan, rowspan }, content: [{ type: 'paragraph' }] });
+      } else {
+        const selected = row.content![cell.path[1]];
+        content.push(rowspan === cell.rowspan ? selected : { ...selected, attrs: { ...selected.attrs, rowspan } });
+      }
+    }
+    return { ...row, content };
+  });
+  const result = previewBlock({ ...node, content: clipped });
+  const slice = TableMap.create(schema.nodeFromJSON(result));
+  if (slice.valid && slice.width === grid.width) return result;
 }
 
 // Copying can cross a manual break or a generated chapter title.
@@ -816,7 +836,9 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   }
   try {
     const fragment = schema.nodeFromJSON({ type: 'doc', content });
-    const text = clipboardText(fragment);
+    const text = clipboardText(fragment, (node, serialize) => {
+      if (node.type.name === 'table') return tableClipboardText(TableMap.create(node), serialize);
+    });
     if (!event) {
       await navigator.clipboard.writeText(text);
       notice('Selected text copied.');

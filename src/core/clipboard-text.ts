@@ -41,3 +41,15 @@ export function clipboardText<T extends TextNode<T>>(node: T, render?: (node: T,
     default: return node.textContent;
   }
 }
+
+/** Keep a tab for each covered column, including continuations of vertical merges. */
+export function tableClipboardText<T>(map: {
+  width: number;
+  height: number;
+  cellAt(row: number, column: number): { row: number; column: number; node: T } | null;
+}, serialize: (cell: T) => string): string {
+  return Array.from({ length: map.height }, (_, row) => Array.from({ length: map.width }, (_, column) => {
+    const cell = map.cellAt(row, column);
+    return cell?.row === row && cell.column === column ? serialize(cell.node).replace(/[\t\r\n]+/g, ' ') : '';
+  }).join('\t')).join('\n');
+}

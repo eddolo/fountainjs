@@ -1,4 +1,4 @@
-import { clipboardText } from '../core/clipboard-text';
+import { clipboardText, tableClipboardText } from '../core/clipboard-text';
 import { batchPosition, filePosition } from './file-batch';
 import { caretRangeAtPoint } from './caret-range';
 import {
@@ -798,11 +798,7 @@ export class InputManager {
         if (text !== undefined) return text;
       }
       if (this.editor.state.selection instanceof CellSelection && node === document.child(0) && node.type.name === 'table') {
-        const map = TableMap.create(node);
-        return Array.from({ length: map.height }, (_, row) => Array.from({ length: map.width }, (_, column) => {
-          const cell = map.cellAt(row, column);
-          return cell?.row === row && cell.column === column ? serialize(cell.node).replace(/[\t\r\n]+/g, ' ') : '';
-        }).join('\t')).join('\n');
+        return tableClipboardText(TableMap.create(node), serialize);
       }
       return undefined;
     });
