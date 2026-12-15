@@ -642,6 +642,28 @@ There is no Tiptap measurement for this fixture.
 
 ### Where room opening spends time
 
+Run `node scripts/compare-yjs-opening.mjs dist --mount --apply-phases` after
+building to compare stock V1 and V2. Each reader must reproduce the exact
+V1 history after loading. The first pair also exchanges concurrent V1 edits
+and verifies that undo preserves the peer's insertion. This diagnostic uses
+fresh pages and already-fetched snapshots. It excludes transport and paint.
+
+[Chromium 151.0.7922.34 samples](yjs-v1-v2-phases.json), 5,000 paragraphs,
+instrumented bundle SHA-256 prefix `9ae68e19405f`. Each timing is the median
+in milliseconds of ten alternating pairs after two warmup pairs.
+
+| Snapshot | Bytes | Read records | Integrate | Editor creation | Through forced layout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock V1 | 3,618,345 | 166.00 | 43.90 | 79.75 | 394.10 |
+| Stock V2 | 3,232,973 | 134.40 | 53.35 | 121.50 | 395.90 |
+
+V2 reduced bytes by 10.7% and spent less time reading records here.
+That saving did not carry through to layout. The separate medians do
+not sum. Compare only within this run. Neither the trusted decoder nor
+Tiptap was included.
+
+#### Trusted loader phase breakdown
+
 After building, run `node scripts/compare-yjs-opening.mjs dist --trusted-v1 --mount --apply-phases`.
 The probe inserts timestamps into the in-memory benchmark bundle only.
 It checks the Yjs read and integration boundaries and rejects an ambiguous trace.

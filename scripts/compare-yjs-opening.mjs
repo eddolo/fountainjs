@@ -16,7 +16,7 @@ const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
 const trusted = process.argv.includes('--trusted-v1');
 const phases = process.argv.includes('--apply-phases');
-if (phases && !trusted) throw Error('Use --apply-phases with --trusted-v1.');
+if (phases && verified) throw Error('Checkpoint verification can apply multiple updates. Use --apply-phases with a single snapshot loader.');
 if (trusted && (cache || verified)) throw Error('Use --trusted-v1 separately from checkpoint or decoder comparisons.');
 const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 const stockPair = baseline && !verified;
@@ -196,8 +196,10 @@ try {
         throw Error('Incomplete document');
       }
       if (compareBytes) {
+        // Compare the same underlying Yjs history across both wire formats.
+        const expected = format === 'v2' ? await bytes('v1') : input;
         const output = Y.encodeStateAsUpdate(doc);
-        if (output.length !== input.length || !input.every((byte, i) => output[i] === byte)) throw Error('Room bytes changed');
+        if (output.length !== expected.length || !expected.every((byte, i) => output[i] === byte)) throw Error('Room bytes changed');
       }
       const last = size - 1, tail = 'Paragraph ' + last;
       const editStart = performance.now();
@@ -228,7 +230,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: trusted || cache || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
