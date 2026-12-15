@@ -319,7 +319,9 @@ test('keeps the Word cover proportional and reads the manuscript contents once i
   const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
     { type: 'image_super', attrs: { src, width: '800px', height: '1000px', alt: 'Field guide' } },
-    heading('Contents'), para('01 Fieldwork, page 3'),
+    heading('Contents'),
+    { type: 'paragraph', content: [{ type: 'text', text: '01 Fieldwork, page 3',
+      marks: [{ type: 'link', attrs: { href: '#Fieldwork' } }] }] },
     { type: 'paragraph', attrs: { layout: { unit: 'pt', keepWithNext: true } },
       content: [{ type: 'html_anchor', attrs: { id: 'Fieldwork' } }, { type: 'text', text: 'BOOK 01' }] },
     heading('Fieldwork'), para('Creek observations'),
@@ -343,7 +345,8 @@ test('keeps the Word cover proportional and reads the manuscript contents once i
   })).toBeLessThan(0.01);
   await page.getByRole('button', { name: /Next file/ }).click();
   await expect(reader.locator('body')).toContainText('01 Fieldwork, page 3');
-  await page.getByRole('button', { name: /Next file/ }).click();
+  await reader.getByRole('link', { name: '01 Fieldwork, page 3' }).click();
+  await expect(page.getByText('File 3 of 3', { exact: true })).toBeVisible();
   await expect(reader.locator('body')).toContainText('Creek observations');
   await expect(reader.locator('body')).toContainText('BOOK 01');
   const saved = page.waitForEvent('download');
@@ -362,6 +365,8 @@ test('keeps the Word cover proportional and reads the manuscript contents once i
   await expect(reopened.locator('nav')).toHaveCount(0);
   await expect(reopened.locator('body')).toContainText('01 Fieldwork, page 3');
   await expect(reopened.getByRole('heading', { name: 'Fieldwork', exact: true })).toHaveCount(1);
+  await reopened.getByRole('link', { name: '01 Fieldwork, page 3' }).click();
+  await expect(reopened.getByRole('heading', { name: 'Fieldwork', exact: true })).toBeInViewport();
 });
 
 test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {
@@ -2979,10 +2984,21 @@ test('previews a new manuscript through its exported contents and refreshes edit
   await page.getByLabel('Section title', { exact: true }).fill('Tides');
   await page.getByRole('textbox', { name: 'Manuscript text', exact: true }).fill('A quiet morning.');
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Enter an author' })).toBeVisible();
-  await page.getByLabel('Author', { exact: true }).fill('Field team');
   const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  const download = page.getByRole('button', { name: 'Download this EPUB', exact: true });
+  const draftNote = page.getByText(/Draft preview. Add an author/);
+  await expect(draftNote).toBeVisible();
+  await expect(frame.getByRole('heading', { name: 'Estuary' })).toBeVisible();
+  await expect(download).toBeDisabled();
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
   await expect(frame.getByText('Field team')).toBeVisible();
+  await expect(download).toBeEnabled();
+  await expect(draftNote).toHaveCount(0);
+  await page.getByLabel('Author', { exact: true }).clear();
+  await expect(draftNote).toBeVisible();
+  await expect(download).toBeDisabled();
+  await expect(frame.getByRole('heading', { name: 'Estuary' })).toBeVisible();
+  await expect(frame.getByText('Field team')).toHaveCount(0);
   await page.getByLabel('Author', { exact: true }).fill('New team');
   await expect(frame.getByText('New team')).toBeVisible();
   const previous = page.getByRole('button', { name: 'Previous file', exact: true });
