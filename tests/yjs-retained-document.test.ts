@@ -49,6 +49,27 @@ it('preserves explicit left alignment and extra fields beside shared paragraph d
   } finally { copy.destroy(); pair.destroy(); }
 });
 
+it('resolves both sides of a formatting boundary as a single anchor index splits and rejoins', () => {
+  const pair = fixture();
+  try {
+    const left = pair.store.textAnchor([0, 0], 1, -1);
+    const right = pair.store.textAnchor([0, 0], 1, 1);
+    const check = (formatted: boolean) => {
+      expect(pair.store.resolveTextAnchor(left)).toEqual({ path: [0, 0], offset: 1 });
+      expect(pair.store.resolveTextAnchor(right)).toEqual(formatted
+        ? { path: [0, 1], offset: 0 } : { path: [0, 0], offset: 1 });
+    };
+    check(false);
+    pair.editor.dispatch(pair.editor.createTransaction().setSelection(Selection.range([0, 0], 1, [0, 0], 4)));
+    expect(setMark(pair.editor, 'strong')).toBe(true);
+    pair.apply(); check(true);
+    expect(undo(pair.editor)).toBe(true);
+    pair.apply(); check(false);
+    expect(redo(pair.editor)).toBe(true);
+    pair.apply(); check(true);
+  } finally { pair.destroy(); }
+});
+
 it('protects both returned index paths across repeated lookups and a text edit', () => {
   const pair = fixture();
   try {

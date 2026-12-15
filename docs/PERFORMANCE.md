@@ -141,6 +141,21 @@ The developer guide's large-room check also passed in Chromium, Firefox and
 WebKit. Editing the final paragraph invalidated an in-flight snapshot check.
 Both readers then reproduced the revised document and its exact update bytes.
 
+## Text anchors in a reopened room
+
+A partition with a single run now stores its anchor directly. Formatting
+can split the run into several entries. At the boundary, the anchor's
+association selects the preceding or following run, including after undo
+and redo.
+
+Run `node scripts/compare-yjs-seed.mjs 1ccb53ed --reopen --edits --heap`.
+Across [ten alternating Chromium pairs](yjs-anchor-index-1ccb53ed.json)
+using the same 5,000-paragraph snapshot, median retained JavaScript heap
+after two edits and garbage collection fell from 29,551,256 to 29,412,026
+bytes. Median time through mount was effectively unchanged at 149.15 and
+149.05 ms. This comparison measures two FountainJS builds and excludes
+native DOM memory.
+
 ## Retained path indexes
 
 The binding walk takes a separate path snapshot for each location. The store
