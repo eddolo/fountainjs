@@ -9200,6 +9200,57 @@ test('reviews manuscript statistics and jumps from the breakdown to a chapter', 
   await expect(cells('Whole book')).toHaveText(['6', '28', '24']);
 });
 
+test('shows a background save failure and returns to the affected draft for retry', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const saved = page.locator('.save-state');
+  const tabs = page.getByRole('navigation', { name: 'Open manuscripts' });
+  await page.getByLabel('Book title', { exact: true }).fill('Field manual');
+  await editor.fill('Original notes');
+  await expect(saved).toHaveText('Saved locally');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Appendix.txt', mimeType: 'text/plain', buffer: Buffer.from('Appendix notes'),
+  });
+  await expect(editor).toHaveText('Appendix notes');
+  await expect(saved).toHaveText('Saved locally');
+  const manual = tabs.getByRole('button', { name: 'Field manual', exact: true });
+  await manual.evaluate(tab => {
+    if (!(tab instanceof HTMLButtonElement)) throw Error('Missing manuscript tab');
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'books' && args[0]?.book?.title === 'Appendix') {
+        IDBObjectStore.prototype.put = put;
+        tab.click();
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await editor.fill('Keep this appendix change');
+  await expect(editor).toHaveText('Original notes');
+  await expect(saved).toHaveText('Saved locally');
+  const warning = page.getByRole('alert').filter({ hasText: 'Local save failed for Appendix' });
+  await expect(warning).toBeVisible();
+  await editor.fill('Continue editing the manual');
+  await expect(saved).toHaveText('Saved locally');
+  await expect(warning).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await warning.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  if (info.project.name === 'chromium') await warning.screenshot({ path: info.outputPath('background-save.png') });
+  await warning.getByRole('button', { name: 'Review unsaved draft' }).click();
+  await expect(editor).toHaveText('Keep this appendix change');
+  await expect(page.getByRole('button', { name: 'Close tab', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry local save' }).click();
+  await expect(saved).toHaveText('Saved locally');
+  await manual.click();
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(editor).toHaveText('Continue editing the manual');
+  await tabs.getByRole('button', { name: 'Appendix', exact: true }).click();
+  await expect(editor).toHaveText('Keep this appendix change');
+});
+
 test('persists the edit arriving as the previous autosave completes', async ({ page }) => {
   await page.goto('book-studio.html');
   const title = page.getByLabel('Book title', { exact: true });
@@ -10621,11 +10672,17 @@ test('keeps unsaved edits when closing a manuscript waits for a restored tab', a
   await expect(tabs.getByRole('button', { name: 'Appendix draft', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(manuscript).toHaveText('An unsaved edit in my appendix.');
   await expect(manuscript).toBeFocused();
+  await tabs.getByRole('button', { name: 'Field manual', exact: true }).click();
+  const conflict = page.getByRole('alert').filter({ hasText: 'Draft conflict in Appendix draft' });
+  await expect(conflict).toBeVisible();
+  await conflict.getByRole('button', { name: 'Review unsaved draft' }).click();
+  await expect(manuscript).toHaveText('An unsaved edit in my appendix.');
   await copy.click();
   await saved();
   await expect(manuscript).toHaveText('An unsaved edit in my appendix.');
   await tabs.getByRole('button', { name: 'Field manual', exact: true }).press('Enter');
   await expect(manuscript).toHaveText('Start by calibrating the gauge.');
+  await expect(conflict).toHaveCount(0);
 });
 
 test('keeps the previous cover when a JPEG ends inside the main scan after a complete thumbnail', async ({ page }) => {

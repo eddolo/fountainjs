@@ -141,7 +141,8 @@ function CompareDrafts({ db, book, combine, edition }: {
   </>;
 }
 
-type SaveStatus = 'saving' | 'saved' | 'conflict' | 'failed';
+type SaveProblem = 'conflict' | 'failed';
+type SaveStatus = 'saving' | 'saved' | SaveProblem;
 type WriterJump = BookHit | { section: string } & ({ target: ReviewTarget | { kind: 'equation'; path: number[] } | { kind: 'heading'; path?: readonly number[] } | { kind: 'paragraph'; path: readonly number[] } | { kind: 'print'; selection: Selection } | { kind: 'resume' } } | { bookmark: string } | { footnote: string; referenceIndex?: number } | { boundary: number });
 type NoteTrail = { id: string; from: string; to: string; index: number };
 const manuscriptExtensions = new Set(manuscriptFiles.split(','));
@@ -224,6 +225,18 @@ export function Studio() {
   }
   const [tabs, setTabs] = useState<ManuscriptTab[]>([]);
   const hints = useMemo(() => tabHints(tabs), [tabs]);
+  // A recovery copy changes its book ID but stays in the same mounted tab.
+  // These warnings belong to the live workspace, never to stored tab hints.
+  const [saveProblems, setSaveProblems] = useState(new Map<string, SaveProblem>());
+  const reportSave = useCallback((key: string, problem?: SaveProblem) => {
+    setSaveProblems(previous => {
+      if (previous.get(key) === problem) return previous;
+      const next = new Map(previous);
+      if (problem) next.set(key, problem);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
@@ -478,6 +491,8 @@ export function Studio() {
     setTabs(current => current.map(tab => tab.id === previousId ? { ...tab, id, title, copyKind: id !== previousId ? 'recovery' : tab.copyKind } : tab));
     if (id !== previousId) activate(current => current === previousId ? id : current);
   }, []);
+  const unsaved = tabs.filter(tab => tab.id !== active && saveProblems.has(tab.key));
+  const firstIssue = unsaved[0];
   const importFeedback = <>
     {opening && <div className="notice">
       <span role="status">Opening {opening.name}{opening.count > 1 ? ` (${opening.position} of ${opening.count})` : ''}…</span>{' '}
@@ -563,6 +578,13 @@ export function Studio() {
         {hints.get(id) && <small aria-hidden="true" id={'edition-' + key} title={hints.get(id)}><bdi>{hints.get(id)}</bdi></small>}
       </button>)}
     </nav>}
+    {firstIssue && <div role="alert" className="notice background-save-warning">
+      <span>{saveProblems.get(firstIssue.key) === 'conflict' ? 'Draft conflict in ' : 'Local save failed for '}
+        <strong><bdi>{firstIssue.title.trim() || 'Untitled manuscript'}</bdi></strong>
+        {hints.get(firstIssue.id) && <> (<bdi>{hints.get(firstIssue.id)}</bdi>)</>}.
+        {unsaved.length > 1 && <> {unsaved.length - 1} more unsaved.</>} Keep this window open until your edits are safe.</span>
+      <button type="button" onClick={() => activateOpenManuscript(firstIssue.id)}>Review unsaved draft</button>
+    </div>}
     {tabStatus && <div role="status" className="notice">
       {tabStatus.error ? 'Could not reopen “' + tabStatus.title + '”. ' + tabStatus.error : 'Opening “' + tabStatus.title + '”…'}
       {tabStatus.error && <button aria-label="Dismiss reopening message" onClick={() => {
@@ -573,7 +595,7 @@ export function Studio() {
     {!tabs.length && <p>Opening your manuscript…</p>}
     <div ref={outlet} />
     {tabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
-      <Workspace spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
+      <Workspace tabKey={key} reportSave={reportSave} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
         activateOpenManuscript={activateOpenManuscript}
         chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} close={tabs.length > 1 ? (trigger, canClose) => {
         activateOpenManuscript(tabs[i > 0 ? i - 1 : 1].id, { trigger, canActivate: () => {
@@ -624,7 +646,8 @@ function PictureRepair({ issue, editor, find, finish }: {
   }}>Remove {target.label}</button>;
 }
 
-function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+function Workspace({ tabKey, reportSave, spellcheck, changeSpellcheck, session, open, activateOpenManuscript, updateTab, chooseFiles, dropFiles, importFeedback, close }: {
+  tabKey: string; reportSave: (key: string, problem?: SaveProblem) => void;
   spellcheck: boolean; changeSpellcheck: (enabled: boolean) => void;
   session: SessionData; open: (s: SessionData, focusTab?: boolean) => void;
   activateOpenManuscript: (id: string) => boolean;
@@ -703,6 +726,13 @@ function Workspace({ spellcheck, changeSpellcheck, session, open, activateOpenMa
   };
   const [showPages, setShowPages] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(session.draft.revision ? 'saved' : 'saving');
+  const saveProblem = status === 'failed' || status === 'conflict' ? status : undefined;
+  const reported = useRef(false);
+  useEffect(() => {
+    if (status === 'saving' || (!saveProblem && !reported.current)) return;
+    reported.current = !!saveProblem;
+    reportSave(tabKey, saveProblem);
+  }, [status, saveProblem, tabKey, reportSave]);
   const [notice, setNotice] = useState<string | PublicationSectionError>(session.error ?? session.versionNotice ?? '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const [recoverySource, setRecoverySource] = useState<DraftListing>();
