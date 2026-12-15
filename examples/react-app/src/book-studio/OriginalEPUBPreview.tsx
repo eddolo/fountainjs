@@ -4,7 +4,7 @@ import { belowRecommendedCoverSize, matchingArtwork } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
-import { PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
+import { hasVisibleText, PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
@@ -82,7 +82,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
   }
   const manuscript = edition === 'kindle' ? kindle : book;
   if (!manuscript) throw Error('The title page changed. Choose the rebuilt EPUB or select the Kindle artwork again.');
-  const result = await publication(manuscript, 'epub', book);
+  const result = await publication(manuscript, 'epub', book, 'preview');
   signal.throwIfAborted();
   if (!('readingOrder' in result) || !result.readingOrder) throw Error('Missing EPUB reading order.');
   await reviewExportArtwork(result, manuscript, book, true, signal);
@@ -148,6 +148,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   book: Book; kindle?: Book; download: (result: Published | (ArtworkReview & { blob: Blob }), name: string, trigger: HTMLButtonElement) => void;
 }) {
   const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
+  const needsAuthor = (edition === 'kindle' || edition === 'rebuilt') && !hasVisibleText(book.author);
   const oneCover = edition === 'kindle' || edition === 'kindle-layout';
   const layoutName = edition === 'kindle-layout' ? 'Kindle repaired' : edition === 'repaired' ? 'repaired layout' : 'original layout';
   const selectedKindle = oneCover ? kindle : undefined;
@@ -294,7 +295,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         </option>)}
       </select></label>}
       {source?.cover && <PackagedCover cover={source.cover} />}
-      <button ref={downloadButton} disabled={!source || busy} onClick={event => {
+      <button ref={downloadButton} disabled={!source || busy || needsAuthor} onClick={event => {
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) {
           const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
@@ -302,7 +303,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
-      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy} onClick={event => {
+      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy || needsAuthor} onClick={event => {
         // Package the displayed archive without rebuilding or replacing its artwork.
         const bundle = kindleArchive(source.bytes, zipCover);
         const warnings = [...review.warnings];
@@ -332,9 +333,10 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         {smallCover && ' · Check sharpness in Kindle Previewer. Use a higher-resolution original if available.'}</span>
       <button type="button" onClick={coverSettings}>Cover settings</button>
     </div>}
+    {needsAuthor && <p className="preview-note">Draft preview. Add an author in Book details to enable the download.</p>}
     <p className="preview-note">{oneCover
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
-      : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
+      : 'Read the exported ebook with its packaged styles and images. Text reflows with the screen. Use Page layout for printed sheets.'}
       {source?.result && 'hiddenNumbers' in source.result && source.result.hiddenNumbers !== undefined &&
         ' Hidden print references: ' + source.result.hiddenNumbers + '.'}
       {source && zipCover && review && ' The Kindle ZIP contains this EPUB and its cover image.'}
@@ -349,6 +351,6 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       : reading?.url
         ? <iframe key={reading.url + ':' + repeat} ref={frame} className="preview" title={source?.result ? 'Published EPUB preview' : 'Original-layout EPUB preview'}
           sandbox={reading.links?.length || reading.tracksSections ? 'allow-scripts' : ''} src={reading.url + (location.hash ?? '')} />
-        : <p className="preview-note" role="status">Preparing the EPUB preview…</p>}
+        : <div className="studio-loading" role="status"><progress aria-label="Preparing EPUB" />Preparing the EPUB preview…</div>}
   </>;
 }

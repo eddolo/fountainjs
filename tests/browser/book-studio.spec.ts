@@ -235,6 +235,55 @@ test('dragging text in a neighboring chapter keeps the selected words and direct
   }
 });
 
+test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const book: Book = { format: 'fountain-book', version: 1, id: 'old-book', title: 'Field-01', author: '',
+    language: 'en', description: '', sections: ['Field-01', 'Contents', 'Fieldwork'].map((title, i) => ({
+      id: 'section-' + i, title, kind: 'chapter', titleFromHeading: i > 0,
+      body: { type: 'doc', content: i === 0
+        ? [{ type: 'image_super', attrs: { src, alt: 'The field guide' } }]
+        : [{ ...paragraph(title), type: 'heading', attrs: { level: 1 } }, paragraph(i === 1 ? '1 Fieldwork' : 'Saved revision')] },
+    })) };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'field.fbook', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(book)) });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Fix opening pages in a copy').click();
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(outline.locator('.section-link')).toHaveText([/Cover/, /Contents/, /01\s*Fieldwork/]);
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('The field guide');
+  await button('Book preview').click();
+  const reader = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  await expect(reader.locator('.cover img')).toBeVisible();
+  await expect(reader.locator('nav')).toHaveCount(0);
+  await expect(reader.locator('body')).toContainText('Saved revision');
+  await expect(page.locator('.studio-loading')).toHaveCount(0);
+  await button('EPUB preview').click();
+  await expect(page.getByText(/Draft preview. Add an author/)).toBeVisible();
+  await expect(page.locator('iframe[title="Published EPUB preview"]')).toBeVisible();
+  await expect(button('Download this EPUB')).toBeDisabled();
+  await button('Page layout').click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const output = frame.locator('#book-page-output');
+  await expect(output.locator('[data-fountain-page]').first().locator('[data-book-page-kind="cover"] img')).toBeVisible();
+  await expect(page.locator('.studio-loading')).toHaveCount(0);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async (text: string) => { document.body.dataset.copied = text; },
+  } }));
+  const contents = output.locator('[data-fountain-page] h1').filter({ hasText: /^Contents$/ }).first();
+  await contents.evaluate(heading => heading.ownerDocument.getSelection()!.selectAllChildren(heading));
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'Contents');
+  await output.evaluate(root => root.ownerDocument.getSelection()!.selectAllChildren(root));
+  await button('Copy text').click();
+  const text = await page.locator('body').getAttribute('data-copied');
+  expect(text?.match(/Saved revision/g)).toHaveLength(1);
+  expect(text?.match(/Contents/g)).toHaveLength(1);
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: /Field-01/ }).click();
+  await expect(outline.locator('.section-link')).toHaveText([/Title page/, /01\s*Field-01/, /02\s*Contents/, /03\s*Fieldwork/]);
+});
+
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
@@ -12838,6 +12887,34 @@ test('prints imported Word running headers, footers and page fields', async ({ p
   }
 });
 
+test('Last edit keeps the saved line visible deep in a different chapter', async ({ page }) => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const heading = (text: string) => ({ ...paragraph(text), type: 'heading', attrs: { level: 1 } });
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    heading('North'), paragraph('Wind report'),
+    heading('South'), ...Array.from({ length: 90 }, (_, i) => paragraph('Reading ' + i)),
+  ] });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'winds.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc).bytes) });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await outline.getByRole('button', { name: 'South', exact: true }).click();
+  await editor.getByText('Reading 72', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' west');
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await outline.getByRole('button', { name: 'North', exact: true }).click();
+  await expect(editor).toContainText('Wind report');
+  await page.getByRole('button', { name: 'Last edit', exact: true }).click();
+  await expect(editor).toBeFocused();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(editor.getByText('Reading 72 west', { exact: true })).toBeInViewport();
+  await page.keyboard.insertText(' today');
+  await expect(editor).toContainText('Reading 72 west today');
+});
+
 test('saves an authored blank paragraph at the end of a manuscript', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'spacing.epub', makeEPUB({ extraMarkup: '<p>Last sentence.</p>' }));
@@ -15319,7 +15396,7 @@ test('write, rearrange, resume and publish a local manuscript', async ({ page, b
   await title.fill('Preface');
   await body.click();
   await page.keyboard.type('For the harbour keeper.');
-  await page.getByRole('button', { name: /At the jetty/ }).click();
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'At the jetty', exact: true }).click();
   await expect(body).toContainText('line in chalk');
   await expect(page.getByText('Saved locally', { exact: true })).toBeVisible();
   await page.reload();
@@ -15378,7 +15455,7 @@ test('write, rearrange, resume and publish a local manuscript', async ({ page, b
   await expect(title).toHaveValue('Chapter 1');
   await page.getByLabel('Open book project file').setInputFiles(project);
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('The Tidal Atlas');
-  await page.getByRole('button', { name: /Reading the tide/ }).click();
+  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Reading the tide', exact: true }).click();
   await expect(body).toContainText('harbour wall');
 });
 

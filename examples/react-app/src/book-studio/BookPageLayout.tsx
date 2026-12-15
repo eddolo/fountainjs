@@ -632,9 +632,33 @@ async function copyPassage(owner: Document, book: Book, notice: (message: string
   const element = (node: Node) => node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
   const start = element(range.startContainer), end = element(range.endContainer);
   const sheet = start?.closest('[data-fountain-page]');
-  if (event && (sheet && sheet === end?.closest('[data-fountain-page]')
-    || start?.closest('.fountain-page-preview__accessible')?.contains(range.endContainer))) return;
-  if (!owner.getElementById('book-page-output')?.contains(range.commonAncestorContainer)) return;
+  const output = owner.getElementById('book-page-output');
+  const reading = output?.querySelector<HTMLElement>('.fountain-page-preview__accessible');
+  // Select all spans both the reflowing copy and the visual sheets. Copy
+  // the continuous text once, without headers, footers or clipped repeats.
+  const lastSheet = output?.lastElementChild;
+  const whole = reading && lastSheet?.hasAttribute('data-fountain-page')
+    && range.intersectsNode(reading) && range.intersectsNode(lastSheet);
+  const sameSheet = sheet && sheet === end?.closest('[data-fountain-page]');
+  const visibleBody = sameSheet && start?.closest('.fountain-page-preview__content')?.contains(range.endContainer)
+    && !Array.from(sheet.querySelectorAll('.fountain-page-preview__clip')).some(clip => range.intersectsNode(clip));
+  if (whole || (!event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
+    event?.preventDefault();
+    const text = whole ? reading.innerText : selection.toString();
+    try {
+      if (!text.trim()) throw Error();
+      if (event) {
+        if (!event.clipboardData) throw Error();
+        event.clipboardData.setData('text/plain', text);
+      } else await navigator.clipboard.writeText(text);
+      notice(whole ? 'Manuscript text copied once, without running headers or page numbers.' : 'Selected text copied.');
+    } catch {
+      notice('Unable to copy this passage from the preview. Copy it from Write instead.');
+    }
+    return;
+  }
+  if (event && (sameSheet || reading?.contains(range.commonAncestorContainer))) return;
+  if (!output?.contains(range.commonAncestorContainer)) return;
   event?.preventDefault();
   const block = start?.closest<HTMLElement>('[data-fountain-page] [data-edit-block]');
   const target = block && manuscriptSelection(book, block, range);
@@ -740,6 +764,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const [attempt, setAttempt] = useState(0);
   const [settledBook, setSettledBook] = useState(book);
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
+  const [phase, setPhase] = useState('Preparing manuscript…');
   const [result, setResult] = useState<{
     book: Book; owner: Document; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
     references?: ReturnType<typeof typedReferences>;
@@ -860,13 +885,21 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
 
     void (async () => {
       try {
+        const yieldForPaint = async (message: string) => {
+          setPhase(message);
+          await new Promise(resolve => setTimeout(resolve, 40));
+          signal.throwIfAborted();
+        };
+        await yieldForPaint('Preparing manuscript…');
         const { document, flow } = bookPrintFlow(layoutBook);
         const editor = new Editor(EditorState.create({ schema, doc: document }), undefined, false);
         let view: EditorView | undefined;
         let rendered: HTMLElement;
         try {
           view = new EditorView(source, editor, { dropCursor: false });
-          rendered = view.dom.cloneNode(true) as HTMLElement;
+          // The read-only view has no custom NodeViews. Destroy detaches this
+          // tree and its listeners, so we can measure it without cloning a book.
+          rendered = view.dom;
         } finally {
           view?.destroy();
           editor.destroy();
@@ -903,6 +936,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           block.dataset.editSection = edit.section;
           block.dataset.editBlock = [...path, text].join('.');
         }
+        await yieldForPaint('Loading illustrations and fonts…');
         const unavailable = await waitForImages(rendered, signal);
         const artwork = rendered.querySelector<HTMLImageElement>('[data-book-page-kind="cover"] img');
         const colour = artwork && coverPaper(artwork, paper.size.width / paper.size.height > artwork.naturalWidth / artwork.naturalHeight);
@@ -919,9 +953,11 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         }
         fitPrintEquations(rendered, width);
         const geometry = pageGeometryWithRunningText(rendered, setup, paper);
+        await yieldForPaint('Measuring text and arranging pages…');
         const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
         const win = owner.defaultView;
         const priorScroll = win?.scrollY ?? 0;
+        await yieldForPaint('Drawing printed sheets…');
         const preview = renderDOMPagePreview(rendered, target, geometry, layout, {
           ariaLabel: 'Printed book pages', mirrorMargins: setup.word.mirrorMargins,
         });
@@ -1105,7 +1141,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
       <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
-      <button disabled={!current || !visibleText} title="Copy the selected manuscript text without page numbers or running headers"
+      <button disabled={!current?.pages} title="Copy the selected manuscript text without page numbers or running headers"
         onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, setEditNotice)}>Copy text</button>
       <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
         onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
@@ -1123,6 +1159,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       </>}</div>
       <a href="https://kdp.amazon.com/en_US/help/topic/G201857950" target="_blank" rel="noreferrer">KDP paperback guidelines ↗</a>
     </div>}
+    {!current && <div className="studio-loading" role="status"><progress aria-label="Preparing page layout" />{phase}</div>}
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
   </>;

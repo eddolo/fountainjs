@@ -4,6 +4,12 @@
 
 **Continuous scroll** in Write shows the sections before and after the active editor. Click text in another section to start typing at that point, including inside a table cell. Drag the mouse in either direction within a neighboring section to select text and edit it immediately. A selection stays within one section. Choose **Edit** to start at the beginning of the section. Each section keeps its own editing history. Turn continuous scrolling off to focus on one section. **Show pages** pairs that section with the print layout.
 
+If an older Word import numbers the cover and Contents as chapters, choose **Fix opening pages in a copy** above the manuscript. This option appears for a recognized opening illustration and Contents heading. The copy keeps the current manuscript text, including your edits, and the original stays open. Check the suggested title against the cover and enter the author in Book details. If you want to start again from the original file, dropping it opens a separate book.
+
+**Book preview** shows a continuous reading view. **Page layout** prepares numbered sheets for printing. To copy the entire text once, focus the pages, select all and copy. The whole-book copy is plain text without running headers or repeated page fragments. For a passage across sheets, select consecutive paragraphs in one section. Use Write for complex selections across manual breaks.
+
+**EPUB preview** opens a reflowable ebook with the packaged images and styles. Use **Next file** or the contents menu to navigate. Rebuilt drafts can be previewed before adding an author. Downloads still require an author.
+
 For large Word files, the progress bar measures local file reading. Processing continues after 100%. **Cancel opening** stops the reader. **Cancel chapter import** stops adding a chapter to the current book.
 
 Click a cell to reveal **Select table**, **Table width** and **Table alignment**. Choose a width such as 75% to leave room for alignment. **Fit page** uses the text column.

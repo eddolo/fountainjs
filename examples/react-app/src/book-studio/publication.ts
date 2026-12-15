@@ -417,9 +417,9 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   return { document, sectionIds, languages, romanFrontMatterBlocks };
 }
 
-export function validatePublication(book: Book) {
+export function validatePublication(book: Book, draftPreview = false) {
   if (!hasVisibleText(book.title)) throw new PublicationFieldError('title', 'Enter a book title with visible text before exporting.');
-  if (!hasVisibleText(book.author)) throw new PublicationFieldError('author', 'Enter an author name with visible text before exporting.');
+  if (!draftPreview && !hasVisibleText(book.author)) throw new PublicationFieldError('author', 'Enter an author name with visible text before exporting.');
   if (additionalAuthors(book).some(name => !hasVisibleText(name)))
     throw new PublicationFieldError('additionalAuthors', 'Enter a visible name on each author line or clear the line.');
   if (!book.contents && book.contentsHeading?.trim() && !hasVisibleText(book.contentsHeading))
@@ -996,13 +996,13 @@ async function epubCharts(root: import('fountainjs-editor').Node, warnings: stri
   return expand(root)[0];
 }
 
-export async function publication(book: Book, kind: 'epub' | 'docx', draft = book) {
+export async function publication(book: Book, kind: 'epub' | 'docx', draft = book, mode: 'export' | 'preview' = 'export') {
   const needsMath = (node: NodeJSON): boolean =>
     ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
   const resolveMath = book.sections.some(section => needsMath(section.body))
     ? (await import('../mathjax-docx')).compileTeXForDOCX : undefined;
   validateBookXML(book, kind === 'docx' ? 'Word' : 'EPUB', draft);
-  validatePublication(book);
+  validatePublication(book, kind === 'epub' && mode === 'preview');
   const sections = parts(book, undefined, kind);
   const authored = bookContents(book);
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];

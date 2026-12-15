@@ -165,6 +165,67 @@ function restoreNumbers(book: Book, roman: boolean) {
   return true;
 }
 
+function illustratedOpening(book: Book) {
+  const [title, contents, ...chapters] = book.sections;
+  const opening = title.body.content;
+  return !title.titleFromHeading && contents?.titleFromHeading && chapters.length > 0
+    && /^(?:table of )?contents$/i.test(contents.title.trim())
+    && opening?.[0]?.type === 'image_super' && isBookCover(opening[0].attrs?.src)
+    && opening.slice(1).every(node => node.type === 'paragraph' &&
+      (node.content ?? []).every(child => child.type === 'html_anchor' || child.type === 'text'));
+}
+
+export function canRepairOpening(book: Book) {
+  return book.sections.length >= 3 && !book.originalEPUB && !book.contents && !book.sections.some(part => part.titlePage)
+    && book.sections[0].kind === 'chapter' && book.sections[1]?.kind === 'chapter'
+    && book.sections.slice(2).some(part => part.kind === 'chapter')
+    && book.sections.slice(0, 2).every(part => !part.contentsBookmark && !part.contentsLabel)
+    && (!book.coverImage || book.coverImage === book.sections[0].body.content?.[0]?.attrs?.src)
+    && illustratedOpening(book);
+}
+
+export function repairOpening(book: Book): Book {
+  if (!canRepairOpening(book)) throw Error('The opening pages have changed.');
+  const copy = { ...book, id: crypto.randomUUID(), publicationId: book.publicationId ?? book.id,
+    sections: book.sections.map(section => ({ ...section })) };
+  const image = copy.sections[0].body.content![0];
+  const alt = image.attrs?.alt;
+  if (copy.title === copy.sections[0].title && typeof alt === 'string' && alt.trim() &&
+      alt.length <= 512 && !/[\r\n]/.test(alt) && !/\.(png|jpe?g)$/i.test(alt)) copy.title = alt.trim();
+  restoreIllustratedOpening(copy, []);
+  return copy;
+}
+
+function restoreIllustratedOpening(book: Book, notes: string[]) {
+  const [title, contents] = book.sections;
+  const opening = title.body.content!;
+  // Some Word books put a volume label and the Contents destination just
+  // after the cover. Keep the source blocks and anchors in reading order.
+  title.kind = 'front';
+  title.titlePage = true;
+  title.title = 'Cover';
+  book.coverImage = opening[0].attrs!.src as string;
+  contents.kind = 'front';
+  contents.omitFromContents = true;
+  book.omitPrintContents = true;
+  // A short bookmarked label with keep-next belongs to the heading after
+  // it. Splitting at H1 alone would strand it on a sheet of its own.
+  for (let index = 1; index < book.sections.length; index++) {
+    const before = book.sections[index - 1], next = book.sections[index];
+    const label = before.body.content?.at(-1);
+    if (!next.titleFromHeading || label?.type !== 'paragraph' ||
+        !(label.attrs?.layout as ParagraphLayout | undefined)?.keepWithNext ||
+        !label.content?.some(node => node.type === 'html_anchor') ||
+        !label.content.every(node => node.type === 'html_anchor' || node.type === 'text') ||
+        label.content.map(node => node.text ?? '').join('').length > 80) continue;
+    before.body = { ...before.body, content: before.body.content!.slice(0, -1) };
+    next.body = { ...next.body, content: [label, ...next.body.content ?? []] };
+    next.titleFromHeading = false;
+    next.omitTitle = true;
+  }
+  notes.push('Kept the opening illustration and contents as front matter. The original contents replace the generated print list.');
+}
+
 export function restoreWordFrontMatter(book: Book, firstChapter: number | undefined, notes: string[]) {
   if (firstChapter !== undefined && firstChapter < 1) return;
   const roman = firstChapter !== undefined;
@@ -198,36 +259,8 @@ export function restoreWordFrontMatter(book: Book, firstChapter: number | undefi
       if (name && name !== 'Contents') book.contentsHeading = name;
       notes.push('The linked Word contents list was rebuilt from the matching chapter headings.');
     }
-  } else if (!roman && !title.titleFromHeading && contents?.titleFromHeading && chapters.length
-    && /^(?:table of )?contents$/i.test(contents.title.trim())
-    && opening?.[0]?.type === 'image_super' && isBookCover(opening[0].attrs?.src)
-    && opening.slice(1).every(node => node.type === 'paragraph' &&
-      (node.content ?? []).every(child => child.type === 'html_anchor' || child.type === 'text'))) {
-    // Some Word books put a volume label and the Contents destination just
-    // after the cover. Keep the source blocks and anchors in reading order.
-    title.kind = 'front';
-    title.titlePage = true;
-    title.title = 'Cover';
-    book.coverImage = opening[0].attrs.src;
-    contents.kind = 'front';
-    contents.omitFromContents = true;
-    book.omitPrintContents = true;
-    // A short bookmarked label with keep-next belongs to the heading after
-    // it. Splitting at H1 alone would strand it on a sheet of its own.
-    for (let index = 1; index < book.sections.length; index++) {
-      const before = book.sections[index - 1], next = book.sections[index];
-      const label = before.body.content?.at(-1);
-      if (!next.titleFromHeading || label?.type !== 'paragraph' ||
-          !(label.attrs?.layout as ParagraphLayout | undefined)?.keepWithNext ||
-          !label.content?.some(node => node.type === 'html_anchor') ||
-          !label.content.every(node => node.type === 'html_anchor' || node.type === 'text') ||
-          label.content.map(node => node.text ?? '').join('').length > 80) continue;
-      before.body = { ...before.body, content: before.body.content!.slice(0, -1) };
-      next.body = { ...next.body, content: [label, ...next.body.content ?? []] };
-      next.titleFromHeading = false;
-      next.omitTitle = true;
-    }
-    notes.push('Kept the opening illustration and contents as front matter. The original contents replace the generated print list.');
+  } else if (!roman && illustratedOpening(book)) {
+    restoreIllustratedOpening(book, notes);
   } else if (roman || chapters.some(part => {
     const opening = part.body.content?.[0].content?.[0];
     return opening?.type === 'html_anchor' && (contents?.title === 'Contents' || String(opening.attrs?.id).startsWith('FountainToc')) &&

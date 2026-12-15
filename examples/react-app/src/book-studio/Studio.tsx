@@ -1,3 +1,4 @@
+import { canRepairOpening, repairOpening } from './word-front-matter';
 import { SectionStream, type StreamCaret } from './SectionStream';
 import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
@@ -366,7 +367,7 @@ export function Studio() {
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
   const intake = useRef<{ controller: AbortController; files: ManuscriptInput[]; keepCurrent: boolean } | null>(null);
-  const [opening, setOpening] = useState<{ name: string; position: number; count: number; percent?: number }>();
+  const [opening, setOpening] = useState<{ name: string; position: number; count: number; percent?: number; arranging?: boolean }>();
   const [backgroundImport, setBackgroundImport] = useState<string>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [wordOpening, setWordOpening] = useState<WordOpening>();
@@ -534,9 +535,9 @@ export function Studio() {
             progress(0);
             const proposal = await readChapter(manuscript, true, signal, progress);
             signal.throwIfAborted();
-            setOpening(previous => previous && { ...previous, percent: undefined });
             selectedWord = proposal;
             if (proposal.earlier || proposal.reviewWarning) {
+              setOpening(previous => previous && { ...previous, percent: undefined });
               selectedWord = await new Promise<typeof proposal | undefined>(resolve => {
                 const cancel = () => choose();
                 const choose: WordOpening['choose'] = version => {
@@ -552,6 +553,11 @@ export function Studio() {
           }
           const wordReview = selectedWord?.comments.length
             ? { filename: selectedWord.filename, comments: selectedWord.comments } : undefined;
+          if (selectedWord) {
+            setOpening(previous => previous && { ...previous, percent: 100, arranging: true });
+            await new Promise(resolve => setTimeout(resolve, 40));
+            signal.throwIfAborted();
+          }
           const book = await importManuscript(manuscript, signal, pictures, selectedWord);
           if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
@@ -653,7 +659,7 @@ export function Studio() {
       </span>
       <button type="button" disabled={connecting} onClick={reconnect}>Reconnect library</button>
     </div>}
-    {opening && <div className="notice">
+    {opening && <div className="notice opening-progress">
       <span role="status">Opening {opening.name}{opening.count > 1 ? ` (${opening.position} of ${opening.count})` : ''}…</span>{' '}
       <button onClick={() => {
         intake.current?.controller.abort();
@@ -663,7 +669,7 @@ export function Studio() {
       {opening.percent !== undefined && <div className="book-read-progress">
         <progress aria-label={opening.percent === 100 ? 'Processing Word document' : 'Reading Word file'}
           max={100} value={opening.percent < 100 ? opening.percent : undefined} />
-        <span>{opening.percent < 100 ? 'Reading file · ' + opening.percent + '%' : 'File read · 100% · Processing document…'}</span>
+        <span>{opening.arranging ? 'Building chapters and preparing images…' : opening.percent < 100 ? 'Reading file · ' + opening.percent + '%' : 'File read · 100% · Processing document…'}</span>
       </div>}
     </div>}
     {!!pdfs.length && <div className={pdfs.length === 1 ? 'pdf-intake' : undefined}>{pdfs.map(({ id, file }) => <div className="notice pdf-selection" key={id}>
@@ -989,6 +995,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   writer.current ??= new DraftWriter(session.db, session.draft.revision, {
     importedFrom: session.draft.importedFrom, copyKind: session.draft.copyKind, recoverySourceId: session.draft.recoverySourceId,
   });
+  const [readyPreview, setReadyPreview] = useState<string>();
   const [previewURL, setPreviewURL] = useState<string>();
   const [equations, setEquations] = useState<PreviewEquation[]>([]);
   useEffect(() => {
@@ -997,11 +1004,18 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       setEquations(previous => previous.length ? [] : previous);
       return;
     }
-    const fallback: PreviewEquation[] = [];
-    const url = URL.createObjectURL(new Blob([previewHTML(book, fallback)], { type: 'text/html' }));
-    setEquations(fallback);
-    setPreviewURL(url);
-    return () => URL.revokeObjectURL(url);
+    let url: string | undefined;
+    setPreviewURL(undefined);
+    const timer = setTimeout(() => {
+      const fallback: PreviewEquation[] = [];
+      url = URL.createObjectURL(new Blob([previewHTML(book, fallback)], { type: 'text/html' }));
+      setEquations(fallback);
+      setPreviewURL(url);
+    }, 40);
+    return () => {
+      clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
   }, [book, mode]);
   const layoutButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
@@ -1121,6 +1135,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const composer = useRef<FountainEditorHandle>(null);
   const sheet = useRef<HTMLElement>(null);
   const [continuous, setContinuous] = useState(true);
+  const repairable = useMemo(() => canRepairOpening(book), [book]);
   const stream = (parts: BookSection[]) => continuous && !showPages && ordered.length > 1 &&
     parts.map(section => <SectionStream key={section.id} section={section} language={book.language}
       edit={(boundary, caret) => {
@@ -1470,12 +1485,19 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       /* Optional preference. */
     }
   }, [book.id, active.id]);
+  // Resolve section navigation before a more precise jump restores the caret.
+  const scrollToSection = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (scrollToSection.current !== active.id || mode !== 'write') return;
+    scrollToSection.current = undefined;
+    if (!jump) sheet.current?.scrollIntoView({ block: 'start' });
+  });
   const go = (id: string, openWriter = mode !== 'pages', scrollToStart = true) => {
     if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
     setOutlineOpen(false);
     select(id);
-    if (scrollToStart && openWriter && continuous && !showPages && ordered.length > 1)
-      requestAnimationFrame(() => sheet.current?.scrollIntoView({ block: 'start' }));
+    scrollToSection.current = scrollToStart && openWriter && continuous && !showPages && ordered.length > 1 ? id : undefined;
+    if (scrollToSection.current === active.id && mode === 'write') sheet.current?.scrollIntoView({ block: 'start' });
     if (openWriter) setMode('write');
   };
   const goToReviewTarget = (section: string, target: ReviewTarget) => {
@@ -2148,6 +2170,14 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               <button aria-pressed={showPages} onClick={() => setShowPages(open => !open)}>Show pages</button>
             </div>}
           </div>
+          {repairable && <div className="notice opening-repair">
+            <strong>Cover and Contents are numbered as chapters.</strong>
+            <p>Move them before chapter 1 and use the book’s own contents list. Your current manuscript stays open with its edits.</p>
+            <button type="button" onClick={() => openVersion(repairOpening(book),
+              'Opened a corrected copy. Check the title and author in Book details. Your previous draft is still open.')}>
+              Fix opening pages in a copy
+            </button>
+          </div>}
           {mode === 'write' && searchRequest && <BookSearch place={lastEdit.current} request={searchRequest} book={book} pending={!!jump && 'query' in jump} close={closeSearch} apply={replaceSections}
             undo={replacements?.kind === 'search' && canUndoBatch ? () => replaceSections(replacements.changes, replacements.originals) : undefined}
             open={hit => {
@@ -2158,6 +2188,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           {mode === 'preview' && (
             <p className="preview-note">Text flows to fit the window. Open Page layout to see the printed pages.</p>
           )}
+          {mode === 'preview' && (!previewURL || readyPreview !== previewURL) &&
+            <div className="studio-loading" role="status"><progress aria-label="Preparing book preview" />
+              {previewURL ? 'Loading text and illustrations…' : 'Building book preview…'}
+            </div>}
           {mode === 'preview' && previewURL && equations.length > 0 && (
             <div className="preview-note">
               <p role="status">{equations.length === 1 ? '1 equation appears' : equations.length + ' equations appear'} as LaTeX source in this preview.</p>
@@ -2251,7 +2285,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               className="preview"
               title="Manuscript reading preview"
               sandbox="allow-same-origin allow-modals"
-              onLoad={event => markMissingPreviewLinks(event.currentTarget.contentDocument)}
+              onLoad={event => {
+                markMissingPreviewLinks(event.currentTarget.contentDocument);
+                setReadyPreview(event.currentTarget.contentDocument?.URL);
+              }}
               src={previewURL}
             />
           )}

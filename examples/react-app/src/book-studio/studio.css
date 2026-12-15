@@ -136,6 +136,11 @@ button:disabled,
 .cover-drop-hint { margin: 8px 0; padding: 10px; text-align: center; font-size: 13px; color: var(--muted); border: 1px dashed #98aca1; border-radius: 6px; }
 .book-cover[data-dragging] { outline: 2px solid var(--pine); outline-offset: 3px; border-radius: 6px; background: #edf4eb; }
 .book-cover small { display: block; text-align: center; }
+.opening-progress { position: sticky; top: 0; z-index: 10; }
+.studio-loading, .opening-repair { margin: 12px auto; max-width: 900px; padding: 16px; border: 1px solid #b6cfc2; border-radius: 8px; background: #eff7f1; color: #214737; }
+.studio-loading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.studio-loading progress { width: min(100%, 16rem); accent-color: #286344; }
+.opening-repair p { margin: 6px 0 12px; }
 .book-read-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; font-size: .875rem; }
 .book-read-progress progress { width: min(100%, 18rem); accent-color: #286344; }
 .book-cover img { display: block; max-width: 100%; max-height: 12rem; margin: 8px auto; }
