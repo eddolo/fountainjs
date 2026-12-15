@@ -1,61 +1,77 @@
-import { composeExtensions, CoreExtension, createEditor, EditorView, getCollaborationState, type NodeJSON } from 'fountainjs-editor';
-import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from 'fountainjs-editor/yjs';
+import { EditorView, getCollaborationState } from 'fountainjs-editor';
+import { openTrustedYjsSnapshotV1 } from 'fountainjs-editor/yjs';
 import * as Y from 'yjs';
+import { checkSnapshot, connect, seedSnapshot, type Check } from './snapshot-readers';
 
-function connect(document: Y.Doc, content?: NodeJSON, changed?: () => void) {
-  const kit = composeExtensions([CoreExtension, createYjsCollaborationExtension({
-    document, user: { id: 'writer', name: 'Writer', color: '#5034bb' },
-  })]);
-  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content,
-    onUpdate: (_, transaction) => { if (transaction.docChanged) changed?.(); } });
-  if (getCollaborationState(editor)?.status !== 'connected') {
-    editor.destroy();
-    throw Error('Could not connect to the local room.');
+// The guide serializes checks. Only the local writer owns editable state.
+function readers() {
+  let worker: Worker | undefined;
+  let cancel: (() => void) | undefined;
+  async function run<T>(input: Check | null, fallback: () => T): Promise<T> {
+    try {
+      worker ??= new Worker(new URL('./snapshot-worker.ts', import.meta.url), { type: 'module' });
+    } catch { return fallback(); }
+    const current = worker;
+    return new Promise<T>((resolve, reject) => {
+      cancel = () => reject(new Error('Snapshot example closed.'));
+      current.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result);
+      current.onerror = current.onmessageerror = () => {
+        current.terminate();
+        worker = undefined;
+        try { resolve(fallback()); } catch (error) { reject(error); }
+      };
+      current.postMessage(input);
+    }).finally(() => {
+      cancel = undefined;
+      current.onmessage = current.onerror = current.onmessageerror = null;
+    });
   }
-  return editor;
+  return {
+    seed: () => run(null, seedSnapshot),
+    check: (data: Check) => run(data, () => checkSnapshot(data)),
+    destroy() { worker?.terminate(); cancel?.(); },
+  };
 }
 
-export function mountSnapshotRoom(host: HTMLElement, changed: () => void) {
-  const writer = new Y.Doc();
+export async function mountSnapshotRoom(host: HTMLElement, changed: () => void, signal: AbortSignal) {
+  const background = readers();
+  signal.addEventListener('abort', background.destroy, { once: true });
+  let writer: Y.Doc | undefined;
   let editor: ReturnType<typeof connect> | undefined;
   try {
-    const active = editor = connect(writer, { type: 'doc', content: Array.from({ length: 5000 }, (_, i) => ({
-      type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + (i + 1) }],
-    })) }, changed);
-    const view = new EditorView(host, active, { ariaLabel: 'Local shared document' });
+    const seed = await background.seed();
+    signal.throwIfAborted();
+    const document = writer = openTrustedYjsSnapshotV1(seed);
+    let revision = 0;
+    const active = editor = connect(document, undefined, () => { revision++; changed(); });
+    const view = new EditorView(host, active, {
+      ariaLabel: 'Local shared document', virtualization: { scrollContainer: host, overscanPx: 300 },
+    });
     let trustedFirst = false;
     return {
-      destroy() { view.destroy(); active.destroy(); writer.destroy(); },
-      compare() {
+      destroy() {
+        signal.removeEventListener('abort', background.destroy);
+        background.destroy();
+        view.destroy();
+        active.destroy();
+        document.destroy();
+      },
+      async compare() {
         if (getCollaborationState(active)?.status !== 'connected') throw Error('The writer disconnected.');
-        // Only bytes produced here are trusted. Neither reader touches the writer's history.
-        const bytes = Y.encodeStateAsUpdate(writer);
+        const before = revision;
+        const bytes = Y.encodeStateAsUpdate(document);
         const expected = JSON.stringify(active.getJSON());
-        function read(trusted: boolean) {
-          const start = performance.now();
-          const document = trusted ? openTrustedYjsSnapshotV1(bytes) : new Y.Doc();
-          let reader: ReturnType<typeof connect> | undefined;
-          try {
-            if (!trusted) Y.applyUpdate(document, bytes);
-            const elapsed = performance.now() - start;
-            reader = connect(document);
-            const replay = Y.encodeStateAsUpdate(document);
-            if (JSON.stringify(reader.getJSON()) !== expected || replay.length !== bytes.length ||
-                !bytes.every((value, i) => replay[i] === value)) {
-              throw Error('The reopened document or saved bytes differed. Your editor is still open.');
-            }
-            return elapsed;
-          } finally { reader?.destroy(); document.destroy(); }
-        }
-        const [trusted, stock] = trustedFirst ? [read(true), read(false)] : [read(false), read(true)];
+        const times = await background.check({ bytes, expected, trustedFirst });
         trustedFirst = !trustedFirst;
-        return { stock, trusted,
-          bytes: bytes.length, blocks: active.state.doc.childCount };
+        if (before !== revision) return undefined;
+        return { ...times, bytes: bytes.length, blocks: active.state.doc.childCount };
       },
     };
   } catch (error) {
+    signal.removeEventListener('abort', background.destroy);
+    background.destroy();
     editor?.destroy();
-    writer.destroy();
+    writer?.destroy();
     throw error;
   }
 }

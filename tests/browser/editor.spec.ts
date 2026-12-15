@@ -5750,22 +5750,38 @@ test('checks an edited large room against both V1 loaders without replacing the 
   const status = example.getByRole('status');
   await expect(status).toContainText('Both readers matched', { timeout: 15000 });
   await expect(example.locator('dd')).toHaveCount(2);
-  await expect(writer.locator('p')).toHaveCount(5000);
-  const tail = writer.locator('p').last();
+  await expect(status).toContainText('5,000 blocks');
+  await expect(writer.locator('p').first()).toHaveText('Paragraph 1');
+  await expect.poll(() => writer.locator('p').count()).toBeLessThan(100);
+  const host = example.locator('.dev-snapshot__editor');
+  await host.evaluate(element => element.scrollTop = element.scrollHeight);
+  const tail = writer.locator('p[data-fountain-path="4999"]');
+  await expect(tail).toHaveText('Paragraph 5000');
   await tail.click();
   await page.keyboard.press('End');
+  // Start a real comparison without moving the caret. The newer edit must
+  // invalidate its reply, even if the previous snapshot matched exactly.
+  const check = example.getByRole('button', { name: 'Check current snapshot' });
+  await check.evaluate(button => (button as HTMLButtonElement).click());
+  await expect(status).toContainText('You can keep editing');
   await page.keyboard.insertText(' revised');
   await expect(tail).toHaveText('Paragraph 5000 revised');
-  await expect(status).toContainText('Document changed');
+  await expect(status).toContainText('Document changed', { timeout: 15000 });
   await expect(example.locator('dd')).toHaveText(['Pending', 'Pending']);
   await example.getByRole('button', { name: 'Check current snapshot' }).click();
-  await expect(status).toContainText('Both readers matched');
+  await expect(status).toContainText('Both readers matched', { timeout: 15000 });
   await expect(tail).toHaveText('Paragraph 5000 revised');
   await example.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await example.screenshot({ path: info.outputPath('readers.png') });
   await tail.click();
   await page.keyboard.press('Control+z');
   await expect(tail).toHaveText('Paragraph 5000');
+  // The undone insertion is still available for redo in the writer.
+  await check.click();
+  await expect(status).toContainText('Both readers matched', { timeout: 15000 });
+  await tail.click();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(tail).toHaveText('Paragraph 5000 revised');
   await page.setViewportSize({ width: 390, height: 1050 });
   await expect.poll(() => example.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await example.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));

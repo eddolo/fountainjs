@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { mountSnapshotRoom } from './snapshot-room';
 
-type Room = ReturnType<typeof mountSnapshotRoom>;
+type Room = Awaited<ReturnType<typeof mountSnapshotRoom>>;
 
 export function SnapshotExample() {
   const host = useRef<HTMLDivElement>(null);
@@ -9,31 +9,48 @@ export function SnapshotExample() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<ReturnType<Room['compare']>>();
-  useEffect(() => () => { room.current?.destroy(); room.current = null; }, []);
+  const [result, setResult] = useState<Awaited<ReturnType<Room['compare']>>>();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    room.current?.destroy();
+    room.current = null;
+  }, []);
 
   async function run() {
+    if (pending.current) return;
+    const controller = pending.current = new AbortController();
     setBusy(true);
+    setResult(undefined);
     setError('');
     try {
       const { mountSnapshotRoom } = await import('./snapshot-room');
-      if (!host.current) return;
-      room.current ??= mountSnapshotRoom(host.current, () => { setResult(undefined); setError(''); });
-      setReady(true);
-      setResult(room.current.compare());
+      if (!host.current || controller.signal.aborted) return;
+      if (!room.current) {
+        const mounted = await mountSnapshotRoom(host.current, () => { setResult(undefined); setError(''); }, controller.signal);
+        if (controller.signal.aborted) { mounted.destroy(); return; }
+        room.current = mounted;
+        setReady(true);
+      }
+      const checked = await room.current.compare();
+      if (!controller.signal.aborted) setResult(checked);
     } catch (cause) {
+      if (controller.signal.aborted) return;
       setResult(undefined);
       setError(cause instanceof Error ? cause.message : 'Unable to compare snapshots.');
-    } finally { setBusy(false); }
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
   }
 
   return <section className="dev-snapshot" aria-labelledby="local-snapshot">
     <h4 id="local-snapshot">Try a large shared document</h4>
     <p>Edit the sample and reopen its snapshot in two fresh readers. Your draft stays in this tab until you reload or leave.</p>
-    <button type="button" disabled={busy} onClick={run}>{busy ? 'Opening…' : ready ? 'Check current snapshot' : 'Open 5,000 paragraphs'}</button>
+    <button type="button" disabled={busy} onClick={run}>{busy ? ready ? 'Checking…' : 'Opening…' : ready ? 'Check current snapshot' : 'Open 5,000 paragraphs'}</button>
     <div role="status">{error || (result
       ? <><strong>Both readers matched</strong> · {result.blocks.toLocaleString('en-US')} blocks · {result.bytes.toLocaleString('en-US')} identical bytes</>
-      : ready ? 'Document changed. Check again to verify your edits.' : null)}</div>
+      : busy ? ready ? 'Checking the snapshot. You can keep editing.' : 'Preparing the local room.' : ready ? 'Document changed. Check again to verify your edits.' : null)}</div>
     {ready && <dl>
       <div><dt>Stock Yjs V1</dt><dd>{result ? result.stock.toFixed(1) + ' ms' : 'Pending'}</dd></div>
       <div><dt>FountainJS trusted V1</dt><dd>{result ? result.trusted.toFixed(1) + ' ms' : 'Pending'}</dd></div>

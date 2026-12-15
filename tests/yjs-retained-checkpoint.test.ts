@@ -443,6 +443,28 @@ it.each([8, 70_000])('opens %i-byte trusted V1 payloads without aliasing nested 
   } finally { writer.destroy(); }
 });
 
+it.each([8, 70_000])('keeps undo-retained tombstones in a disposable %i-byte comparison reader', size => {
+  const writer = new Y.Doc();
+  const text = writer.getText('body');
+  const history = new Y.UndoManager(text);
+  try {
+    text.insert(0, 'x'.repeat(size) + '!');
+    history.stopCapturing();
+    text.delete(size, 1);
+    const bytes = Y.encodeStateAsUpdate(writer);
+    const reader = openTrustedYjsSnapshotV1(bytes, { gc: false });
+    const ordinary = openTrustedYjsSnapshotV1(bytes);
+    try {
+      expect(ordinary.gc).toBe(true);
+      expect(reader.gc).toBe(false);
+      expect(reader.getText('body').toString()).toBe(text.toString());
+      expect(Buffer.from(Y.encodeStateAsUpdate(reader)).equals(bytes)).toBe(true);
+      history.undo();
+      expect(text.toString().endsWith('!')).toBe(true);
+    } finally { reader.destroy(); ordinary.destroy(); }
+  } finally { history.destroy(); writer.destroy(); }
+});
+
 it('refuses empty snapshots and unresolved V1 inserts and deletes', () => {
   const writer = new Y.Doc();
   try {

@@ -42,15 +42,17 @@ export function createYjsCollaborationExtension(options: YjsCollaborationExtensi
  * Copies the bytes so embedded binary values cannot alias the caller's buffer.
  * Rejects unresolved dependencies. A self-contained delta can still look like
  * a snapshot. The host must verify origin, revision and completeness first.
+ * For short-lived byte comparisons use gc: false to keep deleted items
+ * retained by the writer's undo history. Normal readers use Yjs defaults.
  * For admission-controlled rooms use openYjsRoom instead. Destroy after use.
  */
-export function openTrustedYjsSnapshotV1(snapshot: Uint8Array): Doc {
-  if (!(snapshot instanceof Uint8Array) || !snapshot.length) throw new TypeError('Expected a nonempty Yjs V1 snapshot.');
-  const document = new Doc();
+export function openTrustedYjsSnapshotV1(snapshot: Uint8Array, options?: { readonly gc?: boolean }): Doc {
+  if (!(snapshot instanceof Uint8Array) || !snapshot.length) throw new TypeError('Expected nonempty V1 bytes.');
+  const document = new Doc({ gc: options?.gc });
   try {
     applyOwnedV1(document, Uint8Array.from(snapshot));
     const { clients, pendingStructs, pendingDs } = document.store;
-    if (!clients.size || pendingStructs || pendingDs) throw new Error('Expected a nonempty Yjs snapshot with resolved dependencies.');
+    if (!clients.size || pendingStructs || pendingDs) throw new Error('Empty snapshot or unresolved dependencies.');
     return document;
   } catch (error) {
     document.destroy();

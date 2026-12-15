@@ -87,6 +87,19 @@ the trusted loader. Both readers must reproduce the writer's JSON and the
 exact snapshot bytes. Closing each reader leaves the writer's undo history
 intact. No file uploads or remote rooms are involved.
 
+The example mounts only the visible paragraphs and nearby content. A local
+worker prepares the room and checks both readers while you edit. If workers
+are unavailable the example can run on the main thread. Editing during a
+comparison invalidates its result. Choose **Check current snapshot** again
+to check the newer draft.
+
+Both disposable readers use `{ gc: false }` so a deletion that the writer
+can still undo survives byte comparison. The default garbage collection
+setting can discard deleted content on replay even if the visible documents
+match. Keep the default for ordinary readers. Disabling collection can
+retain deleted content and increase memory use. It does not transfer the
+writer's undo stack.
+
 Timings include document creation and replay only. The order alternates on
 each check. For repeated trials including editor setup and layout, see the
 [benchmark instructions](PERFORMANCE.md#reproducing-the-first-edit-in-a-large-room).
