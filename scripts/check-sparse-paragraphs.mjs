@@ -546,7 +546,8 @@ for (const reverse of [false, true]) {
     [core.insertHardBreak, ['ABCD']],
     [core.splitBlock, ['AB', 'CD']],
     [editor => core.insertText(editor, 'new'), ['ABnewCD']],
-    ...(publicPaste ? [[editor => core.insertPlainText(editor, 'new\r\n\r\nlast'), ['ABnew', '', 'lastCD']]] : []),
+    [editor => core.insertPlainText(editor, 'new\r\n\r\nlast'), ['ABnew', '', 'lastCD']],
+    [editor => core.insertPlainText(editor, '\nline\n'), ['AB', 'line', 'CD']],
   ]) for (const across of [false, true]) pair(reverse, (left, right, sync) => {
     const saved = left.getJSON();
     const selection = core.Selection.range([0, 0], 2, [across ? 1 : 0, 0], across ? 1 : 4);
@@ -554,7 +555,7 @@ for (const reverse of [false, true]) {
     assert.ok(replace(left));
     assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
     // The compact stream has no character for a zero-width split caret.
-    const changed = !publicPaste && across && replace === core.splitBlock
+    const changed = !publicPaste && across && expected.at(-1) === 'CD'
       ? { type: 'doc', content: expected.map(text => left.state.schema.nodeFromJSON(block(text)).toJSON()) }
       : left.getJSON();
     assert.ok(right.dispatch(right.createTransaction().insertText([across ? 1 : 0, 0], across ? 2 : 5, '!')));

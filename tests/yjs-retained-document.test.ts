@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { CoreExtension, EditorState, MathExtension, ReplaceDocumentStep, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin, defineExtension, moveBlock, setMark, splitBlock, toggleList, toggleQuote, undo, redo,
+import { CoreExtension, EditorState, MathExtension, ReplaceDocumentStep, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin, defineExtension, moveBlock, setMark, insertPlainText, splitBlock, toggleList, toggleQuote, undo, redo,
   type NodeJSON, type Transaction } from '../src';
 import { RetainedDocumentStore, validateRetainedDocument } from '../src/yjs/retained-document';
 import { Mark as ModelMark } from '../src/core/schema/mark';
@@ -113,6 +113,20 @@ function peers(content = source, reverseIDs = false) {
     else { Y.applyUpdate(left.doc, b, 'peer'); Y.applyUpdate(doc, a, 'peer'); }
   }, destroy: () => { left.destroy(); editor.destroy(); store.destroy(); doc.destroy(); } };
 }
+
+it.each(['new\n\nlast', '\nline\n'])('retains consecutive splits after replacing two paragraphs with %j', text => {
+  const pair = peers({ type: 'doc', content: ['ABx', 'yCD'].map(value => ({
+    type: 'paragraph', content: [{ type: 'text', text: value }],
+  })) });
+  try {
+    const { left, right } = pair;
+    left.editor.dispatch(left.editor.createTransaction().setSelection(Selection.range([0, 0], 2, [1, 0], 1)));
+    expect(insertPlainText(left.editor, text)).toBe(true);
+    left.apply();
+    pair.sync(false);
+    expect(right.store.read().toJSON()).toEqual(left.editor.getJSON());
+  } finally { pair.destroy(); }
+});
 
 function boundsSchema() {
   return new Schema({ nodes: { doc: { content: 'block*' }, text: { group: 'inline' },

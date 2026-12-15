@@ -812,6 +812,67 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         },
       };
     }
+    // Plain-text paste is a batch of text edits and splits. Plan the
+    // entire batch before writing. Yjs cannot roll back a partial paste.
+    function multiline(steps, before, document) {
+      const first = steps[0];
+      const edit = first instanceof core.ReplaceTextStep || first instanceof core.ReplaceTextRangeStep ? first : undefined;
+      const start = edit ? edit.startPath ?? edit.path : first.getRetainedSplit().textPath;
+      const from = edit ? edit.from : first.getRetainedSplit().offset;
+      const [index, leaf] = start;
+      if (start.length !== 2 || before.starts || !before.child(index).child(leaf).isText)
+        throw Error('Unsupported multiline paste target');
+      const plan = edit && selectedPaste(edit, { path: start, offset: from }, before, edit.apply(before));
+      const destination = plan?.destination ?? index;
+      const target = point([destination, leaf]);
+      if (target.text || target.figure || target.value !== before.child(destination).child(leaf).text)
+        throw Error('Stale multiline paste target');
+      const lines = [edit?.text ?? ''];
+      let i = edit ? 1 : 0;
+      while (i < steps.length) {
+        const split = steps[i++].getRetainedSplit?.();
+        const line = lines.length;
+        if (!split || split.textPath.length !== 2 || split.textPath[0] !== index + line - 1 ||
+            split.textPath[1] !== (line === 1 ? leaf : 0) ||
+            split.offset !== (line === 1 ? from : 0) + lines.at(-1).length)
+          throw Error('Unexpected multiline split');
+        const insert = steps[i];
+        if (insert instanceof core.ReplaceTextStep) {
+          if (insert.path.length !== 2 || insert.path[0] !== index + line || insert.path[1] !== 0 ||
+              insert.from !== 0 || insert.to !== 0) throw Error('Unexpected multiline insertion');
+          lines.push(insert.text);
+          i++;
+        } else lines.push('');
+      }
+      const blocks = lines.map((_, n) => document.child(index + n));
+      for (const block of blocks) {
+        const visible = block.childCount > 1 && block.child(0).text === '' ? block.copy(block.content.slice(1)) : block;
+        if (nonText(block) || !supported(visible)) throw Error('Unsupported multiline paragraph');
+      }
+      const boundaries = lines.slice(1).map(() => '#' + crypto.randomUUID());
+      const { stream, offset, id } = target;
+      const text = streamOf(stream);
+      doc.transact(() => {
+        plan?.apply();
+        let at = offset + from, previous = id ?? stream;
+        lines.forEach((value, n) => {
+          const block = blocks[n];
+          if (n) {
+            const boundary = boundaries[n - 1];
+            text.insertEmbed(at++, { boundary }, {});
+            moves.push([[boundary, previous, 'split', stream]]);
+            previous = boundary;
+            writeBlock(boundary, block);
+          }
+          if (value) {
+            text.insert(at, value, { ...attributes(block.child(n ? 0 : leaf)) });
+            at += value.length;
+          }
+          if (!block.textContent) rememberEmpty(previous, block.child(0));
+        });
+      }, origin);
+      ids = order();
+    }
     function spliceInline(step, path, before, erase) {
       const old = before.child(path[0]).child(path[1]);
       const { stream, offset, value, text: gap, attrs } = point([erase?.destination ?? path[0], path[1]]);
@@ -1888,6 +1949,12 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           }, origin);
           return;
         }
+        if (ids.length && transaction.steps.length > 1 &&
+            transaction.steps.some(s => !(s instanceof core.ReplaceNodeStep) && s.getRetainedSplit?.()) &&
+            transaction.steps.every(s => s instanceof core.ReplaceTextStep || s instanceof core.ReplaceTextRangeStep ||
+              (!(s instanceof core.ReplaceNodeStep) && s.getRetainedSplit?.())) &&
+            !(transaction.steps.length === 2 && step.text === ''))
+          return multiline(transaction.steps, before, document);
         let erase;
         if (ids.length && transaction.steps.length === 2 && (tail instanceof core.ReplaceNodeStep || tail.getRetainedSplit?.()) &&
             (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {

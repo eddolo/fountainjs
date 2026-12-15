@@ -9,6 +9,8 @@ const SEED_TOKEN = 's';
 const MAX_NODES = 100_000;
 const MAX_REFERENCES = 1_000_000;
 
+function invalidRetainedNode(message: string): never { throw new Error(message); }
+
 /** Compact private node, placement and text IDs without discarding UUID bits. */
 export function retainedIdentityAllocator(uuid: string): () => string {
   // 36^24 < 2^128 < 36^25. A fixed 25-digit prefix separates every
@@ -60,7 +62,7 @@ function key(value: string): boolean { return typeof value === 'string' && value
 // preserves application attribute names containing unpaired surrogates.
 export const retainedNameKey = (name: string): string => Array.from({ length: name.length }, (_, index) => name.charCodeAt(index).toString(16).padStart(4, '0')).join('');
 export function retainedKeyName(value: string): string {
-  if (!/^(?:[a-f0-9]{4}){0,200}$/.test(value)) throw new Error('Invalid retained attribute encoding.');
+  if (!/^(?:[a-f0-9]{4}){0,200}$/.test(value)) invalidRetainedNode('Invalid retained attribute encoding.');
   return (value.match(/..../g) ?? []).map(entry => String.fromCharCode(Number.parseInt(entry, 16))).join('');
 }
 function encode(value: unknown): string {
@@ -92,7 +94,7 @@ function encode(value: unknown): string {
 }
 export function validateRetainedMetadata(value: unknown): void { encode(value); }
 function decode(value: unknown): unknown {
-  if (typeof value !== 'string' || value.length > 1_000_000) throw new Error('Invalid retained metadata encoding.');
+  if (typeof value !== 'string' || value.length > 1_000_000) invalidRetainedNode('Invalid retained metadata encoding.');
   const result: unknown = JSON.parse(value); encode(result); return result;
 }
 
@@ -119,7 +121,7 @@ export class RetainedNodeStore {
     if (!(document instanceof Y.Doc) || !id(name) || typeof createId !== 'function') throw new TypeError('Invalid retained node namespace.');
     this.metadata = document.getMap(`${name}:metadata`);
     if (!this.metadata.size) document.transact(() => this.metadata.set('version', VERSION), origin);
-    if (this.metadata.get('version') !== VERSION) throw new Error('Unsupported retained node representation.');
+    if (this.metadata.get('version') !== VERSION) invalidRetainedNode('Unsupported retained node representation.');
     this.nodes = document.getMap(`${name}:nodes`); this.placements = document.getMap(`${name}:placements`);
     this.identities = document.getMap(`${name}:identities`); this.root = document.getMap(`${name}:root`);
     this.rootChildren = document.getArray(`${name}:root-children`);
@@ -128,7 +130,7 @@ export class RetainedNodeStore {
   }
 
   private valid(): void {
-    if (this.metadata.get('version') !== VERSION) throw new Error('Unsupported retained node representation.');
+    if (this.metadata.get('version') !== VERSION) invalidRetainedNode('Unsupported retained node representation.');
     if (retainedMapExceeds(this.nodes, MAX_NODES) || retainedMapExceeds(this.identities, MAX_REFERENCES)) throw new RangeError('Retained node pool is too large.');
   }
 
@@ -147,7 +149,7 @@ export class RetainedNodeStore {
   private readRecord(nodeId: string): Y.Map<unknown> {
     if (nodeId === ROOT) return this.root;
     const value = this.nodes.get(nodeId);
-    if (!id(nodeId) || !(value instanceof Y.Map)) throw new Error('Unknown retained node.');
+    if (!id(nodeId) || !(value instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
     return value;
   }
 
@@ -156,7 +158,7 @@ export class RetainedNodeStore {
   private readChildren(nodeId: string): Y.Array<unknown> {
     if (nodeId === ROOT) return this.rootChildren;
     const value = this.readRecord(nodeId).get('children');
-    if (!(value instanceof Y.Array)) throw new Error('Invalid retained children.');
+    if (!(value instanceof Y.Array)) invalidRetainedNode('Invalid retained children.');
     return value;
   }
 
@@ -166,21 +168,21 @@ export class RetainedNodeStore {
     this.valid();
     if (retainedMapExceeds(this.identities, MAX_REFERENCES - 1)) throw new RangeError('Too many retained identities.');
     const next = this.createId();
-    if (!id(next) || next === ROOT || this.nodes.has(next) || this.identities.has(next)) throw new Error('ID factory must supply a fresh retained identity.');
+    if (!id(next) || next === ROOT || this.nodes.has(next) || this.identities.has(next)) invalidRetainedNode('ID factory must supply a fresh retained identity.');
     return next;
   }
 
   private storedPlacement(nodeId: string, parent?: string, token?: string): Placement | undefined {
     const value = this.placements.get(nodeId);
     if (value === undefined) return undefined;
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained placement.');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) invalidRetainedNode('Invalid retained placement.');
     const candidate = value as Record<string, unknown>;
     const { parent: owner, token: placement } = candidate;
     // An exact match inherits the validated parent and reference token from
     // this traversal. Stale placements and standalone reads still check both.
-    if (Object.keys(candidate).length !== 2) throw new Error('Invalid retained placement.');
+    if (Object.keys(candidate).length !== 2) invalidRetainedNode('Invalid retained placement.');
     if (parent !== undefined && token !== undefined && owner === parent && placement === token) return { parent, token };
-    if (!id(owner) || !id(placement)) throw new Error('Invalid retained placement.');
+    if (!id(owner) || !id(placement)) invalidRetainedNode('Invalid retained placement.');
     return { parent: owner, token: placement };
   }
 
@@ -237,10 +239,10 @@ export class RetainedNodeStore {
   }
 
   private readReference(value: unknown): Reference {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid retained child reference.');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) invalidRetainedNode('Invalid retained child reference.');
     const candidate = value as Record<string, unknown>;
     const { id: child, token } = candidate;
-    if (Object.keys(candidate).length !== 2 || !id(child) || (token !== SEED_TOKEN && token !== child && !id(token))) throw new Error('Invalid retained child reference.');
+    if (Object.keys(candidate).length !== 2 || !id(child) || (token !== SEED_TOKEN && token !== child && !id(token))) invalidRetainedNode('Invalid retained child reference.');
     return { id: child, token };
   }
 
@@ -290,7 +292,7 @@ export class RetainedNodeStore {
 
   private placementTarget(nodeId: string, parent: string, index: number): { array: Y.Array<unknown>; index: number } {
     const target = this.record(parent);
-    if (target.get('deleted') === true) throw new Error('Cannot place a retained node inside a deleted parent.');
+    if (target.get('deleted') === true) invalidRetainedNode('Cannot place a retained node inside a deleted parent.');
     const array = this.children(parent), live = this.liveChildren(parent).filter(child => child !== nodeId);
     if (!Number.isSafeInteger(index) || index < 0 || index > live.length) throw new RangeError('Invalid retained child position.');
     const next = live[index];
@@ -337,7 +339,7 @@ export class RetainedNodeStore {
   seed(content: readonly RetainedNodeSeed[], shareToken = false): void {
     const empty = () => {
       this.valid();
-      if (this.nodes.size || this.placements.size || this.identities.size || this.rootChildren.length) throw new Error('Retained node seed requires empty pools.');
+      if (this.nodes.size || this.placements.size || this.identities.size || this.rootChildren.length) invalidRetainedNode('Retained node seed requires empty pools.');
     };
     empty();
     const identities = new Set<string>(); let count = 0;
@@ -348,7 +350,7 @@ export class RetainedNodeStore {
       return Array.from(values, value => {
         if (++count > MAX_NODES) throw new RangeError('Retained node seed is too large.');
         const nodeId = value.id;
-        if (!id(nodeId) || nodeId === ROOT || identities.has(nodeId)) throw new Error('Retained seed identities must be distinct and fresh.');
+        if (!id(nodeId) || nodeId === ROOT || identities.has(nodeId)) invalidRetainedNode('Retained seed identities must be distinct and fresh.');
         identities.add(nodeId);
         const prepared = this.prepare(value);
         return { ...prepared, id: nodeId, content: prepare(value.content, depth + 1) };
@@ -392,7 +394,7 @@ export class RetainedNodeStore {
   createSiblings(values: readonly RetainedNodeValue[], parent: string, before?: string): readonly string[] {
     const prepared = values.map(value => this.prepare(value));
     const ids = prepared.map(() => this.fresh());
-    if (new Set(ids).size !== ids.length || ids.some(id => this.identities.has(id))) throw new Error('ID factory must supply fresh retained identities.');
+    if (new Set(ids).size !== ids.length || ids.some(id => this.identities.has(id))) invalidRetainedNode('ID factory must supply fresh retained identities.');
     if (retainedMapExceeds(this.nodes, MAX_NODES - ids.length) || retainedMapExceeds(this.identities, MAX_REFERENCES - ids.length)) {
       throw new RangeError('Retained structural pools need compaction before this transaction.');
     }
@@ -451,13 +453,13 @@ export class RetainedNodeStore {
   }
 
   move(nodeId: string, parent: string, index: number): void {
-    if (nodeId === ROOT || this.record(nodeId).get('deleted') === true) throw new Error('Cannot move the root or a deleted retained node.');
+    if (nodeId === ROOT || this.record(nodeId).get('deleted') === true) invalidRetainedNode('Cannot move the root or a deleted retained node.');
     // Refuse a locally visible cycle. Concurrent cycles are projected below
     // without destructive repair writes or duplicate node ownership.
     let current: string | undefined = parent;
     const seen = new Set<string>();
     while (current && current !== ROOT) {
-      if (current === nodeId || seen.has(current)) throw new Error('Retained move would create a cycle.');
+      if (current === nodeId || seen.has(current)) invalidRetainedNode('Retained move would create a cycle.');
       seen.add(current); current = this.placement(current)?.parent;
     }
     const target = this.placementTarget(nodeId, parent, index), token = this.fresh();
@@ -465,7 +467,7 @@ export class RetainedNodeStore {
   }
 
   remove(nodeId: string): void {
-    if (nodeId === ROOT) throw new Error('Cannot delete the retained root.');
+    if (nodeId === ROOT) invalidRetainedNode('Cannot delete the retained root.');
     const record = this.record(nodeId);
     this.document.transact(() => record.set('deleted', true), this.origin);
   }
@@ -489,7 +491,7 @@ export class RetainedNodeStore {
         if (value !== undefined) return { id: nodeId, type: kind, textLayout: this.layout(kind, value), content };
       }
     }
-    if (retainedMapExceeds(record, 1_005)) throw new Error('Invalid retained node metadata.');
+    if (retainedMapExceeds(record, 1_005)) invalidRetainedNode('Invalid retained node metadata.');
     let type: unknown, marks: unknown, layout: unknown, hasLayout = false;
     let attributeNames: string[] | undefined;
     let firstName: string | undefined, firstAttribute: unknown;
@@ -497,16 +499,16 @@ export class RetainedNodeStore {
       if (name === 'type') { type = value; return; }
       if (name === 'children') return;
       if (name === 'deleted') {
-        if (typeof value !== 'boolean') throw new Error('Invalid retained node metadata.');
+        if (typeof value !== 'boolean') invalidRetainedNode('Invalid retained node metadata.');
         return;
       }
       if (name === 'marks') { marks = value; return; }
       if (name === 'textLayout') { layout = value; hasLayout = true; return; }
-      if (!name.startsWith('attr:')) throw new Error('Unknown retained node metadata.');
+      if (!name.startsWith('attr:')) invalidRetainedNode('Unknown retained node metadata.');
       if (firstName === undefined) { firstName = name; firstAttribute = value; }
       else (attributeNames ??= [firstName]).push(name);
     });
-    if (typeof type !== 'string' || !type.length || !key(type)) throw new Error('Invalid retained node metadata.');
+    if (typeof type !== 'string' || !type.length || !key(type)) invalidRetainedNode('Invalid retained node metadata.');
     // Y.Map key iteration can reflect each peer's arrival order. Metadata
     // projection needs one portable order for equality/fingerprint consumers.
     let attrs: Attributes | undefined;
@@ -531,7 +533,7 @@ export class RetainedNodeStore {
       }
     }
     const decodedMarks = marks === undefined ? undefined : decode(marks);
-    if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) throw new Error('Invalid retained node marks.');
+    if (decodedMarks !== undefined && !Array.isArray(decodedMarks)) invalidRetainedNode('Invalid retained node marks.');
     if (!attrs && decodedMarks === undefined) {
       return hasLayout ? { id: nodeId, type, textLayout: this.layout(type, layout), content } : { id: nodeId, type, content };
     }
@@ -550,12 +552,12 @@ export class RetainedNodeStore {
     const visit = (nodeId: string, depth = 0): RetainedNodeProjection => {
       // Child references and lifted IDs have already passed identity validation.
       const record = nodeId === ROOT ? this.root : this.nodes.get(nodeId);
-      if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
+      if (!(record instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
       if (!recovered && nodeId !== ROOT && record.get('deleted') === true) throw needsRecovery;
-      if (depth > 100 || visited.has(nodeId)) throw new Error('Invalid retained node depth or duplicate ownership.');
+      if (depth > 100 || visited.has(nodeId)) invalidRetainedNode('Invalid retained node depth or duplicate ownership.');
       visited.add(nodeId);
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
-      if (!(array instanceof Y.Array)) throw new Error('Invalid retained children.');
+      if (!(array instanceof Y.Array)) invalidRetainedNode('Invalid retained children.');
       const content: RetainedNodeProjection[] = [];
       const projection = this.projectRecord(nodeId, record, fields, content);
       const seen = array.length > 1 || nodeId === ROOT ? new Set<string>() : undefined;
@@ -598,8 +600,8 @@ export class RetainedNodeStore {
     }
     const alive: string[] = [];
     this.nodes.forEach((record, nodeId) => {
-      if (!id(nodeId) || nodeId === ROOT) throw new Error('Invalid retained node identity.');
-      if (!(record instanceof Y.Map)) throw new Error('Unknown retained node.');
+      if (!id(nodeId) || nodeId === ROOT) invalidRetainedNode('Invalid retained node identity.');
+      if (!(record instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
       if (record.get('deleted') === true) this.lastDeleted = nodeId;
       else alive.push(nodeId);
     });

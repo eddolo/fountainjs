@@ -1958,10 +1958,29 @@ representation omits the temporary empty text caret before the surviving
 suffix. The checks compare the reopened paragraph structure as well as text.
 
 The Node checks above cover both synchronization orders with concurrent
-typing in the suffix. The default adapter additionally checks a direct
-multiline `insertPlainText` call with an empty middle paragraph. This
-does not establish support for arbitrary compound commands in the compact
-experiment.
+typing in the suffix. Both adapters also exercise direct multiline
+`insertPlainText` calls in the following checks.
+
+### Plain-text paste with blank lines across independent paragraphs
+
+A selection can join two paragraphs that started in separate Y.Text
+streams. Pasting a newline, a word and a final newline used to disconnect
+the default adapter when the second cut belonged to the other stream.
+The writer now starts a separate split family at that cut. Within a
+family, the reader still requires all offsets to belong to one stream.
+
+The compact experiment plans the text edits and paragraph boundaries
+before writing them in one Yjs transaction. This covers plain top-level
+paragraphs. Mixed containers and arbitrary command batches remain outside
+this experiment's evidence.
+
+Run `node scripts/check-sparse-keys.mjs dist --multiline` with and without
+`--sparse`. Chromium 151, Firefox 153 and WebKit 26.5 exercised the paste
+handler with a synthetic plain-text clipboard event on a backward selection
+and verified both views through undo and redo. Run
+`node scripts/check-sparse-paragraphs.mjs dist` with and without
+`--retained-paste` to include concurrent suffix edits, both delivery orders
+and reopening. The cases include leading, middle and trailing blank lines.
 
 ### Repeatable room snapshots
 

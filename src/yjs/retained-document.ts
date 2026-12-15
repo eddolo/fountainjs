@@ -1483,7 +1483,14 @@ export class RetainedDocumentStore {
       const leftId = nextNodes.get(pathKey(intent.textPath.slice(0, divergence + 1)))!;
       const rightId = nextNodes.get(pathKey(intent.rightTextPath.slice(0, divergence + 1)))!;
       const leaf = leaves.get(pathKey(intent.rightTextPath))!, group = groupFor.get(leaf)!;
-      const previous = this.splitPlacement(leftId), root = previous?.root ?? leftId;
+      // A joined paragraph can contain several physical streams. Split
+      // offsets are comparable only within the stream of the prior cut.
+      const previous = this.splitPlacement(leftId);
+      let root = leftId;
+      if (previous) {
+        const cuts = this.text.projectMany([previous.partition, group.ids[0]]);
+        if (cuts.get(previous.partition)!.streamId === cuts.get(group.ids[0])!.streamId) root = previous.root;
+      }
       this.splits.set(rightId, { root, rootToken: this.nodes.placementIdentity(root)!, token: this.nodes.placementIdentity(rightId)!, partition: group.ids[0] } satisfies SplitPlacement);
     }
     if (join && right && joinAnchor) {
