@@ -752,6 +752,10 @@ Import and export warn with `nonleading-table-repeat` when a retained on flag
 follows an off row: Word only repeats consecutive leading rows. A host row schema
 without this attribute receives `table-row-repeat-not-imported` for enabled intent.
 
+Unreleased header fill correction. A semantic header without a background
+now exports without cell shading. An explicit fill, including `#ede9fe`,
+still exports as native Word shading. The header scope is independent of fill.
+
 Native export writes explicit on/off declarations. For older Fountain rows with
 the attribute unspecified, the existing all-header-cell default supplies the
 value and `table-row-repeat-defaulted` reports its materialization on reimport.

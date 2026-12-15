@@ -14,6 +14,17 @@ function source(flags: string[]) {
 function xml(bytes: Uint8Array) { return strFromU8(unzipSync(bytes)['word/document.xml']!); }
 
 describe('Word row repetition is independent of semantic cell roles', () => {
+  it('keeps unpainted headers clear beside explicitly filled headers', () => {
+    const cells = ['', '#ede9fe'].map(background => schema.node('table_header', { background },
+      [schema.node('paragraph', {}, [schema.text('Label')])]));
+    const original = schema.node('doc', {}, [schema.node('table', {}, [schema.node('table_row', {}, cells)])]);
+    const { bytes } = exportDOCX(original);
+    expect(xml(bytes).match(/w:fill="EDE9FE"/g)).toHaveLength(1);
+    const row = importDOCX(bytes, schema).document.child(0).child(0);
+    expect(row.content.map(cell => cell.attrs.background)).toEqual(['', '#ede9fe']);
+    expect(row.content.map(cell => cell.type.name)).toEqual(['table_header', 'table_header']);
+  });
+
   it('keeps unstyled repeated Word rows as ordinary cells without inventing fill or emphasis', () => {
     const imported = importDOCX(source(['<w:trPr><w:tblHeader/></w:trPr>', '']), schema);
     const table = imported.document.child(0);

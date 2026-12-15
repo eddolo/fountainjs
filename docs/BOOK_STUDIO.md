@@ -94,7 +94,16 @@ another font and wrap lines differently.
 Studio exports table header text in bold unless the paragraph specifies
 its own emphasis. The first paragraph after a table gets 16 points of
 space above it unless it starts a new page or has its own **Space before**
-setting. Table shading and column widths can differ from **Page layout**.
+setting. Headers without a fill stay unshaded. Explicit cell colors carry
+over to the Word file.
+
+For a top-level automatic table of plain or formatted text paragraphs,
+Studio measures column proportions at the selected paper's text width
+and writes them to the Word grid. This leaves the saved manuscript unchanged.
+Explicit widths take precedence. Merged cells, embedded media, fixed layouts,
+custom table placement or width, and columns outside the supported 40–2,000 px
+range use the regular DOCX conversion. Word can still adjust an automatic
+grid to fit the available space and fonts.
 
 When Studio recognizes its title and contents pages in a reopened Word book, it reads the publishing title, creator and description from the standard Word properties file. The printed page stays intact. If those names differ, review the import notice and **Book details** before publishing. Missing names fall back to the printed page. Unreadable or ambiguous properties leave the manuscript available with a warning. Adding a Word chapter to an existing book leaves its publishing details alone.
 

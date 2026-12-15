@@ -251,13 +251,14 @@ function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], aft
   } } };
 }
 
-function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
+async function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
   const { title, cover, contents, sections, stories } = pagedParts(book, outline, authored);
   const paper = bookPrintSetup(book).word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
   const content: NodeJSON[] = [];
   const sectionIds: (string | undefined)[] = [];
+  const directions: BookSection['direction'][] = [];
   const languages: (string | undefined)[] = [];
   const restart = book.pageNumbering?.format === 'roman-front' && !hasRunningPageNumbers(book)
     ? book.sections.find(part => part.kind === 'chapter')?.id : undefined;
@@ -288,10 +289,17 @@ function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: R
     while (sectionIds.length < content.length) {
       const index = sectionIds.length;
       const source = contents.sources.get(content[index]) ?? section;
-      content[index] = wordParagraphs(content[index], source.direction, content[index - 1]?.type === 'table');
+      directions.push(source.direction);
       sectionIds.push(section.id);
       languages.push(source.language);
     }
+  }
+  if (typeof window !== 'undefined' && content.some(block => block.type === 'table')) {
+    const { measureWordTables } = await import('./word-table-widths');
+    measureWordTables(content, bodyWidth);
+  }
+  for (const [index, block] of content.entries()) {
+    content[index] = wordParagraphs(block, directions[index], content[index - 1]?.type === 'table');
   }
   const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
   const storyLanguages = new Map(outline.flatMap(section =>
@@ -818,7 +826,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   }
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const { document, sectionIds, languages, romanFrontMatterBlocks } = wordDocument(book, sections, authored);
+    const { document, sectionIds, languages, romanFrontMatterBlocks } = await wordDocument(book, sections, authored);
     const result = exportDOCX(document, {
       resolveMath: resolveMath ? node => resolveMath(String(node.attrs.latex), node.type.name === 'math_block') : undefined,
       proofingLanguage: book.language,

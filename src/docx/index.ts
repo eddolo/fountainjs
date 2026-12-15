@@ -2955,12 +2955,11 @@ function paragraphXML(node: FountainNode, context: ExportContext, path: readonly
 
 function exportTableShading(cell: FountainNode, context: ExportContext, path: readonly number[]): string {
   const background = String(cell.attrs.background ?? '');
-  let color = tableBackground(background).slice(1);
+  const color = tableBackground(background).slice(1);
   if (background && !color) {
     context.issues.push({ code: 'unsupported-table-background', severity: 'warning', message: 'This table background cannot be exported as an RGB Word cell fill.', path });
     return '';
   }
-  if (!background) color = cell.type.name === 'table_header' ? 'EDE9FE' : '';
   return color ? `<w:shd w:val="clear" w:color="auto" w:fill="${color.toUpperCase()}"/>` : '';
 }
 

@@ -16,6 +16,71 @@ async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   await chooser.setFiles({ name, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) });
 }
 
+test('uses page layout proportions for automatic Word tables without shading clear headers', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Field observations.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Readings\n\n| Station | Depth | Temperature |\n| --- | --- | --- |\n| Ridge | 3 m | 12 C |\n| Cove | 5 m | 10 C |'),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Field observations');
+  await page.getByLabel('Author', { exact: true }).fill('Field team');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const table = preview.locator('[data-fountain-page] table').filter({ hasText: 'Temperature' }).first();
+  await expect(table.locator('th')).toHaveCount(3);
+  await table.screenshot({ path: info.outputPath('preview-table.png') });
+  const widths = await table.locator('th').evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+  expect(widths[2]).toBeGreaterThan(widths[1]);
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const download = await pending;
+  const path = info.outputPath('readings.docx');
+  await download.saveAs(path);
+  const xml = strFromU8(unzipSync(await readFile(path))['word/document.xml']!);
+  expect(xml).not.toContain('EDE9FE');
+  const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
+  expect(grid).toHaveLength(3);
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  grid.forEach((value, i) => expect(Math.abs(value / sum(grid) - widths[i] / sum(widths))).toBeLessThan(.01));
+  const save = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const saved: Book = JSON.parse(await readFile(await (await save).path(), 'utf8'));
+  const original = saved.sections.flatMap(section => section.body.content ?? []).find(node => node.type === 'table')!;
+  for (const row of original.content!) for (const cell of row.content!) {
+    expect(cell.attrs?.colwidth ?? null).toBeNull();
+    expect(cell.attrs?.background ?? '').toBe('');
+  }
+});
+
+test('retains author widths and explicit header color when exporting a Word table', async ({ page }) => {
+  const widths = [260, 90, 110];
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'widths', title: 'Fixed grid', author: 'Field team',
+    language: 'en', description: '', sections: [
+      { id: 'one', kind: 'chapter', title: 'Readings', body: { type: 'doc', content: [
+        { type: 'table', content: [{ type: 'table_row', content: widths.map((width, i) => ({
+          type: 'table_header', attrs: { colwidth: [width], background: i ? '' : '#ede9fe' },
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: ['Id', 'Station', 'Temperature'][i] }] }],
+        })) }] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'widths.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download with these changes' }).click();
+  const xml = strFromU8(unzipSync(await readFile(await (await pending).path()))['word/document.xml']!);
+  expect(xml.match(/w:fill="EDE9FE"/g)).toHaveLength(1);
+  expect(Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1])))
+    .toEqual(widths.map(width => width * 15));
+});
+
 test('reviews equation fallbacks across chapters and returns to the exact formula', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
