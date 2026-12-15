@@ -82,7 +82,7 @@ async function prepareEdition(book: Book, edition: Edition, kindle: Book | undef
   }
   const manuscript = edition === 'kindle' ? kindle : book;
   if (!manuscript) throw Error('The title page changed. Choose the rebuilt EPUB or select the Kindle artwork again.');
-  const result = await publication(manuscript, 'epub', book, 'preview');
+  const result = await publication(manuscript, 'epub', book, 'preview', signal);
   signal.throwIfAborted();
   if (!('readingOrder' in result) || !result.readingOrder) throw Error('Missing EPUB reading order.');
   await reviewExportArtwork(result, manuscript, book, true, signal);
@@ -200,7 +200,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     const scan = new AbortController();
     const timer = setTimeout(() => void prepareEdition(book, edition, selectedKindle, scan.signal).then(result => {
       if (scan.signal.aborted) return;
-      const archive = unpackOriginalEPUB(result.bytes);
+      const archive = ('result' in result && result.result?.archive) || unpackOriginalEPUB(result.bytes);
       if (!result.chapters.length) throw Error('The EPUB has no reading files to preview.');
       const navigation = epubPreviewContents(archive, result.packagePath, result.chapters, result.boundContents, result.sectionByBookmark);
       const nextSource = { ...result, archive, ...navigation };

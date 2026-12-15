@@ -7,7 +7,7 @@ import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
-import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
+import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, pngChunk, secondChapter } from '../fixtures/epub-fixture';
 
 test('cancel a large Word read and retry without changing the current manuscript', async ({ page }) => {
   // Hold the first two requests at the worker boundary to make cancellation
@@ -233,6 +233,50 @@ test('dragging text in a neighboring chapter keeps the selected words and direct
     await page.keyboard.press('Control+z');
     await expect(page.locator('.sheet p').filter({ hasText: 'A quiet river flows' })).toHaveCount(1);
   }
+});
+
+test('leaving a large EPUB preview stops packaging and retry preserves the artwork', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    const stop = Worker.prototype.terminate;
+    let held: Worker | undefined;
+    Worker.prototype.postMessage = function (data: { files?: Record<string, Uint8Array> }, options?: StructuredSerializeOptions | Transferable[]) {
+      if (data?.files?.['EPUB/package.opf'] && !held) {
+        held = this;
+        document.body.dataset.packing = 'started';
+        return;
+      }
+      Reflect.apply(send, this, [data, options]);
+    };
+    Worker.prototype.terminate = function () {
+      if (held === this) document.body.dataset.packing = 'cancelled';
+      stop.call(this);
+    };
+  });
+  const png = unzipSync(makeEPUB())[imagePath]!;
+  const artwork = Buffer.concat([png.subarray(0, -12), pngChunk('raNd', Buffer.alloc(1048576)), png.subarray(-12)]);
+  const src = 'data:image/png;base64,' + artwork.toString('base64');
+  const book: Book = { format: 'fountain-book', version: 1, id: 'atlas', title: 'Atlas', author: 'Ada',
+    language: 'en', description: '', sections: [{ id: 'maps', title: 'Maps', kind: 'chapter',
+      body: { type: 'doc', content: [{ type: 'image_super', attrs: { src, alt: 'Map' } }] } }] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'atlas.fbook', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(book)) });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Atlas');
+  await button('EPUB preview').click();
+  await expect(page.locator('body')).toHaveAttribute('data-packing', 'started');
+  await button('Write').click();
+  await expect(page.locator('body')).toHaveAttribute('data-packing', 'cancelled');
+  await button('EPUB preview').click();
+  await expect(page.locator('iframe[title="Published EPUB preview"]')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const path = info.outputPath('atlas.epub');
+  await (await download).saveAs(path);
+  const archive = unzipSync(await readFile(path));
+  expect(strFromU8(archive.mimetype)).toBe('application/epub+zip');
+  expect(artwork.equals(archive['EPUB/images/image-1.png'])).toBe(true);
 });
 
 test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {

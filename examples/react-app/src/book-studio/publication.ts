@@ -996,7 +996,7 @@ async function epubCharts(root: import('fountainjs-editor').Node, warnings: stri
   return expand(root)[0];
 }
 
-export async function publication(book: Book, kind: 'epub' | 'docx', draft = book, mode: 'export' | 'preview' = 'export') {
+export async function publication(book: Book, kind: 'epub' | 'docx', draft = book, mode: 'export' | 'preview' = 'export', signal?: AbortSignal) {
   const needsMath = (node: NodeJSON): boolean =>
     ((node.type === 'inline_math' || node.type === 'math_block') && !node.attrs?.expression) || !!node.content?.some(needsMath);
   const resolveMath = book.sections.some(section => needsMath(section.body))
@@ -1138,7 +1138,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     };
   }
   const { EPUBChapterExtension, exportEPUB } = await import('fountainjs-editor/epub');
-  const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');
+  const { strFromU8, strToU8, unzipSync } = await import('fflate');
   const kit = composeExtensions([...bookExtensions, EPUBChapterExtension]);
   const bookSchema = new Schema(kit.schema);
   // A spine boundary can force a page turn even when a heading requests
@@ -1296,9 +1296,6 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   if (files['EPUB/nav.xhtml'].length > MAX_CHAPTER_BYTES) throw Error('EPUB contents exceed 1 MiB. Shorten the contents labels.');
   if (Object.values(files).reduce((total, file) => total + file.length, 0) > maxExpandedEPUBBytes)
     throw Error('EPUB exceeds the expanded-content limit.');
-  const { mimetype, ...entries } = files;
-  const bytes = zipSync({ mimetype: [mimetype, { level: 0 }], ...entries }, { level: 6 });
-  if (bytes.length > maxEPUBBytes) throw Error(epubSizeError);
   for (const issue of result.issues) {
     if (issue.code === 'epub-reflowable-export') continue;
     const message = issue.code === 'epub-xml-character-replaced'
@@ -1332,7 +1329,11 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
       if (affected) targets.set(message, characterTargets(draft, affected));
     }
   }
+  const { finishEPUB } = await import('./epub-pack');
+  const { bytes, archive } = await finishEPUB(files, mode === 'preview', signal);
+  if (bytes.length > maxEPUBBytes) throw Error(epubSizeError);
   return {
+    archive,
     hiddenNumbers,
     sectionByBookmark,
     sectionByFile: new Map(groups.flatMap(([first], index) =>
