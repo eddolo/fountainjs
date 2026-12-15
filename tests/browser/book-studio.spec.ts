@@ -6834,7 +6834,7 @@ test('copies across chapter headings in reverse and pastes a split table and ima
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const rows = Array.from({ length: 44 }, (_, index) => ['Site ' + index, 'Count ' + (index + 1)]);
-  const table = { type: 'table', content: rows.map(row => ({ type: 'table_row', content: row.map(text =>
+  const table = { type: 'table', content: rows.map((row, index) => ({ type: 'table_row', attrs: { repeatHeader: index === 0 }, content: row.map(text =>
     ({ type: 'table_cell', content: [paragraph(text)] })) })) };
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'islands', title: 'Islands', author: 'Team',
@@ -6875,9 +6875,12 @@ test('copies across chapter headings in reverse and pastes a split table and ima
     const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0].getType('text/html')).text());
     expect(html).toMatch(/<h1[^>]*>West<\/h1>/);
   }
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
-    writeText: async (text: string) => { document.body.dataset.copied = text; },
-  } }));
+  await page.evaluate(() => {
+    const read = navigator.clipboard?.read?.bind(navigator.clipboard);
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      read, writeText: async (text: string) => { document.body.dataset.copied = text; },
+    } });
+  });
   await button('Copy text').click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', expected);
   await output.evaluate(root => {
@@ -6888,6 +6891,37 @@ test('copies across chapter headings in reverse and pastes a split table and ima
   await button('Copy text').click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', 'fore\n[Image: Small map]\nAft');
   await expect(output.locator('[data-fountain-page] table').nth(1)).toBeAttached();
+  await output.evaluate(root => {
+    const text = (path: string) => root.querySelector('[data-fountain-page] [data-edit-section="west"][data-edit-block="' + path + '"] .book-print-text-run')!.firstChild!;
+    root.ownerDocument.getSelection()!.setBaseAndExtent(text('0.0'), 8, text('1.2.1.0.0'), 5);
+  });
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'at dawn.\nSite 0\tCount 1\nSite 1\tCount 2\nSite 2\tCount');
+  const lateRow = await output.evaluate(root => {
+    const table = root.querySelectorAll<HTMLTableElement>('[data-fountain-page] table')[1];
+    const text = (row: number, column: number) => table.rows[row].cells[column].querySelector('.book-print-text-run')!.firstChild!;
+    root.ownerDocument.getSelection()!.setBaseAndExtent(text(0, 0), 0, text(1, 1), 5);
+    return text(1, 0).textContent;
+  });
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'Site 0\tCount 1\n' + lateRow + '\tCount');
+  await output.evaluate(root => {
+    const text = (path: string) => root.querySelector('[data-fountain-page] [data-edit-section="west"][data-edit-block="' + path + '"] .book-print-text-run')!.firstChild!;
+    root.ownerDocument.defaultView!.focus();
+    root.ownerDocument.getSelection()!.setBaseAndExtent(text('1.42.0.0.0'), 4, text('1.1.1.0.0'), 6);
+  });
+  if (browserName === 'chromium') {
+    await page.keyboard.press('ControlOrMeta+c');
+    const cells = await page.evaluate(async () => {
+      const html = await (await (await navigator.clipboard.read())[0].getType('text/html')).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      return Array.from(doc.querySelectorAll('td'), cell => cell.textContent);
+    });
+    expect(cells).toEqual(['', '2', ...rows.slice(2, 42).flat(), 'Site', '']);
+  }
+  await button('Copy text').click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied',
+    ['\t2', ...rows.slice(2, 42).map(row => row.join('\t')), 'Site\t'].join('\n'));
   await select(3);
   const passage = ['port.', 'West', 'Landing at dawn.', ...rows.map(row => row.join('\t')), '[Image: West coast]', 'Returni'].join('\n');
   await button('Copy text').click();

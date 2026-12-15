@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Editor, EditorState, EditorView, HTMLExporter, Selection, type NodeJSON, type TextMatch } from 'fountainjs-editor';
+import { Editor, EditorState, EditorView, HTMLExporter, Selection, TableMap, type NodeJSON, type TextMatch } from 'fountainjs-editor';
 import { createPageGeometry } from 'fountainjs-editor/pages';
 import { layoutDOMPages } from 'fountainjs-editor/pages/dom';
 import { renderDOMPagePreview } from 'fountainjs-editor/pages/preview';
@@ -622,24 +622,101 @@ function ReferenceReview({ book, entries, apply, editText, summaryRef }: {
 
 type PrintFlow = ReturnType<typeof bookPrintFlow>['flow'];
 
-// Unlike editing, copying can cross a manual break or a generated chapter
-// title. Read the exact snapshot used for these sheets, once per source
-// block. Never substitute hidden lines from a neighbouring sheet clone.
-function printedPassage(flow: PrintFlow, range: Range) {
-  function endpoint(node: Node, offset: number, start: boolean) {
-    const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
-    const block = element?.closest<HTMLElement>('[data-fountain-source-path]');
-    const path = block?.dataset.fountainSourcePath;
-    if (!block || !path || !/^\d+$/.test(path) || !block.closest('[data-fountain-page] .fountain-page-preview__content')) return;
-    const index = Number(path);
-    const source = flow[index]?.node;
-    if (!source || block.textContent !== (source.content ?? []).map(run => run.text).join('')) return;
-    const position = manuscriptOffset(block, node, offset, start);
-    if (position !== undefined) return { index, position };
+interface PrintPoint {
+  index: number;
+  position: number;
+  cell?: { row: number; column: number; paragraph: number; table: HTMLTableElement };
+}
+
+function printPoint(flow: PrintFlow, node: Node, offset: number, start: boolean): PrintPoint | undefined {
+  const element = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+  const block = element?.closest<HTMLElement>('[data-fountain-source-path]');
+  const path = block?.dataset.fountainSourcePath;
+  if (!block || !path || !/^\d+(?:\.\d+\.\d+\.\d+)?$/.test(path)
+    || !block.closest('[data-fountain-page] .fountain-page-preview__content')) return;
+  const [index, row, column, paragraph] = path.split('.').map(Number);
+  const root = flow[index]?.node;
+  const table = block.closest('table');
+  const cell = row !== undefined && root?.type === 'table' && table ? { row, column, paragraph, table } : undefined;
+  const source = cell ? root.content?.[row]?.content?.[column]?.content?.[paragraph] : root;
+  if (!source || (source.type !== 'paragraph' && source.type !== 'heading')
+    || block.textContent !== (source.content ?? []).map(run => run.text).join('')) return;
+  const position = manuscriptOffset(block, node, offset, start);
+  if (position !== undefined) return { index, position, cell };
+}
+
+function clippedText(node: NodeJSON, from = 0, to = Infinity): NodeJSON | undefined {
+  const content: NodeJSON[] = [];
+  let offset = 0;
+  for (const run of node.content ?? []) {
+    if (run.type === 'html_anchor' && !run.content?.length) continue;
+    if (run.type !== 'text' || run.text === undefined) return;
+    const text = run.text.slice(Math.max(0, from - offset), Math.max(0, to - offset));
+    if (text) content.push({ ...run, text });
+    offset += run.text.length;
   }
-  const first = endpoint(range.startContainer, range.startOffset, true);
-  const last = endpoint(range.endContainer, range.endOffset, false);
-  if (!first || !last || first.index >= last.index) return;
+  return { ...node, content };
+}
+
+// Read visible rows in order so starting at a repeated header never pulls
+// in the earlier pages. Keep the grid but omit unselected cell contents.
+function selectedTable(node: NodeJSON, range: Range, first?: PrintPoint, last?: PrintPoint): NodeJSON | undefined {
+  const table = first?.cell?.table ?? last?.cell?.table;
+  const index = first?.index ?? last?.index;
+  const output = table?.closest('#book-page-output');
+  if (!output || index === undefined) return;
+  const rows: NodeJSON[] = [];
+  let previous = -1;
+  const selector = '[data-fountain-page] table[data-fountain-source-path="' + index + '"]';
+  for (const part of output.querySelectorAll<HTMLTableElement>(selector)) {
+    if (!range.intersectsNode(part)) continue;
+    for (const tr of part.rows) {
+      if (!range.intersectsNode(tr)) continue;
+      const row = Number(tr.dataset.fountainSourcePath?.split('.')[1]);
+      const source = node.content?.[row];
+      if (!source?.content) return;
+      // A continuation can show a header from before the selected start.
+      // Source row numbers otherwise increase throughout the range.
+      if (row <= previous) continue;
+      previous = row;
+      const start = first?.cell?.table === part && first.cell.row === row ? first.cell : undefined;
+      const end = last?.cell?.table === part && last.cell.row === row ? last.cell : undefined;
+      const content: NodeJSON[] = [];
+      for (const [column, cell] of source.content.entries()) {
+        if ((start && column < start.column) || (end && column > end.column)) {
+          content.push({ type: cell.type, attrs: { colspan: cell.attrs?.colspan ?? 1, rowspan: cell.attrs?.rowspan ?? 1 },
+            content: [{ type: 'paragraph' }] });
+          continue;
+        }
+        const blocks: NodeJSON[] = [];
+        for (const [i, block] of (cell.content ?? []).entries()) {
+          if ((start?.column === column && i < start.paragraph) || (end?.column === column && i > end.paragraph)) continue;
+          const from = start?.column === column && i === start.paragraph ? first?.position : undefined;
+          const to = end?.column === column && i === end.paragraph ? last?.position : undefined;
+          const selected = from !== undefined || to !== undefined ? clippedText(block, from, to) : block;
+          if (!selected) return;
+          blocks.push(selected);
+        }
+        content.push({ ...cell, content: blocks });
+      }
+      rows.push({ ...source, content });
+    }
+  }
+  if (!rows.length) return;
+  const result = previewBlock({ ...node, content: rows });
+  // A slice starting inside a row span can appear rectangular but narrower
+  // than the original. Never shift the remaining cells into the wrong column.
+  const grid = TableMap.create(schema.nodeFromJSON(result));
+  if (grid.valid && grid.width === TableMap.create(schema.nodeFromJSON(node)).width) return result;
+}
+
+// Copying can cross a manual break or a generated chapter title.
+function printedPassage(flow: PrintFlow, range: Range) {
+  const first = printPoint(flow, range.startContainer, range.startOffset, true);
+  const last = printPoint(flow, range.endContainer, range.endOffset, false);
+  if (!first || !last || first.index > last.index) return;
+  if (first.index === last.index && (!first.cell || !last.cell
+    || (first.cell.table === last.cell.table && first.cell.row === last.cell.row && first.cell.column === last.cell.column))) return;
   const blocks: NodeJSON[] = [];
   for (let i = first.index; i <= last.index; i++) {
     const { node } = flow[i];
@@ -655,19 +732,12 @@ function printedPassage(flow: PrintFlow, range: Range) {
       blocks.push(block.content ? { ...block, content: block.content.filter(run => run.type !== 'html_anchor') } : block);
       continue;
     }
-    if (node.type !== 'paragraph' && node.type !== 'heading') return;
-    const content: NodeJSON[] = [];
-    let offset = 0;
-    for (const run of node.content ?? []) {
-      if (run.type === 'html_anchor' && !run.content?.length) continue;
-      if (run.type !== 'text' || run.text === undefined) return;
-      const start = i === first.index ? Math.max(0, first.position - offset) : 0;
-      const end = i === last.index ? Math.max(0, last.position - offset) : run.text.length;
-      const text = run.text.slice(start, end);
-      if (text) content.push({ ...run, text });
-      offset += run.text.length;
-    }
-    if (content.length) blocks.push({ ...node, content });
+    const start = i === first.index ? first : undefined;
+    const end = i === last.index ? last : undefined;
+    const selected = node.type === 'table' ? selectedTable(node, range, start, end)
+      : clippedText(node, start?.position, end?.position);
+    if (!selected) return;
+    if (selected.content?.length) blocks.push(selected);
   }
   return blocks.length ? blocks : undefined;
 }
@@ -710,7 +780,14 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   const sameSheet = sheet && sheet === end?.closest('[data-fountain-page]');
   const visibleBody = sameSheet && start?.closest('.fountain-page-preview__content')?.contains(range.endContainer)
     && !Array.from(sheet.querySelectorAll('.fountain-page-preview__clip')).some(clip => range.intersectsNode(clip));
-  const passage = !whole && sheet ? printedPassage(flow, range) : undefined;
+  let passage: NodeJSON[] | undefined;
+  try {
+    if (!whole && sheet) passage = printedPassage(flow, range);
+  } catch {
+    event?.preventDefault();
+    notice('Unable to copy this selection safely. Copy it from Write instead.');
+    return;
+  }
   if (whole || (!passage && !event && (visibleBody || reading?.contains(range.commonAncestorContainer)))) {
     event?.preventDefault();
     const text = whole ? reading.innerText : selection.toString();
