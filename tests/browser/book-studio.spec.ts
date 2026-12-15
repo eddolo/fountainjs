@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
+import { BarChartExtension, insertBarChart } from 'fountainjs-editor/charts';
+import { composeExtensions, CoreExtension, createEditor, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
@@ -15444,4 +15445,42 @@ test('original layout locates an unsupported character in a later chapter and pr
   const files = unzipSync(await readFile(await file.path()));
   expect(strFromU8(files[secondChapter]!)).toContain('<p>The readings are ready for review.</p>');
   expect(downloads).toHaveLength(1);
+});
+
+test('checks worksheet differences without replacing the saved Word plot', async ({ page }, info) => {
+  const kit = composeExtensions([CoreExtension, BarChartExtension]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+  expect(insertBarChart(editor, 'Monthly change', [['April', -4], ['May', 17]])).toBe(true);
+  const doc = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const path = 'word/embeddings/chart1.xlsx';
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const parts = unzipSync(doc[path]!);
+  const original = strFromU8(parts[sheet]!);
+  expect(original).toContain('<c r="B3"><v>17</v></c>');
+  function file(name: string, value: string) {
+    const workbook = zipSync({ ...parts, [sheet]: strToU8(original.replace('<v>17</v>', value)) });
+    const buffer = Buffer.from(zipSync({ ...doc, [path]: workbook }));
+    return { name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer };
+  }
+  const changed = file('Changed.docx', '<v>23</v>');
+  const message = 'The plot shows 17 but worksheet cell B3 contains 23.';
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles(changed);
+  await page.locator('.import-notes > summary').click();
+  await page.locator('.import-notes').getByText('Changed.docx').click();
+  await expect(page.locator('.import-notes')).toContainText(message);
+  await expect(page.locator('[data-fountain-chart-plot]').first().getByText('May \u00b7 17', { exact: true })).toHaveCount(1);
+  await page.goto('conversion-lab.html');
+  const input = page.getByLabel('Choose documents', { exact: true });
+  await input.setInputFiles(changed);
+  await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download chart1.xlsx' }).click();
+  const saved = info.outputPath('original.xlsx');
+  await (await download).saveAs(saved);
+  expect((await readFile(saved)).equals(Buffer.from(unzipSync(changed.buffer)[path]!))).toBe(true);
+  await input.setInputFiles(file('Formula.docx', '<f>20+3</f><v>23</v>'));
+  const formula = page.getByRole('region', { name: 'Conversion workspace: Formula.docx', exact: true });
+  await expect(formula.locator('[data-fountain-chart-plot]').first()).toContainText('May');
+  await expect(formula).not.toContainText('chart-worksheet-mismatch');
 });

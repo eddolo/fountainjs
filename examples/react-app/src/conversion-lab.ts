@@ -7,6 +7,7 @@ import { PagesExtension } from 'fountainjs-editor/pages';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
+import { chartWorkbookWarnings } from './chart-workbook-review';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
@@ -123,7 +124,11 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
   }
   if (format === 'docx') {
     const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
-    return { document: result.document, issues: result.report.issues.map(issue => ({ code: issue.code, message: issue.message, path: issue.path, sourcePart: issue.sourcePart })), packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks, comments: result.comments };
+    const issues = [
+      ...chartWorkbookWarnings(bytes, result.chartWorkbooks),
+      ...result.report.issues.map(({ code, message, path, sourcePart }) => ({ code, message, path, sourcePart })),
+    ];
+    return { document: result.document, issues, packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks, comments: result.comments };
   }
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: format === 'bpmn' }).decode(bytes);
   if (format === 'bpmn') {

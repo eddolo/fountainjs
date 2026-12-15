@@ -97,8 +97,19 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
   const { importDOCX } = await import('fountainjs-editor/docx');
   const source = new Uint8Array(await file.arrayBuffer());
-  const result = importDOCX(source, schema, { maxArchiveBytes });
-  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined);
+  let result: DOCXImportResult;
+  try {
+    result = importDOCX(source, schema, { maxArchiveBytes, includeChartWorkbooks: true });
+  } catch {
+    // An optional workbook can exceed the media budget. The ordinary importer
+    // still enforces all document limits and reports the chart projection.
+    result = importDOCX(source, schema, { maxArchiveBytes });
+  }
+  const workbookNotes = result.chartWorkbooks?.length
+    ? (await import('../chart-workbook-review')).chartWorkbookWarnings(source, result.chartWorkbooks)
+      .map(issue => issue.sourcePart + ' - ' + issue.message)
+    : [];
+  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined, workbookNotes);
   // Only reparse chapters with native review data. Ordinary books don't need
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
@@ -192,7 +203,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
           if (languages.length !== resolved.childCount) throw Error('Word chapter boundaries changed.');
           const document = schema.nodeFromJSON(resolved.toJSON());
           return prepareChapter(file, { ...tracked, document, romanFrontMatterBlocks: restart,
-            blockProofingLanguages: tracked.blockProofingLanguages && languages }, wholeManuscript, current.source);
+            blockProofingLanguages: tracked.blockProofingLanguages && languages }, wholeManuscript, current.source, workbookNotes);
         };
         // Plain DOCX import retains both paragraphs of a proposed join.
         // Apply the review decisions explicitly even for the default version.
@@ -236,8 +247,8 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   return current;
 }
 
-function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source?: Uint8Array): WordChapter {
-  const changes = new Set(result.report.issues.map((issue) => issue.message));
+function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source: Uint8Array | undefined, workbookNotes: string[]): WordChapter {
+  const changes = new Set([...workbookNotes, ...result.report.issues.map((issue) => issue.message)]);
   if (result.comments.length) {
     changes.add(
       `The Word file contains ${result.comments.length} review thread(s). Review threads stay in the original file.`
