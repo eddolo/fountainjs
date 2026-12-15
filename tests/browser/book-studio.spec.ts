@@ -486,6 +486,55 @@ test('keeps paragraph spacing when changing between display math and LaTeX text'
   await check('math_block');
 });
 
+test('updates native MathML in the original EPUB layout without rewriting adjacent markup', async ({ page }, info) => {
+  const original = makeEPUB({ extraMarkup: nativeMath.replace('<math ', '<math class="root" id="eq-root" ') });
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'native.epub', original);
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.locator('[aria-label="Normalized depth formula"]').click();
+  await page.getByRole('button', { name: 'Edit equation', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Edit equation' });
+  await settings.getByLabel('Description (optional)').fill('Depth & height');
+  await settings.getByRole('button', { name: 'Save equation' }).click();
+  const root = writer.locator('[data-fountain-math=inline]');
+  await root.click();
+  const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+  await input.fill('\\sqrt{x}');
+  await input.press('Enter');
+  await expect(root.locator('math msqrt')).toHaveText('x');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'is ready in your downloads' })).toBeVisible();
+  const revised = await readFile(await (await pending).path());
+  const before = unzipSync(original), after = unzipSync(revised);
+  expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+  for (const path of Object.keys(before)) if (path !== firstChapter) expect(after[path]).toEqual(before[path]);
+  const chapter = strFromU8(after[firstChapter]);
+  expect(chapter).toContain('\\sqrt{x}');
+  expect(chapter.replace(/<semantics>[\s\S]*?<\/semantics>/u, '<msqrt><mi>n</mi></msqrt>')
+    .replace('Depth &amp; height', 'Normalized depth formula')).toBe(strFromU8(before[firstChapter]));
+  await chooseEPUB(page, 'corrected.epub', revised);
+  await expect(page.getByRole('status').filter({ hasText: /corrected\.epub/u })).toBeVisible();
+  await expect(writer.locator('math msqrt')).toHaveText('x');
+  await expect(writer.locator('[aria-label="Depth & height"] math mfrac')).toHaveCount(1);
+  if (info.project.name === 'chromium') await writer.screenshot({ path: info.outputPath('formula.png') });
+});
+
+test('protects native MathML annotations when correcting an imported formula', async ({ page }) => {
+  const extraMarkup = nativeMath.replace('<msqrt><mi>n</mi></msqrt>',
+    '<semantics><msqrt><mi>n</mi></msqrt><annotation encoding="text/plain">Research note</annotation></semantics>');
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'annotated.epub', makeEPUB({ extraMarkup }));
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await writer.locator('[data-fountain-math=inline]').click();
+  const input = writer.locator('textarea[aria-label="Edit math source"]:visible');
+  await input.fill('\\sqrt{x}');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  await expect(page.getByText(/This equation cannot be updated safely/u)).toBeVisible();
+  await expect(writer.locator('math msqrt')).toHaveText('x');
+});
+
 test('edits manuscript equations and reopens native EPUB math', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'formula.epub', makeEPUB({ extraMarkup: nativeMath }));

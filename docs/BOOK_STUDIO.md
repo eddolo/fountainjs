@@ -276,7 +276,16 @@ preview limit of 128 equations or 128,000 source characters per section.
 Reaching that limit leaves the source intact. **Page layout** separately
 flags the first page that would print raw LaTeX.
 
-Use **Export EPUB** to rebuild a book after changing equations. Supported formulas become native
+**Export EPUB with original layout** can correct an existing native MathML
+formula or its accessible description when Studio can identify it uniquely
+in its XHTML file. Description edits leave the presentation markup intact.
+Source edits replace the formula inside the existing math element. Studio
+reopens the result and checks it against the manuscript before download.
+
+Use **Export EPUB** to rebuild after adding or removing equations, or if
+Studio cannot safely patch a repeated formula, a Fountain wrapper or a
+formula with extra annotations. Keep the original file for any annotations
+the rebuilt book cannot represent. Supported formulas become native
 MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can
 fall back to source. Check export warnings and inspect the result in your
 target reader before publishing.

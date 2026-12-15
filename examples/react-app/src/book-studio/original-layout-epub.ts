@@ -1,10 +1,11 @@
+import { mathAttribute, readMathML, writeMathML } from '../../../../src/mathml/presentation';
 import { renderChartPicture } from './epub-charts';
 import { decodeBase64 } from '../../../../src/core/base64';
 import { epubStyleSources, epubStylesheetLimit, visitEPUBStyles } from '../../../../src/epub/styles';
 import { indentDeclarations, readerMarginMarker, refreshIndents } from './epub-margins';
 import { decodeXML } from 'entities/decode';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { parse, type DefaultTreeAdapterTypes as HTML } from 'parse5';
+import { parse, parseFragment, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter, isImageSize, isParagraphLayout, isSafeURL, type MarkJSON, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { scanInvisibleCharacters } from 'fountainjs-editor/integrity';
 import type { EPUBBookDetail } from './epub-package-metadata';
@@ -2122,15 +2123,113 @@ function illustrationPatches(
   return patches;
 }
 
+interface EquationEdit {
+  before: NodeJSON;
+  after: NodeJSON;
+  section: number;
+  ordinal: number;
+  matches: HTML.Element[];
+  expression?: ReturnType<typeof readMathML>['expression'];
+}
+
+function equations(body: NodeJSON) {
+  const result: NodeJSON[] = [];
+  function visit(node: NodeJSON) {
+    if (node.type === 'inline_math' || node.type === 'math_block') result.push(node);
+    else node.content?.forEach(visit);
+  }
+  visit(body);
+  return result;
+}
+
+// Leave placement, marks and paragraph layout to the ordinary structural diff.
+function planEquations(body: NodeJSON, updated: NodeJSON, section: number, edits: EquationEdit[]) {
+  const originals = equations(body);
+  if (!originals.length) return body;
+  const revised = equations(updated);
+  if (originals.length !== revised.length) return body;
+  const changes = new Map<NodeJSON, NodeJSON>();
+  originals.forEach((before, ordinal) => {
+    const after = revised[ordinal];
+    if (before.type !== after.type || same(before, after)) return;
+    const { latex, ariaLabel, expression, ...rest } = after.attrs ?? {};
+    const { latex: previous, ariaLabel: _label, expression: old, ...others } = before.attrs ?? {};
+    if (!same(rest, others) || !same(before.marks, after.marks)
+      || (latex === previous ? !same(expression, old) : expression !== undefined)) return;
+    if (edits.length >= 128) throw Error('Too many equation edits in one reading file. Use Export EPUB instead.');
+    edits.push({ before, after, section, ordinal, matches: [] });
+    changes.set(before, after);
+  });
+  const project = (node: NodeJSON): NodeJSON => changes.get(node)
+    ?? (node.content ? { ...node, content: node.content.map(project) } : node);
+  return changes.size ? project(body) : body;
+}
+
+async function equationPatches(path: string, edits: EquationEdit[]): Promise<Patch[]> {
+  const changes: Patch[] = [];
+  const unsafe = () => Error('This equation cannot be updated safely in the original XHTML. Use Export EPUB instead.');
+  let characters = 0;
+  for (const edit of edits) {
+    const [node] = edit.matches;
+    const location = node?.sourceCodeLocation;
+    if (edit.matches.length !== 1 || !location?.startTag || !location.endTag) throw unsafe();
+    const parent = node.parentNode;
+    if (parent && 'tagName' in parent && mathAttribute(parent, 'data-fountain-math')) throw unsafe();
+    const { latex, ariaLabel } = edit.after.attrs!;
+    if (typeof latex !== 'string' || typeof ariaLabel !== 'string') throw unsafe();
+    if (ariaLabel !== edit.before.attrs?.ariaLabel) {
+      const names = ['alttext', 'aria-label'].filter(name => mathAttribute(node, name) !== undefined);
+      if (names.length === 2 && mathAttribute(node, 'alttext') !== mathAttribute(node, 'aria-label')) throw unsafe();
+      if (!names.length) {
+        const from = location.startTag.endOffset - 1;
+        changes.push({ path, from, to: from, insert: ' alttext="' + escapeAttribute(ariaLabel) + '"' });
+      }
+      for (const name of names) {
+        const attr = location.attrs?.[name];
+        if (!attr) throw unsafe();
+        changes.push({ path, from: attr.startOffset, to: attr.endOffset, insert: name + '="' + escapeAttribute(ariaLabel) + '"' });
+      }
+    }
+    if (latex === edit.before.attrs?.latex) continue;
+    // A source correction replaces the presentation subtree. Never discard
+    // foreign annotations, comments or unsupported styling as a side effect.
+    let annotations = 0;
+    const replaceable = (child: HTML.ChildNode): boolean => {
+      if (!('tagName' in child)) return child.nodeName === '#text';
+      if (child.tagName === 'annotation-xml') return false;
+      if (child.tagName === 'annotation' && (++annotations > 1 || child.attrs.length !== 1 ||
+        !/^(application|text)\/x-tex$/iu.test(mathAttribute(child, 'encoding') ?? ''))) return false;
+      return child.childNodes.every(replaceable);
+    };
+    characters += latex.length;
+    if (characters > 128_000 || readMathML(node).presentationLost || !node.childNodes.every(replaceable)) throw unsafe();
+    const display = mathAttribute(node, 'display') === 'block';
+    const { compileTeXForDOCX } = await import('../mathjax-docx');
+    try {
+      const expression = compileTeXForDOCX(latex, display);
+      const markup = writeMathML(expression, latex, ariaLabel, display, escapeAttribute);
+      const insert = markup.slice(markup.indexOf('>') + 1, markup.lastIndexOf('</math>'));
+      changes.push({ path, from: location.startTag.endOffset, to: location.endTag.startOffset, insert });
+      // MathML collapses single-child rows emitted by the TeX compiler.
+      const math = parseFragment(markup).childNodes[0];
+      if (!math || !('tagName' in math)) throw unsafe();
+      const projected = readMathML(math);
+      if (projected.latex !== latex || !projected.expression) throw unsafe();
+      edit.expression = projected.expression;
+    } catch { throw unsafe(); }
+  }
+  return changes;
+}
+
 function chapterEdits() {
   return {
-    edits: [] as RangeEdit[], additions: [] as ParagraphAddition[], blankRemovals: [] as BlankRemoval[],
+    equationEdits: [] as EquationEdit[], edits: [] as RangeEdit[], additions: [] as ParagraphAddition[], blankRemovals: [] as BlankRemoval[],
     removals: [] as ParagraphRemoval[], styles: [] as ParagraphStyleEdit[], boundaries: [] as ParagraphBoundary[],
   };
 }
 
 function findPatches(
-  path: string, source: string, { edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
+  path: string, source: string, { equationEdits, edits, additions, blankRemovals, removals, styles, boundaries }: ReturnType<typeof chapterEdits>,
   targetAllowed: boolean, plan: IllustrationPlan, resources: Map<string, string>, archive: Record<string, Uint8Array>,
   stylesheets: ReadonlySet<string | undefined> | undefined, legacySpacing: boolean, sectionDirection?: string, printedTitle?: string,
 ): { changes: Patch[]; sourceLinks: ExternalLink[] } {
@@ -2177,6 +2276,12 @@ function findPatches(
     }
   };
   const visit = (node: HTML.Node, paragraph?: Passage, inFootnote = false, position = 0) => {
+    if (equationEdits.length && 'tagName' in node && node.tagName === 'math') {
+      const info = readMathML(node);
+      for (const edit of equationEdits) {
+        if (edit.matches.length < 2 && info.latex === edit.before.attrs?.latex && info.label === edit.before.attrs?.ariaLabel) edit.matches.push(node);
+      }
+    }
     if ('tagName' in node && ignored.has(node.tagName)) return;
     if (!inFootnote && 'tagName' in node && sourceFootnote(node)) inFootnote = true;
     if (plan.edits.size && 'tagName' in node && node.tagName === 'img') images.push(node);
@@ -2693,7 +2798,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
         capture(edits, local.edits), capture(additions, local.additions), capture(blankRemovals, local.blankRemovals),
         capture(removals, local.removals), capture(styles, local.styles), capture(boundaries, local.boundaries),
       ];
-      const withoutBlanks = planBlankRemovals(original, after, blankRemovals);
+      const corrected = planEquations(original, after, moved ? order.indexOf(index) : index, local.equationEdits);
+      const withoutBlanks = planBlankRemovals(corrected, after, blankRemovals);
       if (!collectSection(withoutBlanks, after, edits, additions, styles, removals, boundaries))
         throw failure(index, 'These edits cannot be applied safely to the original layout. Use Export EPUB to rebuild the book from your draft.');
       for (const captureChanges of collectChanges) captureChanges();
@@ -2754,6 +2860,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     try {
       result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing,
         desired.get(path)?.direction, opening?.titlePage && path === source.sectionPaths[0] && !generatedContents ? opening.title : undefined);
+      if (local.equationEdits.length) result.changes.push(...await equationPatches(path, local.equationEdits));
     } catch (error) {
       // A single XHTML file can span multiple outline entries. Never guess
       // which one contains an ambiguous match.
@@ -2824,6 +2931,13 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const expected = ordered ? snapshot({ ...book, contents: { title: ordered.title, entries: ordered.entries } }, sourceLinks)
     : (titles.size || labels) && book.contents ? snapshot({ ...book, contents: linkedContents(book) }, sourceLinks)
     : sourceLinks.length ? snapshot(book, sourceLinks) : current;
+  // Reimport supplies a presentation tree for newly compiled TeX. Compare
+  // that exact tree on the detached snapshot without touching the draft.
+  for (const { equationEdits } of byPath.values()) for (const edit of equationEdits) {
+    if (!edit.expression) continue;
+    const target = equations(expected.sections[edit.section].body)[edit.ordinal];
+    target.attrs = { ...target.attrs, expression: edit.expression };
+  }
   if (rebuilt.length > maxEPUBBytes) throw Error('The edited EPUB exceeds the size limit.');
   if (credits !== undefined) {
     const { readCredits } = await import('./epub-credits');
