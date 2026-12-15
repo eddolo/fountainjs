@@ -42,6 +42,37 @@ it('exports plain and rich picture captions in Studio type while retaining autho
   }
 });
 
+it('combines adjacent EPUB padding once in Word, preserving ordinary margins and page boundaries', async () => {
+  const paragraph = (text: string, spacingBefore: number, spacingAfter: number, innerSpacing?: string, pageBreakBefore = false): NodeJSON =>
+    ({ type: 'paragraph', attrs: { layout: { unit: 'pt', spacingBefore, spacingAfter, innerSpacing, pageBreakBefore } },
+      content: [{ type: 'text', text }] });
+  const chapter = section('chapter', 'Reading');
+  chapter.body = { type: 'doc', content: [
+    paragraph('Alpha', 0, 12, 'both'),
+    paragraph('Bravo', 12, 9, 'both'),
+    paragraph('Charlie', 4, 7),
+    paragraph('Delta', 6, 8, 'after'),
+    paragraph('Echo', 10, 5, 'both', true),
+    { type: 'horizontal_rule' },
+    paragraph('Foxtrot', 6, 0, 'both'),
+  ] };
+  const book = { ...newBook(), title: 'Field log', author: 'Team', sections: [chapter] };
+  const before = JSON.stringify(book);
+  const expected = [[0, 0], [24, 0], [13, 7], [6, 8], [10, 5], [6, 0]];
+  let draft = book;
+  for (let pass = 0; pass < 2; pass++) {
+    const { blob } = await publication(draft, 'docx');
+    const doc = importDOCX(new Uint8Array(await blob.arrayBuffer()), schema).document;
+    const paragraphs = doc.content.filter(node => ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'].includes(node.textContent));
+    expect(paragraphs.map(node => {
+      const layout = node.attrs.layout as { spacingBefore: number; spacingAfter: number };
+      return [layout.spacingBefore, layout.spacingAfter];
+    })).toEqual(expected);
+    draft = { ...book, sections: [{ ...chapter, body: { type: 'doc', content: paragraphs.map(node => node.toJSON()) } }] };
+  }
+  expect(JSON.stringify(book)).toBe(before);
+});
+
 it('exports uniform EPUB line heights as editable Word spacing across styled runs and breaks', async () => {
   const line = { type: 'line_height', attrs: { lineHeight: '1.15' } };
   const chapter = section('chapter', 'Field log');

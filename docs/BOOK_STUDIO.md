@@ -105,6 +105,11 @@ Word's nearest half point. An explicit paragraph font or inline font takes
 precedence. If the requested font is unavailable, the reader may substitute
 another font and wrap lines differently.
 
+For adjacent paragraphs and headings, Studio combines an EPUB's inner
+padding with the facing space on the next paragraph. Word stores the total
+once as space before the second paragraph. Ordinary paragraph margins and
+explicit page breaks keep their separate settings.
+
 When all text and line breaks in a paragraph share one line height,
 Studio converts unitless, percentage and em values to Word line spacing
 multiples and pixel lengths to exact points. Explicit paragraph spacing

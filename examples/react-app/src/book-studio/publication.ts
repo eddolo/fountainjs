@@ -6,7 +6,7 @@ import { addReaderMargins } from './epub-margins';
 import { MAX_ARCHIVE_BYTES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES } from '../../../../src/epub/profile';
 import { renderLabHTMLMath, type MathFallback } from '../conversion-html-math';
 import { HTMLExporter, Schema, composeExtensions } from 'fountainjs-editor';
-import type { NodeJSON, ParagraphLayout } from 'fountainjs-editor';
+import { resolveParagraphGap, type NodeJSON, type ParagraphLayout } from 'fountainjs-editor';
 import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
@@ -248,6 +248,24 @@ function wordLineSpacing(node: NodeJSON, layout?: ParagraphLayout) {
   return { spacing, content };
 }
 
+// Word collapses neighbouring paragraph margins. EPUB padding adds to the
+// opposite edge instead. Store that gap once on the following paragraph.
+function wordGaps(blocks: NodeJSON[]) {
+  const layout = (node: NodeJSON) => node.type === 'paragraph' || node.type === 'heading'
+    ? node.attrs?.layout as ParagraphLayout | undefined : undefined;
+  for (let i = 1; i < blocks.length; i++) {
+    const previous = blocks[i - 1], next = blocks[i];
+    const left = layout(previous), right = layout(next);
+    if (!left?.spacingAfter || !right?.spacingBefore || right.pageBreakBefore ||
+        (!left.innerSpacing && !right.innerSpacing)) continue;
+    const gap = resolveParagraphGap(left, right);
+    if (gap <= Math.max(left.spacingAfter, right.spacingBefore) || gap > 100_000) continue;
+    blocks[i - 1] = { ...previous, attrs: { ...previous.attrs, layout: { ...left, spacingAfter: 0 } } };
+    blocks[i] = { ...next, attrs: { ...next.attrs, layout: { ...right, spacingBefore: gap } } };
+  }
+  return blocks;
+}
+
 function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], afterTable = false, header = false): NodeJSON {
   const direction = node.attrs?.dir ?? inherited;
   const dir = direction === 'ltr' || direction === 'rtl' ? direction : undefined;
@@ -262,8 +280,8 @@ function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], aft
     // Word stores the reading direction and font on the inner paragraphs.
     const bold = node.type === 'table_header' || (header && node.type !== 'table');
     const content = node.content;
-    return content?.length ? { ...node, content: content.map((child, index) =>
-      wordParagraphs(child, dir, content[index - 1]?.type === 'table', bold)) } : node;
+    return content?.length ? { ...node, content: wordGaps(content.map((child, index) =>
+      wordParagraphs(child, dir, content[index - 1]?.type === 'table', bold))) } : node;
   }
   const fontSize = node.type === 'heading' ? wordHeadingPoints[Number(node.attrs?.level ?? 1) - 1] : 13;
   const layout = node.attrs?.layout as ParagraphLayout | undefined;
@@ -327,7 +345,7 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   for (const [index, block] of content.entries()) {
     content[index] = wordParagraphs(block, directions[index], content[index - 1]?.type === 'table');
   }
-  const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...content, ...stories] });
+  const document = schema.nodeFromJSON({ type: 'doc', attrs: { pageSettings: paper }, content: [...wordGaps(content), ...stories] });
   const storyLanguages = new Map(outline.flatMap(section =>
     section.content.filter(isFootnoteDefinition).map(note => [note, section.language] as const)));
   for (const story of stories) languages.push(storyLanguages.get(story));
