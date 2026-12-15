@@ -91,6 +91,7 @@ button:disabled,
   font-size: 12px;
   margin-right: 12px;
 }
+.save-state:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
 .save-state:before {
   content: '●';
   color: #61845e;

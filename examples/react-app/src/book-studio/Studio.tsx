@@ -74,7 +74,7 @@ const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ d
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
 type SessionData = { wordReview?: WordReview; db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; importedFrom?: string; copyKind?: Draft['copyKind'] };
-type TabActivation = { trigger?: HTMLButtonElement; canActivate?: () => boolean };
+type TabActivation = { reviewSave?: boolean; trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'copyKind' | 'importedFrom'>[] };
 function tabHints(tabs: ManuscriptTab[]) {
   const groups = new Map<string, ManuscriptTab[]>();
@@ -126,7 +126,7 @@ function CompareDrafts({ db, book, combine, edition }: {
     }
   };
   return <>
-    <button ref={trigger} disabled={reading} onClick={compare} aria-describedby={edition?.descriptionId}
+    <button ref={trigger} data-save-recovery={!edition && !combine ? true : undefined} disabled={reading} onClick={compare} aria-describedby={edition?.descriptionId}
       aria-label={edition ? 'Compare with current draft' : undefined}>
       {reading ? 'Reading draft…' : edition ? 'Compare' : combine ? 'Combine with original' : 'Compare drafts'}
     </button>
@@ -266,7 +266,7 @@ export function Studio() {
   const [active, activate] = useState('');
   const outlet = useRef<HTMLDivElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
-  const requestedTabFocus = useRef('');
+  const requestedTabFocus = useRef<{ id: string; reviewSave?: boolean } | null>(null);
   const importPicker = useRef<HTMLInputElement>(null);
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
@@ -313,17 +313,17 @@ export function Studio() {
     const id = stage(session);
     restoringTab.current = null;
     setTabStatus(undefined);
-    if (focusTab && id !== active) requestedTabFocus.current = id;
+    if (focusTab && id !== active) requestedTabFocus.current = { id };
     activate(id);
   }, [active, stage]);
-  const activateOpenManuscript = (id: string, { trigger, canActivate }: TabActivation = {}) => {
+  const activateOpenManuscript = (id: string, { trigger, canActivate, reviewSave }: TabActivation = {}) => {
     const tab = tabs.find(item => item.id === id);
     if (!tab) return false;
     const activateTab = () => {
       restoringTab.current = null;
       setTabStatus(undefined);
       if (canActivate && !canActivate()) return;
-      if (id !== active) requestedTabFocus.current = id;
+      if (id !== active) requestedTabFocus.current = { id, reviewSave };
       activate(id);
     };
     if (tab.session) {
@@ -346,7 +346,7 @@ export function Studio() {
       if (restoringTab.current !== request) return;
       restoringTab.current = null;
       if (document.activeElement === trigger || document.activeElement === document.body) {
-        requestedTabFocus.current = active;
+        requestedTabFocus.current = { id: active };
       }
       setTabs(items => items.filter(item => item.key !== tab.key));
       setTabStatus({ title: tab.title, error: errorText(error) });
@@ -478,8 +478,13 @@ export function Studio() {
     }
   }, [activeManuscript?.session]);
   useLayoutEffect(() => {
-    if (!active || active !== requestedTabFocus.current) return;
-    requestedTabFocus.current = '';
+    const request = requestedTabFocus.current;
+    if (!active || active !== request?.id) return;
+    requestedTabFocus.current = null;
+    if (request.reviewSave) {
+      const action = outlet.current?.querySelector<HTMLButtonElement>('.file-bar [data-save-recovery]:enabled');
+      if (action) { action.focus(); return; }
+    }
     // The last tab closes into a newly mounted pane. Wait for React to
     // finish reattaching the portal before focusing its Library button.
     if (activeTab.current) focusActiveManuscript();
@@ -622,7 +627,7 @@ export function Studio() {
         <strong><bdi>{firstIssue.title.trim() || 'Untitled manuscript'}</bdi></strong>
         {hints.get(firstIssue.id) && <> (<bdi>{hints.get(firstIssue.id)}</bdi>)</>}.
         {unsaved.length > 1 && <> {unsaved.length - 1} more unsaved.</>} Keep this window open until your edits are safe.</span>
-      <button type="button" onClick={() => activateOpenManuscript(firstIssue.id)}>Review unsaved draft</button>
+      <button type="button" onClick={() => activateOpenManuscript(firstIssue.id, { reviewSave: true })}>Review unsaved draft</button>
     </div>}
     {tabStatus && <div role="status" className="notice">
       {tabStatus.error ? 'Could not reopen “' + tabStatus.title + '”. ' + tabStatus.error : 'Opening “' + tabStatus.title + '”…'}
@@ -778,6 +783,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const [recoverySource, setRecoverySource] = useState<DraftListing>();
   const libraryRead = useRef<symbol | null>(null);
+  const saveState = useRef<HTMLSpanElement>(null);
   const libraryId = useId();
   const libraryTrigger = useRef<HTMLButtonElement>(null);
   const libraryClose = useRef<HTMLButtonElement>(null);
@@ -1695,7 +1701,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         <span className="brand-rule">/</span>
         <strong>Book Studio</strong>
         <div className="file-bar">
-          <span role="status" className="save-state" data-error={!!saveProblem}>
+          <span ref={saveState} tabIndex={-1} role="status" className="save-state" data-error={!!saveProblem}>
             {status === 'saved' ? (session.db ? 'Saved locally' : 'Autosave paused') : status === 'checking' ? 'Checking local draft…' : status === 'missing' ? 'Local draft missing' : status === 'saving' ? 'Saving…' : status === 'conflict' ? 'Draft conflict' : 'Local save failed'}
           </span>
           <StudioGuide details={showBookDetails}
@@ -1708,9 +1714,15 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           <button data-save-project onClick={saveProject} aria-keyshortcuts="Control+S Meta+S"
             title="Download the current .fbook project (Ctrl+S or Command+S)">Save project file</button>
           {book.originalEPUB && <button onClick={() => downloadOriginalEPUB(book.originalEPUB!)}>Download original EPUB</button>}
-          {status === 'failed' && session.db && <button onClick={() => save(current.current)}>Retry local save</button>}
+          {status === 'failed' && session.db && <button data-save-recovery onClick={() => {
+            saveState.current?.focus();
+            save(current.current);
+          }}>Retry local save</button>}
           {status === 'conflict' && session.db && <CompareDrafts db={session.db} book={book} />}
-          {(status === 'conflict' || status === 'missing') && <button onClick={saveLocalCopy}>Save as local copy</button>}
+          {(status === 'conflict' || status === 'missing') && <button data-save-recovery onClick={() => {
+            saveState.current?.focus();
+            saveLocalCopy();
+          }}>Save as local copy</button>}
           {close && <button disabled={!session.db || status !== 'saved'}
             onClick={event => close(event.currentTarget, () => !dirty.current)}>Close tab</button>}
         </div>
