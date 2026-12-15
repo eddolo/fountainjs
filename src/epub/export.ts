@@ -1,14 +1,14 @@
 import { layoutFromStyle, readerStyles as STYLES } from './styles';
 import { attribute as getAttribute } from './attribute';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { parseFragment, serializeOuter, type DefaultTreeAdapterTypes as HTML } from 'parse5';
+import { defaultTreeAdapter, parseFragment, serializeOuter, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter } from '../core/exporters/html-exporter';
 import { isAutomaticTrailingParagraph } from '../core/editing-provenance';
 import { isMathExpression, parseMathExpressionJSON, type MathExpression } from '../core/math-expression';
 import type { Node } from '../core/schema';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../core/raster-type';
+import { decodeRaster } from '../core/decode-raster';
 import { writeMathML } from '../mathml/presentation';
 import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
@@ -55,7 +55,6 @@ const invalidXMLCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udf
 const heading = /^h[1-6]$/;
 const safeID = /^[A-Za-z_][\w.:-]*$/;
 const remoteDestination = /^(?:https?:\/\/|mailto:)/i;
-const imageSource = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([a-z0-9+/=\s]+)$/i;
 
 function plainText(node: HTML.ChildNode): string {
   if ('value' in node) return node.value;
@@ -132,7 +131,22 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   const html = HTMLExporter.export(content, { document: false, omitMarkdownCaretHosts: true });
   // HTML parsing drops NUL in text. Carry it as another XML-forbidden control
   // so escape() replaces it and reports the affected chapter during rendering.
-  const fragment = parseFragment(html.replaceAll('\0', '\u0001'));
+  // The safe HTML writer never admits data:, URLs. Keep the image payloads
+  // out of the character tokenizer, restoring them as elements are created
+  // so chapter sizing, duplicate detection and failure reports stay exact.
+  const sources = new Map<string, string>();
+  const markup = html.replaceAll('\0', '\u0001').replace(/ src="(data:image\/[^"&]+)"/gi, (_, source) => {
+    const key = 'data:,' + sources.size;
+    sources.set(key, source);
+    return ' src="' + key + '"';
+  });
+  const fragment = parseFragment(markup, sources.size ? { treeAdapter: {
+    ...defaultTreeAdapter,
+    createElement(tag, ns, attrs) {
+      for (const attr of attrs) if (attr.name === 'src') attr.value = sources.get(attr.value) ?? attr.value;
+      return defaultTreeAdapter.createElement(tag, ns, attrs);
+    },
+  } } : undefined);
   const parts = readingParts(fragment.childNodes, structured);
   // mimetype, container, package document, navigation and stylesheet share the archive with the reading files.
   const availableFiles = remainingArchiveEntries(5 + parts.length);
@@ -264,15 +278,9 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   let expanded = 0;
   const packageImage = (source: string): string | undefined => {
     if (imagePaths.has(source)) return imagePaths.get(source);
-    const match = imageSource.exec(source);
-    if (!match) return;
-    const payload = match[2]!.replace(/\s/g, '');
-    if (payload.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3)) return;
-    let bytes: Uint8Array;
-    try { bytes = Uint8Array.from(atob(payload), char => char.charCodeAt(0)); }
-    catch { return; }
-    const mime = rasterType(bytes);
-    if (!mime || bytes.length > MAX_IMAGE_BYTES || mime !== match[1]!.toLowerCase().replace('image/jpg', 'image/jpeg')) return;
+    const image = decodeRaster(source, MAX_IMAGE_BYTES, true);
+    if (!image) return;
+    const { bytes, type: mime } = image;
     expanded += bytes.length;
     if (expanded > limits.expanded || assets.length >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
     const href = `images/image-${assets.length + 1}.${mime.slice(6)}`;

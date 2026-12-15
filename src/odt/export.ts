@@ -13,7 +13,7 @@ import { TableMap, type TableCellInfo } from '../core/table-map';
 import { isTablePreferredWidth } from '../core/table-width';
 import { isSafeURL } from '../core/url';
 import { xmlEscape } from '../docx/opc';
-import { rasterType } from '../core/raster-type';
+import { decodeRaster } from '../core/decode-raster';
 import { writeMathML } from '../mathml/presentation';
 import { inspectFootnotes, inspectPageTemplates, type PageTemplateKind, type PageTemplateVariant } from '../pages';
 import { FORMULA_MIME, MAX_FORMULA_BYTES, MAX_FORMULA_PARTS } from './formula';
@@ -41,7 +41,6 @@ type XMLAttribute = string | number | undefined;
 type ListPosition = { depth: number; start: number };
 const bodyListPosition: ListPosition = { depth: 0, start: 0 };
 const invalidXMLCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
-const imageSource = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([a-z0-9+/=\s]+)$/i;
 const rasterExtension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const color = (value: unknown) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : undefined;
 const family = (value: unknown) => typeof value === 'string' && /^[\p{L}\p{N} ._-]{1,80}$/u.test(value) ? value : undefined;
@@ -328,17 +327,13 @@ export function exportODT(document: Node, options: ODTExportOptions = {}): ODTEx
     const alternate = String(node.attrs.alt || node.attrs.title || '');
     let asset = media.get(source);
     if (!asset && source.length <= MAX_PART * 4 / 3 + 50) {
-      const match = imageSource.exec(source);
-      if (match) {
-        let bytes: Uint8Array | undefined;
-        try { bytes = Uint8Array.from(atob(match[2]!), char => char.charCodeAt(0)); } catch { /* Broken base64 has a text fallback. */ }
-        const type = bytes && rasterType(bytes);
-        if (bytes && bytes.length <= MAX_PART && type && type === match[1]!.toLowerCase().replace('image/jpg', 'image/jpeg')) {
-          assetBytes += bytes.length;
-          if (assetBytes > EXPANDED_LIMIT || media.size >= 200) throw new RangeError('ODT export exceeds the packaged raster limit.');
-          asset = { path: `Pictures/Image${media.size + 1}.${rasterExtension[type]}`, bytes, type };
-          media.set(source, asset);
-        }
+      const image = decodeRaster(source, MAX_PART);
+      if (image) {
+        const { type, bytes } = image;
+        assetBytes += bytes.length;
+        if (assetBytes > EXPANDED_LIMIT || media.size >= 200) throw new RangeError('ODT export exceeds the packaged raster limit.');
+        asset = { path: `Pictures/Image${media.size + 1}.${rasterExtension[type]}`, bytes, type };
+        media.set(source, asset);
       }
     }
     if (!asset) {

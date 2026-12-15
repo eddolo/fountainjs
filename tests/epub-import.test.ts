@@ -6,6 +6,29 @@ import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub
 import { chartAlt, pngChunk, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from './fixtures/epub-fixture';
 
 describe('reflowable EPUB import', () => {
+  it('packages repeated artwork once and reports the original rejected sources', () => {
+    const bytes = unzipSync(makeEPUB())[imagePath]!;
+    const source = 'data:image/png;base64,' + Buffer.from(bytes).toString('base64');
+    const mismatch = source.replace('image/png', 'image/jpeg');
+    const broken = 'data:image/png;base64,A';
+    const image = (src: string, alt: string) => ({ type: 'image_super', attrs: { src, alt } });
+    const document = labSchema.nodeFromJSON({ type: 'doc', content: [
+      image(source, 'First'), image(source, 'Repeat'), image(mismatch, 'Mismatch'), image(broken, 'Broken'),
+      { type: 'paragraph', content: [{ type: 'text', text: 'Literal data:,0' }] },
+    ] });
+    const omitted: string[] = [];
+    const saved = exportEPUB(document, { coverImage: source, onOmittedImage: src => omitted.push(src) });
+    const files = unzipSync(saved.bytes);
+    const html = strFromU8(files['EPUB/book.xhtml']!);
+    expect(html).toContain('Literal data:,0');
+    expect(html).not.toContain('src="data:');
+    expect(html.match(/<img /g)).toHaveLength(2);
+    expect(omitted).toEqual(expect.arrayContaining([mismatch, broken]));
+    expect(Object.keys(files).filter(path => path.endsWith('.png')).map(path => files[path])).toEqual([bytes]);
+    expect(strFromU8(files['EPUB/package.opf']!)).toContain('cover-image');
+    expect(labImages(importEPUB(saved.bytes, labSchema).document)).toHaveLength(2);
+  });
+
   it('retains page progression independently of chapter text direction', () => {
     const { schema } = createLabContext({ epubNavigation: true });
     const source = importEPUB(makeEPUB(), schema);
