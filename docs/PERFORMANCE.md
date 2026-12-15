@@ -444,6 +444,13 @@ slower and took longer in the second run for all three adapters. These
 synchronous measurements exclude network and paint. They do not establish
 sustained typing speed or performance for mixed formatting.
 
+On the first edit, portability checks now validate the worst-case encoding
+of each single attribute-free native mark once per walk. Character bounds,
+Unicode checks and custom serialization still apply. In a [follow-up run](yjs-bold-singlemark.json)
+using the same command, harness and snapshot hashes, the default adapter's
+median first edit through layout took 16.75 ms. Opening took 297.05 ms.
+Tiptap measured 10.25 ms and 101 ms respectively.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

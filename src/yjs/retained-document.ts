@@ -235,7 +235,11 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     return !('toJSON' in Object.prototype) && !('toJSON' in Array.prototype) && !!serializer
       && Object.hasOwn(serializer, 'value') && serializer.value === nativeMarkJSON;
   };
-  // During a synchronous walk, summary hits and unmarked model defaults
+  // An attribute-free text leaf with one native empty mark has the same
+  // wire metadata and worst-case format for every occurrence of that type.
+  // Keep this proof local to a single walk with stable names and serializers.
+  const checkedMarks = new Set<Mark['type']>();
+  // During a synchronous walk, summary hits and model defaults
   // run no host serialization. Recheck after any other metadata, and at
   // the start of every call (including reentrant validation).
   let plain = false;
@@ -250,7 +254,13 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     const known = standard && (node.attrs === EMPTY_ATTRS || node.attrs === LEFT_ATTRS);
     if (!known) validateRetainedMetadata(node.attrs);
     const unmarked = !node.marks.length && (known || standardSerialization());
-    if (!unmarked) validateRetainedMetadata(serializeMarks(node));
+    const mark = reusable && standard && node.isText && node.attrs === EMPTY_ATTRS && node.marks.length === 1
+      ? node.marks[0] : undefined;
+    const simple = mark && Object.getPrototypeOf(mark) === ModelMark.prototype && Object.isFrozen(mark)
+      && !Object.hasOwn(mark, 'toJSON') && mark.attrs === EMPTY_ATTRS && names.get(mark.type) === mark.type.name
+      ? mark.type : undefined;
+    const repeated = simple && checkedMarks.has(simple);
+    if (!unmarked && !repeated) validateRetainedMetadata(serializeMarks(node));
     const keys = Object.keys(node.attrs);
     if (node.type.name.length > 200 || keys.length > 1_000 || keys.some(name => name.length > 200)) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
     assertRetainedWireString(node.type.name);
@@ -258,7 +268,10 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     // Plain text produces just a bounded leaf ID and the empty mark order.
     // Host serializers, marks and attributes still require the full encoding.
     const encodeText = node.isText && (!unmarked || keys.length);
-    if (encodeText) validateRetainedTextFormat(format(node, 'x'.repeat(200)));
+    if (encodeText && !repeated) {
+      validateRetainedTextFormat(format(node, 'x'.repeat(200)));
+      if (simple) checkedMarks.add(simple);
+    }
     let count = 1, text = node.text?.length ?? 0, height = 0;
     let cacheable = reusable && (known && unmarked || standardSerialization()) && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
       && (node.text === undefined || typeof node.text === 'string')
@@ -267,7 +280,7 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
     // Host serializers may mutate type names or global serialization behavior.
     // After one uncacheable value, keep the rest of this evaluation fully live.
     if (!cacheable) reusable = false;
-    plain = cacheable && known && unmarked && !encodeText;
+    plain = cacheable && known && (unmarked && !encodeText || !!simple);
     for (const child of node.content) {
       const bounds = visit(child, depth + 1); count += bounds.nodes; text += bounds.characters; height = Math.max(height, bounds.height + 1);
       cacheable &&= bounds.cacheable;

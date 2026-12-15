@@ -294,6 +294,28 @@ it('keeps later cached nodes live when a host serializer changes their type name
   finally { type.name = originalName; }
 });
 
+it('checks a repeated empty mark format once while still validating each text value and custom mark', () => {
+  const schema = boundsSchema();
+  const paragraph = (value: string, mark = schema.mark('strong')) =>
+    schema.node('paragraph', {}, [schema.text(value, [mark])]);
+  const doc = schema.node('doc', {}, Array.from({ length: 100 }, (_, i) => paragraph(String(i))));
+  const encode = vi.spyOn(JSON, 'stringify');
+  try {
+    validateRetainedDocument(doc, schema);
+    expect(encode.mock.calls.filter(([value]) => Array.isArray(value) && value[0]?.type === 'strong')).toHaveLength(1);
+  } finally { encode.mockRestore(); }
+  class Custom extends ModelMark {
+    override toJSON() { return { type: this.type.name, attrs: { payload: 'x'.repeat(1_000_001) } }; }
+  }
+  for (const invalid of [
+    paragraph('bad', new Custom(schema.marks.strong)),
+    paragraph('bad', schema.mark('strong', { payload: 'x'.repeat(1_000_001) })),
+    paragraph('bad\ud800'),
+  ]) {
+    expect(() => validateRetainedDocument(schema.node('doc', {}, [paragraph('fresh'), invalid]), schema)).toThrow(/too large|unpaired UTF-16/);
+  }
+});
+
 it('keeps custom mark serializers outside the portable summary cache', () => {
   let oversized = false;
   class HostMark extends ModelMark { override toJSON() { return oversized ? { type: this.type.name, attrs: { payload: 'x'.repeat(1_000_001) } } : super.toJSON(); } }
