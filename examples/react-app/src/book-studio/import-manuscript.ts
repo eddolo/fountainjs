@@ -399,7 +399,7 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
   }
   if (extension === 'epub') ({ notes } = await readEPUB(file, book));
   else if (extension === 'docx') {
-    const result = selectedWord ?? await readChapter(file, true);
+    const result = selectedWord ?? await readChapter(file, true, signal);
     book.sections = result.byHeading.length ? result.byHeading : [result.chapter];
     if (result.defaultLanguage) {
       book.language = result.defaultLanguage;

@@ -242,7 +242,7 @@ test('keeps an open discussion draft and tracked edit when switching review lang
 });
 
 test('runs package-backed named versions, comparison, and keyboard-safe restore and delete', async ({ page }, info) => {
-  await page.goto('/');
+  await page.goto('./');
   const workspace = page.locator('.versions-demo__workspace');
   const panel = workspace.getByRole('region', { name: 'Saved versions' });
   const editor = workspace.getByRole('textbox', { name: 'Version history demo editor' });

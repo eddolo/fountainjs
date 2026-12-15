@@ -1,5 +1,15 @@
 # FountainJS Book Studio
 
+## Working across a manuscript
+
+**Continuous scroll** in Write shows the sections before and after the active editor. Click a block or choose **Edit** on a section to work there. Each section keeps its own editing history. Turn continuous scrolling off to focus on one section. **Show pages** pairs that section with the print layout.
+
+For large Word files, the progress bar measures local file reading. Processing continues after 100%. **Cancel opening** stops the reader. **Cancel chapter import** stops adding a chapter to the current book.
+
+Click a cell to reveal **Select table**, **Table width** and **Table alignment**. Choose a width such as 75% to leave room for alignment. **Fit page** uses the text column.
+
+On import, a leading illustration followed by a Contents heading and chapters can become the book cover and front matter. Check the outline and Book details after importing. Book preview shows the selected cover separately. Page layout fits the artwork to its own sheet, preserving its proportions. Choose **Interior only** to leave a separate cover out of print.
+
 [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) from the website's primary navigation. The first visit opens a blank manuscript. Return to the same address in the same browser profile to resume it.
 
 Choose **Quick guide** in the top bar to jump to book details, the Library, page layout or publishing tools. Press **Escape** to close it. **Saved locally** means the draft lives in the current browser profile. Download a project file before clearing site data or changing devices.

@@ -9,6 +9,135 @@ import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, secondChapter } from '../fixtures/epub-fixture';
 
+test('cancel a large Word read and retry without changing the current manuscript', async ({ page }) => {
+  // Hold the first two requests at the worker boundary to make cancellation
+  // deterministic even on fast machines. Retry uses the real parser.
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    const stop = Worker.prototype.terminate;
+    const held = new Set<Worker>();
+    let starts = 0;
+    Worker.prototype.postMessage = function (data: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+      if (data instanceof File && data.name === 'Survey.docx' && ++starts <= 2) {
+        held.add(this);
+        document.body.dataset.heldReads = String(starts);
+        return;
+      }
+      Reflect.apply(send, this, [data, options]);
+    };
+    Worker.prototype.terminate = function () {
+      if (held.delete(this)) document.body.dataset.stoppedReads = String(starts);
+      stop.call(this);
+    };
+  });
+  const doc = bookStudioSchema.node('doc', {}, [
+    bookStudioSchema.node('paragraph', {}, [bookStudioSchema.text('Illustrated survey')]),
+  ]);
+  const parts = unzipSync(exportDOCX(doc).bytes);
+  parts['word/media/unused.bin'] = new Uint8Array(1024 * 1024);
+  const file = { name: 'Survey.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(zipSync(parts, { level: 0 })) };
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('Keep my draft');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles(file);
+  await expect(page.locator('body')).toHaveAttribute('data-held-reads', '1');
+  await page.getByRole('button', { name: 'Cancel opening' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-stopped-reads', '1');
+  await page.getByLabel('Word chapter file').setInputFiles(file);
+  await expect(page.locator('body')).toHaveAttribute('data-held-reads', '2');
+  await page.getByRole('button', { name: 'Cancel chapter import' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-stopped-reads', '2');
+  await expect(page.getByRole('button', { name: 'Import Word chapter' })).toBeFocused();
+  await expect(title).toHaveValue('Keep my draft');
+  await picker.setInputFiles(file);
+  await expect(page.locator('.sheet [contenteditable=true]').first()).toContainText('Illustrated survey');
+  await page.getByRole('navigation', { name: 'Open manuscripts' }).getByRole('button', { name: 'Keep my draft' }).click();
+  await expect(title).toHaveValue('Keep my draft');
+  await expect(page.locator('.sheet [contenteditable=true]').first()).not.toContainText('Illustrated survey');
+});
+
+test('illustrated Word opening pages scroll into editable chapters and tables fit the sheet', async ({ page }) => {
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const heading = (text: string) => ({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] });
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'image_super', attrs: { src, width: '800px', height: '900px', alt: 'Cover artwork' } },
+    { type: 'paragraph', attrs: { layout: { unit: 'pt', keepWithNext: true } },
+      content: [{ type: 'html_anchor', attrs: { id: 'Contents' } }, { type: 'text', text: 'Volume I' }] },
+    heading('Contents'), para('1. Fieldwork'), heading('Fieldwork'), para('Creek records'),
+    { type: 'table', attrs: { layout: 'fixed' }, content: [1, 2].map(row => ({ type: 'table_row',
+      content: ['Station', 'Month', 'Level', 'Change'].map(name => ({ type: 'table_cell',
+        attrs: { colwidth: [160] }, content: [para(name + row)] })) })) },
+    heading('Appendix'), para('Original notes'),
+  ] });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'report.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, { title: 'Field report', creator: 'Team' }).bytes) });
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(outline.locator('.section-link')).toHaveText([/Cover/, /Contents/, /01\s*Fieldwork/, /02\s*Appendix/]);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Book preview').click();
+  const frame = page.frameLocator('iframe[title="Manuscript reading preview"]');
+  const art = frame.locator('.cover img');
+  await expect(art).toBeVisible();
+  await expect(frame.locator('nav')).toHaveCount(0);
+  await expect(frame.locator('h1').first()).toHaveText('Contents');
+  expect(await art.evaluate(async node => {
+    const image = node as HTMLImageElement;
+    await image.decode();
+    return Math.abs(image.width / image.height - image.naturalWidth / image.naturalHeight);
+  })).toBeLessThan(0.05);
+  await button('Write').click();
+  await button('Page layout').click();
+  const pages = page.frameLocator('iframe[title="Manuscript page layout"]').locator('.fountain-page-preview__sheet');
+  const cover = pages.first().locator('[data-book-page-kind="cover"] img');
+  await expect(cover).toBeVisible();
+  await expect(pages.first()).not.toContainText('Volume I');
+  await expect(pages.nth(1)).toContainText('Volume I');
+  await expect(pages.nth(1)).toContainText('Contents');
+  expect(await cover.evaluate(image => {
+    const box = image.getBoundingClientRect();
+    const sheet = image.closest('.fountain-page-preview__sheet')!.getBoundingClientRect();
+    return Math.abs(box.height - sheet.height) < 2 && Math.abs(box.width - sheet.width) < 2 &&
+      getComputedStyle(image).objectFit === 'contain';
+  })).toBe(true);
+  await button('Write').click();
+  const field = page.locator('.stream-page').filter({ has: button('Edit Fieldwork') });
+  await field.scrollIntoViewIfNeeded();
+  await expect(field).toContainText('Creek records');
+  await field.locator('.stream-body').click({ position: { x: 15, y: 12 } });
+  const table = page.locator('.sheet table').first();
+  await table.locator('td').first().click();
+  await button('Select table').click();
+  await expect(table.locator('[data-fountain-selected-cell="true"]')).toHaveCount(8);
+  await page.getByLabel('Table width', { exact: true }).selectOption('50');
+  await page.getByLabel('Table alignment', { exact: true }).selectOption('center');
+  const geometry = () => table.evaluate(element => {
+    const parent = element.closest('.fountain-editor')!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return { width: box.width / parent.width, gap: box.left - parent.left, end: parent.right - box.right };
+  });
+  const centered = await geometry();
+  expect(centered.width).toBeCloseTo(.5, 1);
+  expect(Math.abs(centered.gap - centered.end)).toBeLessThan(2);
+  const handle = table.locator('tr').first().locator('.fountain-table-cell__resize-handle').last();
+  await handle.scrollIntoViewIfNeeded();
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + 3, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 1300, box.y + 5, { steps: 5 });
+  expect((await geometry()).end).toBeGreaterThanOrEqual(-1);
+  await page.mouse.up();
+  expect((await geometry()).end).toBeGreaterThanOrEqual(-1);
+  await button('Edit Appendix').click();
+  await expect(page.locator('.sheet')).toContainText('Original notes');
+  await outline.locator('.section-link').filter({ hasText: 'Fieldwork' }).click();
+  await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
+});
+
 async function chooseEPUB(page: Page, name: string, bytes: Uint8Array) {
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),

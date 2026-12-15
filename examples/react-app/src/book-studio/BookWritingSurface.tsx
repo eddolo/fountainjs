@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
+import { CellSelection, getActiveTableCell, setNodeAttributes, imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { type ChartType, selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
@@ -45,6 +45,9 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
+  const table = getActiveTableCell(editor);
+  const preference = table?.table.attrs.preferredWidth as { unit?: string; value?: number } | undefined;
+  const tableWidth = preference?.unit === 'percent' ? preference.value : undefined;
   const chartAction = tableChartAction(editor);
   const chart = selectedChart(editor);
   const bodyTitle = selection.path[0] === 0 && usesBodyHeading(book.sections.find(section => section.id === activeId)!);
@@ -202,6 +205,32 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
           {/* Match the contextual table menu's footprint even before the
               first click. Changing toolbar height can retarget a double click. */}
           <span className="book-table-slot" aria-hidden="true" />
+          {table && <FountainToolbarGroup label="Table layout" className="book-table-tools">
+            <FountainToolbarButton label="Select table" onAction={() => {
+              const first = table.map.cellAt(0, 0);
+              const last = table.map.cellAt(table.map.height - 1, table.map.width - 1);
+              if (first && last) editor.dispatch(editor.state.createTransaction()
+                .setSelection(new CellSelection(doc, first.path, last.path)).setMeta('addToHistory', false));
+              focusEditor();
+            }} />
+            <select aria-label="Table alignment" value={String(table.table.attrs.placement ?? '')}
+              onChange={event => {
+                setNodeAttributes(editor, table.tablePath, { placement: event.currentTarget.value || undefined, indentTwips: undefined });
+                focusEditor();
+              }}>
+              <option value="" disabled>Align table</option>
+              <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+            </select>
+            <select aria-label="Table width" value={tableWidth ?? ''}
+              onChange={event => {
+                setNodeAttributes(editor, table.tablePath, { preferredWidth: { unit: 'percent', value: Number(event.currentTarget.value) }, indentTwips: undefined });
+                focusEditor();
+              }}>
+              <option value="" disabled>Table width</option>
+              {tableWidth !== undefined && ![50, 75, 100].includes(tableWidth) && <option value={tableWidth}>{tableWidth}%</option>}
+              <option value="50">50%</option><option value="75">75%</option><option value="100">Fit page</option>
+            </select>
+          </FountainToolbarGroup>}
           <FountainToolbarGroup label="Chart" className="book-chart-tools">
             <FountainToolbarButton label={chartAction === 'unwrap' ? 'Keep as table' : 'Chart this table'}
               disabled={!chartAction} title={chartAction ? (chart ? 'Keep as table' : 'Chart this table') : 'Select a table to create a chart'}

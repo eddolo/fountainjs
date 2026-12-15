@@ -1,11 +1,12 @@
 import { wordArchiveMiB, wordImportLimits } from './word-limits';
 import { useEffect, useRef, useState } from 'react';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
-import { composeExtensions, Schema, type NodeJSON } from 'fountainjs-editor';
+import { readWordFile } from './word-file';
+import type { NodeJSON } from 'fountainjs-editor';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
 import { chaptersByHeading } from './chapters-by-heading';
-import { bookExtensions, isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
+import { isSectionLanguage, schema, section, type BookImportReport, type BookSection } from './project';
 
 export interface WordReview {
   filename: string;
@@ -93,18 +94,9 @@ function restoreDirection(part: BookSection) {
   part.body = inherit(part.body);
 }
 
-export async function readChapter(file: File, wholeManuscript = false): Promise<WordChapter> {
+export async function readChapter(file: File, wholeManuscript = false, signal = new AbortController().signal, progress?: (percent: number) => void): Promise<WordChapter> {
   if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
-  const { importDOCX } = await import('fountainjs-editor/docx');
-  const source = new Uint8Array(await file.arrayBuffer());
-  let result: DOCXImportResult;
-  try {
-    result = importDOCX(source, schema, { ...wordImportLimits, includeChartWorkbooks: true });
-  } catch {
-    // An optional workbook can exceed the media budget. The ordinary importer
-    // still enforces all document limits and reports the chart projection.
-    result = importDOCX(source, schema, wordImportLimits);
-  }
+  const { source, result } = await readWordFile(file, signal, progress);
   const workbookNotes = result.chartWorkbooks?.length
     ? (await import('../chart-workbook-review')).chartWorkbookWarnings(source, result.chartWorkbooks)
       .map(issue => issue.sourcePart + ' - ' + issue.message)
@@ -117,12 +109,10 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
   if (!result.report.issues.some(revision)) return current;
   const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
   try {
-    const { createTrackedChangesExtension, findTrackedSuggestions, resolveTrackedSuggestion,
+    const { findTrackedSuggestions, resolveTrackedSuggestion,
       normalizeTrackedChangeList, TRACKED_NODE_ATTRIBUTE } =
       await import('fountainjs-editor/tracked-changes');
-    const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });
-    const reviewSchema = new Schema(composeExtensions([...bookExtensions, review]).schema);
-    const tracked = importDOCX(source, reviewSchema, wordImportLimits);
+    const { result: tracked } = await readWordFile(source, signal);
     if (!tracked.report.issues.some(revision)) {
       const edits = findTrackedSuggestions(tracked.document);
       // The DOCX adapter only exposes independent rows with a stable table grid.
@@ -240,6 +230,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
       }
     }
   } catch {
+    signal.throwIfAborted();
     // A failed optional reconstruction must leave the standard import available.
   }
   current.reviewWarning = unavailable;
@@ -403,6 +394,15 @@ export function WordChapterImport({
   const [pending, setPending] = useState<WordChapter>();
   const clear = () => { setProposal(undefined); setPending(undefined); };
   const [reading, setReading] = useState(false);
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  const activeRead = useRef<AbortController | null>(null);
+  useEffect(() => () => activeRead.current?.abort(), []);
+  const cancelRead = () => {
+    activeRead.current?.abort();
+    activeRead.current = null;
+    setReading(false);
+    requestAnimationFrame(() => chooseButton.current?.focus());
+  };
   const [split, setSplit] = useState(false);
   const [useStarter, setUseStarter] = useState(true);
   const [error, setError] = useState('');
@@ -414,19 +414,26 @@ export function WordChapterImport({
   }, [proposal]);
   const choose = async (file?: File) => {
     if (!file) return;
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
     setReading(true);
     setError('');
     clear();
     setSplit(false);
     setUseStarter(true);
     try {
-      const chapter = await readChapter(file);
+      const chapter = await readChapter(file, false, controller.signal);
+      controller.signal.throwIfAborted();
       setPending(chapter);
       setProposal(chapter);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not read this Word document.');
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not read this Word document.');
     } finally {
-      setReading(false);
+      if (activeRead.current === controller) {
+        activeRead.current = null;
+        setReading(false);
+      }
     }
   };
   const notes = pending ? wordImportNotes(pending, split) : [];
@@ -443,9 +450,10 @@ export function WordChapterImport({
           event.target.value = '';
         }}
       />
-      <button disabled={reading} onClick={() => input.current?.click()}>
+      <button ref={chooseButton} disabled={reading} onClick={() => input.current?.click()}>
         {reading ? 'Reading document…' : 'Import Word chapter'}
       </button>
+      {reading && <button type="button" onClick={cancelRead}>Cancel chapter import</button>}
       {!!reviews.length && <>
         <button onClick={() => feedback.current?.showModal()}>Read Word feedback</button>
         <dialog ref={feedback} aria-label="Imported Word feedback">

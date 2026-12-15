@@ -27,6 +27,14 @@ const textBlock = (type: string, text: string, direction?: BookSection['directio
   content: [{ type: 'text', text }],
 });
 const originalTitlePage = (book: Book) => book.sections.find(section => section.titlePage);
+// Only promote an uncaptioned leading image that is also the selected cover.
+// Keep other title-page illustrations, captions and bookmarks where authored.
+function leadingCover(book: Book) {
+  const first = originalTitlePage(book)?.body.content?.[0];
+  return first?.type === 'image_super' && !first.attrs?.caption && !first.content?.length
+    && first.attrs?.src === book.coverImage && book.coverImage ? first : undefined;
+}
+
 function separateCover(book: Book, titlePage = originalTitlePage(book)) {
   const matches = (node: NodeJSON): boolean => (['image_super', 'inline_image'].includes(node.type)
     && node.attrs?.src === book.coverImage) || node.content?.some(matches) === true;
@@ -188,6 +196,17 @@ export function bookPrintFlow(book: Book) {
   // Record manuscript positions before filtering detached stories and inserting bookmarks.
   const positions = new Map<NodeJSON, number>();
   const { title, cover, contents, sections, stories } = pagedParts(book, parts(book, positions), bookContents(book), positions);
+  const opening = leadingCover(book);
+  let coverSheet: (typeof sections)[number] | undefined = cover;
+  if (opening && title.content[0]?.attrs?.src === opening.attrs?.src) {
+    const [image, ...rest] = title.content;
+    title.content = rest;
+    if (book.printScope !== 'interior') {
+      const first = { title: 'Cover', content: [image], id: title.id };
+      coverSheet = first;
+      sections.unshift(first);
+    }
+  }
   const flow: { node: NodeJSON; edit?: { section: string; boundary: number }; kind?: 'cover' | 'title' | 'contents'; section?: string; lang?: string; dir?: BookSection['direction'] }[] = [];
   let previous: readonly NodeJSON[] | undefined;
   for (const section of sections) {
@@ -200,7 +219,7 @@ export function bookPrintFlow(book: Book) {
     if (first) previous = section.content;
     const firstContent = section.content.find(node => node.type !== 'page_break');
     for (const node of section.content) flow.push({
-      node, kind: section === title ? 'title' : section === cover ? 'cover' : section === contents ? 'contents' : undefined,
+      node, kind: section === title ? 'title' : section === coverSheet ? 'cover' : section === contents ? 'contents' : undefined,
       edit: section.id && positions.has(node) ? { section: section.id, boundary: positions.get(node)! } : undefined,
       section: node === firstContent ? section.id : undefined,
       lang: contents.sources.get(node)?.language ?? section.language,
@@ -429,12 +448,28 @@ const previewStyles = `
   h1 { font-size: 2.2em; line-height: 1.15; }
   h2 { line-height: 1.3; }
   ${authoredContentsStyle}
-  img { max-width: 100%; height: auto; }
-  .cover img { display: block; margin: auto; max-height: 80vh; }
+  img { max-width: 100%; height: auto !important; object-fit: contain; }
+  figure { max-width: 100%; margin-inline: auto; }
+  .cover { padding: 0; border: 0; display: grid; place-items: center; break-after: page; }
+  .cover img { display: block; width: auto; max-height: 100vh; object-fit: contain; }
+  .cover + .title-page:empty { display: none; }
+  @media screen {
+    body:has(.cover) { max-width: none; padding: 0; }
+    body:has(.cover) > :not(.cover) { width: min(84%, 42em); margin-inline: auto; }
+    .cover {
+      height: 100dvh; margin: 0 0 2rem; padding: 3dvh 4vw;
+      background: radial-gradient(ellipse at center, #464d48, #202623);
+    }
+    .cover img {
+      width: auto; height: auto !important; max-width: 92vw; max-height: 94dvh;
+      box-shadow: 0 1.25rem 2rem #0007, 0 2px 5px #0006;
+    }
+  }
   .title-page { padding-top: 0; }
   .title-page img { width: auto !important; height: auto !important; max-height: 68vh; object-fit: contain; }
   blockquote { padding-inline-start: 1em; border-inline-start: 2px solid #87998c; }
-  table { border-collapse: collapse; width: 100%; }
+  table { border-collapse: collapse; width: 100%; max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; }
+  table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
   td, th { border: 1px solid #aaa; padding: .4em; }
   pre { white-space: pre-wrap; }
   a { color: #245947; }
@@ -458,7 +493,9 @@ const previewStyles = `
     body { max-width: none; margin: 0; padding: 0; }
     nav, section:not(.title-page) { break-before: page; }
     header, section, nav { border: 0; }
-    .cover { break-after: page; padding: 0; }
+    @page bookCover { margin: 0; }
+    .cover { page: bookCover; height: 100vh; }
+    .cover img { height: 100vh !important; width: 100%; max-height: none; }
     h1, h2, h3 { break-after: avoid; }
     img { max-height: 80vh; object-fit: contain; }
     figure, img, tr { break-inside: avoid; }
@@ -688,6 +725,7 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
       : sections.map((s, i) => s.titlePage || s.omitFromContents ? '' : item(s, '#' + ids[i], s.contentsLabel?.trim() || s.title,
           s.subheadings.map(child => item(s, '#' + child.id, child.label)).join(''))).join('')) +
     '</ol></nav>';
+  const opening = leadingCover(book);
   const sectionHTML = sections
     .map(
       (s, i) =>
@@ -698,11 +736,12 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
         (s.contentsBookmark ? '<a id="' + escape(s.contentsBookmark) + '"></a>' : '') +
         (links.has(s.id) ? '<a id="' + links.get(s.id) + '"></a>' : '') +
         (s.titlePage || s.omitTitle || usesBodyHeading(s) ? '' : (s.direction ? '<h1>' : '<h1 dir="auto">') + escape(s.title) + '</h1>') +
-        previewSection(s.body, originals.get(s.id)!, fallback) +
+        (s.titlePage && opening && s.body.content?.length === 1 ? '' :
+          previewSection(s.titlePage && opening ? { ...s.body, content: s.body.content?.slice(1) } : s.body, originals.get(s.id)!, fallback)) +
         '</section>'
     );
   const original = originalTitlePage(book);
-  const cover = separateCover(book, original);
+  const cover = opening ? book.coverImage : separateCover(book, original);
   const title = original ? sectionHTML.shift()! : '<header><h1 dir="auto">' + escape(book.title) + '</h1><p dir="auto">' + escape(bookByline(book)) + '</p></header>';
   return (
     '<!DOCTYPE html><html lang="' +
@@ -712,7 +751,7 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
     '</title><style>' + previewStyles + '</style></head><body>' +
     (cover ? '<header class="cover"><img alt="Book cover" src="' + escape(cover) + '"></header>' : '') +
     title +
-    toc +
+    (book.omitPrintContents && sections.some(s => s.kind === 'front' && s.omitFromContents && /^(?:table of )?contents$/i.test(s.title.trim())) ? '' : toc) +
     '<main>' + sectionHTML.join('') + '</main>' +
     '</body></html>'
   );

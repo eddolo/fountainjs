@@ -147,15 +147,16 @@ export function tableDOMSpec(node: Node): DOMOutputSpec {
   const widths = Array.from({ length: map.width }, (_, column) => map.columnWidth(column));
   const complete = widths.length > 0 && widths.every(width => width !== null);
   const width = complete ? widths.reduce<number>((sum, item) => sum + item!, 0) : undefined;
-  const followsGrid = !preferred.style || (isTablePreferredWidth(preference) && preference.unit === 'pt'
+  const followsGrid = !preferred.style || (isTablePreferredWidth(preference) && preference.unit === 'percent')
+    || (isTablePreferredWidth(preference) && preference.unit === 'pt'
     && width !== undefined && Math.abs(preference.value * 4 / 3 - width) < 1e-6);
   return ['table', { ...appearance, 'data-fountain-table-layout': 'fixed',
     style: `${style}table-layout:fixed;box-sizing:border-box;overflow-wrap:anywhere${preferred.style || width === undefined ? '' : `;width:${width}px`}` },
     // An inferred whole-table width already includes the standard outer border.
     // Divide that box by the stored grid ratios instead of adding absolute
     // column widths to the border again. A matching physical preference uses
-    // the same projection after DOCX reopening; different preferences remain
-    // independent of the grid.
+    // the same projection after DOCX reopening. Percentage preferences
+    // distribute the grid inside the available width as the page changes.
     ['colgroup', ...widths.map(item => ['col', item === null ? {} : { style: `width:${followsGrid && width ? `${item / width * 100}%` : `${item}px`}` }] as DOMOutputSpec)],
     ['tbody', 0]];
 }

@@ -1,3 +1,4 @@
+import { SectionStream } from './SectionStream';
 import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -365,7 +366,7 @@ export function Studio() {
   const restoringTab = useRef<symbol | null>(null);
   const [tabStatus, setTabStatus] = useState<{ title: string; error?: string }>();
   const intake = useRef<{ controller: AbortController; files: ManuscriptInput[]; keepCurrent: boolean } | null>(null);
-  const [opening, setOpening] = useState<{ name: string; position: number; count: number }>();
+  const [opening, setOpening] = useState<{ name: string; position: number; count: number; percent?: number }>();
   const [backgroundImport, setBackgroundImport] = useState<string>();
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [wordOpening, setWordOpening] = useState<WordOpening>();
@@ -527,8 +528,13 @@ export function Studio() {
           }
           let selectedWord;
           if (/\.docx$/i.test(manuscript.name)) {
-            const proposal = await readChapter(manuscript, true);
+            const progress = (percent: number) => {
+              if (!signal.aborted) setOpening(previous => previous && { ...previous, percent });
+            };
+            progress(0);
+            const proposal = await readChapter(manuscript, true, signal, progress);
             signal.throwIfAborted();
+            setOpening(previous => previous && { ...previous, percent: undefined });
             selectedWord = proposal;
             if (proposal.earlier || proposal.reviewWarning) {
               selectedWord = await new Promise<typeof proposal | undefined>(resolve => {
@@ -654,6 +660,11 @@ export function Studio() {
         setOpening(undefined);
         outlet.current?.querySelector<HTMLButtonElement>('.manuscript-drop')?.focus({ preventScroll: true });
       }}>Cancel opening</button>
+      {opening.percent !== undefined && <div className="book-read-progress">
+        <progress aria-label={opening.percent === 100 ? 'Processing Word document' : 'Reading Word file'}
+          max={100} value={opening.percent < 100 ? opening.percent : undefined} />
+        <span>{opening.percent < 100 ? 'Reading file · ' + opening.percent + '%' : 'File read · 100% · Processing document…'}</span>
+      </div>}
     </div>}
     {!!pdfs.length && <div className={pdfs.length === 1 ? 'pdf-intake' : undefined}>{pdfs.map(({ id, file }) => <div className="notice pdf-selection" key={id}>
       <span role="status">PDF selected <strong>{file.name}</strong></span>
@@ -1109,6 +1120,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const editor = mounted?.id === active.id ? mounted.editor : undefined;
   const composer = useRef<FountainEditorHandle>(null);
   const sheet = useRef<HTMLElement>(null);
+  const [continuous, setContinuous] = useState(true);
+  const stream = (parts: BookSection[]) => continuous && !showPages && ordered.length > 1 &&
+    parts.map(section => <SectionStream key={section.id} section={section} language={book.language}
+      edit={boundary => { go(section.id, true); setJump({ section: section.id, boundary }); }} />);
   const writingEditors = useRef(new WeakSet<Editor>());
   const focusProblem = useRef(false);
   useEffect(() => {
@@ -1431,6 +1446,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     if (outlineOpen) outlineToggle.current?.focus({ preventScroll: true });
     setOutlineOpen(false);
     select(id);
+    if (openWriter && continuous && !showPages && ordered.length > 1)
+      requestAnimationFrame(() => sheet.current?.scrollIntoView({ block: 'start' }));
     if (openWriter) setMode('write');
   };
   const goToReviewTarget = (section: string, target: ReviewTarget) => {
@@ -2088,6 +2105,9 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               <button aria-pressed={mode === 'epub'} onClick={() => setMode('epub')}>EPUB preview</button>
             </div>
             {mode === 'write' && <div>
+              {!showPages && ordered.length > 1 && <button aria-pressed={continuous} onClick={() => setContinuous(value => !value)}>
+                Continuous scroll
+              </button>}
               {lastEdit.current && <button title="Return to the last text edit saved with this draft" onClick={() => {
                 const place = lastEdit.current;
                 if (place) goToText(place.section, Selection.cursor(place.path, place.offset));
@@ -2127,7 +2147,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           )}
           {mode === 'write' ? (
             <div className="writing-layout" data-pages={showPages}>
-              <article className="sheet" ref={sheet} tabIndex={-1} onFocusCapture={event => {
+              {stream(ordered.slice(0, ordered.indexOf(active)))}
+              <article className="sheet" data-fountain-fit-tables="" ref={sheet} tabIndex={-1} onFocusCapture={event => {
                 if (editor && composer.current?.view?.dom.contains(event.target)) writingEditors.current.add(editor);
               }} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
@@ -2172,6 +2193,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                     : undefined,
                 }} />}
               </article>
+              {stream(ordered.slice(ordered.indexOf(active) + 1))}
               {showPages && <aside className="writing-pages" aria-label="Live page preview">
                 <Suspense fallback={<p className="preview-note" role="status">Opening page layout…</p>}>
                   <BookPageLayout live editText={goToText} editTarget={goToReviewTarget} repairContents={() => editLabels.current?.()} book={book} activeSection={active.id} changePaper={changePaper} changeNumbering={changeNumbering} changeHeaders={changeHeaders}

@@ -85,6 +85,8 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       font-variant-numeric: tabular-nums;
     }
     :is(#book-page-measure, #book-page-output) .book-print-text-run { white-space: pre-wrap; }
+    :is(#book-page-measure, #book-page-output) table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
+    :is(#book-page-measure, #book-page-output) table { max-width: 100%; table-layout: fixed !important; overflow-wrap: anywhere; }
     :is(#book-page-measure, #book-page-output) img {
       max-width: 100%; max-height: var(--book-image-height); object-fit: contain;
     }
@@ -97,6 +99,14 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       display: block; margin: auto; width: auto !important; height: auto !important;
     }
     :is(#book-page-measure, #book-page-output) :is(figure, .fountain-image) { margin-block: .7em; }
+    /* The cover occupies its own sheet. Keep the measured paper dimensions
+       while taking running text and the body margins off the artwork. */
+    #book-page-output .fountain-page-preview__sheet:has([data-book-page-kind="cover"]) { padding: 0 !important; }
+    #book-page-output .fountain-page-preview__sheet:has([data-book-page-kind="cover"]) > :not(.fountain-page-preview__body) { display: none; }
+    #book-page-output .fountain-page-preview__sheet:has([data-book-page-kind="cover"]) :is(.fountain-page-preview__body, .fountain-page-preview__content, [data-book-page-kind="cover"], [data-book-page-kind="cover"] *) {
+      width: 100% !important; height: 100% !important; max-height: none !important; max-width: none !important;
+      margin: 0 !important; padding: 0 !important; object-fit: contain; border-radius: 0 !important;
+    }
     #book-page-output [data-fountain-chart-plot] {
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
@@ -169,6 +179,26 @@ function focusReadingDestinations(output: HTMLElement) {
     if (!destination.hasAttribute('tabindex')) destination.tabIndex = -1;
     link.setAttribute('href', `#${destination.id}`);
   }
+}
+
+// Extend only a solid edge colour into the unused trim area. Never crop
+// artwork or sample external URLs, and leave multicolour edges on paper.
+function coverPaper(image: HTMLImageElement, landscapeGap: boolean) {
+  if (!image.src.startsWith('data:image/') || !image.naturalWidth) return;
+  try {
+    const canvas = image.ownerDocument.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const length = landscapeGap ? image.naturalWidth : image.naturalHeight;
+    for (const edge of [0, length - 1]) {
+      if (landscapeGap) context.drawImage(image, edge, 0, 1, image.naturalHeight, edge ? 1 : 0, 0, 1, 16);
+      else context.drawImage(image, 0, edge, image.naturalWidth, 1, edge ? 1 : 0, 0, 1, 16);
+    }
+    const pixels = context.getImageData(0, 0, 2, 16).data;
+    if (pixels[3] !== 255 || pixels.some((v, i) => Math.abs(v - pixels[i % 4]) > 8)) return;
+    return 'rgb(' + pixels[0] + ',' + pixels[1] + ',' + pixels[2] + ')';
+  } catch { return; }
 }
 
 async function waitForImages(root: HTMLElement, signal: AbortSignal) {
@@ -874,6 +904,12 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           block.dataset.editBlock = [...path, text].join('.');
         }
         const unavailable = await waitForImages(rendered, signal);
+        const artwork = rendered.querySelector<HTMLImageElement>('[data-book-page-kind="cover"] img');
+        const colour = artwork && coverPaper(artwork, paper.size.width / paper.size.height > artwork.naturalWidth / artwork.naturalHeight);
+        if (colour) {
+          artwork.style.backgroundColor = colour;
+          artwork.style.printColorAdjust = 'exact';
+        }
         if (signal.aborted) return;
         const missingImages = unavailable.map(image => missingPrintImage(image, flow, sections));
         for (const image of unavailable) {

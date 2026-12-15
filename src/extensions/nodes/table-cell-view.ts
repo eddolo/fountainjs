@@ -90,6 +90,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     private startWidth = 0;
     private startDOMWidth = 0;
     private previewWidth = 0;
+    private dragLimit = MAX_WIDTH;
     private dragging = false;
     private dragDirection = 1;
 
@@ -197,6 +198,20 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       } catch { return null; /* A detached/stale view cannot resize a different node. */ }
     }
 
+    private columnLimit(): number {
+      if (!this.dom.closest('[data-fountain-fit-tables]')) return MAX_WIDTH;
+      const table = this.dom.closest('table');
+      const parent = table?.parentElement;
+      if (!parent || !table) return MAX_WIDTH;
+      const style = getComputedStyle(parent);
+      const available = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const row = this.dom.parentElement;
+      const ratio = table.style.width.endsWith('%') ? Math.min(1, parseFloat(table.style.width) / 100) : 1;
+      const others = row ? Array.from(row.children).reduce((total, cell) =>
+        total + (cell === this.dom ? 0 : cell.getBoundingClientRect().width), 0) : 0;
+      return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(available * ratio - others - 2)));
+    }
+
     private commit(width: number): boolean {
       const editor = this.editor;
       const active = this.activeColumn();
@@ -212,6 +227,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.dragging = true;
       this.startX = event.clientX;
       this.dragDirection = this.columnDirection;
+      this.dragLimit = this.columnLimit();
       this.startWidth = active.width;
       this.startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.current.attrs.colspan || 1);
       this.previewWidth = active.width;
@@ -225,8 +241,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     private onPointerMove = (event: PointerEvent): void => {
       if (!this.dragging) return;
       const delta = (event.clientX - this.startX) * this.dragDirection;
-      this.previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.startWidth + Math.round(delta)));
-      this.dom.style.width = `${Math.max(MIN_WIDTH, this.startDOMWidth + delta)}px`;
+      this.previewWidth = Math.max(MIN_WIDTH, Math.min(this.dragLimit, this.startWidth + Math.round(delta)));
+      this.dom.style.width = `${Math.max(MIN_WIDTH, this.startDOMWidth + this.previewWidth - this.startWidth)}px`;
       this.updateResizeValue();
     };
 
@@ -263,7 +279,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const active = this.activeColumn();
       if (!active) return;
       event.preventDefault();
-      this.commit(active.width + direction * this.columnDirection * (event.shiftKey ? 25 : 5));
+      this.commit(Math.min(this.columnLimit(), active.width + direction * this.columnDirection * (event.shiftKey ? 25 : 5)));
     };
   };
 }
