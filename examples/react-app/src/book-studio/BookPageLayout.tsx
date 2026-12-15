@@ -926,7 +926,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
   const [attempt, setAttempt] = useState(0);
   const [settledBook, setSettledBook] = useState(book);
   const lastJump = useRef<{ owner: Document; section: string } | undefined>(undefined);
-  const [phase, setPhase] = useState('Preparing manuscript…');
+  const [phase, setPhase] = useState<{ label: string; completed?: number; total?: number; sheets?: boolean }>({ label: 'Preparing manuscript…' });
   const [result, setResult] = useState<{
     book: Book; owner: Document; flow: PrintFlow; attempt: number; pages: number; notice: string; canPrint: boolean; missingImages: MissingPrintImage[];
     references?: ReturnType<typeof typedReferences>;
@@ -1048,7 +1048,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
     void (async () => {
       try {
         const yieldForPaint = async (message: string) => {
-          setPhase(message);
+          setPhase({ label: message });
           await new Promise(resolve => setTimeout(resolve, 40));
           signal.throwIfAborted();
         };
@@ -1074,7 +1074,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
             const now = performance.now();
             if (now - batchStart >= 40) {
               if (now - lastProgress >= 200) {
-                setPhase('Preparing manuscript… ' + Math.floor((index + 1) * 100 / document.childCount) + '%');
+                setPhase({ label: 'Preparing manuscript…', completed: index + 1, total: document.childCount });
                 lastProgress = now;
               }
               await new Promise(resolve => setTimeout(resolve, 0));
@@ -1152,7 +1152,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
             if (step.value === total) {
               await yieldForPaint('Finishing links and reading view…');
             } else {
-              setPhase('Drawing sheet ' + step.value + ' of ' + total + '…');
+              setPhase({ label: 'Drawing printed sheets…', completed: step.value, total, sheets: true });
               await new Promise(resolve => setTimeout(resolve, 0));
               signal.throwIfAborted();
             }
@@ -1363,7 +1363,13 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       </>}</div>
       <a href="https://kdp.amazon.com/en_US/help/topic/G201857950" target="_blank" rel="noreferrer">KDP paperback guidelines ↗</a>
     </div>}
-    {!current && <div className="studio-loading" role="status"><progress aria-label="Preparing page layout" />{phase}</div>}
+    {!current && <div className="studio-loading">
+      <progress aria-label={phase.label} max={phase.total} value={phase.completed} />
+      <span role="status">{phase.label}</span>
+      {phase.total && phase.completed !== undefined && <span aria-hidden="true">
+        {phase.sheets ? phase.completed + ' of ' + phase.total : Math.floor(phase.completed * 100 / phase.total) + '%'}
+      </span>}
+    </div>}
     <iframe ref={frame} className="preview" title="Manuscript page layout" sandbox="allow-same-origin allow-modals"
       srcDoc={previewDocument} onLoad={event => setOwner(event.currentTarget.contentDocument ?? undefined)} />
   </>;

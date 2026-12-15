@@ -53,7 +53,7 @@ import { ImportedContents } from './ImportedContents';
 import { chapterNumber } from './chapter-starts';
 import { ChapterGaps, SectionHeadings } from './SectionHeadings';
 import { SectionLanguage } from './SectionLanguage';
-import { readChapter, WordChapterImport, WordOpeningDialog, type WordOpening, type WordReview } from './WordChapterImport';
+import { readChapter, WordChapterImport, WordOpeningDialog, WordReadProgress, type WordOpening, type WordReview } from './WordChapterImport';
 import { BookWritingSurface, selectBookFootnoteReference } from './BookWritingSurface';
 import { StudioGuide } from './StudioGuide';
 import { OfflineAccess } from './OfflineAccess';
@@ -666,11 +666,7 @@ export function Studio() {
         setOpening(undefined);
         outlet.current?.querySelector<HTMLButtonElement>('.manuscript-drop')?.focus({ preventScroll: true });
       }}>Cancel opening</button>
-      {opening.percent !== undefined && <div className="book-read-progress">
-        <progress aria-label={opening.percent === 100 ? 'Processing Word document' : 'Reading Word file'}
-          max={100} value={opening.percent < 100 ? opening.percent : undefined} />
-        <span>{opening.arranging ? 'Building chapters and preparing images…' : opening.percent < 100 ? 'Reading file · ' + opening.percent + '%' : 'File read · 100% · Processing document…'}</span>
-      </div>}
+      {opening.percent !== undefined && <WordReadProgress percent={opening.percent} arranging={opening.arranging} />}
     </div>}
     {!!pdfs.length && <div className={pdfs.length === 1 ? 'pdf-intake' : undefined}>{pdfs.map(({ id, file }) => <div className="notice pdf-selection" key={id}>
       <span role="status">PDF selected <strong>{file.name}</strong></span>

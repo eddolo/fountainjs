@@ -94,6 +94,16 @@ function restoreDirection(part: BookSection) {
   part.body = inherit(part.body);
 }
 
+export function WordReadProgress({ percent, arranging }: { percent: number; arranging?: boolean }) {
+  const reading = percent < 100;
+  const label = arranging ? 'Building chapters and preparing images' : reading ? 'Reading Word file' : 'Processing Word document';
+  return <div className="book-read-progress">
+    <progress aria-label={label} max={100} value={reading ? percent : undefined} />
+    <span role="status">{label}</span>
+    {reading && <span aria-hidden="true">{percent}%</span>}
+  </div>;
+}
+
 export async function readChapter(file: File, wholeManuscript = false, signal = new AbortController().signal, progress?: (percent: number) => void): Promise<WordChapter> {
   if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
   const { source, result } = await readWordFile(file, signal, progress);
@@ -393,14 +403,15 @@ export function WordChapterImport({
   const [proposal, setProposal] = useState<WordChapter>();
   const [pending, setPending] = useState<WordChapter>();
   const clear = () => { setProposal(undefined); setPending(undefined); };
-  const [reading, setReading] = useState(false);
+  const [percent, setPercent] = useState<number>();
+  const reading = percent !== undefined;
   const chooseButton = useRef<HTMLButtonElement>(null);
   const activeRead = useRef<AbortController | null>(null);
   useEffect(() => () => activeRead.current?.abort(), []);
   const cancelRead = () => {
     activeRead.current?.abort();
     activeRead.current = null;
-    setReading(false);
+    setPercent(undefined);
     requestAnimationFrame(() => chooseButton.current?.focus());
   };
   const [split, setSplit] = useState(false);
@@ -417,13 +428,15 @@ export function WordChapterImport({
     activeRead.current?.abort();
     const controller = new AbortController();
     activeRead.current = controller;
-    setReading(true);
+    setPercent(0);
     setError('');
     clear();
     setSplit(false);
     setUseStarter(true);
     try {
-      const chapter = await readChapter(file, false, controller.signal);
+      const chapter = await readChapter(file, false, controller.signal, value => {
+        if (!controller.signal.aborted) setPercent(value);
+      });
       controller.signal.throwIfAborted();
       setPending(chapter);
       setProposal(chapter);
@@ -432,7 +445,7 @@ export function WordChapterImport({
     } finally {
       if (activeRead.current === controller) {
         activeRead.current = null;
-        setReading(false);
+        setPercent(undefined);
       }
     }
   };
@@ -453,7 +466,10 @@ export function WordChapterImport({
       <button ref={chooseButton} disabled={reading} onClick={() => input.current?.click()}>
         {reading ? 'Reading document…' : 'Import Word chapter'}
       </button>
-      {reading && <button type="button" onClick={cancelRead}>Cancel chapter import</button>}
+      {reading && <>
+        <button type="button" onClick={cancelRead}>Cancel chapter import</button>
+        <WordReadProgress percent={percent} />
+      </>}
       {!!reviews.length && <>
         <button onClick={() => feedback.current?.showModal()}>Read Word feedback</button>
         <dialog ref={feedback} aria-label="Imported Word feedback">

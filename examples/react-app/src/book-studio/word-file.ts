@@ -15,6 +15,7 @@ export async function readWordFile(input: File | Uint8Array, signal: AbortSignal
     const { parseWord } = await import('./word-parser');
     const source = review ? input : new Uint8Array(await input.arrayBuffer());
     signal.throwIfAborted();
+    progress?.(100);
     return { source, result: parseWord(source, target) };
   }
 

@@ -21,6 +21,10 @@ test('cancel a large Word read and retry without changing the current manuscript
       if (data instanceof File && data.name === 'Survey.docx' && ++starts <= 2) {
         held.add(this);
         document.body.dataset.heldReads = String(starts);
+        this.dispatchEvent(new MessageEvent('message', { data: { percent: 42 } }));
+        window.addEventListener('finish-file-read', () => {
+          this.dispatchEvent(new MessageEvent('message', { data: { percent: 100 } }));
+        }, { once: true });
         return;
       }
       Reflect.apply(send, this, [data, options]);
@@ -42,13 +46,25 @@ test('cancel a large Word read and retry without changing the current manuscript
   await title.fill('Keep my draft');
   const picker = page.getByLabel('Open book project file');
   await picker.setInputFiles(file);
+  const checkProgress = async () => {
+    await expect(page.getByRole('progressbar', { name: 'Reading Word file' })).toHaveAttribute('value', '42');
+    await expect(page.getByText('42%', { exact: true })).toBeVisible();
+    await page.evaluate(() => { window.dispatchEvent(new Event('finish-file-read')); });
+    const processing = page.getByRole('progressbar', { name: 'Processing Word document' });
+    await expect(processing).toBeVisible();
+    await expect(processing).not.toHaveAttribute('value');
+    await expect(page.locator('.book-read-progress')).not.toContainText('%');
+  };
   await expect(page.locator('body')).toHaveAttribute('data-held-reads', '1');
+  await checkProgress();
   await page.getByRole('button', { name: 'Cancel opening' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-stopped-reads', '1');
   await page.getByLabel('Word chapter file').setInputFiles(file);
   await expect(page.locator('body')).toHaveAttribute('data-held-reads', '2');
+  await checkProgress();
   await page.getByRole('button', { name: 'Cancel chapter import' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-stopped-reads', '2');
+  await expect(page.locator('.book-read-progress')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import Word chapter' })).toBeFocused();
   await expect(title).toHaveValue('Keep my draft');
   await picker.setInputFiles(file);
