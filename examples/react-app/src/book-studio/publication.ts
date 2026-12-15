@@ -296,8 +296,14 @@ function wordParagraphs(node: NodeJSON, inherited: BookSection['direction'], aft
   } } };
 }
 
-async function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>) {
+async function wordDocument(book: Book, outline: ReturnType<typeof parts>, authored: ReturnType<typeof bookContents>, warnings: string[]) {
   const { title, cover, contents, sections, stories } = pagedParts(book, outline, authored);
+  if (!cover && book.coverImage && !separateCover(book)) {
+    const { coverBookmark } = await import('./word-cover');
+    const id = title.content[0]?.type === 'heading' && await coverBookmark(book.coverImage);
+    if (id && !reservedDestinations(book).has(id)) title.content = withBookmark(title.content, id);
+    else warnings.push('The title page keeps its artwork. Choose the cover again after importing this Word document.');
+  }
   const paper = bookPrintSetup(book).word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
@@ -871,7 +877,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   }
   if (kind === 'docx') {
     const { exportDOCX } = await import('fountainjs-editor/docx');
-    const { document, sectionIds, languages, romanFrontMatterBlocks } = await wordDocument(book, sections, authored);
+    const { document, sectionIds, languages, romanFrontMatterBlocks } = await wordDocument(book, sections, authored, warnings);
     const result = exportDOCX(document, {
       resolveMath: resolveMath ? node => resolveMath(String(node.attrs.latex), node.type.name === 'math_block') : undefined,
       proofingLanguage: book.language,

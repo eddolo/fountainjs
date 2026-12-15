@@ -385,6 +385,10 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
       const { restoreWordFrontMatter } = await import('./word-front-matter');
       restoreWordFrontMatter(book, result.firstChapter, notes);
       if (book.sections[0]?.titlePage && result.source) {
+        if (!book.coverImage) {
+          const { restoreInlineCover } = await import('./word-cover');
+          await restoreInlineCover(book, book.sections[0], notes);
+        }
         const { restoreWordDetails } = await import('./word-details');
         restoreWordDetails(book, result.source, notes);
       }

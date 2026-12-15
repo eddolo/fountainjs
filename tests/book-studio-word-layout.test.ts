@@ -528,6 +528,34 @@ it('keeps author additions to Word contents instead of rebuilding over them', as
   expect(reopened.importReports?.[0].notes.join(' ')).toContain('duplicate title or contents');
 });
 
+it('retains a title-page cover through Word without guessing from alt text or duplicating the image', async () => {
+  const book = newBook();
+  book.title = 'River survey';
+  book.author = 'Field team';
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]).toString('base64');
+  book.coverImage = src;
+  const title = section('front', book.title);
+  title.titlePage = title.titleFromHeading = true;
+  title.body = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: book.title }] },
+    { type: 'paragraph', content: [{ type: 'inline_image', attrs: { src, alt: 'River at dusk' } }] },
+  ] };
+  book.sections.unshift(title);
+  const reopen = (blob: Blob) => importManuscript(new File([blob], 'book.docx'), new AbortController().signal);
+  const { blob } = await publication(book, 'docx');
+  const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  expect(Object.keys(files).filter(path => path.startsWith('word/media/'))).toHaveLength(1);
+  const restored = await reopen(blob);
+  expect(restored.coverImage).toBe(src);
+  expect(JSON.stringify(restored.sections[0])).toContain('River at dusk');
+  delete restored.coverImage;
+  expect((await reopen((await publication(restored, 'docx')).blob)).coverImage).toBeUndefined();
+  files['word/document.xml'] = strToU8(strFromU8(files['word/document.xml']).replace(/FountainCover_[0-9a-f]{24}/, 'FountainCover_' + '0'.repeat(24)));
+  const changed = await reopen(new Blob([Uint8Array.from(zipSync(files))]));
+  expect(changed.coverImage).toBeUndefined();
+  expect(changed.importReports?.[0].notes.join(' ')).toContain('Choose a cover');
+});
+
 it('recovers a separate Word cover without adding a chapter or re-encoding the artwork', async () => {
   const book = newBook();
   book.title = 'Light on the water';
