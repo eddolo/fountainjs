@@ -1,6 +1,8 @@
 import { strToU8, zipSync } from 'fflate';
 import { SaxesParser } from 'saxes';
 import { MAX_CHAPTER_BYTES, MAX_ARCHIVE_BYTES, OPF } from '../../../../src/epub/profile';
+import { changePackageCover, isEPUB3Package } from './epub-package-metadata';
+import { illustratedTitleMarker } from './import-manuscript';
 import { epubPreviewAddress } from './epub-preview-document';
 
 const xhtml = 'http://www.w3.org/1999/xhtml';
@@ -63,18 +65,72 @@ function repairPage(xml: string, navigation: boolean, counts: Counts) {
   return result + xml.slice(offset);
 }
 
-export function repairLayout(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[]) {
+// Work on the repaired XML, where the break following the cover is outside
+// its paragraph. Keep the exact image bytes and every other reading block.
+function separateArtwork(xml: string, path: string, imagePath: string) {
+  const parser = new SaxesParser({ xmlns: true });
+  const stack: string[] = [];
+  const fail = () => Error('Cannot isolate the title-page cover safely. Choose the rebuilt Kindle edition.');
+  let start = 0, body = -1, image = false, valid = false, paragraph = -1;
+  let placement: { from: number; to: number } | undefined;
+  parser.on('opentagstart', () => { start = xml.lastIndexOf('<', parser.position - 1); });
+  parser.on('opentag', tag => {
+    const name = tag.uri === xhtml && !tag.prefix ? tag.local : '';
+    if (name === 'body' && stack.length === 1) {
+      if (body !== -1) throw fail();
+      body = parser.position - 1;
+    }
+    if (name === 'p' && stack.at(-1) === 'body') {
+      paragraph = start;
+      valid = true;
+      image = false;
+    } else if (paragraph >= 0) {
+      if (name === 'img' && !image && epubPreviewAddress(path, tag.attributes.src?.value ?? '')?.path === imagePath) image = true;
+      else if (name !== 'span') valid = false;
+    }
+    if (paragraph >= 0 && Object.keys(tag.attributes).some(key =>
+      !['style', 'class', 'src', 'alt', 'width', 'height', 'title'].includes(key))) valid = false;
+    stack.push(name);
+  });
+  parser.on('text', value => { if (paragraph >= 0 && /[^ \t\r\n]/u.test(value)) valid = false; });
+  parser.on('closetag', () => {
+    stack.pop();
+    if (paragraph < 0 || stack.at(-1) !== 'body') return;
+    if (valid && image) {
+      if (placement || /<[!?]/u.test(xml.slice(paragraph, parser.position))) throw fail();
+      placement = { from: paragraph, to: parser.position };
+    }
+    paragraph = -1;
+  });
+  parser.write(xml).close();
+  if (!placement || body < 0 || placement.from < body) throw fail();
+  const head = xml.slice(0, body);
+  const marker = ' ' + illustratedTitleMarker + '="true"';
+  return (head.endsWith(marker) ? head.slice(0, -marker.length) : head) +
+    ' ' + illustratedTitleMarker + '="separate"' + xml.slice(body, placement.from) + xml.slice(placement.to);
+}
+
+export function repairLayout(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[], cover?: string) {
   if (archive['META-INF/signatures.xml']) throw Error('Repair would invalidate the EPUB signature.');
+  let opf = decoder.decode(archive[packagePath]);
+  let imagePath: string | undefined;
+  if (cover) {
+    if (!isEPUB3Package(opf)) throw Error('Choose the rebuilt Kindle edition for an EPUB 2 cover.');
+    opf = changePackageCover(opf, archive, packagePath, cover, true);
+    archive[packagePath] = strToU8(opf);
+  }
   const paths = new Set(chapters);
   const navigation = new Set<string>();
   const parser = new SaxesParser({ xmlns: true });
   parser.on('opentag', tag => {
+    if (cover && tag.uri === OPF && tag.local === 'item' && tag.attributes.properties?.value.split(/\s+/u).includes('cover-image'))
+      imagePath = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
     if (tag.uri !== OPF || tag.local !== 'item' || tag.attributes['media-type']?.value !== 'application/xhtml+xml'
       || !tag.attributes.properties?.value.split(/\s+/u).includes('nav')) return;
     const path = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
     if (path) { navigation.add(path); paths.add(path); }
   });
-  parser.write(decoder.decode(archive[packagePath])).close();
+  parser.write(opf).close();
   const counts = { rules: 0, imports: 0, titles: 0 };
   for (const path of paths) {
     if (!archive[path] || archive[path].length > MAX_CHAPTER_BYTES) throw Error('Cannot inspect the EPUB reading file.');
@@ -83,6 +139,12 @@ export function repairLayout(archive: Record<string, Uint8Array>, packagePath: s
     if (fixed !== xml) archive[path] = strToU8(fixed);
   }
   const notes: string[] = [];
+  if (cover) {
+    const first = chapters[0];
+    if (!imagePath || !first) throw Error('Missing EPUB cover or reading file.');
+    archive[first] = strToU8(separateArtwork(decoder.decode(archive[first]), first, imagePath));
+    notes.push('Moved the title-page illustration to the EPUB cover.');
+  }
   if (counts.rules) notes.push('Moved misplaced dividers outside text blocks (' + counts.rules + ').');
   if (counts.titles) notes.push('Added a missing navigation document title.');
   if (counts.imports) notes.push('Removed remote stylesheet imports (' + counts.imports + '). Check fonts and spacing.');

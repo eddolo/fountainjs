@@ -126,12 +126,12 @@ async function markedOpening(bytes: Uint8Array, path: string) {
   const { parse } = await import('parse5');
   const root = parse(source, { scriptingEnabled: false }).childNodes.find(node => 'tagName' in node && node.tagName === 'html');
   const body = root && 'childNodes' in root && root.childNodes.find(node => 'tagName' in node && node.tagName === 'body');
-  return !!body && 'attrs' in body && body.attrs.some(attr => attr.name === illustratedTitleMarker && attr.value === 'true');
+  return body && 'attrs' in body ? body.attrs.find(attr => attr.name === illustratedTitleMarker)?.value : undefined;
 }
 
-async function illustratedTitle(blocks: readonly Node[], titles: readonly string[], bytes: Uint8Array, path: string) {
+async function illustratedTitle(blocks: readonly Node[], titles: readonly string[], bytes: Uint8Array, path: string, declaredCover?: string) {
   const boundary = blocks.findIndex(block => block.type.name === 'page_break');
-  if (boundary < 2 || boundary > 14 || boundary >= blocks.length - 1) return;
+  if (boundary < 1 || boundary > 14 || boundary >= blocks.length - 1) return;
   const page = blocks.slice(0, boundary);
   const first = page.findIndex(block => block.textContent.trim());
   const initial = page[first]?.textContent.trim() ?? '';
@@ -141,20 +141,26 @@ async function illustratedTitle(blocks: readonly Node[], titles: readonly string
     : picture.attrs.align === 'center' && picture.content.every(node =>
       ['inline_image', 'html_anchor', 'hard_break'].includes(node.type.name) || node.isText && !node.text?.trim())
       ? picture.content.find(node => node.type.name === 'inline_image') : undefined;
-  if (!media || !isBookCover(media.attrs.src)) return;
-  const cover = media.attrs.src;
-  const width = Number.parseFloat(String(media.attrs.width)), height = Number.parseFloat(String(media.attrs.height));
-  if (!(height > width && width >= 100)) return;
-  // A metadata rename can leave the printed heading deliberately unchanged.
-  // Trust the marker only after checking the full illustrated opening structure.
-  if (!titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase())) && !await markedOpening(bytes, path)) return;
+  // Studio can move just the artwork into the package cover, leaving the
+  // centered title and its original break in the same reading file.
+  let cover: string;
+  if (!media) {
+    if (!declaredCover || await markedOpening(bytes, path) !== 'separate') return;
+    cover = declaredCover;
+  } else {
+    if (boundary < 2 || !isBookCover(media.attrs.src)) return;
+    cover = media.attrs.src;
+    const width = Number.parseFloat(String(media.attrs.width)), height = Number.parseFloat(String(media.attrs.height));
+    if (!(height > width && width >= 100)) return;
+    if (!titles.some(title => title.toLowerCase().startsWith(initial.toLowerCase())) && await markedOpening(bytes, path) !== 'true') return;
+  }
   const byline = page.findIndex(block => /^by$/i.test(block.textContent.trim()));
   const author = byline > first ? page[byline + 1]?.textContent.trim() : undefined;
   const describe = (node: NodeJSON): NodeJSON => ['image_super', 'inline_image'].includes(node.type)
     && node.attrs?.src === cover && !node.attrs.alt ? { ...node, attrs: { ...node.attrs, alt: initial + ' cover' } } : node;
   const body = page.map((node, index): NodeJSON => {
     const json = node.toJSON();
-    if (node === picture) return node === media ? describe(json) : { ...json, content: json.content!.map(describe) };
+    if (media && node === picture) return node === media ? describe(json) : { ...json, content: json.content!.map(describe) };
     return index === first ? { ...json, type: 'heading', attrs: { ...json.attrs, level: 1 } } : json;
   });
   return { boundary, title: initial, body, cover, author: author && author.length <= 200 ? author : undefined };
@@ -247,7 +253,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     return [makeSection(node, index)];
   });
   const first = chapters[0];
-  const original = !front && first ? await illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')], bytes, result.chapters[0]) : undefined;
+  const original = !front && first ? await illustratedTitle(first.content, [title ?? '', String(first.attrs.title ?? '')], bytes, result.chapters[0], book.coverImage) : undefined;
   if (original) {
     const titlePage = makeSection(first, 0, [], original.title);
     titlePage.kind = 'front';

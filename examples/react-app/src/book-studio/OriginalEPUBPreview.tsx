@@ -8,16 +8,16 @@ import { downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
-type Edition = 'edited' | 'repaired' | 'imported' | 'rebuilt' | 'kindle';
+type Edition = 'kindle-layout' | 'edited' | 'repaired' | 'imported' | 'rebuilt' | 'kindle';
 type Published = Awaited<ReturnType<typeof publication>>;
 type ArtworkReview = Parameters<typeof reviewExportArtwork>[0];
 async function prepareEdition(book: Book, edition: Edition, kindle: Book | undefined, signal: AbortSignal) {
   if (edition === 'imported') return prepareOriginalLayoutEPUB(book, edition);
-  if (edition === 'edited' || edition === 'repaired') {
+  if (edition === 'edited' || edition === 'repaired' || edition === 'kindle-layout') {
     const source = await prepareOriginalLayoutEPUB(book, edition);
     signal.throwIfAborted();
     const artwork: ArtworkReview = { warnings: [] };
-    await reviewExportArtwork(artwork, book, book, true, signal);
+    await reviewExportArtwork(artwork, edition === 'kindle-layout' && kindle ? kindle : book, book, true, signal);
     return { ...source, artwork };
   }
   const manuscript = edition === 'kindle' ? kindle : book;
@@ -87,7 +87,9 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   book: Book; kindle?: Book; download: (result: Published | (ArtworkReview & { blob: Blob }), name: string, trigger: HTMLButtonElement) => void;
 }) {
   const [edition, setEdition] = useState<Edition>(book.originalEPUB ? 'edited' : 'rebuilt');
-  const selectedKindle = edition === 'kindle' ? kindle : undefined;
+  const oneCover = edition === 'kindle' || edition === 'kindle-layout';
+  const layoutName = edition === 'kindle-layout' ? 'Kindle repaired' : edition === 'repaired' ? 'repaired layout' : 'original layout';
+  const selectedKindle = oneCover ? kindle : undefined;
   const pendingSection = useRef<string | undefined>(undefined);
   const [location, navigate] = useState<Position>({ index: 0 });
   const [scrolled, setScrolled] = useState<{ url: string; entry: number }>();
@@ -111,7 +113,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     const trigger = zipButton.current;
     return () => { if (trigger) clearReview(trigger); };
   }, [source, clearReview]);
-  const kindleCover = edition === 'kindle' ? source?.coverSize : undefined;
+  const kindleCover = oneCover ? source?.coverSize : undefined;
   const smallCover = kindleCover && belowRecommendedCoverSize(...kindleCover);
   const index = source?.chapters[location.index] ? location.index : 0;
   const chapter = source?.chapters[index];
@@ -201,6 +203,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
       }}>
         {book.originalEPUB && <option value="edited">Edited EPUB</option>}
         {book.originalEPUB && <option value="repaired">Repaired EPUB</option>}
+        {book.originalEPUB && (kindle || edition === 'kindle-layout') &&
+          <option value="kindle-layout">Kindle · repaired layout</option>}
         {book.originalEPUB && <option value="imported">Imported EPUB</option>}
         <option value="rebuilt">Rebuilt EPUB</option>
         {(kindle || edition === 'kindle') && <option value="kindle">Kindle EPUB · one cover</option>}
@@ -231,7 +235,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) {
           const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
-          if (source.artwork) download({ ...source.artwork, blob }, filename(book) + (edition === 'repaired' ? ' - repaired layout.epub' : ' - original layout.epub'), event.currentTarget);
+          if (source.artwork) download({ ...source.artwork, blob }, filename(book) + ' - ' + layoutName + '.epub', event.currentTarget);
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
@@ -243,9 +247,9 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         if (!source.cover) warnings.push('This EPUB uses its title-page illustration as the cover. ' + (kindle
           ? 'Choose the one-cover Kindle edition to move it off the title page.'
           : 'Choose Rebuilt EPUB for a separate cover.'));
-        else if (edition !== 'kindle' && kindle) warnings.push(
+        else if (!oneCover && kindle) warnings.push(
           'This edition keeps the title-page image. Select the one-cover Kindle edition to skip that image.');
-        const label = edition === 'repaired' ? 'repaired layout' : edition === 'edited' ? 'original layout' : edition === 'kindle' ? 'one cover' : 'rebuilt';
+        const label = edition === 'kindle' ? 'one cover' : edition === 'rebuilt' ? 'rebuilt' : layoutName;
         download({ ...review, blob: bundle.blob, warnings }, filename(book) + ' - Kindle files (' + label + ').zip', event.currentTarget);
       }}>Download Kindle ZIP</button>}
     </div>
@@ -268,7 +272,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         {smallCover && ' · Check sharpness in Kindle Previewer. Use a higher-resolution original if available.'}</span>
       <button type="button" onClick={coverSettings}>Cover settings</button>
     </div>}
-    <p className="preview-note">{edition === 'kindle'
+    <p className="preview-note">{oneCover
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
       : 'Scrolling preview with packaged styles and assets. Open Page layout for printed sheets.'}
       {source?.result && 'hiddenNumbers' in source.result && source.result.hiddenNumbers !== undefined &&

@@ -1701,6 +1701,15 @@ it('keeps inferred title-page artwork distinct from a new library cover', async 
   const book = await project(source);
   expect(book.sections[0].titlePage).toBe(true);
   expect(book.coverImage).toBeDefined();
+  const kindle = await prepareOriginalLayoutEPUB(book, 'kindle-layout');
+  const single = await project(kindle.bytes);
+  expect(single.coverImage).toBe(book.coverImage);
+  expect(single.sections[0].titlePage).toBe(true);
+  expect(single.sections[0].body.content).toEqual(book.sections[0].body.content!.slice(0, -1));
+  expect(single.sections.slice(1).map(s => s.body)).toEqual(book.sections.slice(1).map(s => s.body));
+  const protectedImage = strFromU8(files[firstChapter]).replace('<img ', '<img id="cover-target" ');
+  const linked = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files, [firstChapter]: strToU8(protectedImage) }));
+  await expect(prepareOriginalLayoutEPUB(linked, 'kindle-layout')).rejects.toThrow(/cover|title page/);
   const renamed = structuredClone(book);
   renamed.title = 'Creek discharge revised';
   expect(unzipSync(await exportOriginalLayoutEPUB(renamed))[firstChapter]).toEqual(files[firstChapter]);

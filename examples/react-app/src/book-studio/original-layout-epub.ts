@@ -2396,7 +2396,7 @@ function byDestination(state: ReturnType<typeof snapshot>) {
 }
 
 /** Patch and reopen the original EPUB before offering it as an edited edition. */
-export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 'imported' | 'repaired' = 'edited') {
+export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 'imported' | 'repaired' | 'kindle-layout' = 'edited') {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
   // Earlier Studio projects recorded the numbers without distinguishing
@@ -2439,12 +2439,24 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   }
   const finish = async (bytes: Uint8Array<ArrayBuffer>, baseline: typeof source, links?: readonly ExternalLink[]) => {
     const result = { bytes, chapters: baseline.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: baseline.contents };
-    if (edition !== 'repaired') return result;
+    if (edition !== 'repaired' && edition !== 'kindle-layout') return result;
+    let expected = baseline.state;
+    let cover: string | undefined;
+    if (edition === 'kindle-layout') {
+      const opening = expected.sections[0];
+      const { matchingArtwork, kindleTitleBody } = await import('./BookCover');
+      const image = baseline.inferredCover && opening?.titlePage && expected.coverImage
+        ? matchingArtwork(opening.body, expected.coverImage) : undefined;
+      const body = image && kindleTitleBody(opening.body, image);
+      if (!body?.content?.length) throw Error('Choose the rebuilt Kindle edition for this title page.');
+      expected = { ...expected, sections: [{ ...opening, body }, ...expected.sections.slice(1)] };
+      cover = expected.coverImage;
+    }
     const { repairLayout } = await import('./epub-repair');
-    const fixed = repairLayout(unpackOriginalEPUB(bytes), packagePath, baseline.chapters);
+    const fixed = repairLayout(unpackOriginalEPUB(bytes), packagePath, baseline.chapters, cover);
     if (!fixed) return { ...result, repairs: [] as string[] };
     const checked = await read(fixed.bytes, links);
-    if (!same(checked.state, baseline.state) || !same(checked.chapters, baseline.chapters) ||
+    if (!same(checked.state, expected) || !same(checked.chapters, baseline.chapters) ||
         !same(checked.sectionPaths, baseline.sectionPaths) || !same(checked.openings, baseline.openings))
       throw Error('These repairs would change the reopened manuscript. Choose Edited EPUB or Rebuilt EPUB.');
     return { ...result, bytes: fixed.bytes, repairs: fixed.notes };
@@ -2752,7 +2764,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const reopened = await read(rebuilt, sourceLinks);
   // Bookmark normalization below affects comparison copies only. The repair
   // check needs the actual reopened state before that normalization.
-  const baseline = edition === 'repaired' && (updateGeneratedList || moved)
+  const baseline = (edition === 'repaired' || edition === 'kindle-layout') && (updateGeneratedList || moved)
     ? { ...reopened, state: { ...reopened.state, sections: reopened.state.sections.map(section => ({ ...section })) } }
     : reopened;
   const previousBack = source.state.sections.findIndex(section => section.kind === 'back');

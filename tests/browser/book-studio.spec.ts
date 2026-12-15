@@ -1205,6 +1205,17 @@ test('previews optional EPUB repairs and keeps the original available', async ({
   await button('Download with these changes').click();
   const archive = unzipSync(await readFile(await (await zip).path()));
   expect(Buffer.from(archive['manuscript.epub']).equals(repaired)).toBe(true);
+  await edition.selectOption('kindle-layout');
+  await expect(page.getByText(/Moved the title-page illustration/)).toBeVisible();
+  await expect(frame.getByText('Creek discharge', { exact: true })).toBeVisible();
+  await expect(frame.getByRole('img', { name: 'Illustrated cover' })).toHaveCount(0);
+  await expect(button('View packaged cover')).toBeVisible();
+  const kindle = page.waitForEvent('download');
+  await button('Download this EPUB').click();
+  const oneCover = unzipSync(await readFile(await (await kindle).path()));
+  expect(oneCover[imagePath]).toEqual(files[imagePath]);
+  expect(strFromU8(oneCover['OEBPS/book.opf'])).toContain('properties="cover-image"');
+  expect(strFromU8(oneCover[firstChapter])).not.toContain('Illustrated cover');
   await edition.selectOption('imported');
   const source = page.waitForEvent('download');
   await button('Download this EPUB').click();
