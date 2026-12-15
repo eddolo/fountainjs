@@ -41,7 +41,7 @@ import {
   type BookSection,
   type CustomBookPaper,
 } from './project';
-import { checkLinksAndImages, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
+import { checkLinksAndImages, generatedDescriptionWarning, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
 import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
 import { manuscriptBody, manuscriptWriter } from './manuscript-body';
 import { VerifyProjectBackup } from './VerifyProjectBackup';
@@ -1016,6 +1016,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const layoutButton = useRef<HTMLButtonElement>(null);
   const checkButton = useRef<HTMLButtonElement>(null);
   const metadata = useRef<HTMLDetailsElement>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
   const editLabels = useRef<((error?: ContentsLabelError) => void) | null>(null);
   const repairContents = <button type="button" aria-haspopup="dialog" onClick={() => editLabels.current?.()}>Repair contents links</button>;
   const contentsSettings = useRef<HTMLDetailsElement>(null);
@@ -2358,6 +2359,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               <textarea
                 rows={3}
                 {...invalidField('description')}
+                ref={descriptionField}
                 value={book.description}
                 onChange={(e) => field('description', e.target.value)}
               />
@@ -2678,6 +2680,11 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                   {[...new Set(prepared.warnings)].map((w) => (
                     <li key={w}>
                       {w}
+                      {w === generatedDescriptionWarning && <button type="button" onClick={() => {
+                        if (metadata.current) metadata.current.open = true;
+                        descriptionField.current?.focus();
+                        descriptionField.current?.select();
+                      }}>Review description</button>}
                       {w === prepared.contentsWarning && <div>{repairContents}</div>}
                       {prepared.locations && ordered.map((section, index) =>
                         prepared.locations?.get(w)?.has(section.id) && (
