@@ -1588,6 +1588,51 @@ it.each(['text', 'paragraph attributes', 'mark attributes'] as const)('rebuilds 
   }
 });
 
+it.each([['heading', 'level'], ['ordered_list', 'start'], ['list_item', 'layout']])(
+  'edits a structured chapter incrementally and rechecks changed %s.%s validation', (kind, field) => {
+    const pair = peers({ type: 'doc', content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Chapter' }] },
+      { type: 'ordered_list', attrs: { start: 0 }, content: [
+        { type: 'list_item', content: [source.content![0]] },
+      ] },
+      { type: 'bullet_list', content: [{ type: 'list_item', content: [source.content![0]] }] },
+    ] });
+    const { left, right } = pair;
+    const rule = right.editor.state.schema.nodes[kind].spec.attrs![field];
+    const original = rule.validate;
+    const normalize = (store: RetainedDocumentStore) =>
+      vi.spyOn(store as unknown as { normalizeFrame: () => unknown }, 'normalizeFrame');
+    const writer = normalize(left.store), reader = normalize(right.store);
+    let received: ModelNode | undefined;
+    const receive = (tx: Y.Transaction) => {
+      if (!tx.local) received = right.store.readAfterRemote(tx);
+    };
+    right.doc.on('afterTransaction', receive);
+    const edit = (path: number[], changeRule = false) => {
+      const vector = Y.encodeStateVector(right.doc);
+      left.editor.dispatch(left.editor.createTransaction().step(new ReplaceTextStep(path, 1, 1, 'X')));
+      left.apply();
+      if (changeRule) rule.validate = vi.fn(original!);
+      Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, vector), 'peer');
+      expect(received?.toJSON()).toEqual(left.editor.getJSON());
+    };
+    try {
+      edit([0, 0]);
+      edit([1, 0, 0, 0]);
+      expect(writer).not.toHaveBeenCalled();
+      expect(reader).not.toHaveBeenCalled();
+      edit([2, 0, 0, 0], true);
+      expect(reader).toHaveBeenCalledOnce();
+      expect(rule.validate).toHaveBeenCalledWith(field === 'level' ? 2 : field === 'start' ? 0 : undefined);
+      expect(right.store.read().toJSON()).toEqual(left.editor.getJSON());
+    } finally {
+      rule.validate = original;
+      writer.mockRestore(); reader.mockRestore();
+      right.doc.off('afterTransaction', receive);
+      pair.destroy();
+    }
+  });
+
 it('rechecks an unchanged link when a peer edits another paragraph', () => {
   const pair = peers({ type: 'doc', content: [
     { type: 'paragraph', content: [{ type: 'text', text: 'Source', marks: [{ type: 'link', attrs: { href: '/ref' } }] }] },

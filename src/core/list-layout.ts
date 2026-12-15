@@ -1,3 +1,4 @@
+import { stableAttribute } from './schema/attributes';
 import type { Attributes } from './schema';
 import { fontFamilyCSS, normalizeFontFamily } from '../text-style/values';
 
@@ -38,7 +39,7 @@ export function isListLayout(value: unknown): value is ListLayout {
     && (layout.fontFamily === undefined || typeof layout.fontFamily === 'string' && normalizeFontFamily(layout.fontFamily) === layout.fontFamily)
     && (layout.fontSize === undefined || typeof layout.fontSize === 'number' && Number.isFinite(layout.fontSize) && layout.fontSize >= 1 && layout.fontSize <= 384);
 }
-export const listLayoutAttribute = { default: undefined, validate: (value: unknown) => value === undefined || isListLayout(value) };
+export const listLayoutAttribute = stableAttribute({ default: undefined, validate: (value: unknown) => value === undefined || isListLayout(value) });
 const pt = (value: number) => `${Number(value.toFixed(4))}pt`;
 export function listMarkerAffixes(layout: ListLayout): readonly [string, string] {
   return [layout.markerPrefix ?? (layout.markerStyle === 'literal' ? '•' : ''), layout.markerSuffix ?? (layout.markerStyle === 'literal' || layout.markerStyle === 'none' ? '' : '.')];

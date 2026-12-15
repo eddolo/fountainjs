@@ -1,3 +1,4 @@
+import { stableAttribute } from '../../core/schema/attributes';
 import type { NodeSpec } from '../../core';
 import { explicitEmphasisAttribute, textBlockDOMAttributes } from '../../core/explicit-emphasis';
 import { paragraphLayoutAttribute } from '../../core/paragraph-layout';
@@ -6,7 +7,7 @@ export const heading: NodeSpec = {
   paragraphFlow: 'text',
   attrs: {
     emphasis: explicitEmphasisAttribute,
-    level: { default: 1, validate: (value) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 6 },
+    level: stableAttribute({ default: 1, validate: (value: unknown) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 6 }),
     align: textAlignmentAttribute,
     alignExplicit: explicitTextAlignmentAttribute,
     dir: textDirectionAttribute, directionGroup: sharedDirectionGroupAttribute,
