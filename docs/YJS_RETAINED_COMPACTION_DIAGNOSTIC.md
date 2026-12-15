@@ -1947,6 +1947,22 @@ Run `node scripts/check-sparse-keys.mjs dist --breaks` with and without
 Chromium 151, Firefox 153 and WebKit 26.5 verified the rendered line
 break and both editors' text through undo and redo.
 
+### Enter and typing across paragraphs
+
+The same `--breaks` checks select text backwards across two paragraphs,
+replace it using Enter or a typed character, then undo and redo on both
+adapters in Chromium, Firefox and WebKit. The compact experiment now
+recognizes a deletion followed by a structural split and preserves the
+endpoint streams for typing across top-level paragraphs. Its shared
+representation omits the temporary empty text caret before the surviving
+suffix. The checks compare the reopened paragraph structure as well as text.
+
+The Node checks above cover both synchronization orders with concurrent
+typing in the suffix. The default adapter additionally checks a direct
+multiline `insertPlainText` call with an empty middle paragraph. This
+does not establish support for arbitrary compound commands in the compact
+experiment.
+
 ### Repeatable room snapshots
 
 For the [matched opening benchmark](PERFORMANCE.md#opening-a-shared-document),

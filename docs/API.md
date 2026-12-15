@@ -1836,6 +1836,14 @@ Commands return whether they handled the operation:
 - `addTableRow`, `deleteTableRow`, `addTableColumn`, `deleteTableColumn`, `deleteTable`, and `moveTableCell`
 - `undo`, `redo`, `canUndo`, `canRedo`, and `closeHistory`
 
+Use `insertPlainText(editor, 'First\n\nLast')` to paste text with a blank
+paragraph between two lines. For a text selection in ordinary top-level
+paragraphs, the command replaces the selection and inserts all lines in
+one transaction. If a plugin rejects the transaction, the command returns
+`false` and keeps the original text and selection. With history enabled,
+one Undo restores the selection. Use `insertHardBreak(editor)` to start a
+new line within the same paragraph.
+
 Bind any extension registry once to get immediate, chained, and dry-run command
 surfaces:
 

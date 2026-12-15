@@ -542,21 +542,30 @@ for (const reverse of [false, true]) {
       sync(multi && intoQuote ? ['AB', 'X', 'Y', 'CD', ...rest] : [multi ? 'ABXYCD' : 'ABXCD', ...rest]);
     }, seed);
   }
-  for (const across of [false, true]) pair(reverse, (left, right, sync) => {
+  for (const [replace, expected] of [
+    [core.insertHardBreak, ['ABCD']],
+    [core.splitBlock, ['AB', 'CD']],
+    [editor => core.insertText(editor, 'new'), ['ABnewCD']],
+    ...(publicPaste ? [[editor => core.insertPlainText(editor, 'new\r\n\r\nlast'), ['ABnew', '', 'lastCD']]] : []),
+  ]) for (const across of [false, true]) pair(reverse, (left, right, sync) => {
     const saved = left.getJSON();
     const selection = core.Selection.range([0, 0], 2, [across ? 1 : 0, 0], across ? 1 : 4);
     left.dispatch(left.createTransaction().setSelection(selection));
-    assert.ok(core.insertHardBreak(left));
-    const changed = left.getJSON();
+    assert.ok(replace(left));
+    assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
+    // The compact stream has no character for a zero-width split caret.
+    const changed = !publicPaste && across && replace === core.splitBlock
+      ? { type: 'doc', content: expected.map(text => left.state.schema.nodeFromJSON(block(text)).toJSON()) }
+      : left.getJSON();
     assert.ok(right.dispatch(right.createTransaction().insertText([across ? 1 : 0, 0], across ? 2 : 5, '!')));
     const check = replaced => {
-      sync(replaced ? ['ABC!D'] : across ? ['ABx', 'yC!D'] : ['ABxyC!D']);
-      assert.equal(left.state.doc.child(0).content.some(n => n.type.name === 'hard_break'), replaced);
+      sync(replaced ? expected.map(line => line.replace('CD', 'C!D')) : across ? ['ABx', 'yC!D'] : ['ABxyC!D']);
+      assert.equal(left.state.doc.child(0).content.some(n => n.type.name === 'hard_break'), replaced && replace === core.insertHardBreak);
     };
     check(true);
     undo(left); check(false);
     redo(left); check(true);
-    undo(right); sync(['ABCD']);
+    undo(right); sync(expected);
     assert.deepEqual(left.getJSON(), changed);
     undo(left); sync();
     assert.deepEqual(left.getJSON(), saved);

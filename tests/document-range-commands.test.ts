@@ -217,6 +217,37 @@ it('inserts a hard break at a gap after media without deleting the media', () =>
   } finally { editor.destroy(); }
 });
 
+it.each(['First\r\n\r\nLast', '\nLast', 'First\n'])('pastes %j as one undoable command on a text selection', text => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin()],
+    content: { type: 'doc', content: [p('ABoldCD')] } });
+  try {
+    const selection = new Selection([0, 0], 2, 5);
+    editor.dispatch(editor.createTransaction().setSelection(selection));
+    expect(insertPlainText(editor, text)).toBe(true);
+    const expected = 'AB' + text.replaceAll('\r\n', '\n') + 'CD';
+    expect(editor.getText()).toBe(expected);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getText()).toBe('ABoldCD');
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(redo(editor)).toBe(true);
+    expect(editor.getText()).toBe(expected);
+  } finally { editor.destroy(); }
+});
+
+it.each(['BLOCKED\nLast', 'First\nBLOCKED'])('rolls back all lines and the selection when a plugin rejects %j', text => {
+  const editor = createEditor({ schema: StarterKit.schema, plugins: [createHistoryPlugin(), new Plugin({
+    filterTransaction: tr => !tr.doc.textContent.includes('BLOCKED'),
+  })], content: { type: 'doc', content: [p('ABoldCD')] } });
+  try {
+    const selection = new Selection([0, 0], 2, 5);
+    editor.dispatch(editor.createTransaction().setSelection(selection));
+    expect(insertPlainText(editor, text)).toBe(false);
+    expect(editor.getText()).toBe('ABoldCD');
+    expect(editor.state.selection.eq(selection)).toBe(true);
+    expect(undo(editor)).toBe(false);
+  } finally { editor.destroy(); }
+});
+
 it('inserts multiline plain text over a structural range without extra empty filler blocks', () => {
   const editor = createEditor({ schema: StarterKit.schema, content: { type: 'doc', content: [image, image] } });
   try {

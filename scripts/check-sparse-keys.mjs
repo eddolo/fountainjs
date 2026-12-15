@@ -945,6 +945,30 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       continue;
     }
     if (breaks) {
+      await caret('a', 0, 5);
+      await page.keyboard.press('Enter');
+      await sync(['water', 'fall']);
+      for (const key of ['Enter', 'X']) {
+        await caret('a', 1, 2);
+        await page.evaluate(() => {
+          const paragraphs = document.querySelectorAll('#a p');
+          const text = i => document.createTreeWalker(paragraphs[i], NodeFilter.SHOW_TEXT).nextNode();
+          window.getSelection().setBaseAndExtent(text(1), 2, text(0), 3);
+        });
+        await page.waitForFunction(() => !window.rooms.a.editor.state.selection.isCollapsed, undefined, { timeout: 3000 });
+        if (key === 'Enter') await page.keyboard.press(key);
+        else await page.keyboard.type(key);
+        const replaced = key === 'Enter' ? ['wat', 'll'] : ['watXll'];
+        await sync(replaced);
+        await history('a');
+        await sync(['water', 'fall']);
+        await history('a', true);
+        await sync(replaced);
+        await history('a');
+        await sync(['water', 'fall']);
+      }
+      await history('a');
+      await sync(['waterfall']);
       // Select "ter" backwards. Replacing it must have a single history
       // entry on the writer and preserve the suffix on both peers.
       await caret('a', 0, 5);

@@ -924,7 +924,7 @@ it('commits multiline plain-text paste as one local Yjs transaction and keeps a 
     schema: outlineSchema, doc: before, selection: new Selection([1, 0], 6, 10),
   }), onUpdate(_state, transaction) { applyOutlineTransaction(room, transaction, 'fountain'); } });
   try {
-    expect(editor.runCommandBatch(() => insertPlainText(editor, 'Alpha\r\n\r\nOmega'))).toBe(true);
+    expect(insertPlainText(editor, 'Alpha\r\n\r\nOmega')).toBe(true);
     expect(reversibleUpdates).toHaveLength(1);
     expect(fragment.get(1)).toBe(originalBlock);
     expect(Y.createAbsolutePositionFromRelativePosition(anchor, room)?.type).toBe(lead);

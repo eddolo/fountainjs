@@ -403,16 +403,17 @@ export function insertPlainText(editor: Editor, text: string): boolean {
   if (!normalized.includes('\n') || block?.type.spec.code || editor.state.selection.path.length !== 2) {
     return insertText(editor, normalized);
   }
-  const lines = normalized.split('\n');
-  if (!insertText(editor, lines[0] ?? '')) {
-    // insertText intentionally rejects an empty string; deletion still needs to happen.
-    if (!deleteSelection(editor) && lines.length === 1) return false;
-  }
-  for (const line of lines.slice(1)) {
-    if (!splitBlock(editor)) return false;
-    if (line) insertText(editor, line);
-  }
-  return true;
+  // Direct calls and the browser clipboard share one history and filter boundary.
+  return editor.runCommandBatch(() => {
+    const [first, ...rest] = normalized.split('\n');
+    if (first) {
+      if (!insertText(editor, first)) return false;
+    } else if (!editor.state.selection.isCollapsed && !deleteSelection(editor)) return false;
+    for (const line of rest) {
+      if (!splitBlock(editor) || (line && !insertText(editor, line))) return false;
+    }
+    return true;
+  });
 }
 
 export function deleteSelection(editor: Editor): boolean {

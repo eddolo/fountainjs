@@ -754,7 +754,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       }
       // A start-to-start deletion preserves the entire last block, including
       // its formatting, identity and stream. Paste directly into that block.
-      if (across && siblings && !first && !last && !deletion.from && !deletion.to) {
+      if (across && siblings && !first && !last && !deletion.from && !deletion.to && !deletion.text) {
         const hidden = ids.slice(index, stop).flatMap(group);
         return { across, destination: stop, apply: () => removed.push(hidden) };
       }
@@ -1889,7 +1889,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           return;
         }
         let erase;
-        if (ids.length && transaction.steps.length === 2 && tail instanceof core.ReplaceNodeStep &&
+        if (ids.length && transaction.steps.length === 2 && (tail instanceof core.ReplaceNodeStep || tail.getRetainedSplit?.()) &&
             (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {
           const cleared = step.apply(oldRoot);
           const next = before.starts ? layout(cleared) : cleared;
@@ -1905,6 +1905,20 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
           step = tail;
         }
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
+          // A typed replacement across paragraphs retains both endpoint
+          // streams, just like a paste. Search replacements stay within runs.
+          if (transaction.steps.length === 1 && step.text && step.startPath.length === 2 && step.endPath.length === 2 &&
+              step.startPath[0] !== step.endPath[0] && !before.starts) {
+            const plan = selectedPaste(step, { path: step.startPath, offset: step.from }, before, document);
+            const { stream, offset, attrs } = point(step.startPath);
+            const at = offset + step.from;
+            doc.transact(() => {
+              streamOf(stream).insert(at, step.text, { ...attrs });
+              plan.apply(stream, at, step.text.length);
+            }, origin);
+            ids = order();
+            return;
+          }
           replaceRanges(transaction.steps, before, document);
           return;
         }
@@ -2073,7 +2087,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             right = document.child(end);
           const inserted = document.content.slice(index + 1, end);
           if (end <= index || !inserted.every(supported)) throw Error('Unsupported pasted blocks');
-          let checkedRight = gap && right.childCount > 1 && right.child(0).text === ''
+          let checkedRight = (gap || erase) && right.childCount > 1 && right.child(0).text === ''
             ? right.copy(right.content.slice(1)) : right;
           // Splitting at the end of a run leaves a zero-width caret before
           // the next run. It has no characters in the shared stream.
