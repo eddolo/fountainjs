@@ -9198,6 +9198,96 @@ test('finds the exact missing print image across chapters and inserted bookmarks
   await expect(page.getByLabel('Alternative text', { exact: true })).toHaveValue(alt);
 });
 
+test('stops printing when a wide equation would be clipped by the paper', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'long.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Series\n\nEvaluate this sum.\n\n$$\n' + 'a_i+'.repeat(70) + 'b\n$$'),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('long');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const sheet = page.frameLocator('iframe[title="Manuscript page layout"]').locator('[data-fountain-page]').filter({ hasText: 'Evaluate this sum.' });
+  await expect(sheet.locator('math')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /equation.*too wide/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeDisabled();
+});
+
+test('fits a slightly wide display equation without changing the author source', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const latex = 'x' + '\\quad '.repeat(39) + 'y';
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'spacing.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Series\n\nCompare these values.\n\n$$\n' + latex + '\n$$'),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('spacing');
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const formula = frame.locator('[data-fountain-page] [data-fountain-math=block]');
+  await expect(formula.locator('math')).toBeVisible();
+  const result = await formula.evaluate(node => ({
+    scale: parseFloat(node.querySelector<HTMLElement>('.fountain-math__output')!.style.fontSize),
+    overflow: node.scrollWidth - node.clientWidth,
+  }));
+  expect(result.scale).toBeGreaterThanOrEqual(.8);
+  expect(result.scale).toBeLessThan(1);
+  expect(result.overflow).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Manuscript text', exact: true }).locator('[data-fountain-math=block]')).toHaveAttribute('data-latex', latex);
+});
+
+test('prints manuscript equations around a page break without source controls or clipped fractions', async ({ page, context, browserName }, info) => {
+  const book = coastalNotesWithBrokenLinks();
+  book.title = 'River survey';
+  book.sections = [{ ...book.sections[0], title: 'Estimating discharge', body: { type: 'doc', content: [
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'We estimate velocity from ' },
+      { type: 'inline_math', attrs: { latex: '\\sqrt{2gh}' } },
+      { type: 'text', text: ', where h is the measured depth.' },
+    ] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'For a triangular channel of top width b, the flow estimate becomes' }] },
+    { type: 'math_block', attrs: { latex: 'Q = \\frac{bh}{2}\\sqrt{2gh}' } },
+    { type: 'page_break' },
+    { type: 'math_block', attrs: { latex: '\\overline{Q}=\\frac{1}{n}\\sum_{i=1}^{n} Q_i' } },
+    { type: 'paragraph', content: [{ type: 'text', text: 'We report the mean of the observations.' }] },
+  ] } }];
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'survey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
+  await page.getByRole('button', { name: 'Page layout', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Manuscript page layout"]');
+  const sheets = frame.locator('[data-fountain-page]');
+  const first = sheets.filter({ hasText: 'We estimate velocity' });
+  const next = sheets.filter({ hasText: 'We report the mean' });
+  await expect(first.locator('math mfrac')).toHaveCount(1);
+  await expect(next.locator('math mfrac')).toHaveCount(1);
+  await expect(first.locator('math msqrt')).toHaveCount(2);
+  await expect(sheets.locator('textarea:visible')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Print / Save PDF', exact: true })).toBeEnabled();
+  await first.screenshot({ path: info.outputPath('equation-layout.png') });
+  if (browserName !== 'chromium') return;
+  const print = await context.newPage();
+  try {
+    await print.setContent(await frame.locator('html').evaluate(root => '<!doctype html>' + root.outerHTML));
+    const bytes = await print.pdf({ preferCSSPageSize: true, path: info.outputPath('survey.pdf') });
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const task = getDocument({ data: new Uint8Array(bytes) });
+    try {
+      const pdf = await task.promise;
+      for (const sheet of [first, next]) {
+        const printed = await pdf.getPage(Number(await sheet.getAttribute('data-fountain-page')));
+        const text = (await printed.getTextContent()).items.flatMap(item => 'str' in item ? [item.str] : []).join('');
+        expect(text).not.toContain('\\frac');
+        expect(text.normalize('NFKC')).toContain('Q');
+        expect(text).toContain(sheet === first ? '\u221a' : '\u2211');
+        expect(text).toContain(sheet === first ? 'We estimate velocity' : 'We report the mean');
+      }
+    } finally { await task.destroy(); }
+  } finally { await print.close(); }
+});
+
 test('flags a truncated PNG with dimensions before printing and keeps its description in the PDF', async ({ page, context, browserName }, info) => {
   const png = await readFile('tests/fixtures/cross-container-figure.png');
   const book = coastalNotesWithBrokenLinks();

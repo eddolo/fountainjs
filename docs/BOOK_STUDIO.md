@@ -191,6 +191,12 @@ For other ambiguous dollar signs, escape each one as `\$` in the Markdown file.
 Keep a Studio project backup for accessible descriptions and imported formula
 structure that Markdown cannot store.
 
+In **Page layout**, Studio can reduce a rendered equation's font size by
+up to 20% to fit the available width. This leaves the manuscript source
+unchanged. If a formula is still too wide, **Print / Save PDF** stays
+disabled and Studio identifies the first affected page. Split the expression
+into shorter equations or choose a wider page before printing.
+
 **Book preview** renders supported expressions with MathML. Use **Export EPUB**
 to rebuild a book after changing equations. Supported formulas become native
 MathML in EPUB and editable Office Math in DOCX. Complex TeX commands can

@@ -32,6 +32,11 @@ const previewDocument = `<!doctype html><html><head><meta charset="utf-8">
       display: flex; flex-direction: column; align-items: stretch; min-width: 0;
     }
     #book-page-measure > .fountain-editor > *, .fountain-page-preview__content > * { flex-shrink: 0; }
+    /* Measure the unbroken formula itself before pagination, even when its
+       display container would normally provide a horizontal scrollbar. */
+    .fountain-math--display .fountain-math__output:has(math) {
+      display: block; width: max-content; margin-inline: auto;
+    }
     #book-page-output.fountain-editor { padding: 12px; gap: 14px; background: transparent; }
     #book-page-output .fountain-page-preview__sheet { background: white; color: inherit; box-shadow: 0 1px 12px #19251c29; }
     #book-page-output :is(.fountain-page-preview__header, .fountain-page-preview__body, .fountain-page-preview__footer) {
@@ -202,6 +207,33 @@ function applyImportedParagraphFont(element: HTMLElement, node: NodeJSON) {
       element.style[style] = value;
     }
   }
+}
+
+function equationWidth(formula: HTMLElement, width: number) {
+  const column = formula.dataset.fountainMath === 'block' ? formula : formula.closest<HTMLElement>('p,h1,h2,h3,h4,h5,h6,li,td,th');
+  return Math.min(width, column?.clientWidth || width);
+}
+
+// Print has no horizontal scrolling. Fit modest overhangs before measuring
+// lines, and leave large equations legible for the author to revise.
+function fitPrintEquations(root: HTMLElement, width: number) {
+  const formulas = Array.from(root.querySelectorAll<HTMLElement>('.fountain-math:has(math)'));
+  const sizes = formulas.map(formula => {
+    const display = formula.dataset.fountainMath === 'block';
+    const output = formula.querySelector<HTMLElement>('.fountain-math__output')!;
+    const available = equationWidth(formula, width);
+    const needed = display ? output.scrollWidth : formula.scrollWidth;
+    return { output, scale: needed > available ? (available - 2) / needed : 1 };
+  });
+  for (const { output, scale } of sizes) {
+    if (scale < 1) output.style.fontSize = Math.max(.8, scale) + 'em';
+  }
+}
+
+function wideEquationPage(pages: readonly HTMLElement[], width: number) {
+  return pages.find(page => Array.from(page.querySelectorAll<HTMLElement>('.fountain-math:has(math)')).some(formula => {
+    return formula.scrollWidth > equationWidth(formula, width) + 1;
+  }))?.dataset.fountainPage;
 }
 
 function pageGeometryWithRunningText(rendered: HTMLElement, setup: ReturnType<typeof bookPrintSetup>,
@@ -783,6 +815,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           fallback.textContent = image.alt ? `Image unavailable: ${image.alt}` : 'Image unavailable';
           image.replaceWith(fallback);
         }
+        fitPrintEquations(rendered, width);
         const geometry = pageGeometryWithRunningText(rendered, setup, paper);
         const layout = layoutDOMPages(rendered, document, geometry, { omitTrailingCaret: true });
         const win = owner.defaultView;
@@ -815,10 +848,12 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
         if (live && priorScroll) win?.scrollTo({ top: priorScroll });
         const invalidTemplates = layout.presentation.warnings.find(warning => warning.code === 'invalid-template-contract');
         const incomplete = preview.pages.some(page => page.dataset.fountainPageOverflow === 'true') || layout.measurement.warnings.length > 0;
-        const canPrint = !incomplete && !invalidTemplates;
+        const widePage = wideEquationPage(preview.pages, width);
+        const canPrint = !incomplete && !invalidTemplates && !widePage;
         const paperback = canPrint && layoutBook.printScope === 'interior'
           ? paperbackMarginCheck(preview.pages.length, geometry.margins, setup.word.mirrorMargins) : undefined;
         const notice = [
+          widePage && `An equation on page ${widePage} is too wide to print. Split it into shorter equations or choose wider paper.`,
           invalidTemplates && `The page templates need attention. ${invalidTemplates.detail}`,
           incomplete && 'Some content could not fit on the selected paper. Choose a larger size or revise the affected content before printing.',
           unavailable.length > 0 && `${unavailable.length} ${unavailable.length === 1 ? 'image' : 'images'} could not be loaded. The pages show the available alternative text.`,
