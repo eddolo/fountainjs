@@ -1,3 +1,4 @@
+import { wordMediaBytes } from './word-limits';
 import { renderChartPicture } from './epub-charts';
 import { previewBlock, unreadableImages } from './book-images';
 import { localImagePath, webImage } from './markdown-images';
@@ -995,6 +996,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     const { exportDOCX } = await import('fountainjs-editor/docx');
     const { document, sectionIds, languages, romanFrontMatterBlocks } = await wordDocument(book, sections, authored, warnings);
     const result = exportDOCX(document, {
+      maxMediaBytes: wordMediaBytes,
       resolveMath: resolveMath ? node => resolveMath(String(node.attrs.latex), node.type.name === 'math_block') : undefined,
       proofingLanguage: book.language,
       blockProofingLanguages: languages,

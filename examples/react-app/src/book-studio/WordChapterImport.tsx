@@ -1,3 +1,4 @@
+import { wordArchiveMiB, wordImportLimits } from './word-limits';
 import { useEffect, useRef, useState } from 'react';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
 import { composeExtensions, Schema, type NodeJSON } from 'fountainjs-editor';
@@ -93,17 +94,16 @@ function restoreDirection(part: BookSection) {
 }
 
 export async function readChapter(file: File, wholeManuscript = false): Promise<WordChapter> {
-  const maxArchiveBytes = 25 * 1024 * 1024;
-  if (file.size > maxArchiveBytes) throw Error('Choose a Word document of 25 MiB or smaller.');
+  if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
   const { importDOCX } = await import('fountainjs-editor/docx');
   const source = new Uint8Array(await file.arrayBuffer());
   let result: DOCXImportResult;
   try {
-    result = importDOCX(source, schema, { maxArchiveBytes, includeChartWorkbooks: true });
+    result = importDOCX(source, schema, { ...wordImportLimits, includeChartWorkbooks: true });
   } catch {
     // An optional workbook can exceed the media budget. The ordinary importer
     // still enforces all document limits and reports the chart projection.
-    result = importDOCX(source, schema, { maxArchiveBytes });
+    result = importDOCX(source, schema, wordImportLimits);
   }
   const workbookNotes = result.chartWorkbooks?.length
     ? (await import('../chart-workbook-review')).chartWorkbookWarnings(source, result.chartWorkbooks)
@@ -122,7 +122,7 @@ export async function readChapter(file: File, wholeManuscript = false): Promise<
       await import('fountainjs-editor/tracked-changes');
     const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });
     const reviewSchema = new Schema(composeExtensions([...bookExtensions, review]).schema);
-    const tracked = importDOCX(source, reviewSchema, { maxArchiveBytes });
+    const tracked = importDOCX(source, reviewSchema, wordImportLimits);
     if (!tracked.report.issues.some(revision)) {
       const edits = findTrackedSuggestions(tracked.document);
       // The DOCX adapter only exposes independent rows with a stable table grid.

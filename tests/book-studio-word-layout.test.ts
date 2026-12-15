@@ -493,6 +493,18 @@ it('restores the earlier Word formatting without changing the proposed chapter',
   expect(earlier).not.toContain('strong');
 });
 
+it('opens Word manuscripts above 25 MiB and rejects oversized files before reading them', async () => {
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Illustrated guide')])]);
+  const parts = unzipSync(exportDOCX(doc).bytes);
+  // A stored, unreferenced part exercises both archive checks without decoding a huge image.
+  parts['word/media/unused.bin'] = new Uint8Array(25 * 1024 * 1024);
+  const file = new File([Uint8Array.from(zipSync(parts, { level: 0 }))], 'guide.docx');
+  const { chapter } = await readChapter(file, true);
+  expect(schema.nodeFromJSON(chapter.body).textContent).toContain('Illustrated guide');
+  const oversized = Object.defineProperty(file, 'size', { value: 64 * 1024 * 1024 + 1 });
+  await expect(readChapter(oversized)).rejects.toThrow('64 MiB or smaller');
+});
+
 it('keeps split and whole-document Word direction choices independent', async () => {
   const doc = schema.node('doc', {}, [
     schema.node('heading', { level: 1, dir: 'rtl' }, [schema.text('المياه')]),
