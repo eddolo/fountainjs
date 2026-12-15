@@ -24,6 +24,22 @@ character after the move in both orders, including after undo and redo.
 The retained adapter preserved it throughout. Switching to XML for faster
 startup would sacrifice a verified editing guarantee.
 
+## Retained stream counts
+
+On reopening 5,000 plain paragraphs the stream-count index now holds zero
+entries instead of 5,000. A single split adds one entry. Joining it again
+removes that entry. Remote edits must still account for every visible
+partition. When the fast path cannot prove that, the full projection checks
+the visible document.
+
+Run `node scripts/compare-yjs-seed.mjs 105d918e --reopen` on this revision.
+Across [ten matched Chromium pairs](yjs-stream-counts-105d918e.json) the
+median model time went from 66.8 to 57.3 ms and median reopen time through
+DOM mount went from 172.7 to 152.2 ms. Both builds used the same snapshot
+and mounted all 5,000 paragraphs. Timings vary across runs and exclude
+layout and paint. The index reduction is deterministic. This comparison
+does not measure total heap usage or performance against Tiptap.
+
 ## Retained path indexes
 
 The binding walk takes a separate path snapshot for each location. The store

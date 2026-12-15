@@ -162,6 +162,31 @@ it('refreshes every visible partition in a changed stream and refuses a missing 
   } finally { reader.off('afterTransaction', refresh); left.destroy(); right.destroy(); writer.destroy(); reader.destroy(); }
 });
 
+it('requires a visible boundary even when the singleton stream count is implicit', () => {
+  const pair = peers();
+  try {
+    pair.left.create('hidden', 'unused', [{ text: 'Hidden' }]);
+    pair.sync();
+    const previous = pair.left.projectMany(['first']);
+    const received: Array<ReturnType<RetainedTextStore['refreshRemotePartitions']>> = [];
+    pair.leftDoc.on('afterTransaction', transaction => {
+      if (!transaction.local) received.push(pair.left.refreshRemotePartitions(transaction, previous, new Map()));
+    });
+    pair.right.insert('unused', 0, '?');
+    pair.sync();
+    expect(received).toEqual([undefined]);
+    pair.right.insert('first', 0, '!');
+    pair.sync();
+    expect(received[1]).toEqual(pair.left.partitions('stream'));
+    const stream = pair.rightDoc.getMap<Y.Text>('candidate-text:texts').get('stream')!;
+    stream.delete(0, stream.length);
+    pair.sync();
+    expect(received).toHaveLength(3);
+    expect(received[2]).toBeUndefined();
+    expect(() => pair.left.project('first')).toThrow('partition boundary');
+  } finally { pair.destroy(); }
+});
+
 it('refreshes text alongside a new remote definition and refuses reuse after a definition replacement', () => {
   const pair = peers();
   try {

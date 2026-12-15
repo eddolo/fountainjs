@@ -687,6 +687,30 @@ it('does not preserve an input array subclass in place of the freshly decoded po
   } finally { pair.destroy(); }
 });
 
+it('omits singleton stream counts and restores them when even an empty boundary shares a stream', () => {
+  const pair = fixture({ type: 'doc', content: Array.from({ length: 5000 }, (_, i) => ({
+    type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
+  })) });
+  const { store } = pair;
+  const counts = () => (store as unknown as { frame: { visibleStreams: Map<string, number> } }).frame.visibleStreams;
+  try {
+    store.read();
+    expect(counts().size).toBe(0);
+    const parent = store.identity([0])!;
+    const field = store.nodes.project().root.content[0].content[0].id;
+    const stream = store.text.project(field).streamId;
+    const second = store.nodes.create({ type: 'text', textLayout: { field, empty: false } }, parent, 1);
+    store.text.split(field, second, 0);
+    expect(store.read().child(0).textContent).toBe('Paragraph 0');
+    expect(counts().size).toBe(1);
+    expect(counts().get(stream)).toBe(2);
+    store.text.join(field, second);
+    store.nodes.remove(second);
+    expect(store.read().child(0).textContent).toBe('Paragraph 0');
+    expect(counts().size).toBe(0);
+  } finally { pair.destroy(); }
+});
+
 it('still validates each custom text run before merging split partitions with the same logical leaf', () => {
   const kit = composeExtensions([CoreExtension]), schema = new Schema({ ...kit.schema, nodes: { ...kit.schema.nodes,
     text: { ...kit.schema.nodes.text, validate: node => node.text === 'Alpha' } } });
@@ -1367,6 +1391,28 @@ it.each([false, true])('orders separate split families around unchanged siblings
     expect(left.toJSON()).toEqual(right.toJSON());
     expect(left.content.map(node => node.textContent)).toEqual(['Al', 'pha', 'Between', 'Ga', 'mma', 'After']);
     expect(Y.encodeStateAsUpdate(pair.left.doc)).toEqual(Y.encodeStateAsUpdate(pair.right.doc));
+  } finally { pair.destroy(); }
+});
+
+it('ignores damaged hidden streams but rejects damage to a visible remote boundary', () => {
+  const pair = peers(), { left, right } = pair;
+  try {
+    left.store.text.create('hidden', 'unused', [{ text: 'Hidden' }]);
+    pair.sync(false);
+    const before = right.store.read();
+    const streams = left.doc.getMap<Y.Text>('candidate-text:texts');
+    const active = left.store.text.project(left.store.nodes.project().root.content[0].content[0].id).streamId;
+    let received: ModelNode | undefined;
+    right.doc.on('afterTransaction', transaction => {
+      if (!transaction.local) received = right.store.readAfterRemote(transaction);
+    });
+    const damage = (id: string) => {
+      streams.get(id)!.delete(0, 1);
+      Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+    };
+    damage('hidden');
+    expect(received?.toJSON()).toEqual(before.toJSON());
+    expect(() => damage(active)).toThrow(/boundary/);
   } finally { pair.destroy(); }
 });
 

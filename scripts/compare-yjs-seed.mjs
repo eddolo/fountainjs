@@ -21,7 +21,7 @@ for (const mode of ['base', 'candidate']) {
         load(id) {
           if (
             mode === 'base' &&
-            /\/src\/yjs\/retained-(document|adapter)\.ts$/.test(id.replaceAll('\\', '/'))
+            /\/src\/yjs\/retained-(document|adapter|text)\.ts$/.test(id.replaceAll('\\', '/'))
           )
             return execFileSync(
               'git',

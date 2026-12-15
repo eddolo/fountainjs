@@ -642,8 +642,12 @@ export class RetainedDocumentStore {
     const partitions = prior && this.soleCleanup(prior.transaction)
       ? this.text.projectAfterRemoteStructure(ids, prior.transaction, prior.frame.partitions) : this.text.projectMany(ids);
     const visibleStreams = new Map<string, number>();
-    if (keepIndexes) {
-      for (const { streamId } of partitions.values()) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 0) + 1);
+    // The first boundary is at zero. Each later boundary advances even
+    // after an empty run. Count only the extra visible partitions, assuming
+    // the first is visible too. A hidden first can only overestimate the
+    // count, forcing a full projection instead of unsafe incremental reuse.
+    if (keepIndexes) for (const { streamId, from } of partitions.values()) {
+      if (from > 1) visibleStreams.set(streamId, (visibleStreams.get(streamId) ?? 1) + 1);
     }
     return { projection: { ...projection, root }, partitions, placements, visibleStreams };
   }

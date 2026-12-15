@@ -400,15 +400,20 @@ export class RetainedTextStore {
       if (Object.is(type, this.styles) && this.onlyAddsEntries(type, keys, transaction)) continue;
       if (!(type instanceof Y.Text) || type.parent !== this.texts || keys.size !== 1 || !keys.has(null)) return;
       const id = type._item?.parentSub;
-      if (!validId(id) || this.texts.get(id) !== type || !visible.has(id)) return;
+      if (!validId(id) || this.texts.get(id) !== type) return;
       streams.push(id);
     }
     if (!streams.length) return;
-    this.assertLive();
     const refreshed: RetainedTextPartition[] = [];
     for (const id of streams) {
-      let remaining = visible.get(id)!;
-      for (const entry of this.scan(id, this.readValidatedStream(id))) {
+      // Without a count, exactly one previous ID must match this stream.
+      // A hidden stream matches none, so it still forces a full read.
+      let remaining = visible.get(id) ?? 1;
+      // A damaged stream could be hidden. Let the authoritative projection
+      // decide which streams must be valid before publishing any changes.
+      let entries;
+      try { entries = this.partitions(id); } catch { return; }
+      for (const entry of entries) {
         const old = previous.get(entry.id);
         if (!old) continue;
         if (old.streamId !== id) return;
