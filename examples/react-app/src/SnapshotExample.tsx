@@ -31,6 +31,10 @@ export function SnapshotExample() {
         if (controller.signal.aborted) { mounted.destroy(); return; }
         room.current = mounted;
         setReady(true);
+        // Let the virtualized writer display before encoding the full
+        // 5,000-block room and serializing the comparison model.
+        await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        if (controller.signal.aborted) return;
       }
       const checked = await room.current.compare();
       if (!controller.signal.aborted) setResult(checked);

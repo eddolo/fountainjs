@@ -5775,9 +5775,27 @@ test('checks an edited large room against both V1 loaders without replacing the 
   const example = page.getByRole('region', { name: 'Try a large shared document' });
   const writer = example.getByRole('textbox', { name: 'Local shared document' });
   await expect(writer).toHaveCount(0);
+  // Capture ordering instead of relying on a machine-specific time budget.
+  await example.evaluate(region => {
+    let frame = false;
+    const watch = () => {
+      if (region.querySelector('.dev-snapshot__editor p')) frame = true;
+      else requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (message?.bytes instanceof Uint8Array && typeof message.expected === 'string') {
+        region.setAttribute('data-frame-before-check', String(frame));
+        Worker.prototype.postMessage = post;
+      }
+      return Reflect.apply(post, this, arguments);
+    };
+  });
   await example.getByRole('button', { name: 'Open 5,000 paragraphs' }).click();
   const status = example.getByRole('status');
   await expect(status).toContainText('Both readers matched', { timeout: 15000 });
+  await expect(example).toHaveAttribute('data-frame-before-check', 'true');
   await expect(example.locator('dd')).toHaveCount(2);
   for (const value of await example.locator('dd').allTextContents()) {
     const match = /^(\d+\.\d) msReplay (\d+\.\d) ms \+ setup (\d+\.\d) ms$/.exec(value);

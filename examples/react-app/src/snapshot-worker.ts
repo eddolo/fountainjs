@@ -2,8 +2,12 @@ import { checkSnapshot, seedSnapshot, type Check } from './snapshot-readers';
 
 self.onmessage = (event: MessageEvent<Check | null>) => {
   try {
-    const result = event.data ? checkSnapshot(event.data) : seedSnapshot();
-    self.postMessage({ result });
+    if (event.data) self.postMessage({ result: checkSnapshot(event.data) });
+    else {
+      // The worker no longer needs the seed once the writer takes it.
+      const result = seedSnapshot();
+      self.postMessage({ result }, { transfer: [result.buffer] });
+    }
   } catch (cause) {
     self.postMessage({ error: cause instanceof Error ? cause.message : 'Unable to compare snapshots.' });
   }
