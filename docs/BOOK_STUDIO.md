@@ -458,6 +458,23 @@ The source EPUB had no declared cover. Studio marked the first image as the cove
 
 A later test renamed a local copy of the same book, downloaded both preview editions as Kindle ZIPs and reopened each with 25 sections. The original-layout edition kept the printed text, navigation file and artwork. EPUBCheck 5.4.0 reported the same 31 errors and one warning on the source and that edition. The rebuilt one-cover edition passed with no errors or warnings. All 123 original contents labels remained in order, with one extra Opening pages link. All 124 destinations resolved. The optional repaired edition of the original book moved 30 dividers, removed one remote font stylesheet import and added a navigation title. It reopened with 25 sections. All 123 original contents labels and destinations matched in order, and every link resolved. Only the reading XHTML and navigation XHTML changed. EPUBCheck 5.4.0 reported no errors or warnings for this copy. Kindle Previewer 4.0.5 converted that repaired file with Enhanced Typesetting but logged W14016 because the publisher had not declared the cover. A separate **Kindle · repaired layout** download (SHA-256 prefix `eb43c387`) reused the existing PNG as the declared cover. The title page retained its text without the image. All 123 navigation links still resolved and both PNGs matched the original bytes. EPUBCheck reported no errors or warnings. Previewer converted this file with Enhanced Typesetting, zero errors and zero reported quality issues. The individual log reported W14019 for the small 396 × 610 px image. A separate test replaced both placements with a 1,600 × 2,560 px sample JPEG. The repaired Kindle edition reopened with all 25 sections. EPUBCheck passed and Previewer converted it with Enhanced Typesetting and no notices in the individual log. The original artwork was unchanged in the source book. These checks do not establish KDP acceptance.
 
+**Check a local EPUB round trip.** After `pnpm build`, run
+`node scripts/check-book-roundtrip.mjs "path/to/book.epub" "opening phrase"`.
+Use a trusted book with a distinctive phrase in an editable paragraph of its
+opening section. The [diagnostic](../scripts/check-book-roundtrip.mjs) uses
+headless Chromium and a local server on port 4293. It edits a disposable
+copy, saves a project and exports with the original layout. Each download
+opens in a fresh browser context. The source file stays untouched.
+
+The check compares each reopened A5 page with the edited manuscript in
+Studio. It checks visible text, selected block positions and typography,
+page sizes and image dimensions. It expects a single changed HTML or XHTML
+entry and identical uncompressed bytes everywhere else. Books that require
+package repairs or additional metadata updates can fail this strict check.
+The original and revised editions of a local 254-page anthology each passed
+in Chromium 151.0.7922.34. Matching Studio pages do not establish identical
+pagination in Kindle Previewer or on a physical device.
+
 **Import Word chapter** brings a `.docx` into the current manuscript. The default adds the document body as one chapter. If the file uses top-level **Heading 1** paragraphs, select **Split at Heading 1** to see the proposed chapters in reading order. Opening material before the first heading gets its own chapter. Lower-level headings, lists, tables and supported images stay with their chapter. Review the conversion notes and choose **Add to manuscript**.
 
 Supported Word footnotes stay editable in their chapter and appear on the page where they are first referenced. Word export keeps them as native notes. If two imported chapters each start at footnote 1, Studio numbers their separate notes in reading order. Older projects keep their stored chapter data. Recovering sections into a new copy separates reused local note numbers and stops if a cross-chapter reference could point to either definition. Headings that share one note stay together during import so the same note can still serve both references.
