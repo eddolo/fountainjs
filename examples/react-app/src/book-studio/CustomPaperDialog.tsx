@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import { bookPrintSetup, customPaperIssue, paperGeometryFields, type Book, type CustomBookPaper } from './project';
+import { bookPrintSetup, customPaperValidation, paperGeometryFields, type Book, type CustomBookPaper } from './project';
 
 const labels = {
   width: 'Width', height: 'Height', marginTop: 'Top margin',
@@ -24,7 +24,14 @@ export function CustomPaperDialog({ book, apply, close }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [paper, setPaper] = useState(() => initialPaper(book));
-  const [error, setError] = useState('');
+  const errorId = useId();
+  const [error, setError] = useState<ReturnType<typeof customPaperValidation>>();
+  const lastEdited = useRef<typeof paperGeometryFields[number] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!error) return;
+    const field = lastEdited.current && error.fields.includes(lastEdited.current) ? lastEdited.current : error.fields[0];
+    dialog.current?.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+  }, [error]);
   useLayoutEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
@@ -34,13 +41,13 @@ export function CustomPaperDialog({ book, apply, close }: {
     const next = { ...paper, unit };
     for (const field of paperGeometryFields) next[field] = Number((next[field] * scale).toFixed(6));
     setPaper(next);
-    setError('');
+    setError(undefined);
   };
   return <dialog ref={dialog} className="paper-settings-dialog" aria-labelledby={heading} onClose={close}>
     <h2 id={heading}>Custom paper</h2>
     <form noValidate onSubmit={event => {
       event.preventDefault();
-      const issue = customPaperIssue(paper);
+      const issue = customPaperValidation(paper);
       if (issue) { setError(issue); return; }
       apply(paper);
       dialog.current?.close();
@@ -58,14 +65,17 @@ export function CustomPaperDialog({ book, apply, close }: {
         {paperGeometryFields.map(field => <label key={field}>
           {paper.mirrorMargins && field === 'marginLeft' ? 'Inside margin'
             : paper.mirrorMargins && field === 'marginRight' ? 'Outside margin' : labels[field]}
-          <input type="number" inputMode="decimal" step="any" value={Number.isFinite(paper[field]) ? paper[field] : ''}
+          <input type="number" name={field} aria-invalid={error?.fields.includes(field) || undefined}
+            aria-describedby={error?.fields.includes(field) ? errorId : undefined}
+            inputMode="decimal" step="any" value={Number.isFinite(paper[field]) ? paper[field] : ''}
             onChange={event => {
+              lastEdited.current = field;
               setPaper({ ...paper, [field]: event.target.valueAsNumber });
-              setError('');
+              setError(undefined);
             }} />
         </label>)}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p id={errorId} role="alert">{error.message}</p>}
       <div className="paragraph-spacing-actions">
         <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
         <button type="submit" className="primary">Apply paper settings</button>

@@ -177,7 +177,11 @@ button:disabled,
   display: flex; align-items: center; gap: 6px; min-height: 36px; margin-block-start: 6px;
 }
 .paper-settings-note { color: var(--muted); font-size: 13px; margin: 0; }
-.print-review .paragraph-spacing-actions { flex-wrap: wrap; }
+.paper-settings-dialog .paragraph-spacing-actions { flex-wrap: wrap; }
+.paper-settings-dialog input[aria-invalid="true"] { border-color: #973920; }
+@media (max-width: 440px) {
+  .paper-settings-dialog .paper-settings-fields:has(select) { grid-template-columns: 1fr; }
+}
 .print-review li button { display: block; margin-block: 4px 10px; max-width: 100%; white-space: normal; }
 .print-review ul { padding-inline-start: 1.25rem; }
 .paper-settings-dialog [role='alert'] { color: #973920; }

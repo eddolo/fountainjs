@@ -210,23 +210,33 @@ export interface BookPageNumbering {
 const points = (mm: number) => Math.round(mm * 1_440 / 25.4) / 20;
 const millimetres = (points: number) => points * 25.4 / 72;
 
-export function customPaperIssue(value: unknown): string | undefined {
+export function customPaperValidation(value: unknown): { message: string; fields: PaperGeometryField[] } | undefined {
   const paper = value as CustomBookPaper | undefined;
-  if (!paper || !['mm', 'in'].includes(paper.unit) || !paperGeometryFields.every(key => Number.isFinite(paper[key]))) {
-    return 'Enter a number for each page dimension and margin.';
+  if (!paper || !['mm', 'in'].includes(paper.unit)) return { message: 'Invalid paper units.', fields: [] };
+  const missing = paperGeometryFields.filter(key => !Number.isFinite(paper[key]));
+  if (missing.length) return { message: 'Enter a number for each page dimension and margin.', fields: missing };
+  if (paper.mirrorMargins !== undefined && typeof paper.mirrorMargins !== 'boolean') {
+    return { message: 'Invalid mirror margin setting.', fields: [] };
   }
-  if (paper.mirrorMargins !== undefined && typeof paper.mirrorMargins !== 'boolean') return 'Invalid mirror margin setting.';
   const { unit, width, height, marginTop, marginRight, marginBottom, marginLeft } = paper;
   const max = unit === 'in' ? 22 : 558.8;
   const word = (value: number) => points(value * (unit === 'in' ? 25.4 : 1));
-  if (width > max || height > max || word(width) <= 0 || word(height) <= 0) {
-    return `Enter positive page dimensions up to ${max} ${unit}.`;
+  const dimensions = (['width', 'height'] as const).filter(key => paper[key] > max || word(paper[key]) <= 0);
+  if (dimensions.length) return { message: `Enter positive page dimensions up to ${max} ${unit}.`, fields: dimensions };
+  const negative = paperGeometryFields.filter(key => paper[key] < 0);
+  if (negative.length) return { message: 'Use zero or a positive number for each margin.', fields: negative };
+  const fields: PaperGeometryField[] = [];
+  if (width <= marginLeft + marginRight || word(width) <= word(marginLeft) + word(marginRight)) {
+    fields.push('marginLeft', 'marginRight', 'width');
   }
-  if (Math.min(marginTop, marginRight, marginBottom, marginLeft) < 0) return 'Use zero or a positive number for each margin.';
-  if (width <= marginLeft + marginRight || height <= marginTop + marginBottom
-    || word(width) <= word(marginLeft) + word(marginRight) || word(height) <= word(marginTop) + word(marginBottom)) {
-    return 'Leave room for text inside the margins.';
+  if (height <= marginTop + marginBottom || word(height) <= word(marginTop) + word(marginBottom)) {
+    fields.push('marginTop', 'marginBottom', 'height');
   }
+  if (fields.length) return { message: 'Leave room for text inside the margins.', fields };
+}
+
+export function customPaperIssue(value: unknown) {
+  return customPaperValidation(value)?.message;
 }
 
 export function isWordPaperSettings(value: unknown): value is WordPaperSettings {

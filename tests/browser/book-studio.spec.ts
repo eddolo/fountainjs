@@ -10088,6 +10088,49 @@ test('page layout previews full sheets and prints the same illustration, cover a
   }
 });
 
+test('corrects paper settings by keyboard on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Page layout').press('Enter');
+  await button('Page numbers').press('Enter');
+  await page.getByLabel('Add automatic page numbers').check();
+  const format = page.getByLabel('Number format');
+  await format.selectOption('roman-front');
+  expect(await format.evaluate(el => el.clientWidth)).toBeGreaterThan(200);
+  await page.keyboard.press('Escape');
+  await expect(button('Page numbers')).toBeFocused();
+  await button('Running headers').press('Enter');
+  await button('Cancel').press('Enter');
+  await expect(button('Running headers')).toBeFocused();
+
+  const paper = page.getByRole('combobox', { name: 'Paper size', exact: true });
+  await paper.selectOption('custom');
+  const dialog = page.getByRole('dialog', { name: 'Custom paper' });
+  const width = dialog.getByRole('spinbutton', { name: 'Width' });
+  const submit = button('Apply paper settings');
+  await width.fill('');
+  await submit.press('Enter');
+  await expect(width).toBeFocused();
+  await expect(width).toHaveAccessibleDescription('Enter a number for each page dimension and margin.');
+  await width.fill('210');
+  await expect(width).not.toHaveAttribute('aria-invalid');
+  const right = dialog.getByRole('spinbutton', { name: 'Right margin' });
+  await right.fill('-1');
+  await submit.press('Enter');
+  await expect(right).toBeFocused();
+  await expect(right).toHaveAccessibleDescription('Use zero or a positive number for each margin.');
+  await right.fill('205');
+  await submit.press('Enter');
+  await expect(right).toBeFocused();
+  await expect(right).toHaveAccessibleDescription('Leave room for text inside the margins.');
+  await expect(dialog.locator('[aria-invalid="true"]')).toHaveCount(3);
+  await right.fill('22');
+  await submit.press('Enter');
+  await expect(paper).toBeFocused();
+  await expect(paper).toHaveValue('custom');
+});
+
 test('saves custom dimensions and facing-page margins in the project, PDF and Word', async ({ page, context, browserName }, info) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Book title', { exact: true }).fill('Harbour field guide');
