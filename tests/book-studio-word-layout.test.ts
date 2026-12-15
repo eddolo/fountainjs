@@ -2,16 +2,43 @@ import { readChapter } from '../examples/react-app/src/book-studio/WordChapterIm
 import { titlePageUpdate } from '../examples/react-app/src/book-studio/title-page';
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { inspectFootnotes } from 'fountainjs-editor/pages';
 import { importManuscript, readEPUB } from '../examples/react-app/src/book-studio/import-manuscript';
-import { bookPrintSetup, newBook, readBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
+import { bookPrintSetup, newBook, readBook, readStoredBook, schema, section, type BookPaper } from '../examples/react-app/src/book-studio/project';
 import { bookPrintFlow, publication } from '../examples/react-app/src/book-studio/publication';
 import { printedNumber, publicationTemplates, withRunningHeaders } from '../examples/react-app/src/book-studio/page-numbering';
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
+
+it('validates the entire stored book across batches before opening it', async () => {
+  const book = newBook();
+  const chapter = section('chapter', 'Last chapter');
+  book.sections.push(chapter);
+  const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'A passage' }] };
+  book.sections[0].body = { type: 'doc', content: [paragraph, paragraph] };
+  chapter.body = { type: 'doc', content: [paragraph, paragraph] };
+  let time = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => time += 100);
+  try {
+    const counts: number[] = [];
+    const restored = await readStoredBook(book, ({ checked, total }) => {
+      expect(total).toBe(4);
+      counts.push(checked);
+    });
+    expect(counts).toEqual([1, 2, 3]);
+    expect(restored).toEqual(readBook(book));
+    for (const last of [{ type: 'unknown_block' }, { type: 'text', text: 'Outside a paragraph' }]) {
+      chapter.body = { type: 'doc', content: [paragraph, last] };
+      expect(() => readBook(book)).toThrow();
+      await expect(readStoredBook(book)).rejects.toThrow();
+    }
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 it('exports plain and rich picture captions in Studio type while retaining author overrides', async () => {
   const chapter = section('chapter', 'Observations');

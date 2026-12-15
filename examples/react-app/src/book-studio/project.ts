@@ -455,7 +455,54 @@ export function recordImport(book: Book, report?: BookImportReport): Book {
     : book;
 }
 
+export interface BlockCount { checked: number; total: number }
+
+// Share a time budget across sections, including books with many short chapters.
+export function documentReader(target: Schema, total: number, progress?: (count: BlockCount) => void, signal?: AbortSignal) {
+  let checked = 0;
+  let deadline = performance.now() + 12;
+  let nextReport = 0;
+  return async (json: NodeJSON) => {
+    const blocks = json.content;
+    if (json.type !== target.topNodeType.name || json.text !== undefined || !Array.isArray(blocks) || !blocks.length)
+      return target.nodeFromJSON(json);
+    const children = [];
+    for (const block of blocks) {
+      children.push(target.nodeFromJSON(block));
+      checked++;
+      if (checked < total && performance.now() >= deadline) {
+        if (progress && performance.now() >= nextReport) {
+          progress({ checked, total });
+          nextReport = performance.now() + 80;
+        }
+        await new Promise(resolve => setTimeout(resolve, 0));
+        signal?.throwIfAborted();
+        deadline = performance.now() + 12;
+      }
+    }
+    // Individual blocks have passed validation. Check the document grammar,
+    // attributes and marks as well before exposing any restored content.
+    const document = target.node(json.type, json.attrs ?? {}, children, undefined, json.marks?.map(mark => target.markFromJSON(mark)));
+    target.validate(document);
+    return document;
+  };
+}
+
+export async function readStoredBook(input: unknown, progress?: (count: BlockCount) => void): Promise<Book> {
+  const book = readBookStructure(input);
+  const total = book.sections.reduce((sum, section) => sum + (section.body.content?.length ?? 0), 0);
+  const read = documentReader(schema, total, progress);
+  for (const section of book.sections) await read(section.body);
+  return book;
+}
+
 export function readBook(input: unknown): Book {
+  const book = readBookStructure(input);
+  for (const section of book.sections) schema.nodeFromJSON(section.body);
+  return book;
+}
+
+function readBookStructure(input: unknown): Book {
   const book = input as Book;
   if (!book || book.format !== 'fountain-book' || book.version !== 1)
     throw Error('Choose a Book Studio project saved as .fbook.');
@@ -529,7 +576,6 @@ export function readBook(input: unknown): Book {
       item.body?.type !== 'doc'
     )
       throw Error('Invalid or repeated manuscript section.');
-    schema.validate(schema.nodeFromJSON(item.body));
     if (item.contentsBookmark) openings.add(item.contentsBookmark);
     ids.add(item.id);
   }

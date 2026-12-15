@@ -12,6 +12,8 @@ If an older Word import numbers the cover and Contents as chapters, choose **Fix
 
 When you open a Word book or import a chapter, the percentage measures how much of the file Studio has read locally. **Processing Word document** means the file has been read and Studio is converting its contents. For large imports, **Checking Word blocks** counts the paragraphs, tables and other top-level blocks Studio has validated for editing. **Cancel opening** and **Cancel chapter import** still work during this step.
 
+When you return to Studio, **Opening your manuscript** shows progress while Studio checks a large saved draft. Studio checks every section before opening it for editing. If a draft is unreadable, it stays in the Library and Studio tries the next saved manuscript.
+
 In **Page layout**, the preparation percentage counts manuscript blocks. Once Studio measures the text and images, the next bar counts printed sheets. Switch to **Write** at any time to stop layout and continue editing.
 
 Click a cell to reveal **Select table**, **Table width** and **Table alignment**. Choose a width such as 75% to leave room for alignment. **Fit page** uses the text column.

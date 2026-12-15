@@ -1,38 +1,12 @@
 /// <reference types="vite/client" />
 import type { NodeJSON } from 'fountainjs-editor';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
-import { schema } from './project';
+import { documentReader, schema, type BlockCount } from './project';
 
 type ParsedWord = { source: Uint8Array; result: DOCXImportResult };
 type Reply = { source: Uint8Array; document: NodeJSON; details: Omit<DOCXImportResult, 'document'> } | { error: string };
 
-export type WordProgress = number | { checked: number; total: number };
-
-// A worker reply contains portable JSON. Recreating a whole book in one
-// task can freeze the progress bar and delay a pending Cancel click.
-async function restoreDocument(json: NodeJSON, target: typeof schema, signal: AbortSignal, progress?: (value: WordProgress) => void) {
-  const blocks = json.content;
-  if (json.type !== target.topNodeType.name || json.text !== undefined || !blocks?.length) return target.nodeFromJSON(json);
-  const children = [];
-  let deadline = performance.now() + 12;
-  let nextReport = 0;
-  for (const block of blocks) {
-    children.push(target.nodeFromJSON(block));
-    if (children.length < blocks.length && performance.now() >= deadline) {
-      // Yield often for input without re-rendering the workspace every frame.
-      if (performance.now() >= nextReport) {
-        progress?.({ checked: children.length, total: blocks.length });
-        nextReport = performance.now() + 80;
-      }
-      await new Promise(resolve => setTimeout(resolve, 0));
-      signal.throwIfAborted();
-      deadline = performance.now() + 12;
-    }
-  }
-  const document = target.node(json.type, json.attrs, children, undefined, json.marks?.map(mark => target.markFromJSON(mark)));
-  target.validate(document);
-  return document;
-}
+export type WordProgress = number | BlockCount;
 
 export async function readWordFile(input: File | Uint8Array, signal: AbortSignal, progress?: (value: WordProgress) => void): Promise<ParsedWord> {
   signal.throwIfAborted();
@@ -71,6 +45,7 @@ export async function readWordFile(input: File | Uint8Array, signal: AbortSignal
   }
   signal.throwIfAborted();
   if ('error' in reply) throw new Error(reply.error);
-  const document = await restoreDocument(reply.document, target, signal, progress);
+  const read = documentReader(target, reply.document.content?.length ?? 0, progress, signal);
+  const document = await read(reply.document);
   return { source: reply.source, result: { ...reply.details, document } };
 }

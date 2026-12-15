@@ -1,6 +1,6 @@
 import type { NodeJSON } from 'fountainjs-editor';
 import { recoverImportedTitles } from './import-manuscript';
-import { inReadingOrder, readBook, type Book, type BookSection } from './project';
+import { inReadingOrder, readBook, readStoredBook, type BlockCount, type Book, type BookSection } from './project';
 
 // Local recovery data belongs to the draft, never to the portable book.
 export interface DeletedSection {
@@ -11,10 +11,14 @@ export interface DeletedSection {
 }
 
 export function restoreSection(book: Book, deleted: DeletedSection): Book {
+  return readBook(withDeletedSection(book, deleted));
+}
+
+function withDeletedSection(book: Book, deleted: DeletedSection): Book {
   const sections = inReadingOrder(book);
   const next = sections.findIndex(item => item.id === deleted.following);
   sections.splice(next < 0 ? deleted.index : next, 0, deleted.section);
-  return readBook({ ...book, sections });
+  return { ...book, sections };
 }
 
 export interface WritingPlace {
@@ -117,11 +121,11 @@ function readRecord(db: IDBDatabase, id: string) {
   });
 }
 
-export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | undefined> {
+export async function readDraft(db: IDBDatabase, id: string, progress?: (count: BlockCount) => void): Promise<Draft | undefined> {
   const record = await readRecord(db, id);
   if (record === undefined) return;
   try {
-    const book = readBook(record.book);
+    const book = await readStoredBook(record.book, progress);
     const { revision, updated } = record;
     if (book.id !== id || revision === undefined || !Number.isSafeInteger(revision) || revision < 1
       || updated === undefined || !Number.isFinite(updated)) throw Error('Invalid local draft record.');
@@ -134,7 +138,7 @@ export async function readDraft(db: IDBDatabase, id: string): Promise<Draft | un
     const deleted = record.deleted;
     if (deleted && Number.isSafeInteger(deleted.index) && deleted.index >= 0) {
       try {
-        const restored = restoreSection(draft.book, deleted);
+        const restored = await readStoredBook(withDeletedSection(draft.book, deleted));
         const place = deleted.lastEdit;
         draft.deleted = { ...deleted, lastEdit: place?.section === deleted.section.id
           ? writingPlace(restored, place) : undefined };

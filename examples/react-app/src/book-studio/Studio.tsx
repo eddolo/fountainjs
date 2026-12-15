@@ -39,6 +39,7 @@ import {
   type BookPageNumbering,
   type BookPrintSize,
   type BookSection,
+  type BlockCount,
   type CustomBookPaper,
 } from './project';
 import { checkLinksAndImages, generatedDescriptionWarning, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
@@ -166,7 +167,7 @@ function rememberedWorkspace(): RememberedWorkspace | undefined {
   } catch { /* Optional preference. */ }
 }
 
-async function resume(preferredId?: string): Promise<SessionData> {
+async function resume(preferredId?: string, progress?: (count?: BlockCount) => void): Promise<SessionData> {
   try {
     const db = await openLibrary();
     let preferred = preferredId;
@@ -176,7 +177,8 @@ async function resume(preferredId?: string): Promise<SessionData> {
     let skipped = false;
     const tryDraft = async (id: string) => {
       try {
-        return await readDraft(db, id);
+        progress?.();
+        return await readDraft(db, id, progress);
       } catch (error) {
         if (!(error instanceof UnreadableDraft)) throw error;
         skipped = true;
@@ -377,6 +379,7 @@ export function Studio() {
   }>();
   const [pdfs, setPDFs] = useState<{ id: string; file: File }[]>([]);
   const [ready, setReady] = useState(false);
+  const [restoring, setRestoring] = useState<BlockCount>();
   const libraryHome = ready && !active;
   const connected = !!connection;
   useEffect(() => { setBackgroundImport(undefined); }, [active]);
@@ -614,7 +617,7 @@ export function Studio() {
         else setConnection(db);
       }).catch(e => { if (!closed) setConnectionError(errorText(e)); })
         .finally(() => { if (!closed) setReady(true); });
-    } else void resume(workspace?.active).then(session => {
+    } else void resume(workspace?.active, count => { if (!closed) setRestoring(count); }).then(session => {
       if (closed) { session.db?.close(); return; }
       setConnection(session.db);
       const { id, title } = session.draft.book;
@@ -764,7 +767,11 @@ export function Studio() {
       <ManuscriptDrop chooseFiles={() => importPicker.current?.click()} dropFiles={openFiles} />
       {importFeedback}
     </LibraryHome>}
-    {!ready && <p>Opening your manuscript…</p>}
+    {!ready && <div className="book-read-progress">
+      <progress aria-label="Opening saved manuscript" max={restoring?.total} value={restoring?.checked} />
+      <span role="status">Opening your manuscript…</span>
+      {restoring && <span>{restoring.checked.toLocaleString()} of {restoring.total.toLocaleString()} blocks</span>}
+    </div>}
     <div ref={outlet} />
     {availableTabs.map(({ key, id, session }, i) => session && <ManuscriptPane key={key} active={id === active} outlet={outlet}>
       <Workspace disconnect={disconnect} tabKey={key} reportSave={reportSave} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} session={session} open={open} updateTab={updateTab} importFeedback={importFeedback}
