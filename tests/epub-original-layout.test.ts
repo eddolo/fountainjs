@@ -1731,9 +1731,18 @@ it('keeps inferred title-page artwork distinct from a new library cover', async 
   const illustrated = await project(await exportOriginalLayoutEPUB(artwork));
   expect(illustrated.coverImage).toBe(book.coverImage);
   expect(illustrated.sections[0].body).toEqual(artwork.sections[0].body);
+  artwork.coverImage = replacementCover;
+  const replaced = await prepareOriginalLayoutEPUB(artwork, 'kindle-layout');
+  const replacedBook = await project(replaced.bytes);
+  expect(replacedBook.coverImage).toBe(replacementCover);
+  expect(replacedBook.sections[0].body).toEqual(single.sections[0].body);
+  const oldCover = book.coverImage!;
   delete book.coverImage;
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow('illustrated title page');
   book.coverImage = replacementCover;
+  await expect(prepareOriginalLayoutEPUB(book, 'kindle-layout')).rejects.toThrow('title page');
+  const skipped = await prepareOriginalLayoutEPUB(book, 'kindle-layout', oldCover);
+  expect((await project(skipped.bytes)).sections[0].body).toEqual(single.sections[0].body);
   const bytes = await exportOriginalLayoutEPUB(book);
   expect(unzipSync(bytes)[firstChapter]).toEqual(files[firstChapter]);
   expect((await project(bytes)).coverImage).toBe(replacementCover);

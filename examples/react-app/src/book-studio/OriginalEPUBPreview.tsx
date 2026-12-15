@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { kindleArchive } from './kindle-files';
-import { belowRecommendedCoverSize } from './BookCover';
+import { belowRecommendedCoverSize, matchingArtwork } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
@@ -14,7 +14,17 @@ type ArtworkReview = Parameters<typeof reviewExportArtwork>[0];
 async function prepareEdition(book: Book, edition: Edition, kindle: Book | undefined, signal: AbortSignal) {
   if (edition === 'imported') return prepareOriginalLayoutEPUB(book, edition);
   if (edition === 'edited' || edition === 'repaired' || edition === 'kindle-layout') {
-    const source = await prepareOriginalLayoutEPUB(book, edition);
+    let skipped: string | undefined;
+    if (edition === 'kindle-layout') {
+      const title = book.sections.find(section => section.titlePage);
+      if (!kindle || !title) throw Error('The artwork selection changed. Choose Edited EPUB or select the image to skip again.');
+      // Studio supplies a Kindle copy only after matching the cover or
+      // after the author explicitly chooses to skip a different image.
+      const image = matchingArtwork(title.body, book.coverImage) ?? matchingArtwork(title.body);
+      if (typeof image?.attrs?.src !== 'string') throw Error('Choose the rebuilt Kindle edition for this title page.');
+      skipped = image.attrs.src;
+    }
+    const source = await prepareOriginalLayoutEPUB(book, edition, skipped);
     signal.throwIfAborted();
     const artwork: ArtworkReview = { warnings: [] };
     await reviewExportArtwork(artwork, edition === 'kindle-layout' && kindle ? kindle : book, book, true, signal);

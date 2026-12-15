@@ -110,21 +110,32 @@ function separateArtwork(xml: string, path: string, imagePath: string) {
     ' ' + illustratedTitleMarker + '="separate"' + xml.slice(body, placement.from) + xml.slice(placement.to);
 }
 
-export function repairLayout(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[], cover?: string) {
+export function repairLayout(archive: Record<string, Uint8Array>, packagePath: string, chapters: readonly string[], cover?: { artwork: string; inferred: boolean }) {
   if (archive['META-INF/signatures.xml']) throw Error('Repair would invalidate the EPUB signature.');
   let opf = decoder.decode(archive[packagePath]);
   let imagePath: string | undefined;
+  const artwork = cover && atob(cover.artwork.slice(cover.artwork.indexOf(',') + 1));
   if (cover) {
     if (!isEPUB3Package(opf)) throw Error('Choose the rebuilt Kindle edition for an EPUB 2 cover.');
-    opf = changePackageCover(opf, archive, packagePath, cover, true);
-    archive[packagePath] = strToU8(opf);
+    if (cover.inferred) {
+      opf = changePackageCover(opf, archive, packagePath, cover.artwork, true);
+      archive[packagePath] = strToU8(opf);
+    }
   }
   const paths = new Set(chapters);
   const navigation = new Set<string>();
   const parser = new SaxesParser({ xmlns: true });
   parser.on('opentag', tag => {
-    if (cover && tag.uri === OPF && tag.local === 'item' && tag.attributes.properties?.value.split(/\s+/u).includes('cover-image'))
-      imagePath = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
+    // The old title illustration can differ from the new declared cover.
+    // Identify it by the selected bytes, never by its position in the spine.
+    if (artwork && tag.uri === OPF && tag.local === 'item' && tag.attributes['media-type']?.value.startsWith('image/')) {
+      const path = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
+      const bytes = path && archive[path];
+      if (bytes && bytes.length === artwork.length && bytes.every((b, i) => b === artwork.charCodeAt(i))) {
+        if (imagePath) throw Error('Multiple image files match the title artwork. Choose the rebuilt Kindle edition.');
+        imagePath = path;
+      }
+    }
     if (tag.uri !== OPF || tag.local !== 'item' || tag.attributes['media-type']?.value !== 'application/xhtml+xml'
       || !tag.attributes.properties?.value.split(/\s+/u).includes('nav')) return;
     const path = epubPreviewAddress(packagePath, tag.attributes.href?.value ?? '')?.path;
@@ -143,7 +154,8 @@ export function repairLayout(archive: Record<string, Uint8Array>, packagePath: s
     const first = chapters[0];
     if (!imagePath || !first) throw Error('Missing EPUB cover or reading file.');
     archive[first] = strToU8(separateArtwork(decoder.decode(archive[first]), first, imagePath));
-    notes.push('Moved the title-page illustration to the EPUB cover.');
+    notes.push(cover.inferred ? 'Moved the title-page illustration to the EPUB cover.'
+      : 'Kept the declared cover and skipped the title-page illustration. Earlier image files remain in this package.');
   }
   if (counts.rules) notes.push('Moved misplaced dividers outside text blocks (' + counts.rules + ').');
   if (counts.titles) notes.push('Added a missing navigation document title.');

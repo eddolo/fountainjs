@@ -1012,6 +1012,20 @@ test('keeps different title artwork unless explicitly skipped in Kindle download
   expect(title(files['manuscript.epub'])).toContain('Creek discharge');
   expect(strFromU8((await download('Export EPUB ↓'))['EPUB/chapter-1.xhtml'])).toContain('Illustrated cover');
   await expect(image).toHaveAttribute('src', original!);
+  await button('EPUB preview').click();
+  const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
+  await edition.selectOption('kindle-layout');
+  await expect(button('Download Kindle ZIP')).toBeVisible();
+  const repaired = await download('Download Kindle ZIP');
+  expect(Buffer.from(repaired['cover.jpg']).toString('base64') === updated.split(',')[1]).toBe(true);
+  const layout = unzipSync(repaired['manuscript.epub']);
+  expect(strFromU8(layout[firstChapter])).not.toContain('Illustrated cover');
+  expect(layout[imagePath]).toEqual(unzipSync(illustratedReport())[imagePath]);
+  await skip.uncheck();
+  await expect(button('Download Kindle ZIP')).toHaveCount(0);
+  await edition.selectOption('edited');
+  await expect(page.frameLocator('iframe[title="Original-layout EPUB preview"]').getByRole('img', { name: 'Illustrated cover' })).toBeVisible();
+  await button('Write').click();
   await replace('#734621');
   await expect(skip).not.toBeChecked();
 });
@@ -1049,6 +1063,7 @@ test('updates matching title-page artwork only on request and preserves it throu
   const archive = unzipSync(await readFile(file));
   expect(strFromU8(archive[firstChapter])).toContain('height:512px');
   expect(archive[imagePath]).toEqual(unzipSync(epub)[imagePath]);
+  expect(Object.values(archive).filter(bytes => Buffer.from(bytes).toString('base64') === src.split(',')[1])).toHaveLength(1);
   await page.getByLabel('Open book project file').setInputFiles(file);
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);

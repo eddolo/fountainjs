@@ -288,7 +288,8 @@ export function addPackageIllustrations(
   if (!manifest || manifest.tag.isSelfClosing) throw Error('Missing EPUB image manifest.');
   const add = resourceWriter(archive, packagePath, ids, names);
   const additions: string[] = [];
-  for (const image of images.keys()) {
+  for (const [image, existingPath] of images) {
+    if (existingPath) continue;
     if (image.startsWith('data:image/webp;') && !/^3(?:\.|$)/u.test(version)) {
       throw Error('Use JPEG, PNG or GIF for this older EPUB, or choose Export EPUB to rebuild it with WebP.');
     }
@@ -301,7 +302,7 @@ export function addPackageIllustrations(
 
 // A cover can also be an illustration, CSS background or title-page image.
 // Redirect the publication's cover declaration without overwriting any resource.
-export function changePackageCover(source: string, archive: Record<string, Uint8Array>, packagePath: string, image?: string, preserveCover = false) {
+export function changePackageCover(source: string, archive: Record<string, Uint8Array>, packagePath: string, image?: string, preserveCover = false, illustrations?: Map<string, string>) {
   const { metadata, manifest, version, covers, legacy, ids, names, attributes, items } = metadataSpans(source, true);
   const modern = /^3(?:\.|$)/u.test(version);
   const unsupported = () => Error('The original cover declaration cannot be changed safely. Use Export EPUB.');
@@ -356,7 +357,10 @@ export function changePackageCover(source: string, archive: Record<string, Uint8
     patches.push({ from: item.start, to: item.end, text: '' });
   }
   if (image) {
-    const { id, item } = resourceWriter(archive, packagePath, ids, names)(image, 'cover');
+    const { id, item, path } = resourceWriter(archive, packagePath, ids, names)(image, 'cover');
+    // A cover replacement can update the corresponding illustration in the
+    // same edit. Point both at the same resource, even for a large JPEG.
+    if (illustrations?.has(image)) illustrations.set(image, path);
     append(manifest, item + (modern ? ' properties="cover-image"' : '') + '/>');
     if (legacy.length) replaceAttribute(legacy[0], 'content', id);
     else if (!modern) append(metadata, '<meta xmlns="' + opf + '" name="cover" content="' + id + '"/>');

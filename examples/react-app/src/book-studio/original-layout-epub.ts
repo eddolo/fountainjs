@@ -2396,7 +2396,7 @@ function byDestination(state: ReturnType<typeof snapshot>) {
 }
 
 /** Patch and reopen the original EPUB before offering it as an edited edition. */
-export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 'imported' | 'repaired' | 'kindle-layout' = 'edited') {
+export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 'imported' | 'repaired' | 'kindle-layout' = 'edited', skippedIllustration?: string) {
   const original = book.originalEPUB;
   if (!original) throw Error('This project has no original EPUB.');
   // Earlier Studio projects recorded the numbers without distinguishing
@@ -2441,16 +2441,17 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     const result = { bytes, chapters: baseline.chapters, packagePath, sectionByFile, sectionByBookmark, boundContents: baseline.contents };
     if (edition !== 'repaired' && edition !== 'kindle-layout') return result;
     let expected = baseline.state;
-    let cover: string | undefined;
+    let cover: { artwork: string; inferred: boolean } | undefined;
     if (edition === 'kindle-layout') {
       const opening = expected.sections[0];
       const { matchingArtwork, kindleTitleBody } = await import('./BookCover');
-      const image = baseline.inferredCover && opening?.titlePage && expected.coverImage
-        ? matchingArtwork(opening.body, expected.coverImage) : undefined;
+      const artwork = skippedIllustration ?? expected.coverImage;
+      const image = opening?.titlePage && artwork ? matchingArtwork(opening.body, artwork) : undefined;
       const body = image && kindleTitleBody(opening.body, image);
-      if (!body?.content?.length) throw Error('Choose the rebuilt Kindle edition for this title page.');
+      if (!expected.coverImage || !artwork || !body?.content?.length || (baseline.inferredCover && artwork !== expected.coverImage))
+        throw Error('Choose the rebuilt Kindle edition for this title page.');
       expected = { ...expected, sections: [{ ...opening, body }, ...expected.sections.slice(1)] };
-      cover = expected.coverImage;
+      cover = { artwork, inferred: baseline.inferredCover };
     }
     const { repairLayout } = await import('./epub-repair');
     const fixed = repairLayout(unpackOriginalEPUB(bytes), packagePath, baseline.chapters, cover);
@@ -2665,7 +2666,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
     if (statements.length || authorEdits.size || detailEdits.size) opf = replaceEPUBBookDetails(opf, detailEdits, authorEdits, statements);
     if (listChanged) opf = replaceCreatorList(opf, priorNames.map(escapeText), nextNames.map(escapeText));
     if (credits !== undefined) opf = replaceContributors(opf, credits);
-    if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover);
+    if (coverChanged) opf = changePackageCover(opf, archive, packagePath, current.coverImage, preserveCover, resources);
     if (resources.size) opf = addPackageIllustrations(opf, archive, packagePath, resources);
     if (packageChanged) archive[packagePath] = strToU8(opf);
     if (!targetAllowed) {
