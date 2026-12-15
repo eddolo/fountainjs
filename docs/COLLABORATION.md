@@ -414,6 +414,10 @@ import { createYjsCollaborationExtension } from 'fountainjs-editor/yjs'
 
 const paragraphLayout = defineStructuredAttribute({
   nodeType: 'paragraph', attribute: 'layout', root: 'object',
+  atomicGroups: [
+    ['firstLineIndent', 'hangingIndent'],
+    ['lineHeight', 'lineHeightUnit', 'lineHeightRule'],
+  ],
 })
 const collaboration = createYjsCollaborationExtension({
   document: ydoc, user,
@@ -423,16 +427,33 @@ const collaboration = createYjsCollaborationExtension({
 
 Give each paragraph a unique, stable `nodeId` and initialize its layout
 with `{ unit: 'pt' }` on creation. Include those fields in the initial
-content of joining editors too. This example covers independent fields
-in an existing object. Coordinate interdependent changes such as switching
-between first-line and hanging indents. Merging those keys separately can
-produce a combination the paragraph schema rejects.
+content of joining editors too. The example uses the unreleased
+`atomicGroups` option. Each group shares one outcome when peers edit it
+concurrently. First-line and hanging indents cannot coexist. The grouped
+definition keeps a complete choice and lets an author undo their choice
+without erasing the other author's concurrent setting. Yjs ordering
+determines which concurrent choice is visible. The same principle keeps
+a line height with its unit and rule.
+
+Groups apply to top-level keys of an object. Each key can belong to only
+one group. Group any other mutually dependent fields your schema requires.
+For instance, a host that offers inner padding and contextual spacing should
+keep `innerSpacing`, `spacingBefore`, `spacingAfter`, `spacingGroup` and
+`contextualSpacing` together. In that configuration simultaneous changes to
+opposite margins compete. The example above assumes ordinary outer spacing.
+
+Use a new room with matching definitions on all peers and the admission
+service. Grouped fields change the stored Yjs structure. Existing rooms
+keep their original configuration. A mismatched definition rejects a
+saved grouped value. To switch, preserve a backup and transfer the validated
+document to a fresh room. This does not transfer undo history or relative
+anchors.
 
 After building, compare `node scripts/check-sparse-keys.mjs dist --layout`
 with `node scripts/check-sparse-keys.mjs dist --structured-layout`. The
 first reports which settings survived the default conflict. The second
 requires both margins and the pagination setting, and checks each author's
-undo alongside peer typing. With the structured configuration, all three
+undo alongside peer typing and competing indent changes. With the structured configuration, all three
 browsers preserved those independent edits.
 
 ## Presence and relative selections

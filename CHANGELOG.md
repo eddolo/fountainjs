@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in [atomic groups for shared attributes](docs/COLLABORATION.md#sharing-paragraph-settings). Editors can keep mutually exclusive indents and dependent line-height settings together while merging other fields independently. Use matching definitions in new rooms.
+
 - Separate zero-width space cleanup from joiners, byte order marks and Mongolian vowel separators in the inspector. The optional `mongolianVowelSeparator` policy overrides the legacy `zeroWidthSpace` behavior for U+180E.
 
 - Inspect and clean adjacent formatted text runs in one selection. The optional `SelectionSanitizationPreview.endPath` identifies the last run. Cleanup preserves marks and refuses changes that would compose characters across styles.

@@ -135,6 +135,61 @@ function decodeSharedValue(
   throw new Error('Expected Y.Map/Y.Array or JSON.');
 }
 
+// A NUL prefix cannot be a portable key. Readers without the matching
+// configuration reject the storage envelope, even when every group is empty.
+const groupKey = (keys: readonly string[]) => '\0' + keys.join(',');
+
+function storageValue(entry: StructuredEntry): StructuredAttributeValue {
+  const { value, definition: { atomicGroups } } = entry;
+  if (!atomicGroups || !plainObject(value)) return value;
+  const result = { ...value };
+  for (const keys of atomicGroups) {
+    const group: Record<string, StructuredAttributeValue> = Object.create(null);
+    for (const key of keys) if (Object.hasOwn(result, key)) {
+      group[key] = result[key];
+      delete result[key];
+    }
+    result[groupKey(keys)] = [group];
+  }
+  return result;
+}
+
+function readStored(shared: unknown, { limits, atomicGroups }: StructuredAttributeDefinition) {
+  const state = { entries: 0 };
+  if (!atomicGroups) return decodeSharedValue(shared, limits, 0, state);
+  if (!(shared instanceof Y.Map)) throw Error(INCOMPLETE_MAP);
+  // Count logical fields, not the private envelope, at their original depth.
+  const result: Record<string, StructuredAttributeValue> = Object.create(null);
+  const reserved = new Set<string>();
+  const hidden = { entries: 0 };
+  const hiddenLimits = { ...limits, maxEntries: MAXIMUM_SHARED_ENTRIES };
+  for (const keys of atomicGroups) {
+    const name = groupKey(keys), choices = shared.get(name);
+    if (!(choices instanceof Y.Array) || !choices.length || choices.length > MAXIMUM_SHARED_ENTRIES) throw Error(INCOMPLETE_MAP);
+    reserved.add(name);
+    for (const key of keys) reserved.add(key);
+    // Validate hidden alternatives too. Undo can make them visible.
+    choices.forEach((group, index) => {
+      if (!(group instanceof Y.Map)) throw Error(INCOMPLETE_MAP);
+      const budget = index ? hidden : state;
+      const bounds = index ? hiddenLimits : limits;
+      incrementEntries(budget, group.size + (index ? 1 : 0), bounds);
+      group.forEach((value, key) => {
+        if (!keys.includes(key)) throw Error(INCOMPLETE_MAP);
+        const decoded = decodeSharedValue(value, bounds, 1, budget);
+        if (!index) result[key] = decoded;
+      });
+    });
+  }
+  shared.forEach((value, key) => {
+    if (reserved.has(key) && key.startsWith('\0')) return;
+    if (reserved.has(key) || !safeStructuredKey(key, limits)) throw Error(INCOMPLETE_MAP);
+    incrementEntries(state, 1, limits);
+    result[key] = decodeSharedValue(value, limits, 1, state);
+  });
+  return Object.freeze(result);
+}
+
 function sharedValue(value: StructuredAttributeValue): unknown {
   if (Array.isArray(value)) {
     const result = new Y.Array<unknown>();
@@ -164,7 +219,15 @@ function synchronizeMap(
   });
   Object.entries(desired).forEach(([key, value]) => {
     const current = map.get(key);
-    if (Array.isArray(value)) {
+    if (key.startsWith('\0')) {
+      // Concurrent replacements survive as separate values in Yjs order.
+      // Undoing one author's replacement must not erase the peer's fields.
+      if (!(current instanceof Y.Array) || !Array.isArray(value)) throw Error(INCOMPLETE_MAP);
+      if (!equalValue(decodeSharedValue(current.get(0), limits, 0, { entries: 0 }), value[0])) {
+        current.delete(0, current.length);
+        current.insert(0, [sharedValue(value[0])]);
+      }
+    } else if (Array.isArray(value)) {
       if (current instanceof Y.Array) synchronizeArray(current, value, limits);
       else map.set(key, sharedValue(value));
     } else if (plainObject(value)) {
@@ -231,6 +294,7 @@ function normalizedDefinition(definition: StructuredAttributeDefinition): Struct
     nodeType: definition.nodeType,
     attribute: definition.attribute,
     root: definition.root,
+    atomicGroups: definition.atomicGroups,
     limits: definition.limits,
     ...(definition.validate ? { validate: definition.validate } : {}),
   });
@@ -376,7 +440,7 @@ export class YjsStructuredAttributeStore {
         if (requireComplete) throw new Error(INCOMPLETE_MAP);
         continue;
       }
-      const decoded = decodeSharedValue(shared, entry.definition.limits, 0, { entries: 0 });
+      const decoded = readStored(shared, entry.definition);
       const report = validateStructuredAttributeValue(entry.definition, decoded, {
         node: entry.node,
         path: [],
@@ -443,15 +507,15 @@ export class YjsStructuredAttributeStore {
     entries.forEach((entry) => {
       const current = this.map.get(entry.key);
       if (current === undefined) {
-        this.map.set(entry.key, sharedValue(entry.value));
+        this.map.set(entry.key, sharedValue(storageValue(entry)));
         return;
       }
       if (onlyMissing) {
-        decodeSharedValue(current, entry.definition.limits, 0, { entries: 0 });
+        readStored(current, entry.definition);
         return;
       }
-      if (!synchronizeRoot(current, entry.value, entry.definition.limits)) {
-        this.map.set(entry.key, sharedValue(entry.value));
+      if (!synchronizeRoot(current, storageValue(entry), entry.definition.limits)) {
+        this.map.set(entry.key, sharedValue(storageValue(entry)));
       }
     });
   }

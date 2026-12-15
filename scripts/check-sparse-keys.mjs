@@ -99,7 +99,10 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.evaluate(
       ({ duplicate, multiline, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
-        const layout = window.fixture.defineStructuredAttribute?.({ nodeType: 'paragraph', attribute: 'layout', root: 'object' });
+        const layout = window.fixture.defineStructuredAttribute?.({
+          nodeType: 'paragraph', attribute: 'layout', root: 'object',
+          atomicGroups: [['firstLineIndent', 'hangingIndent'], ['lineHeight', 'lineHeightRule', 'lineHeightUnit']],
+        });
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
         function destination() {
@@ -586,6 +589,26 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         continue;
       }
       await check(true, true);
+      // Only the public grouped definition keeps competing values for
+      // author-specific undo. The compact trial uses a single winning key.
+      if (structuredLayout) {
+        await page.evaluate(() => {
+          for (const [id, change] of [['a', { firstLineIndent: 8 }], ['b', { hangingIndent: 6 }]]) {
+            const { editor } = window.rooms[id];
+            const attrs = editor.state.doc.child(0).attrs;
+            editor.dispatch(editor.createTransaction().setNodeAttrs([0], { ...attrs, layout: { ...attrs.layout, ...change } }));
+          }
+        });
+        await check(true, true);
+        const indent = await page.locator('#a p').evaluate(el => el.style.textIndent);
+        assert.ok(['8pt', '-6pt'].includes(indent), indent);
+        assert.equal(await page.locator('#b p').evaluate(el => el.style.textIndent), indent);
+        await history('a');
+        await check(true, true);
+        assert.equal(await page.locator('#a p').evaluate(el => el.style.textIndent), '-6pt');
+        await history('b');
+        await check(true, true);
+      }
       await history('a');
       await check(false, true);
       await history('a', true);

@@ -1595,6 +1595,13 @@ rule stay together. A group takes precedence over inner padding. Removing
 the group clears hidden padding flags without rewriting unchanged outer
 lengths. Two changes to the same edge still compete.
 
+The prototype has a known undo limitation for competing values in one
+register. When a peer wins a simultaneous indent change, undo can skip
+the losing indent and undo that author's preceding spacing change. The
+public structured adapter's opt-in atomic groups keep concurrent alternatives.
+The browser check for independent undo of conflicting indents runs on that
+public configuration only. Compact rooms still need a fix before adoption.
+
 The prototype can reopen and edit `compact-v1` rooms using their original
 single spacing register. Those rooms retain the older conflict behavior.
 Older readers reject the new identity. Use matching builds in isolated test

@@ -40,11 +40,11 @@ export function snapshotLegacyProjection(options: LegacyProjectionOptions = {}):
   if (!raw) return Object.freeze({});
   if ('map' in raw || !Array.isArray(raw.definitions) || !raw.definitions.length) throw new Error('Legacy projection needs portable structured definitions, not a live map.');
   return Object.freeze({ structuredAttributes: Object.freeze({ mapName: raw.mapName, identityAttribute: raw.identityAttribute,
-    definitions: Object.freeze(raw.definitions.map(definition => defineStructuredAttribute({ nodeType: definition.nodeType, attribute: definition.attribute, root: definition.root, limits: definition.limits, ...(definition.validate ? { validate: definition.validate } : {}) }))) }) });
+    definitions: Object.freeze(raw.definitions.map(definition => defineStructuredAttribute({ nodeType: definition.nodeType, attribute: definition.attribute, root: definition.root, atomicGroups: definition.atomicGroups, limits: definition.limits, ...(definition.validate ? { validate: definition.validate } : {}) }))) }) });
 }
 async function projectionDigest(options: LegacyProjectionOptions, room: string): Promise<string> {
   const value = options.structuredAttributes;
-  return wire.digest(new TextEncoder().encode(wire.stableJSON(value ? { mapName: value.mapName ?? `${room}:structured-attributes`, identityAttribute: value.identityAttribute ?? 'nodeId', definitions: value.definitions.map(({ nodeType, attribute, root, limits }) => ({ nodeType, attribute, root, limits })) } : null)));
+  return wire.digest(new TextEncoder().encode(wire.stableJSON(value ? { mapName: value.mapName ?? `${room}:structured-attributes`, identityAttribute: value.identityAttribute ?? 'nodeId', definitions: value.definitions.map(({ nodeType, attribute, root, limits, atomicGroups }) => ({ nodeType, attribute, root, limits, ...(atomicGroups && { atomicGroups }) })) } : null)));
 }
 const own = (manifest: LegacyCheckpointManifest, bytes: Uint8Array): LegacyCheckpoint => Object.freeze({ manifest, get update() { return bytes.slice(); } });
 function complete(document: Y.Doc): void { wire.assertIdle(document); if (document.store.pendingStructs || document.store.pendingDs) throw new Error('Legacy checkpoint has unresolved update dependencies.'); }

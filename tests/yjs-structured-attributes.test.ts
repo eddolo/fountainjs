@@ -11,6 +11,7 @@ import {
   reconnectCollaboration,
   setNodeAttributes,
   undoCollaboration,
+  redoCollaboration,
   type CollaborationUser,
   type Editor,
   type NodeJSON,
@@ -320,5 +321,99 @@ describe('granular Yjs structured attributes', () => {
     expect(getCollaborationState(editor)).toMatchObject({
       status: 'error', error: { recoverable: true },
     });
+  });
+});
+
+describe('atomic structured fields in retained rooms', () => {
+  const groups = [['firstLineIndent', 'hangingIndent'], ['lineHeight', 'lineHeightUnit', 'lineHeightRule']];
+  function open(document: Y.Doc, user: CollaborationUser, atomicGroups = groups) {
+    const layout = defineStructuredAttribute({
+      nodeType: 'paragraph', attribute: 'layout', root: 'object', atomicGroups,
+    });
+    const kit = composeExtensions([CoreExtension, createDefaultYjsCollaborationExtension({
+      document, user, captureTimeout: 0, structuredAttributes: { definitions: [layout] },
+    })]);
+    return createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
+      type: 'doc', content: [{ type: 'paragraph', attrs: { nodeId: 'intro', layout: { unit: 'pt' } },
+        content: [{ type: 'text', text: 'First' }] }],
+    } });
+  }
+  const value = (editor: Editor) => editor.state.doc.child(0).attrs.layout;
+  it('rejects incompatible group definitions without replacing existing data', () => {
+    for (const [source, target] of [[groups, []], [[], groups], [groups, [groups[0]]]]) {
+      const doc = new Y.Doc();
+      const author = open(doc, ada, source);
+      const copy = cloneDocument(doc);
+      const bytes = Y.encodeStateAsUpdate(copy);
+      const reader = open(copy, linus, target);
+      expect(getCollaborationState(reader)?.status).toBe('error');
+      expect(Y.encodeStateAsUpdate(copy)).toEqual(bytes);
+      reader.destroy(); author.destroy(); copy.destroy(); doc.destroy();
+    }
+  });
+  it('rejects an invalid hidden alternative before it can be exposed by undo', () => {
+    const doc = new Y.Doc();
+    const editor = open(doc, ada);
+    const root = [...doc.getMap('fountain:structured-attributes').values()][0] as Y.Map<unknown>;
+    const choices = [...root.values()].find(value => value instanceof Y.Array) as Y.Array<unknown>;
+    const malformed = new Y.Map();
+    malformed.set('undeclared', true);
+    const original = editor.getJSON();
+    doc.transact(() => choices.push([malformed]), 'remote');
+    expect(getCollaborationState(editor)?.status).toBe('error');
+    expect(editor.getJSON()).toEqual(original);
+    editor.destroy(); doc.destroy();
+  });
+  it('rejects ambiguous or unsafe groups and snapshots the declared keys', () => {
+    const field = { nodeType: 'paragraph', attribute: 'layout', root: 'object' } as const;
+    for (const atomicGroups of [[['a', 'b'], ['b', 'c']], [['a', '__proto__']], [['a']]])
+      expect(() => defineStructuredAttribute({ ...field, atomicGroups })).toThrow();
+    const settings = [['b', 'a']];
+    const layout = defineStructuredAttribute({ ...field, atomicGroups: settings });
+    settings[0].pop();
+    expect(layout.atomicGroups).toEqual([['a', 'b']]);
+    expect(Object.isFrozen(layout.atomicGroups?.[0])).toBe(true);
+  });
+  it.each([true, false])('keeps incompatible indents apart and independent margins together, reverse %s', reverse => {
+    const a = new Y.Doc();
+    a.clientID = reverse ? 101 : 202;
+    const left = open(a, ada);
+    const b = cloneDocument(a);
+    b.clientID = reverse ? 202 : 101;
+    const right = open(b, linus);
+    const update = (editor: Editor, fields: object) => editor.dispatch(editor.createTransaction()
+      .setNodeAttrs([0], { ...editor.state.doc.child(0).attrs, layout: { unit: 'pt', ...fields } }));
+    const first = { firstLineIndent: 8, lineHeight: 14, lineHeightUnit: 'pt', lineHeightRule: 'exact' };
+    const second = { hangingIndent: 6, lineHeightRule: 'normal' };
+    update(left, { ...first, spacingBefore: 4 });
+    update(right, { ...second, spacingAfter: 12 });
+    sync(reverse ? b : a, reverse ? a : b);
+    for (const editor of [left, right]) expect(getCollaborationState(editor)?.status).toBe('connected');
+    const merged = value(left);
+    expect(value(right)).toEqual(merged);
+    expect(merged).toEqual({ unit: 'pt', spacingBefore: 4, spacingAfter: 12,
+      ...('firstLineIndent' in (merged as object) ? first : second) });
+    const snapshot = cloneDocument(a);
+    const reopened = open(snapshot, ada);
+    expect(getCollaborationState(reopened)?.status).toBe('connected');
+    expect(value(reopened)).toEqual(merged);
+    expect(undoCollaboration(left)).toBe(true);
+    sync(a, b);
+    for (const editor of [left, right]) expect(getCollaborationState(editor)?.status, getCollaborationState(editor)?.error?.message).toBe('connected');
+    expect(value(left)).toEqual(value(right));
+    expect(value(right)).toEqual({ unit: 'pt', spacingAfter: 12, ...second });
+    expect(value(right)).not.toHaveProperty('spacingBefore');
+    expect(redoCollaboration(left)).toBe(true);
+    sync(a, b);
+    expect(value(right)).toEqual(merged);
+    expect(undoCollaboration(right)).toBe(true);
+    sync(b, a);
+    expect(value(left)).toEqual({ unit: 'pt', spacingBefore: 4, ...first });
+    expect(undoCollaboration(left)).toBe(true);
+    sync(a, b);
+    expect(value(right)).toEqual({ unit: 'pt' });
+    for (const editor of [left, right, reopened]) editor.destroy();
+    snapshot.destroy();
+    a.destroy(); b.destroy();
   });
 });

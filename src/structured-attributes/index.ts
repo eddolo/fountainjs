@@ -54,6 +54,8 @@ export interface StructuredAttributeDefinitionOptions {
   readonly nodeType: string;
   readonly attribute: string;
   readonly root?: StructuredAttributeRoot;
+  /** Each set of top-level object keys shares one conflict winner in Yjs. */
+  readonly atomicGroups?: readonly (readonly string[])[];
   readonly limits?: StructuredAttributeLimits;
   readonly validate?: (
     value: StructuredAttributeValue,
@@ -65,6 +67,7 @@ export interface StructuredAttributeDefinition {
   readonly nodeType: string;
   readonly attribute: string;
   readonly root: StructuredAttributeRoot;
+  readonly atomicGroups?: StructuredAttributeDefinitionOptions['atomicGroups'];
   readonly limits: ResolvedStructuredAttributeLimits;
   readonly validate?: StructuredAttributeDefinitionOptions['validate'];
 }
@@ -221,11 +224,28 @@ export function defineStructuredAttribute(
   if (options.validate !== undefined && typeof options.validate !== 'function') {
     throw new TypeError('Structured attribute validate must be a function.');
   }
+  const limits = resolveLimits(options.limits);
+  const groups = options.atomicGroups;
+  if (groups !== undefined) {
+    if (root !== 'object' || !Array.isArray(groups) || groups.length > 64)
+      throw new TypeError('Atomic groups require an object root and at most 64 groups.');
+    const seen = new Set<string>();
+    for (const group of groups) {
+      if (!Array.isArray(group) || group.length < 2 || group.length > 64)
+        throw new TypeError('Each atomic group needs 2 to 64 keys.');
+      for (const key of group) {
+        if (typeof key !== 'string' || !safeName(key) || key.length > limits.maxKeyLength || seen.has(key))
+          throw new TypeError('Atomic keys must be safe, unique field names.');
+        seen.add(key);
+      }
+    }
+  }
   return Object.freeze({
+    ...(groups?.length ? { atomicGroups: Object.freeze(groups.map(keys => Object.freeze([...keys].sort()))) } : {}),
     nodeType: options.nodeType,
     attribute: options.attribute,
     root,
-    limits: resolveLimits(options.limits),
+    limits,
     ...(options.validate ? { validate: options.validate } : {}),
   });
 }

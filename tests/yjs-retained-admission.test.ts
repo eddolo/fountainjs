@@ -18,6 +18,32 @@ const status=(editor:Editor)=>getCollaborationState(editor)?.status;
 const settled=async(editor:Editor,target='connected')=>vi.waitFor(()=>expect(status(editor)).toBe(target));
 const admission=(load:(signal:AbortSignal)=>RetainedCheckpoint|Promise<RetainedCheckpoint>,schemaVersion=version)=>({admission:{schemaVersion,load}});
 
+it('admits grouped paragraph settings only with the same field boundaries', async () => {
+  const definition = { nodeType: 'paragraph', attribute: 'layout', root: 'object' } as const;
+  const grouped = { definitions: [defineStructuredAttribute({
+    ...definition, atomicGroups: [['firstLineIndent', 'hangingIndent']],
+  })] };
+  const server = doc(), client = doc();
+  const kit = composeExtensions([CoreExtension, createRetainedYjsCollaborationExtension({
+    document: server, user: { id: 'author', name: 'Author', color: '#7048e8' }, structuredAttributes: grouped,
+  })]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content: {
+    type: 'doc', content: [{ type: 'paragraph', attrs: { nodeId: 'intro', layout: { unit: 'pt', hangingIndent: 6 } },
+      content: [{ type: 'text', text: 'Opening' }] }],
+  } });
+  cleanup.push(() => editor.destroy());
+  expect(status(editor)).toBe('connected');
+  const checkpoint = await captureRetainedCheckpoint(server, editor.state.schema, version);
+  const args = [client, checkpoint, editor.state.schema, version, 'fountain'] as const;
+  const before = Y.encodeStateAsUpdate(client);
+  await expect(prepareRetainedAdmission(...args, { definitions: [defineStructuredAttribute(definition)] })).rejects.toThrow();
+  expect(Y.encodeStateAsUpdate(client)).toEqual(before);
+  const staged = await prepareRetainedAdmission(...args, grouped);
+  expect(staged.document.toJSON()).toEqual(editor.getJSON());
+  staged.install('admit');
+  expect(Y.encodeStateVector(client)).toEqual(Y.encodeStateVector(server));
+});
+
 it.each([undefined, 'research-settings'])('validates every field of a saved structured map before binding (%s)', async mapName => {
   const settings = defineExtension({ name: 'test-settings', nodes: { settings: { group: 'block', atom: true } } });
   const config = defineStructuredAttribute({ nodeType: 'settings', attribute: 'config', root: 'object' });
