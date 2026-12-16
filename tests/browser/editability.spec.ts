@@ -225,6 +225,56 @@ test('a host rejection keeps widget edits pending and preserves the native input
   await editor.screenshot({ path: info.outputPath('widget-released.png') });
 });
 
+test('preserves a local image draft across peer caption and alignment updates', async ({ page }) => {
+  await page.goto('/browser-tests.html');
+  const left = page.getByRole('textbox', { name: 'Collaborative editor left' });
+  const right = page.getByRole('textbox', { name: 'Collaborative editor right' });
+  await page.evaluate(() => {
+    const { leftEditor: editor } = (window as any).fountainBrowserTest.collaboration;
+    editor.dispatch(editor.createTransaction().replace(1, 1, [
+      editor.state.schema.node('image_super', { src: '/demo-media.svg', alt: 'Diagram', caption: 'Draft' }),
+    ]));
+  });
+  const input = left.getByLabel('Image caption');
+  await expect(right.getByLabel('Image caption')).toHaveValue('Draft');
+  await input.focus();
+  await expect(input).toBeFocused();
+  await page.evaluate(() => {
+    const { rightEditor: editor } = (window as any).fountainBrowserTest.collaboration;
+    editor.dispatch(editor.createTransaction().setNodeAttrs([1], { caption: 'Reviewed by Ada' }));
+  });
+  await expect(right.getByLabel('Image caption')).toHaveValue('Reviewed by Ada');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Reviewed by Ada');
+  await input.evaluate(el => el.addEventListener('blur', () => { el.dataset.blurred = 'yes'; }));
+  await input.fill('Unfinished local draft');
+  await expect(input).toHaveValue('Unfinished local draft');
+  await page.evaluate(() => {
+    const { rightEditor: editor } = (window as any).fountainBrowserTest.collaboration;
+    editor.dispatch(editor.createTransaction().setNodeAttrs([1], { align: 'right' }));
+  });
+  await expect(left.locator('.fountain-image')).toHaveAttribute('data-align', 'right');
+  await expect(input).not.toHaveAttribute('data-blurred', 'yes');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Unfinished local draft');
+  await input.press('Escape');
+  for (const surface of [left, right]) {
+    await expect(surface.getByLabel('Image caption')).toHaveValue('Reviewed by Ada');
+    await expect(surface.locator('[data-fountain-image-caption-content]')).toBeHidden();
+  }
+  await input.fill('Ready to publish');
+  await page.evaluate(() => {
+    const { rightEditor: editor } = (window as any).fountainBrowserTest.collaboration;
+    editor.dispatch(editor.createTransaction().setNodeAttrs([1], { width: '200px' }));
+  });
+  await expect(input).toBeFocused();
+  await input.press('ControlOrMeta+Enter');
+  for (const surface of [left, right]) {
+    await expect(surface.locator('[data-fountain-image-caption-content]')).toHaveText('Ready to publish');
+    await expect(surface.locator('.fountain-image')).toHaveCSS('width', '200px');
+  }
+});
+
 test('finishes replacing a shared image after the other editor types on both sides', async ({ page }, info) => {
   const uploaded = await readFile(new URL('../fixtures/cross-container-figure.png', import.meta.url));
   await page.route('**/host-original-figure.svg', route => route.fulfill({ contentType: 'image/svg+xml',

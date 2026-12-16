@@ -453,15 +453,14 @@ export function reconcileDocument(
       return previousIndex;
     });
     previous.forEach((entry, index) => {
-      if (!used.has(index) && entry.dom.parentNode === root) root.removeChild(entry.dom);
+      if (!used.has(index) && entry.dom.parentNode === root &&
+          context.reusableNodeViews?.get(String(index))?.nodeView.dom !== entry.dom) root.removeChild(entry.dom);
     });
-  } else if (replacement >= 0 && previous[replacement].dom.parentNode === root) {
-    root.removeChild(previous[replacement].dom);
   }
   let position = 0;
 
   doc.content.forEach((child, index) => {
-    const previousIndex = reuseIndexes ? reuseIndexes[index] : index === replacement ? undefined : index;
+    const previousIndex = reuseIndexes ? reuseIndexes[index] : index;
     const prior = previousIndex === undefined ? undefined : previous[previousIndex];
     const currentDOM = root.childNodes[index];
     if (previousIndex !== undefined && prior?.node === child && prior.dom.parentNode === root && !hasContextualDOM(child)) {
@@ -473,11 +472,11 @@ export function reconcileDocument(
       return;
     }
 
-    // A contextual block can need fresh DOM even when the model node is shared.
-    // Remove its previous element before positioning the replacement.
-    if (prior?.dom.parentNode === root) root.removeChild(prior.dom);
+    // Updating a NodeView in place must not blur its controls. Removing it
+    // before update can commit a draft against a stale path during rendering.
     const dom = renderNode(child, [index], renderContext, position);
-    root.insertBefore(dom, root.childNodes[index] ?? null);
+    if (prior?.dom.parentNode === root && prior.dom !== dom) root.removeChild(prior.dom);
+    if (dom !== root.childNodes[index]) root.insertBefore(dom, root.childNodes[index] ?? null);
     mounted.push({ node: child, dom, index });
     position += child.nodeSize;
   });

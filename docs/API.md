@@ -2154,6 +2154,12 @@ Switching modes preserves the image element and any load error. Resizing or
 aligning a failed image keeps Retry available in editing mode. A successful
 load, an explicit retry or changing the image source clears the error.
 
+For a plain caption, Escape discards the draft and Ctrl+Enter or Cmd+Enter
+submits it through the same blur handler as leaving the field. A rejected
+submission leaves the draft in the field for retry. A peer changing the
+alignment or width of the same image leaves the draft intact. Replacing
+the source or the caption itself resets the field to the new document value.
+
 Pass `imageLabels` to `EditorView`, `FountainEditor` or `FountainComposer` to
 translate the built-in block image controls. Each omitted label falls back
 to English. Use a new object to switch languages on the mounted view.

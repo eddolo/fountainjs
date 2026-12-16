@@ -321,6 +321,40 @@ describe('production image editing', () => {
     expect(editor.state.doc.content.some((node) => node.attrs.src === 'https://cdn.example.com/stale.png')).toBe(false);
   });
 
+  it('submits a caption once, preserving a rejected draft and the original line endings', () => {
+    let attempts = 0, allow = false;
+    const editor = createEditor({ schema: CoreSchemaSpec, plugins: [new Plugin({ filterTransaction: tr => {
+      if (!tr.docChanged) return true;
+      attempts++;
+      return allow;
+    } })], content: { type: 'doc', content: [
+      { type: 'image_super', attrs: { src: '/diagram.png', alt: 'Diagram', caption: 'A\r\nB' } },
+    ] } });
+    const mount = document.body.appendChild(document.createElement('div'));
+    const view = new EditorView(mount, editor);
+    try {
+      const input = view.dom.querySelector('textarea')!;
+      input.focus();
+      input.blur();
+      expect(attempts).toBe(0);
+      input.focus();
+      input.value = 'Revised';
+      const submit = (isComposing: boolean) => input.dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true, isComposing }));
+      submit(true);
+      expect(attempts).toBe(0);
+      submit(false);
+      expect(attempts).toBe(1);
+      expect(input.value).toBe('Revised');
+      expect(editor.state.doc.child(0).attrs.caption).toBe('A\r\nB');
+      allow = true;
+      input.focus();
+      submit(false);
+      expect(attempts).toBe(2);
+      expect(editor.state.doc.child(0).child(0).textContent).toBe('Revised');
+    } finally { view.destroy(); editor.destroy(); mount.remove(); }
+  });
+
   it('localizes image errors and resize controls per view without changing the document or selection', () => {
     const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
       { type: 'image_super', attrs: { src: '/diagram.png', alt: 'Diagram' } },

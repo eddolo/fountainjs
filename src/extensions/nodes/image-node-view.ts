@@ -163,7 +163,8 @@ export class ImageNodeView implements NodeViewLike {
     const srcset = String(attrs.srcset || '');
     const sizes = String(attrs.sizes || '');
     const sourceKey = `${String(attrs.src)}\u0000${srcset}\u0000${sizes}`;
-    if (sourceKey !== this.#sourceKey) {
+    const sourceChanged = sourceKey !== this.#sourceKey;
+    if (sourceChanged) {
       this.#sourceKey = sourceKey;
       this.#usingFallbackSource = false;
       this.#clearError();
@@ -178,7 +179,9 @@ export class ImageNodeView implements NodeViewLike {
       else this.#caption.setAttribute(name, String(value));
     }
     const value = String(attrs.caption || '');
-    if (document.activeElement !== this.#captionInput) this.#captionInput.value = value;
+    // A redraw may briefly detach a focused field. Keep an uncommitted
+    // caption through changes to other attributes, even during that gap.
+    if (sourceChanged || richCaption || value !== this.#captionText.textContent) this.#captionInput.value = value;
     this.#captionText.textContent = value;
     this.contentDOM.hidden = !richCaption;
     this.contentDOM.style.display = richCaption ? 'block' : 'none';
@@ -295,7 +298,7 @@ export class ImageNodeView implements NodeViewLike {
     try {
       const path = this.getPath();
       const live = getNodeAtPath(editor.state.doc, path);
-      if (live.type.name !== 'image_super') return false;
+      if (live.type.name !== 'image_super' || !live.eq(this.#current)) return false;
       const next = { ...live.attrs, ...attrs };
       const content = caption === undefined ? live.content : caption ? [editor.state.schema.text(caption)] : [];
       const replacement = live.type.create(next, content, undefined, live.marks);
@@ -308,11 +311,13 @@ export class ImageNodeView implements NodeViewLike {
   }
 
   #commitCaption = (): void => {
+    if (this.#current.childCount) return;
     const next = this.#captionInput.value;
-    if (next !== String(this.#current.attrs.caption || '')) this.#commitAttrs({ caption: '' }, next);
+    if (next !== String(this.#current.attrs.caption || '').replace(/\r\n?/g, '\n')) this.#commitAttrs({ caption: '' }, next);
   };
 
   #onCaptionKeyDown = (event: KeyboardEvent): void => {
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       this.#captionInput.value = String(this.#current.attrs.caption || '');
@@ -322,7 +327,6 @@ export class ImageNodeView implements NodeViewLike {
     }
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      this.#commitCaption();
       this.#captionInput.blur();
     }
   };
