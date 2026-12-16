@@ -1,17 +1,13 @@
-let segmenter: Intl.Segmenter | undefined;
+import { segmentAt } from './segment-at';
 
 /** Inspect an index in UTF-16 coordinates. Older runtimes still delete whole code points. */
 export function characterRange(text: string, index: number): [number, number] {
   if (typeof Intl.Segmenter === 'function') {
-    segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    // WebKit can include the previous character when probing a leading
-    // surrogate. The trailing unit belongs to the same code point.
-    const probe = text.codePointAt(index)! > 0xffff ? index + 1 : index;
-    const { index: start, segment } = segmenter.segment(text).containing(probe)!;
+    const { index: start, segment } = segmentAt(text, index)!;
     return [start, start + segment.length];
   }
-  const low = text.charCodeAt(index), high = text.charCodeAt(index - 1);
-  const start = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? index - 1 : index;
+  // A code point starting one unit earlier can only overlap this index if it spans two units.
+  const start = index > 0 && text.codePointAt(index - 1)! > 0xffff ? index - 1 : index;
   return [start, start + (text.codePointAt(start)! > 0xffff ? 2 : 1)];
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In WebKit, collaborators now see the selected emoji without neighboring text or emoji being highlighted. The underlying selection coordinates are unchanged.
+
 - Paragraph and Book Studio chapter splits now reject cuts inside a visible character, even across adjacent text runs with different formatting. Forward Delete in WebKit keeps the preceding letter when removing a joined emoji. Runtimes without `Intl.Segmenter` protect Unicode code points only.
 
 - Read Word title, creator and description separately with `includeCoreProperties`. Book Studio uses the document title when opening a manuscript and offers the file creator as a byline for confirmation.

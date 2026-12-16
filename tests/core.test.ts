@@ -447,6 +447,23 @@ describe('document model and transactions', () => {
     expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['Cafe\u0301', '👩‍💻!']);
   });
 
+  it('protects surrogate pairs and permits breaks between them without Intl.Segmenter', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertText(editor, '📚🚀');
+    const descriptor = Object.getOwnPropertyDescriptor(Intl, 'Segmenter')!;
+    Object.defineProperty(Intl, 'Segmenter', { ...descriptor, value: undefined });
+    try {
+      for (const offset of [1, 3, 2]) {
+        editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([0, 0], offset)));
+        expect(splitBlock(editor)).toBe(offset === 2);
+      }
+      expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['📚', '🚀']);
+    } finally {
+      Object.defineProperty(Intl, 'Segmenter', descriptor);
+      editor.destroy();
+    }
+  });
+
   it('honors explicit newlines even if pasted text transiently joins a following character', () => {
     const editor = createEditor({ schema: CoreSchemaSpec });
     insertText(editor, '💻');

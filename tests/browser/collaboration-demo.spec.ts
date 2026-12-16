@@ -18,6 +18,25 @@ async function pasteSettingsCopy(editor: Locator, nestedDepth = 0) {
   }, nestedDepth);
 }
 
+test('highlights only the selected emoji between text and another emoji on the peer', async ({ page }) => {
+  await page.goto('/#collaboration');
+  const ada = page.getByRole('textbox', { name: 'Ada collaborative editor' });
+  const grace = page.getByRole('textbox', { name: 'Grace collaborative editor' });
+  await ada.getByRole('heading', { name: 'Shared launch note' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' A👩‍🔬🚀');
+  await expect(grace.getByRole('heading')).toContainText(' A👩‍🔬🚀');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(() => ada.evaluate(() => getSelection()?.toString())).toBe('👩‍🔬');
+  await expect(grace.locator('.fountain-collaboration-selection')).toHaveText('👩‍🔬');
+  await page.keyboard.press('ArrowLeft');
+  await expect(grace.locator('.fountain-collaboration-selection')).toHaveCount(0);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => ada.evaluate(() => getSelection()?.toString())).toBe('👩‍🔬');
+  await expect(grace.locator('.fountain-collaboration-selection')).toHaveText('👩‍🔬');
+});
+
 test('opens the lazy collaboration demo after a slow module load and shares typing', async ({ page }, info) => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
