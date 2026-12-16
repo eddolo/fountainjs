@@ -63,6 +63,19 @@ export interface EditorViewVirtualizationOptions extends VirtualBlockLayoutOptio
 }
 
 export interface EditorViewOptions {
+  /** Presentation only. Assign view.imageLabels to switch languages in place. */
+  imageLabels?: {
+    caption?: string;
+    placeholder?: string;
+    error?: string;
+    retry?: string;
+    left?: string;
+    right?: string;
+    bottom?: string;
+    resetHeight?: string;
+    auto?: (axis: 'width' | 'height') => string;
+    fitted?: (displayed: number, authored: string) => string;
+  };
   ariaLabel?: string;
   className?: string;
   placeholder?: string;
@@ -136,6 +149,15 @@ function contentSet(doc: Node, set: DecorationSet): DecorationSet {
 }
 
 export class EditorView {
+  #imageLabels: EditorViewOptions['imageLabels'];
+  get imageLabels() { return this.#imageLabels; }
+  set imageLabels(labels: EditorViewOptions['imageLabels']) {
+    if (labels === this.#imageLabels) return;
+    this.#imageLabels = labels;
+    for (const { node, nodeView } of this.nodeViews) {
+      if (node.type.name === 'image_super') (nodeView as { refreshImageLabels?(): void }).refreshImageLabels?.();
+    }
+  }
   readonly dom: HTMLDivElement;
   private readonly selections: SelectionHandler;
   private readonly input: InputManager;
@@ -174,6 +196,7 @@ export class EditorView {
   private readonly virtualHostPointers = new Set<number>();
 
   constructor(public readonly mount: HTMLElement, public readonly editor: Editor, options: EditorViewOptions = {}) {
+    this.#imageLabels = options.imageLabels;
     this.onError = options.onError ?? ((error) => console.error(error));
     this.editableValue = editor.editable;
     this.managesReadonlyAttribute = !Object.prototype.hasOwnProperty.call(options.attributes ?? {}, 'aria-readonly');

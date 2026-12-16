@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional `imageLabels` to `EditorView`, `FountainEditor` and `FountainComposer`. Switch built-in image captions, resize labels and load recovery messages in place. The [API guide](docs/API.md) includes a translation example.
+
 - Copy and cut use the visible text selection even when the browser has yet to fire `selectionchange`. If a plugin rejects that selection, the editor prevents clipboard commands, typing, deletion and composition from acting on the old range. This also covers delayed rich paste. Pasting a phrase selected in either direction keeps its inline marks without adding extra paragraphs.
 
 - Speed up retained Yjs history comparisons when two authors reconnect after offline edits. [Paired measurements](docs/PERFORMANCE.md#paired-reconnects-with-identical-drafts) found no consistent change for local-only Node drafts.

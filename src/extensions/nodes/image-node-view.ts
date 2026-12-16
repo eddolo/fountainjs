@@ -10,7 +10,9 @@ import { imageText } from './image-attributes';
 import { ownsResizeEvent } from './resize-event';
 import { imageCaptionDOMAttributes, imageMediaFrameStyle, imageParagraphDOMAttributes } from '../../core/image-caption';
 
-interface ImageEditorView { readonly editor: Editor }
+import type { EditorViewOptions } from '../../view/view';
+
+interface ImageEditorView { readonly editor: Editor; imageLabels?: EditorViewOptions['imageLabels'] }
 
 /** Framework-neutral, accessible editing surface for block images. */
 export class ImageNodeView implements NodeViewLike {
@@ -51,8 +53,6 @@ export class ImageNodeView implements NodeViewLike {
     this.#captionInput.className = 'fountain-image__caption-input';
     this.#captionInput.rows = 1;
     this.#captionInput.maxLength = 20_000;
-    this.#captionInput.setAttribute('aria-label', 'Image caption');
-    this.#captionInput.placeholder = 'Add a caption';
     this.#captionInput.addEventListener('blur', this.#commitCaption);
     this.#captionInput.addEventListener('keydown', this.#onCaptionKeyDown);
     this.#captionText.className = 'fountain-image__caption-text';
@@ -61,16 +61,15 @@ export class ImageNodeView implements NodeViewLike {
     this.#error.className = 'fountain-image__error';
     this.#error.contentEditable = 'false';
     this.#error.setAttribute('role', 'status');
-    this.#error.textContent = 'Image could not be loaded. ';
     this.#retry.type = 'button';
-    this.#retry.textContent = 'Retry';
     this.#retry.addEventListener('click', this.#retryImage);
-    this.#error.append(this.#retry);
+    this.#error.append(' ', this.#retry);
 
     this.#controls.className = 'fountain-image__resize-controls';
     this.#controls.contentEditable = 'false';
     this.#mediaFrame.append(this.#image, this.#controls);
     this.dom.append(this.#mediaFrame, this.#caption, this.#error);
+    this.refreshImageLabels();
     this.#render();
     if (this.#editable && typeof ResizeObserver !== 'undefined') {
       this.#observer = new ResizeObserver(([entry]) => {
@@ -80,6 +79,17 @@ export class ImageNodeView implements NodeViewLike {
       });
       this.#observer.observe(this.#image);
     }
+  }
+
+  get #labels() { return (this.view as ImageEditorView | undefined)?.imageLabels; }
+
+  refreshImageLabels(): void {
+    const labels = this.#labels;
+    this.#captionInput.setAttribute('aria-label', labels?.caption ?? 'Image caption');
+    this.#captionInput.placeholder = labels?.placeholder ?? 'Add a caption';
+    this.#error.firstChild!.textContent = (labels?.error ?? 'Image could not be loaded.') + ' ';
+    this.#retry.textContent = labels?.retry ?? 'Retry';
+    for (const update of this.#handles) update('labels');
   }
 
   update(node: Node): boolean {
@@ -201,14 +211,10 @@ export class ImageNodeView implements NodeViewLike {
     handle.contentEditable = 'false';
     handle.tabIndex = 0;
     handle.setAttribute('role', 'slider');
-    handle.setAttribute('aria-label', vertical ? 'Resize image height' : 'Resize image from ' + side);
     handle.setAttribute('aria-valuemin', String(min));
     handle.setAttribute('aria-valuemax', String(max));
     handle.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
     handle.addEventListener('focus', () => handle.setAttribute('aria-valuenow', String(measure())));
-    if (vertical) {
-      handle.title = 'Double-click or press Enter for automatic height';
-    }
     handle.addEventListener('keydown', event => {
       const step = vertical ? (event.shiftKey ? 10 : 1) : (event.shiftKey ? 50 : 10);
       let value: number;
@@ -269,6 +275,12 @@ export class ImageNodeView implements NodeViewLike {
     handle.addEventListener('mousedown', start);
     this.#controls.append(handle);
     return (preview?: string, size?: number) => {
+      const labels = this.#labels;
+      if (preview === 'labels') {
+        handle.setAttribute('aria-label', labels?.[side] ?? (vertical ? 'Resize image height' : 'Resize image from ' + side));
+        if (vertical) handle.title = labels?.resetHeight ?? 'Double-click or press Enter for automatic height';
+        preview = undefined;
+      }
       // Keep the live grip's pixel preview while measuring the other axis
       // (for example automatic height during a width drag).
       if (preview ? preview !== axis : this.#dragAxis === axis) return;
@@ -279,9 +291,9 @@ export class ImageNodeView implements NodeViewLike {
       const displayed = size ?? this.#measured?.[axis];
       const pixels = clamp(displayed || fixed || min);
       handle.setAttribute('aria-valuenow', String(pixels));
-      handle.setAttribute('aria-valuetext', value === 'auto' ? 'Automatic ' + axis
+      handle.setAttribute('aria-valuetext', value === 'auto' ? labels?.auto?.(axis) ?? 'Automatic ' + axis
         : fixed && displayed && Math.round(displayed) !== Math.round(fixed)
-          ? Math.round(displayed) + 'px displayed, ' + value + ' set' : value);
+          ? labels?.fitted?.(Math.round(displayed), value) ?? Math.round(displayed) + 'px displayed, ' + value + ' set' : value);
     };
   }
 

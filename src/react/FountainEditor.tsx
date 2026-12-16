@@ -13,7 +13,7 @@ export interface FountainEditorProps extends EditorViewOptions {
 }
 
 export const FountainEditor = forwardRef<FountainEditorHandle, FountainEditorProps>(function FountainEditor(
-  { editor, containerClassName, ariaLabel, className, placeholder, attributes, imageUpload, assetUpload, maxInlineImageBytes, blockHandles, dropCursor, virtualization, onError, paste },
+  { editor, containerClassName, ariaLabel, className, placeholder, attributes, imageLabels, imageUpload, assetUpload, maxInlineImageBytes, blockHandles, dropCursor, virtualization, onError, paste },
   ref,
 ) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -27,7 +27,7 @@ export const FountainEditor = forwardRef<FountainEditorHandle, FountainEditorPro
   useEffect(() => {
     if (!editor || !mountRef.current) return;
     const view = new EditorView(mountRef.current, editor, {
-      ariaLabel, className, placeholder, attributes, imageUpload, assetUpload, maxInlineImageBytes, blockHandles, dropCursor, virtualization, onError, paste,
+      ariaLabel, className, placeholder, attributes, imageLabels, imageUpload, assetUpload, maxInlineImageBytes, blockHandles, dropCursor, virtualization, onError, paste,
     });
     viewRef.current = view;
     return () => {
@@ -35,6 +35,10 @@ export const FountainEditor = forwardRef<FountainEditorHandle, FountainEditorPro
       viewRef.current = null;
     };
   }, [editor, ariaLabel, className, placeholder, attributes, imageUpload, assetUpload, maxInlineImageBytes, blockHandles, dropCursor, virtualization, onError, paste]);
+
+  useEffect(() => {
+    if (viewRef.current) viewRef.current.imageLabels = imageLabels;
+  }, [imageLabels]);
 
   return <div className={containerClassName} data-fountain-root ref={mountRef} />;
 });

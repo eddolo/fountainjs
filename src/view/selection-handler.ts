@@ -119,13 +119,19 @@ export class SelectionHandler {
       return new RangeSelection(doc, textPointToPosition(doc, backward.endPath, backward.to),
         textPointToPosition(doc, backward.path, backward.from));
     });
-    this.owner.addEventListener('selectionchange', this.onSelectionChange);
-    dom.addEventListener('focus', this.onHostFocus);
-    dom.addEventListener('pointerdown', this.onPointerDown);
-    dom.addEventListener('pointerup', this.onSelectionInteraction);
-    dom.addEventListener('keyup', this.onSelectionInteraction);
-    this.owner.addEventListener('pointerup', this.endPointerSelection);
-    this.owner.addEventListener('pointercancel', this.endPointerSelection);
+    this.bindEvents('addEventListener');
+  }
+
+  private bindEvents(action: 'addEventListener' | 'removeEventListener'): void {
+    const host: HTMLElement['removeEventListener'] = this.dom[action].bind(this.dom);
+    const owner: Document['removeEventListener'] = this.owner[action].bind(this.owner);
+    owner('selectionchange', this.onSelectionChange);
+    host('focus', this.onHostFocus);
+    host('pointerdown', this.onPointerDown);
+    host('pointerup', this.onSelectionInteraction);
+    host('keyup', this.onSelectionInteraction);
+    owner('pointerup', this.endPointerSelection);
+    owner('pointercancel', this.endPointerSelection);
   }
 
   private readPoint(node: globalThis.Node, offset: number): { element: HTMLElement; offset: number } | null {
@@ -603,13 +609,7 @@ export class SelectionHandler {
   destroy(): void {
     this.#restoreDragSource();
     this.#releaseViewSelection();
-    this.owner.removeEventListener('selectionchange', this.onSelectionChange);
-    this.dom.removeEventListener('focus', this.onHostFocus);
-    this.dom.removeEventListener('pointerdown', this.onPointerDown);
-    this.dom.removeEventListener('pointerup', this.onSelectionInteraction);
-    this.dom.removeEventListener('keyup', this.onSelectionInteraction);
-    this.owner.removeEventListener('pointerup', this.endPointerSelection);
-    this.owner.removeEventListener('pointercancel', this.endPointerSelection);
+    this.bindEvents('removeEventListener');
   }
 
   private onHostFocus = (event: FocusEvent): void => {

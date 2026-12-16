@@ -321,6 +321,32 @@ describe('production image editing', () => {
     expect(editor.state.doc.content.some((node) => node.attrs.src === 'https://cdn.example.com/stale.png')).toBe(false);
   });
 
+  it('localizes image errors and resize controls per view without changing the document or selection', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [
+      { type: 'image_super', attrs: { src: '/diagram.png', alt: 'Diagram' } },
+    ] } });
+    const view = new EditorView(document.createElement('div'), editor, { imageLabels: {
+      error: 'Bild fehlt.', retry: 'Erneut laden', bottom: 'Bildhöhe', resetHeight: 'Höhe zurücksetzen',
+      auto: axis => axis === 'height' ? 'Automatische Höhe' : 'Automatische Breite',
+    } });
+    try {
+      const state = editor.state;
+      const bottom = view.dom.querySelector<HTMLElement>('.is-bottom')!;
+      const error = view.dom.querySelector<HTMLElement>('.fountain-image__error')!;
+      view.dom.querySelector('img')!.dispatchEvent(new Event('error'));
+      expect(error.hidden).toBe(false);
+      expect(error.textContent).toBe('Bild fehlt. Erneut laden');
+      expect(bottom.title).toBe('Höhe zurücksetzen');
+      expect(bottom.getAttribute('aria-valuetext')).toBe('Automatische Höhe');
+      expect(view.dom.querySelector('textarea')!.placeholder).toBe('Add a caption');
+      view.imageLabels = undefined;
+      expect(bottom.getAttribute('aria-label')).toBe('Resize image height');
+      expect(error.textContent).toBe('Image could not be loaded. Retry');
+      expect(error.hidden).toBe(false);
+      expect(editor.state).toBe(state);
+    } finally { view.destroy(); editor.destroy(); }
+  });
+
   it('provides editable captions, load recovery, and pointer/keyboard resize controls', () => {
     const editor = createEditor({
       schema: CoreSchemaSpec,

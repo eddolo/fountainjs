@@ -2115,6 +2115,25 @@ commits pixels only for the changed dimension. Undo restores the original units.
 Read-only views hide the controls and keep populated
 captions visible.
 
+Pass `imageLabels` to `EditorView`, `FountainEditor` or `FountainComposer` to
+translate the built-in block image controls. Each omitted label falls back
+to English. Use a new object to switch languages on the mounted view.
+
+```ts
+view.imageLabels = {
+  caption: 'Légende', placeholder: 'Ajouter une légende',
+  error: 'Impossible de charger l’image.', retry: 'Réessayer',
+  left: 'Redimensionner depuis la gauche', right: 'Redimensionner depuis la droite',
+  bottom: 'Modifier la hauteur', resetHeight: 'Double-clic ou Entrée pour rétablir la hauteur automatique',
+  auto: axis => axis === 'height' ? 'Hauteur automatique' : 'Largeur automatique',
+  fitted: (pixels, original) => `Taille affichée de ${pixels} px pour une taille définie de ${original}`,
+}
+```
+
+Assign `undefined` to restore English. The caption, alternative text and
+document direction remain author content. The [React example](../examples/react-app/src/LocalizedToolbarExample.tsx)
+switches image controls alongside the toolbar without replacing the editor.
+
 Extensions can set `NodeSpec.selectable` when a non-atomic NodeView needs both a
 whole-node selection shell and editable model-owned `contentDOM`. Pointer input
 inside that content remains ordinary text selection; clicks on the shell and

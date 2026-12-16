@@ -1,4 +1,4 @@
-import { ClipboardHistoryExtension, StarterKit, composeExtensions } from 'fountainjs-editor';
+import { ClipboardHistoryExtension, StarterKit, composeExtensions, type EditorViewOptions } from 'fountainjs-editor';
 import { InMemoryCommentsStore, createCommentsExtension } from 'fountainjs-editor/comments';
 import { createCharacterCountExtension, createSlashCommandExtension, defaultSlashCommandItems, SlashCommandRegistry, type CharacterCountService, type SlashCommandService } from 'fountainjs-editor/document-utilities';
 import { hebrewToolbar } from 'fountainjs-editor/locales/he';
@@ -20,6 +20,13 @@ import 'fountainjs-editor/styles.css';
 
 const documentAttributes = { dir: 'ltr', lang: 'en' };
 const reviewer = { id: 'ada', name: 'Ada' };
+const hebrewImages: EditorViewOptions['imageLabels'] = {
+  caption: 'כיתוב לתמונה', placeholder: 'הוספת כיתוב', error: 'טעינת התמונה נכשלה.', retry: 'ניסיון נוסף',
+  left: 'שינוי רוחב התמונה משמאל', right: 'שינוי רוחב התמונה מימין', bottom: 'שינוי גובה התמונה',
+  resetHeight: 'לחיצה כפולה או הקשה על Enter תחזיר גובה אוטומטי',
+  auto: axis => axis === 'width' ? 'רוחב אוטומטי' : 'גובה אוטומטי',
+  fitted: (pixels, original) => `מוצג בגודל ${pixels} פיקסלים, הגודל שהוגדר הוא ${original}`,
+};
 
 export function LocalizedToolbarExample() {
   const composer = useRef<FountainEditorHandle>(null);
@@ -78,6 +85,7 @@ export function LocalizedToolbarExample() {
         <option value="he" lang="he">עברית</option>
       </select></label>
       <FountainComposer ref={composer} editor={editor} ariaLabel="Localization example document"
+        imageLabels={lang === 'he' ? hebrewImages : undefined}
         attributes={documentAttributes}
         toolbarProps={toolbarLocale} />
       <FountainSlashCommandMenu editor={editor} service={slash} anchorElement={anchor} {...toolbarLocale} />

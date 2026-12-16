@@ -162,23 +162,28 @@ export class InputManager {
     private readonly selections: SelectionHandler,
     private readonly options: InputManagerOptions = {},
   ) {
-    dom.addEventListener('beforeinput', this.onBeforeInput);
-    dom.addEventListener('keydown', this.onKeyDown);
-    dom.addEventListener('keyup', this.clearBreakIntent);
-    dom.addEventListener('blur', this.clearBreakIntent, true);
-    dom.addEventListener('paste', this.onPaste);
-    dom.addEventListener('copy', this.onCopyOrCut);
-    dom.addEventListener('cut', this.onCopyOrCut);
-    dom.addEventListener('dragover', this.onDragOver);
-    dom.addEventListener('dragstart', this.onDragStart);
-    dom.addEventListener('dragend', this.onDragEnd);
-    dom.addEventListener('dragleave', this.onDragLeave);
-    dom.addEventListener('drop', this.onDrop);
-    dom.addEventListener('compositionstart', this.onCompositionStart);
-    dom.addEventListener('compositionend', this.onCompositionEnd);
-    dom.addEventListener('change', this.onChange);
-    dom.addEventListener('pointerdown', this.onPointerDown);
-    dom.addEventListener('click', this.onClick);
+    this.bindEvents('addEventListener');
+  }
+
+  private bindEvents(action: 'addEventListener' | 'removeEventListener'): void {
+    const bind: HTMLElement['removeEventListener'] = this.dom[action].bind(this.dom);
+    bind('beforeinput', this.onBeforeInput);
+    bind('keydown', this.onKeyDown);
+    bind('keyup', this.clearBreakIntent);
+    bind('blur', this.clearBreakIntent, true);
+    bind('paste', this.onPaste);
+    bind('copy', this.onCopyOrCut);
+    bind('cut', this.onCopyOrCut);
+    bind('dragover', this.onDragOver);
+    bind('dragstart', this.onDragStart);
+    bind('dragend', this.onDragEnd);
+    bind('dragleave', this.onDragLeave);
+    bind('drop', this.onDrop);
+    bind('compositionstart', this.onCompositionStart);
+    bind('compositionend', this.onCompositionEnd);
+    bind('change', this.onChange);
+    bind('pointerdown', this.onPointerDown);
+    bind('click', this.onClick);
   }
 
   destroy(): void {
@@ -189,23 +194,7 @@ export class InputManager {
     this.compositionHandled = false;
     this.draggedNodePath = undefined;
     this.suppressNativeDragDeleteUntil = 0;
-    this.dom.removeEventListener('beforeinput', this.onBeforeInput);
-    this.dom.removeEventListener('keydown', this.onKeyDown);
-    this.dom.removeEventListener('keyup', this.clearBreakIntent);
-    this.dom.removeEventListener('blur', this.clearBreakIntent, true);
-    this.dom.removeEventListener('paste', this.onPaste);
-    this.dom.removeEventListener('copy', this.onCopyOrCut);
-    this.dom.removeEventListener('cut', this.onCopyOrCut);
-    this.dom.removeEventListener('dragover', this.onDragOver);
-    this.dom.removeEventListener('dragstart', this.onDragStart);
-    this.dom.removeEventListener('dragend', this.onDragEnd);
-    this.dom.removeEventListener('dragleave', this.onDragLeave);
-    this.dom.removeEventListener('drop', this.onDrop);
-    this.dom.removeEventListener('compositionstart', this.onCompositionStart);
-    this.dom.removeEventListener('compositionend', this.onCompositionEnd);
-    this.dom.removeEventListener('change', this.onChange);
-    this.dom.removeEventListener('pointerdown', this.onPointerDown);
-    this.dom.removeEventListener('click', this.onClick);
+    this.bindEvents('removeEventListener');
   }
 
   private clearBreakIntent = (): void => { this.shiftEnterPending = false; this.clearPendingNativePaste(); };

@@ -45,6 +45,37 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('switches mounted image controls between English and Hebrew without losing edits', async ({ page }) => {
+  await page.route('**/diagram-for-language-test.gif', route => route.fulfill({
+    contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),
+  }));
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  await editor.click();
+  await example.getByRole('button', { name: 'Insert image from URL', exact: true }).click();
+  await example.getByLabel('Image URL', { exact: true }).fill(new URL('diagram-for-language-test.gif', page.url()).href);
+  await example.getByLabel('Alternative text', { exact: true }).fill('Diagram');
+  await example.getByRole('button', { name: 'Insert URL' }).click();
+  const figure = editor.locator('.fountain-image');
+  const mounted = await figure.elementHandle();
+  await language.selectOption('he');
+  await expect(figure.getByLabel('כיתוב לתמונה')).toHaveAttribute('placeholder', 'הוספת כיתוב');
+  const bottom = figure.getByRole('slider', { name: 'שינוי גובה התמונה' });
+  await expect(bottom).toHaveAttribute('aria-valuetext', 'גובה אוטומטי');
+  await expect(figure.getByRole('slider', { name: 'שינוי רוחב התמונה מימין' })).toHaveCount(1);
+  await figure.getByLabel('כיתוב לתמונה').fill('Figure one');
+  await language.selectOption('en');
+  await expect(figure.getByLabel('Image caption')).toHaveValue('Figure one');
+  await figure.getByLabel('Image caption').press('Control+Enter');
+  await expect(figure.locator('figcaption')).toContainText('Figure one');
+  await expect(figure.getByRole('slider', { name: 'Resize image height' })).toHaveAttribute('aria-valuetext', 'Automatic height');
+  expect(await mounted!.evaluate(el => el.isConnected)).toBe(true);
+  await example.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(figure.getByLabel('Image caption')).toHaveValue('');
+});
+
 test('keeps reviewed Unicode cleanup intact across inspector language changes', async ({ page }) => {
   await page.goto('./developers.html#localized-toolbar');
   const example = page.locator('#localized-toolbar');
