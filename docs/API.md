@@ -687,6 +687,12 @@ converge without duplicate trailing blocks. See
 
 ### Structured clipboard hooks
 
+Copying a phrase from a paragraph or heading carries inline formatting
+without applying the source block's alignment or heading level at the
+destination. This applies to text selections and forward or backward
+`RangeSelection` values with exact text endpoints. Select the whole block
+to carry its block formatting.
+
 Optional `PluginProps` hooks operate on parsed model fragments:
 
 - `transformCopiedDocument(editor, document)` returns a schema-valid copy

@@ -33,6 +33,7 @@ import {
   Node,
   Selection,
   RangeSelection,
+  textPointToPosition,
 } from '../core';
 import { isCompositionKey } from '../core/composition-key';
 import { clipboardTextObservers, FOUNTAIN_CLIPBOARD_MIME, forgetClipboardCut, getClipboardCut, rememberClipboardCut, type ClipboardCutTransfer } from '../core/clipboard-write';
@@ -737,8 +738,8 @@ export class InputManager {
       } else document = schema.topNodeType.create({}, [selected]);
     }
     if (!document) return null;
-    // Only carry inline marks when clipping prose. Keep complete blocks
-    // and structural selections as authored.
+    // A directed range may represent the same phrase as a text selection.
+    // Its projection alone can omit selected atoms or block boundaries.
     const paragraph = schema.nodes.paragraph;
     if (paragraph) {
       let scope = document, depth = 0;
@@ -746,7 +747,10 @@ export class InputManager {
         scope = scope.child(0);
         depth++;
       }
-      const clipped = selection instanceof Selection && (scope.type === paragraph || scope.type === schema.nodes.heading)
+      const clipped = (scope.type === paragraph || scope.type === schema.nodes.heading)
+        && (selection instanceof Selection || selection instanceof RangeSelection && selection.textSelection
+          && selection.structuralFrom === textPointToPosition(doc, selection.path, selection.from)
+          && selection.structuralTo === textPointToPosition(doc, selection.endPath, selection.to))
         && scope.nodeSize < getNodeAtPath(doc, selection.path.slice(0, depth)).nodeSize;
       if ((clipped || getActiveInlineDirection(this.editor)) && scope.childCount && scope.content.every(node => node.type.isInline)) {
         try {
@@ -815,6 +819,15 @@ export class InputManager {
     return cutToken ? { token: cutToken, document, native, html } : true;
   }
 
+  private clipboardFallback(event: ClipboardEvent): void {
+    const { selection } = this.editor.state;
+    if (selection instanceof CellSelection || selection instanceof RangeSelection && !selection.isCollapsed) {
+      event.preventDefault();
+      const action = event.type === 'cut' ? 'cut' : 'copied';
+      this.options.onError?.(new Error(`This selection cannot be ${action} without losing document structure.`));
+    } else this.options.prepareClipboard?.();
+  }
+
   private onCopy = (event: ClipboardEvent): void => {
     const semanticSelection = this.editor.state.selection instanceof NodeSelection
       || this.editor.state.selection instanceof AllSelection;
@@ -827,13 +840,7 @@ export class InputManager {
       }
     }
     try {
-      if (!this.writeFountainSelection(event)) {
-        if (this.editor.state.selection instanceof CellSelection
-          || this.editor.state.selection instanceof RangeSelection && !this.editor.state.selection.isCollapsed) {
-          event.preventDefault();
-          this.options.onError?.(new Error('This selection cannot be copied without losing document structure.'));
-        } else this.options.prepareClipboard?.();
-      }
+      if (!this.writeFountainSelection(event)) this.clipboardFallback(event);
     } catch (error) { event.preventDefault(); this.options.onError?.(error); }
   };
 
@@ -858,11 +865,7 @@ export class InputManager {
         if (unchanged && deleteSelection(this.editor) && this.editor.state.doc !== before.doc) {
           if (copied !== true) rememberClipboardCut(this.editor, copied);
         } else this.options.onError?.(new Error('The selection was copied, but could not be removed safely.'));
-      } else if (this.editor.state.selection instanceof CellSelection
-        || this.editor.state.selection instanceof RangeSelection && !this.editor.state.selection.isCollapsed) {
-        event.preventDefault();
-        this.options.onError?.(new Error('This selection cannot be cut without losing document structure.'));
-      } else this.options.prepareClipboard?.();
+      } else this.clipboardFallback(event);
     } catch (error) { event.preventDefault(); this.options.onError?.(error); }
   };
 

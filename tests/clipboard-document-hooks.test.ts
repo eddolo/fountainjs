@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { AllSelection, CoreExtension, EditorView, Plugin, Selection, composeExtensions, createEditor, createHistoryPlugin,
+import { AllSelection, CoreExtension, EditorView, Plugin, RangeSelection, Selection, composeExtensions, createEditor, createHistoryPlugin,
   defineExtension, selectNode, undo, type Editor, type Node, type NodeJSON } from '../src';
 
 const mime = 'application/x-fountainjs+json';
@@ -110,13 +110,17 @@ it.each([
   } finally { original.cleanup(); target.cleanup(); }
 });
 
-it.each(['fountain', 'html'] as const)('pastes a partial styled paragraph inline but keeps the full block via %s', source => {
+const phrases = ['fountain', 'html'].flatMap(source => ['text', 'forward', 'backward'].map(direction => ({ source, direction })));
+it.each(phrases)('pastes a partial styled paragraph inline but keeps the full block via $source ($direction)', ({ source, direction }) => {
   const original = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', attrs: { align: 'center' }, content: [
     { type: 'text', text: 'Soup-chicken' }, { type: 'text', text: ' stock and soy', marks: [{ type: 'strong' }] },
   ] }] });
   const target = mount([createHistoryPlugin()], {}, { type: 'doc', content: [p('Tare seasoning')] });
   try {
-    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 0], 4, [0, 1], 6)));
+    const doc = original.editor.state.doc;
+    const selection = direction === 'text' ? Selection.range([0, 0], 4, [0, 1], 6)
+      : direction === 'forward' ? new RangeSelection(doc, 5, 19) : new RangeSelection(doc, 19, 5);
+    original.editor.dispatch(original.editor.createTransaction().setSelection(selection));
     const copied = clipboard('copy');
     original.view.dom.dispatchEvent(copied.event);
     expect(copied.data.get('text/plain')).toBe('-chicken stock');
@@ -129,11 +133,25 @@ it.each(['fountain', 'html'] as const)('pastes a partial styled paragraph inline
     expect(target.view.dom.querySelector('strong')?.textContent).toBe(' stock');
     expect(undo(target.editor)).toBe(true);
     expect(target.editor.getText()).toBe('Tare seasoning');
-    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 14)));
+    original.editor.dispatch(original.editor.createTransaction().setSelection(direction === 'text'
+      ? Selection.range([0, 0], 0, [0, 1], 14) : new RangeSelection(doc, doc.child(0).nodeSize, 0)));
     const whole = clipboard('copy');
     original.view.dom.dispatchEvent(whole.event);
     expect(JSON.parse(whole.data.get(mime)!).document.content[0].attrs.align).toBe('center');
   } finally { original.cleanup(); target.cleanup(); }
+});
+
+it('preserves the heading when a directed range explicitly includes its opening boundary', () => {
+  const original = mount([], {}, { type: 'doc', content: [
+    { ...p('Stock ingredients'), type: 'heading', attrs: { level: 3 } },
+  ] });
+  try {
+    original.editor.dispatch(original.editor.createTransaction().setSelection(new RangeSelection(original.editor.state.doc, 6, 0)));
+    const copied = clipboard('copy');
+    original.view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toBe('Stock');
+    expect(copied.data.get('text/html')).toContain('<h3');
+  } finally { original.cleanup(); }
 });
 
 it.each(['fountain', 'html'] as const)('pastes clipped isolated text inline via %s without copying its RTL paragraph', source => {
