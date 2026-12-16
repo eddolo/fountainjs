@@ -5286,6 +5286,51 @@ test('selects and deletes a block image through real pointer and keyboard input'
   await expect(image).toHaveCount(0);
 });
 
+test('preserves relative image units through keyboard resizing, undo and drag cancellation', async ({ page }) => {
+  expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.insertImage({
+    src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+    alt: 'Quarter width', width: '25%', height: '2rem',
+  }))).toBe(true);
+  const figure = page.locator('.fountain-image');
+  const image = figure.locator('img');
+  const right = figure.getByRole('slider', { name: 'Resize image from right' });
+  const left = figure.getByRole('slider', { name: 'Resize image from left' });
+  const bottom = figure.getByRole('slider', { name: 'Resize image height' });
+  await expect(bottom).toHaveAttribute('aria-valuetext', '2rem');
+  await bottom.focus();
+  const initial = (await image.boundingBox())!;
+  await expect(bottom).toHaveAttribute('aria-valuenow', String(Math.round(initial.height)));
+  const width = Math.round(initial.width);
+  expect(width).toBeGreaterThan(50);
+  await right.focus();
+  await expect(right).toHaveAttribute('aria-valuenow', String(width));
+  await expect(right).toHaveAttribute('aria-valuetext', '25%');
+  // Keep the image insertion outside the 500 ms history grouping window.
+  await page.waitForTimeout(600);
+  await right.press('ArrowRight');
+  for (const grip of [left, right]) await expect(grip).toHaveAttribute('aria-valuetext', (width + 10) + 'px');
+  await right.press('ControlOrMeta+z');
+  await expect(right).toHaveAttribute('aria-valuetext', '25%');
+  await expect(right).toHaveAttribute('aria-valuenow', String(width));
+  await right.hover();
+  const box = (await right.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(box.x + 48, box.y + 15, { steps: 3 });
+  await expect(left).toHaveAttribute('aria-valuetext', /^\d+px$/);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  for (const grip of [left, right]) await expect(grip).toHaveAttribute('aria-valuetext', '25%');
+  await expect(bottom).toHaveAttribute('aria-valuetext', '2rem');
+  expect((await image.boundingBox())!.width).toBeCloseTo(initial.width, 1);
+  await page.setViewportSize({ width: 760, height: 760 });
+  const narrow = Math.round((await image.boundingBox())!.width);
+  expect(narrow).toBeLessThan(width);
+  for (const grip of [left, right]) {
+    await expect(grip).toHaveAttribute('aria-valuenow', String(narrow));
+    await expect(grip).toHaveAttribute('aria-valuetext', '25%');
+  }
+});
+
 test('edits, aligns, resizes, and undoes a production image through accessible controls', async ({ page }) => {
   const dataURL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
   expect(await page.evaluate((src) => {
@@ -5590,6 +5635,10 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await term()).toBeLessThan(original - 20);
   expect(await width()).toBeCloseTo(initial, 0);
   const narrow = await term();
+  await handles.first().press('ControlOrMeta+z');
+  expect(await term()).toBeCloseTo(original, 0);
+  await handles.first().press('ControlOrMeta+Shift+z');
+  expect(await term()).toBeCloseTo(narrow, 0);
   await handles.last().hover();
   const box = (await handles.last().boundingBox())!;
   await page.mouse.down();

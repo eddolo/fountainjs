@@ -11,6 +11,7 @@ import {
 } from '../../core';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { tableBackground } from '../../core/table-background';
+import { ownsResizeEvent } from './resize-event';
 import { isTableColumnWidth } from '../../core/table-column-width';
 import { cellAppearanceAttribute, cellAppearanceDOMAttributes } from '../../core/table-appearance';
 import { textDirectionAttribute, sharedDirectionGroupAttribute, textDirectionDOMAttributes } from '../../core/text-direction';
@@ -127,7 +128,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     // post-reconciliation hook supplies fresh paths without rebuilding views.
     updateDocument(): void { this.renderAttributes(); }
 
-    stopEvent(event: Event): boolean { return event.target === this.handle; }
+    stopEvent(event: Event): boolean { return event.target === this.handle && ownsResizeEvent(event); }
 
     ignoreMutation(mutation: MutationRecord): boolean {
       return mutation.target === this.handle || (mutation.type === 'attributes' && (mutation.target === this.dom || mutation.target === this.contentDOM));

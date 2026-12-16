@@ -2090,7 +2090,11 @@ or the bottom handle for height. Escape cancels a drag. With a side handle focus
 use Left/Right (10 px) or Shift+Left/Right (50 px). On the bottom handle use
 Up/Down (1 px) or Shift+Up/Down (10 px). Home and End choose the minimum and
 maximum. Double-click the bottom handle or press Enter on it to restore automatic
-height at the current width. Read-only views hide the controls and keep populated
+height at the current width. Resize sliders expose the authored size, such as
+`25%` or `2rem`, through `aria-valuetext`. For relative sizes the numeric
+slider value tracks the observed pixel size within the resize limits. A resize
+commits pixels only for the changed dimension. Undo restores the original units.
+Read-only views hide the controls and keep populated
 captions visible.
 
 Extensions can set `NodeSpec.selectable` when a non-atomic NodeView needs both a

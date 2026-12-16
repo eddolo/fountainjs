@@ -7,6 +7,7 @@ import {
 import { inheritBlockLineage } from '../../core/schema/block-lineage';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { imageText } from './image-attributes';
+import { ownsResizeEvent } from './resize-event';
 import { imageCaptionDOMAttributes, imageMediaFrameStyle, imageParagraphDOMAttributes } from '../../core/image-caption';
 
 interface ImageEditorView { readonly editor: Editor }
@@ -23,10 +24,10 @@ export class ImageNodeView implements NodeViewLike {
   private readonly error = document.createElement('div');
   private readonly retry = document.createElement('button');
   private readonly controls = document.createElement('div');
-  private readonly leftHandle = this.createHandle('left');
-  private readonly rightHandle = this.createHandle('right');
+  private readonly handles = (['left', 'right', 'bottom'] as const).map(side => this.createHandle(side));
   private current: Node;
-  private readonly bottomHandle = this.createHandle('bottom');
+  private observer?: ResizeObserver;
+  private measured?: DOMRectReadOnly;
   private cancelResize?: () => void;
   private sourceKey = '';
   private usingFallbackSource = false;
@@ -38,7 +39,7 @@ export class ImageNodeView implements NodeViewLike {
     this.dom.setAttribute('role', 'figure');
     this.image.className = 'fountain-image__media';
     this.image.draggable = false;
-    this.image.addEventListener('load', this.onLoad);
+    this.image.addEventListener('load', this.clearError);
     this.image.addEventListener('error', this.onError);
 
     this.caption.className = 'fountain-image__caption';
@@ -67,10 +68,17 @@ export class ImageNodeView implements NodeViewLike {
 
     this.controls.className = 'fountain-image__resize-controls';
     this.controls.contentEditable = 'false';
-    this.controls.append(this.leftHandle, this.rightHandle, this.bottomHandle);
     this.mediaFrame.append(this.image, this.controls);
     this.dom.append(this.mediaFrame, this.caption, this.error);
     this.render();
+    if (this.editable && typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(([entry]) => {
+        if (this.cancelResize || !entry) return;
+        this.measured = entry.contentRect;
+        for (const update of this.handles) update();
+      });
+      this.observer.observe(this.image);
+    }
   }
 
   update(node: Node): boolean {
@@ -85,7 +93,7 @@ export class ImageNodeView implements NodeViewLike {
   deselectNode(): void { delete this.dom.dataset.fountainImageSelected; }
 
   stopEvent(event: Event): boolean {
-    return this.controls.contains(event.target as globalThis.Node)
+    return (this.controls.contains(event.target as globalThis.Node) && ownsResizeEvent(event))
       || this.captionInput.contains(event.target as globalThis.Node)
       || this.captionText.contains(event.target as globalThis.Node)
       || this.error.contains(event.target as globalThis.Node);
@@ -106,8 +114,9 @@ export class ImageNodeView implements NodeViewLike {
   }
 
   destroy(): void {
+    this.observer?.disconnect();
     this.cancelResize?.();
-    this.image.removeEventListener('load', this.onLoad);
+    this.image.removeEventListener('load', this.clearError);
     this.image.removeEventListener('error', this.onError);
     this.captionInput.removeEventListener('blur', this.commitCaption);
     this.captionInput.removeEventListener('keydown', this.onCaptionKeyDown);
@@ -162,17 +171,8 @@ export class ImageNodeView implements NodeViewLike {
     this.caption.hidden = richCaption ? false : !this.editable && !value;
     this.controls.hidden = !this.editable;
     this.retry.hidden = !this.editable;
-    delete this.dom.dataset.fountainImageError;
-    this.error.hidden = true;
-    this.announceWidth(parseFloat(String(attrs.width)) || 50);
-    const height = parseFloat(String(attrs.height));
-    this.bottomHandle.setAttribute('aria-valuenow', String(height || 16));
-    if (attrs.height === 'auto') this.bottomHandle.setAttribute('aria-valuetext', 'Automatic height');
-    else this.bottomHandle.removeAttribute('aria-valuetext');
-  }
-
-  private announceWidth(width: number) {
-    for (const handle of [this.leftHandle, this.rightHandle]) handle.setAttribute('aria-valuenow', String(Math.round(width)));
+    this.clearError();
+    for (const update of this.handles) update();
   }
 
   private setWidth(width: string): void {
@@ -184,7 +184,7 @@ export class ImageNodeView implements NodeViewLike {
     this.mediaFrame.style.cssText = `position:relative;${independent ? imageMediaFrameStyle(align, width) : ''}`;
   }
 
-  private createHandle(side: 'left' | 'right' | 'bottom'): HTMLSpanElement {
+  private createHandle(side: 'left' | 'right' | 'bottom') {
     const handle = document.createElement('span');
     const vertical = side === 'bottom';
     const axis = vertical ? 'height' : 'width';
@@ -240,14 +240,9 @@ export class ImageNodeView implements NodeViewLike {
       const move = (e: MouseEvent) => {
         if ('pointerId' in event && 'pointerId' in e && e.pointerId !== event.pointerId) return;
         size = clamp(initial + (e[coordinate] - event[coordinate]) * (side === 'left' ? -1 : 1));
-        if (vertical) {
-          this.image.style.height = size + 'px';
-          handle.removeAttribute('aria-valuetext');
-          handle.setAttribute('aria-valuenow', String(size));
-        } else {
-          this.setWidth(size + 'px');
-          this.announceWidth(size);
-        }
+        if (vertical) this.image.style.height = size + 'px';
+        else this.setWidth(size + 'px');
+        for (const update of this.handles) update(axis, size);
       };
       const listeners = new AbortController();
       const options = { signal: listeners.signal };
@@ -269,46 +264,39 @@ export class ImageNodeView implements NodeViewLike {
     };
     handle.addEventListener('pointerdown', start);
     handle.addEventListener('mousedown', start);
-    return handle;
+    this.controls.append(handle);
+    return (preview?: string, size?: number) => {
+      if (preview && preview !== axis) return;
+      // Announce the authored units. Use observed dimensions for relative
+      // sizes without forcing layout while mounting a book.
+      const value = size ? size + 'px' : String(this.current.attrs[axis]);
+      const pixels = size ?? clamp(value.endsWith('px') ? parseFloat(value) : this.measured?.[axis] || min);
+      handle.setAttribute('aria-valuenow', String(pixels));
+      handle.setAttribute('aria-valuetext', value === 'auto' ? 'Automatic ' + axis : value);
+    };
   }
 
-  private commitAttrs(attrs: Record<string, unknown>): boolean {
+  private commitAttrs(attrs: Record<string, unknown>, caption?: string): boolean {
     const editor = this.editor;
     if (!editor?.editable) return false;
-    const path = this.getPath();
-    let live: Node;
-    try { live = getNodeAtPath(editor.state.doc, path); }
-    catch { return false; }
-    if (live.type.name !== 'image_super') return false;
     try {
+      const path = this.getPath();
+      const live = getNodeAtPath(editor.state.doc, path);
+      if (live.type.name !== 'image_super') return false;
       const next = { ...live.attrs, ...attrs };
-      live.type.create(next, live.content, undefined, live.marks);
-      editor.dispatch(editor.state.createTransaction().setNodeAttrs(path, next));
-      return true;
+      const content = caption === undefined ? live.content : caption ? [editor.state.schema.text(caption)] : [];
+      const replacement = live.type.create(next, content, undefined, live.marks);
+      const tr = editor.state.createTransaction();
+      // Promoting a caption edits the same figure. Preserve its boundaries
+      // so concurrent caption edits cannot insert duplicate images.
+      return editor.dispatch(caption === undefined ? tr.setNodeAttrs(path, next)
+        : tr.replaceNode(path, [inheritBlockLineage(live, replacement)]));
     } catch { return false; }
   }
 
   private commitCaption = (): void => {
     const next = this.captionInput.value;
-    if (next === String(this.current.attrs.caption || '')) return;
-    const editor = this.editor;
-    if (!editor?.editable) return;
-    const path = this.getPath();
-    let live: Node;
-    try { live = getNodeAtPath(editor.state.doc, path); }
-    catch { return; }
-    if (live.type.name !== 'image_super') return;
-    try {
-      const replacement = live.type.create(
-        { ...live.attrs, caption: '' },
-        next ? [editor.state.schema.text(next)] : [],
-        undefined,
-        live.marks,
-      );
-      // Promoting a caption edits the same figure. Preserve its boundaries
-      // so concurrent caption edits cannot insert duplicate images.
-      editor.dispatch(editor.state.createTransaction().replaceNode(path, [inheritBlockLineage(live, replacement)]));
-    } catch { /* Invalid caption input leaves the document unchanged. */ }
+    if (next !== String(this.current.attrs.caption || '')) this.commitAttrs({ caption: '' }, next);
   };
 
   private onCaptionKeyDown = (event: KeyboardEvent): void => {
@@ -326,7 +314,7 @@ export class ImageNodeView implements NodeViewLike {
     }
   };
 
-  private onLoad = (): void => {
+  private clearError = (): void => {
     delete this.dom.dataset.fountainImageError;
     this.error.hidden = true;
   };
@@ -345,8 +333,7 @@ export class ImageNodeView implements NodeViewLike {
   };
 
   private retryImage = (): void => {
-    delete this.dom.dataset.fountainImageError;
-    this.error.hidden = true;
+    this.clearError();
     this.usingFallbackSource = false;
     this.image.removeAttribute('src');
     this.applySource();

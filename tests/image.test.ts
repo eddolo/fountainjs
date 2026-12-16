@@ -366,6 +366,15 @@ describe('production image editing', () => {
     key('Enter');
     expect(height.getAttribute('aria-valuetext')).toBe('Automatic height');
     expect(editor.state.doc.child(0).attrs).toMatchObject({ width: '310px', height: 'auto' });
+    expect(setImageAttributes(editor, { width: '25%', height: '2rem' }, [0])).toBe(true);
+    for (const slider of figure!.querySelectorAll('[role="slider"]')) {
+      expect(Number(slider.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(Number(slider.getAttribute('aria-valuemin')));
+      expect(slider.getAttribute('aria-valuetext')).toBe(slider === height ? '2rem' : '25%');
+    }
+    expect(setImageAttributes(editor, { width: '2500px', height: 'auto' }, [0])).toBe(true);
+    expect(handle?.getAttribute('aria-valuenow')).toBe('2000');
+    expect(handle?.getAttribute('aria-valuetext')).toBe('2500px');
+    expect(height.getAttribute('aria-valuetext')).toBe('Automatic height');
     const image = figure?.querySelector('img');
     image?.dispatchEvent(new Event('error'));
     expect(image?.hasAttribute('srcset')).toBe(false);
