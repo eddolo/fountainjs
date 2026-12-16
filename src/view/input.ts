@@ -779,11 +779,12 @@ export class InputManager {
     }
     const projection = snapshotIncompleteSharedDirections(selected, this.editor.state.doc);
     const document = projection.document, detached = projection.detached + inheritedSnapshots;
-    let fragment = HTMLExporter.export(document, { document: false });
+    const exported = HTMLExporter.export(document, { document: false });
     // Writer inserts a paragraph break for the temporary carrier of a copied phrase.
-    if (clipped && selected === fragmentDocument[0])
-      fragment = fragment.replace(/^<p>(.*)<\/p>$/s, '$1');
-    const html = cutToken || detached ? `<div${cutToken ? ` data-fountain-cut="${cutToken}"` : ''}${detached ? ` data-fountain-clipboard-direction-snapshots="${detached}"` : ''}>${fragment}</div>` : fragment;
+    const inline = clipped && selected === fragmentDocument[0] && exported.match(/^<p>(.*)<\/p>$/s);
+    const fragment = inline ? inline[1] : exported;
+    const tag = inline ? 'span' : 'div';
+    const html = cutToken || detached ? `<${tag}${cutToken ? ` data-fountain-cut="${cutToken}"` : ''}${detached ? ` data-fountain-clipboard-direction-snapshots="${detached}"` : ''}>${fragment}</${tag}>` : fragment;
     const payload: FountainClipboardPayload = { version: 1, document: document.toJSON(),
       ...(cutToken ? { cutToken } : {}), ...(detached ? { directionSnapshots: detached } : {}) };
     const native = JSON.stringify(payload);

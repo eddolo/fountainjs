@@ -143,6 +143,23 @@ it.each(phrases)('pastes a partial styled paragraph inline but keeps the full bl
   } finally { original.cleanup(); target.cleanup(); }
 });
 
+it('keeps the cut ownership marker inline for a phrase and restores it through HTML paste', () => {
+  const source = mount([], {}, { type: 'doc', content: [p('Soup-chicken stock seasoning')] });
+  try {
+    source.editor.dispatch(source.editor.createTransaction().setSelection(Selection.range([0, 0], 4, [0, 0], 18)));
+    const cut = clipboard('cut');
+    source.view.dom.dispatchEvent(cut.event);
+    const html = cut.data.get('text/html')!;
+    const token = JSON.parse(cut.data.get(mime)!).cutToken;
+    expect(token).toBeTruthy();
+    expect(html).toBe(`<span data-fountain-cut="${token}">-chicken stock</span>`);
+    expect(source.editor.getText()).toBe('Soup seasoning');
+    source.view.dom.dispatchEvent(clipboard('paste', { 'text/html': html }).event);
+    expect(source.editor.state.doc.childCount).toBe(1);
+    expect(source.editor.getText()).toBe('Soup-chicken stock seasoning');
+  } finally { source.cleanup(); }
+});
+
 it('preserves the heading when a directed range explicitly includes its opening boundary', () => {
   const original = mount([], {}, { type: 'doc', content: [
     { ...p('Stock ingredients'), type: 'heading', attrs: { level: 3 } },

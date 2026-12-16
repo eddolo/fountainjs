@@ -1347,11 +1347,13 @@ for (const engine of engines) {
     }
     if (pasteCheck) {
       const phrase = '-chicken stock', prefix = 'Tare is the concentrated';
-      if (phrasePaste) {
+      const selectPhrase = async () => {
         await caret('a', 0, 'Soup'.length + phrase.length);
         for (const _ of phrase) await page.keyboard.press('Shift+ArrowLeft');
         assert.equal(await page.evaluate(() => window.getSelection().toString()), phrase);
-      } else {
+      };
+      if (phrasePaste) await selectPhrase();
+      else {
         await caret('a', 0, 0);
         if (multi) await page.keyboard.press('Shift+ArrowDown');
         await page.keyboard.press('Shift+End');
@@ -1470,9 +1472,22 @@ for (const engine of engines) {
         await check(true, false);
         await history('a', true);
         await check(true, true);
+        await selectPhrase();
+        await page.evaluate(() => {
+          document.addEventListener('cut', event => {
+            window.cutHTML = event.clipboardData.getData('text/html');
+          }, { once: true });
+        });
+        await page.keyboard.press('Control+x');
+        const cutHTML = await page.evaluate(() => window.cutHTML);
+        assert.match(cutHTML, /<strong>-chicken stock<\/strong>/);
+        assert.doesNotMatch(cutHTML, /<(?:div|p)\b/i);
+        await sync(['Soup and soy', prefix + phrase + ' seasoning!']);
+        await history('a');
+        await check(true, true);
         assert.deepEqual(errors, []);
         console.log(engine.name(), browser.version(), bridge ? 'transferred events' : 'native clipboard',
-          'passed backward phrase copy, inline paste, peer typing and independent history');
+          'passed backward phrase copy, inline paste, peer typing, cut and independent history');
         continue;
       }
       if (multi) {

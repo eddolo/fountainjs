@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Copying or cutting part of a formatted paragraph now keeps it inline when pasted into LibreOffice Writer. Selecting a whole paragraph still carries its block formatting.
+
 - Reduce retained memory when decoding Yjs formatting references in large V1 snapshots. The [5,000-paragraph measurements](docs/PERFORMANCE.md#memory-after-reopening-a-shared-manuscript) include first-edit timing.
 
 - Book Studio can format and link a plain caption on an existing EPUB figure and add a local illustration with a formatted caption between uniquely identifiable paragraphs in an imported EPUB 3 book while retaining the original chapter markup and artwork.

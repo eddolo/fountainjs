@@ -2099,7 +2099,9 @@ writer A and paste after `concentrated` in writer B. The check requires
 Typing immediately after the paste must put the character before the space.
 After undoing that character, the other writer adds punctuation offline.
 Both documents must agree on the text, emphasis and alignment through
-independent undo and redo of the paste and punctuation.
+independent undo and redo of the paste and punctuation. Cut the original
+phrase and verify that the clipboard HTML has no paragraph or division
+wrapper. Undo the cut and check both writers again.
 
 Chromium 151 and Firefox 153 on Windows and WebKit 26.5 on Linux also
 pasted the exact phrase into a standalone textarea and kept it bold in
@@ -2109,8 +2111,9 @@ above under `xvfb-run -a env GDK_BACKEND=x11 FOUNTAIN_CLIPBOARD_HEADED=1 FOUNTAI
 
 A separate Linux WebKit to LibreOffice Writer 24.2.7.2 check found that
 wrapping a partial selection in a paragraph inserted an extra line break.
-With inline HTML, pasting between `concentrated` and ` seasoning` and
-reopening the saved ODT kept the exact sentence in one paragraph. Writer
+The cut marker also caused a line break until moved to an inline span.
+For both copy and cut, pasting between `concentrated` and ` seasoning`
+and reopening the saved ODT kept the exact sentence in one paragraph. Writer
 assigned Strong Emphasis to the phrase. Its font metrics differed from
 the browser's.
 
