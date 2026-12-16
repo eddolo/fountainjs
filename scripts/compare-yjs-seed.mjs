@@ -2,7 +2,8 @@ import { build } from 'vite';
 import { chromium } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const compareReplay = process.argv.includes('--compare-replay');
 const stock = process.argv.includes('--stock');
@@ -13,15 +14,30 @@ const deleted = process.argv.includes('--deleted');
 if (deleted && !reopen) throw Error('Use --deleted with a snapshot replay mode.');
 const layout = process.argv.includes('--layout');
 const highlights = process.argv.includes('--highlights');
+const decoder = process.argv.includes('--decoder');
+if (decoder && (!reopen || stock || compareReplay || highlights))
+  throw Error('Use --decoder with a revision and --reopen, without --stock, --compare-replay or --highlights.');
 const heap = process.argv.includes('--heap');
 const edits = process.argv.includes('--edits');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const structured = process.argv.includes('--structured');
-const revision = compareReplay ? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() : process.argv[2] || '24c98be1';
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+const head = git('rev-parse', 'HEAD');
+const baseline = compareReplay ? head : process.argv[2] || '24c98be1';
 if (compareReplay && process.argv.slice(2).some(arg => !arg.startsWith('--')))
   throw Error('--compare-replay uses one current bundle. Omit the baseline revision.');
-if (!/^[0-9a-f]{7,40}$/.test(revision)) throw Error('Pass the baseline commit hash.');
+if (!/^[0-9a-f]{7,40}$/.test(baseline)) throw Error('Pass the baseline commit hash.');
+const revision = git('rev-parse', '--verify', baseline + '^{commit}');
 const entry = resolve('scripts/fresh-room-probe.mjs');
+const sources = compareReplay ? [] : decoder ? ['src/yjs/checkpoint-decoder.ts']
+  : highlights ? ['src/core/decoration.ts', 'src/view/dom-renderer.ts', 'src/view/view.ts']
+  : ['document', 'adapter', 'text', 'nodes'].map(name => 'src/yjs/retained-' + name + '.ts');
+const identity = {
+  head, dirty: Boolean(git('status', '--porcelain', '--', 'src', 'scripts/fresh-room-probe.mjs', 'pnpm-lock.yaml')),
+  probe: sha(readFileSync(entry)), runner: sha(readFileSync(new URL(import.meta.url))),
+  lockfile: sha(readFileSync('pnpm-lock.yaml')), node: process.version, platform: process.platform,
+  baselineOverrides: {},
+};
 const code = {};
 for (const mode of compareReplay ? ['candidate'] : ['base', 'candidate']) {
   const out = await build({
@@ -31,18 +47,12 @@ for (const mode of compareReplay ? ['candidate'] : ['base', 'candidate']) {
       {
         name: 'compare',
         load(id) {
-          const source = id.replaceAll('\\', '/').match(/\/(src\/(?:core\/decoration|view\/(?:dom-renderer|view))\.ts)$/);
-          if (mode === 'base' && highlights && source)
-            return execFileSync('git', ['show', revision + ':' + source[1]], { encoding: 'utf8' });
-          if (
-            mode === 'base' && !highlights &&
-            /\/src\/yjs\/retained-(document|adapter|text|nodes)\.ts$/.test(id.replaceAll('\\', '/'))
-          )
-            return execFileSync(
-              'git',
-              ['show', revision + ':src/yjs/' + id.replaceAll('\\', '/').split('/').at(-1)],
-              { encoding: 'utf8' },
-            );
+          if (mode !== 'base') return;
+          const path = relative(process.cwd(), id).replaceAll('\\', '/');
+          if (!sources.includes(path)) return;
+          const source = execFileSync('git', ['show', revision + ':' + path], { encoding: 'utf8' });
+          identity.baselineOverrides[path] = { base: sha(source), candidate: sha(readFileSync(path)) };
+          return source;
         },
       },
     ],
@@ -109,7 +119,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, replay, heap, edits, layout, blank, highlights, deleted, snapshot: snapshot && sha(snapshot),
+    revision, identity, structured, reopen, replay, heap, edits, layout, blank, highlights, deleted, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     afterEdit,

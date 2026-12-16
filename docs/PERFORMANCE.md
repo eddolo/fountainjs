@@ -45,6 +45,24 @@ node scripts/compare-yjs-seed.mjs e427e2a9 --structured --edits --layout
 
 ## Isolating snapshot replay from editor startup
 
+For a change to the trusted V1 decoder alone, run
+`node scripts/compare-yjs-seed.mjs a42f44eb --decoder --reopen --edits --layout`.
+Both bundles use the current application. Only the baseline decoder comes
+from the named revision. The default revision comparison substitutes selected
+retained editor modules instead. With `--highlights` it substitutes decoration
+and view modules. Check `identity.baselineOverrides` for the actual paths and
+source hashes before attributing a result to a change. The report also includes
+the full revision, current HEAD, whether the source, probe or lockfile had
+local changes, hashes for the runner, probe, lockfile and both bundles, and
+the Node, platform and Chromium versions.
+
+With application source `ebe67a60` and Chromium 151.0.7922.34 on Windows,
+median replay was 79.05 ms with the earlier decoder and 80.50 ms with the
+current decoder. The current decoder finished replay earlier in three of ten
+pairs. This run did not demonstrate a replay speedup. The two bundles produced
+matching opening bytes and DOM, then matching model, DOM and update hashes
+after the edits. These results do not measure Tiptap.
+
 Run `node scripts/compare-yjs-seed.mjs --compare-replay --edits --layout`.
 Both sides use one current bundle and the same synthetic 5,000-paragraph
 snapshot. The baseline applies the update with stock Yjs. The candidate uses
