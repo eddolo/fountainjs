@@ -313,6 +313,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.#startWidth = active.width;
       this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.#current.attrs.colspan || 1);
       this.#previewWidth = active.width;
+      // The resizing state releases the CSS width cap. Start the preview at
+      // the measured size before that happens, even if the pointer stays still.
+      this.#fit?.(0, false);
       this.#updateResizeValue();
       this.dom.dataset.fountainResizing = 'true';
     };

@@ -5722,6 +5722,41 @@ test('fitted tables pinned at the reading end resize from their free edge', asyn
   }
 });
 
+test('a fitted physical table stays within the editor when a resize handle is grabbed or cancelled', async ({ page }) => {
+  await page.evaluate(() => {
+    const { editor } = (globalThis as any).fountainBrowserTest;
+    const { schema } = editor.state;
+    const row = schema.node('table_row', {}, [180, 540].map(width =>
+      schema.node('table_cell', { colwidth: [width] }, [schema.node('paragraph', {}, [schema.text('Text')])])));
+    const table = schema.node('table', { layout: 'fixed', preferredWidth: { unit: 'pt', value: 540 } }, [row]);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+  });
+  const table = page.locator('table[data-fountain-path="0"]');
+  const container = table.locator('..');
+  await container.evaluate(el => {
+    el.setAttribute('data-fountain-fit-tables', '');
+    Object.assign(el.style, { width: '360px', padding: '0', border: '0' });
+  });
+  const width = async () => (await table.boundingBox())!.width;
+  expect(await width()).toBeCloseTo(360, 0);
+  const handles = table.getByRole('separator');
+  for (const handle of [handles.first(), handles.last()]) {
+    await handle.hover();
+    const start = (await handle.boundingBox())!;
+    await page.mouse.down();
+    await expect(table.locator('[data-fountain-resizing]')).toHaveCount(1);
+    expect(await width()).toBeCloseTo(360, 0);
+    await page.mouse.move(start.x - 30, start.y + start.height / 2);
+    expect(await width()).toBeLessThanOrEqual(360);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await width()).toBeCloseTo(360, 0);
+  }
+  await container.evaluate(el => { el.style.width = '800px'; });
+  expect(await width()).toBeCloseTo(720, 0);
+  await expect(table.locator('td').first()).toHaveAttribute('data-colwidth', '180');
+});
+
 test('an internal divider preserves a fitted print width and untouched columns on a wider page', async ({ page }) => {
   await page.evaluate(() => {
     const { editor } = (globalThis as any).fountainBrowserTest;
