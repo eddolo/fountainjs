@@ -240,7 +240,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const width = table.getBoundingClientRect().width;
       if (!width || !(available >= MIN_WIDTH)) return;
       const columns = Array.from(table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col'));
-      const original = Array.from({ length: map.width }, (_, i) => {
+      // An existing proportional grid already scales with the outside edge.
+      // Rebuilding it from rounded screen pixels loses the authored ratios.
+      const keepGrid = outside && columns.length === map.width && columns.every(col => col.style.width.endsWith('%'));
+      const original = keepGrid ? [] : Array.from({ length: map.width }, (_, i) => {
         const measured = columns[i]?.getBoundingClientRect().width;
         if (measured) return measured;
         const single = map.cells.find(item => item.column === i && item.colspan === 1);
@@ -251,7 +254,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const doc = editor.state.doc;
       const savedWidth = table.style.width;
       const savedColumns = columns.map(col => col.style.width);
-      const pair = original[index] + (original[neighbor] ?? 0);
+      const pair = outside ? 0 : original[index] + original[neighbor];
       const minimum = Math.min(MIN_WIDTH, pair / 2);
       return (delta: number, finish: boolean) => {
         delta *= this.#step;
@@ -265,12 +268,13 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           widths[neighbor] = pair - widths[index];
         }
         table.style.width = finish ? savedWidth : next + 'px';
-        columns.forEach((col, i) => { col.style.width = finish ? savedColumns[i] : widths[i] / total * 100 + '%'; });
+        if (!keepGrid) columns.forEach((col, i) => { col.style.width = finish ? savedColumns[i] : widths[i] / total * 100 + '%'; });
         if (finish && delta && doc === editor.state.doc && editor.editable &&
           (outside ? Math.abs(next - width) >= .5 : widths[index] !== original[index])) {
           const tr = editor.createTransaction();
           const preferredWidth = { unit: 'percent', value: Math.min(100, Math.round(next / (available + offset) * 10000) / 100) };
           tr.setNodeAttrs(tablePath, { ...active.table.attrs, layout: 'fixed', preferredWidth });
+          if (keepGrid) return editor.dispatch(tr.setMeta('table$resize', true));
           // Percentage grids are ratios. Avoid rounding a narrow column up on each resize.
           const scale = Math.max(1, MIN_WIDTH / Math.min(...widths));
           const grid = widths.map(w => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w * scale))));

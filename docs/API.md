@@ -623,7 +623,9 @@ transaction when an arbitrary host transaction leaves missing or overflowing
 geometry.
 
 In the shared editor view, drag a fixed table’s outside edge to resize the
-table within its container. An inside divider redistributes space between
+table within its container. When the columns already use proportional
+widths, this preserves their exact stored values even after repeated
+resizes. An inside divider redistributes space between
 adjacent columns. Hover over a handle to see “Resize table width” or
 “Resize table column”. The same handles accept Left and Right, with Shift for a
 larger step. Set `data-fountain-fit-tables` on an editor container to use

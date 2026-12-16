@@ -5748,6 +5748,12 @@ test('fixed table edges resize the whole grid independently of internal dividers
   };
   await handles.first().focus();
   await checkSizes();
+  const grid = () => table.locator('td').evaluateAll(cells => cells.map(cell => cell.getAttribute('data-colwidth')));
+  await handles.last().press('Shift+ArrowLeft');
+  expect(await width()).toBeLessThan(initial - 20);
+  expect(await grid()).toEqual(['180', '260']);
+  await handles.last().press('ControlOrMeta+z');
+  expect(await width()).toBeCloseTo(initial, 0);
   for (const [edge, target] of [[handles.first(), term], [handles.last(), width]] as const) {
     await edge.hover();
     const start = (await edge.boundingBox())!;
@@ -5779,6 +5785,7 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await term()).toBeCloseTo(original, 0);
   await handles.first().press('ControlOrMeta+Shift+z');
   expect(await term()).toBeCloseTo(narrow, 0);
+  const authored = await grid();
   await handles.last().hover();
   const box = (await handles.last().boundingBox())!;
   await page.mouse.down();
@@ -5787,6 +5794,7 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await width()).toBeGreaterThan(initial + 45);
   expect(await term()).toBeGreaterThan(narrow);
   expect((await term()) / await width()).toBeCloseTo(narrow / initial, 2);
+  expect(await grid()).toEqual(authored);
   const current = await width();
   await checkSizes();
   const editable = (value: boolean) => page.evaluate(flag =>
