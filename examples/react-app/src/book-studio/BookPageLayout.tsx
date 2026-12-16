@@ -963,7 +963,7 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
         'text/plain': new Blob([text], { type: 'text/plain' }),
         'text/html': new Blob([html], { type: 'text/html' }),
       })]);
-      notice('Selected passage copied with formatting.');
+      notice(whole ? 'Manuscript copied with formatting.' : 'Selected passage copied with formatting.');
     } else if (!event) {
       await navigator.clipboard.writeText(text);
       notice('Selected text copied.');
@@ -1476,14 +1476,27 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
       ? [current.pages ? `${current.pages} ${current.pages === 1 ? 'page' : 'pages'} · ${bookPrintSetup(book).label}` : '', current.notice,
           book.omitPrintContents && 'Check any page numbers you typed in your contents. They stay as written.', editNotice].filter(Boolean).join('. ')
       : canRetry ? 'Retrying missing images…' : shown?.pages ? 'Updating pages…' : 'Laying out pages…'}</p>
-      <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
-        onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
-      <button disabled={!current?.pages} title="Copy the selected manuscript text without page numbers or running headers"
-        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'text')}>Copy text</button>
-      <button disabled={!current?.pages} title="Copy selected body text with formatting across pages"
-        onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'formatted')}>Copy formatted</button>
-      <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
-        onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
+      <div role="group" aria-label="Edit in Write">
+        <button disabled={!current || !visibleText} title="Edit the selected paragraph or the first visible text on the page"
+          onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(false)}>Edit paragraph</button>
+        <button disabled={!current || !visibleText} title="Open the highlighted text in Write"
+          onMouseDown={event => event.preventDefault()} onClick={() => editParagraph(true)}>Edit selection</button>
+      </div>
+      <div role="group" aria-label="Copy from preview">
+        <button disabled={!current?.pages} title="Select the entire print preview for copying"
+          onClick={() => {
+            const output = current?.owner.getElementById('book-page-output');
+            const selection = current?.owner.getSelection();
+            if (!output || !selection) return;
+            selection.selectAllChildren(output);
+            setEditNotice(selection.isCollapsed ? 'Unable to select the manuscript.' :
+              'Manuscript selected. Choose Copy text or Copy formatted.');
+          }}>Select manuscript</button>
+        <button disabled={!current?.pages} title="Copy the selected manuscript text without page numbers or running headers"
+          onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'text')}>Copy text</button>
+        <button disabled={!current?.pages} title="Copy selected body text with formatting across pages"
+          onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'formatted')}>Copy formatted</button>
+      </div>
     </div>
     {needsCopyButtons && <p className="preview-note">Use the copy buttons above. Keyboard shortcuts can repeat text across pages in this browser.</p>}
     {undoReferences && <div className="preview-note"><button onClick={() => finishReview(undoReferences())}>{undoTitleLinks ? 'Undo title links' : 'Undo page number updates'}</button></div>}

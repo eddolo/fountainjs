@@ -526,7 +526,12 @@ button:disabled,
 .paperback-check ul { margin: 0 0 4px; padding-inline-start: 20px; }
 .print-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .print-navigation p { margin: 0; flex: 1 1 8rem; }
+.print-navigation [role="group"] { display: flex; flex-wrap: wrap; gap: 8px; }
 .print-navigation button { flex-shrink: 0; }
+@media (max-width: 560px) {
+  .print-navigation p { flex-basis: 100%; }
+  .print-navigation button { min-height: 38px; }
+}
 .print-layout-controls {
   display: flex;
   align-items: center;

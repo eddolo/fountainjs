@@ -449,7 +449,7 @@ test('reviews a Word generator credit before packaging Kindle files and uses the
   expect(strFromU8(files['EPUB/chapter-1.xhtml'])).toContain('Field team');
 });
 
-test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page }) => {
+test('repairs a saved Word opening in a separate draft and previews without an author', async ({ page, browserName }) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   const book: Book = { format: 'fountain-book', version: 1, id: 'old-book', title: 'Field-01', author: '',
@@ -482,6 +482,22 @@ test('repairs a saved Word opening in a separate draft and previews without an a
   const output = frame.locator('#book-page-output');
   await expect(output.locator('[data-fountain-page]').first().locator('[data-book-page-kind="cover"] img')).toBeVisible();
   await expect(page.locator('.studio-loading')).toHaveCount(0);
+  if (browserName === 'chromium') {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('Select manuscript').click();
+    await button('Copy formatted').click();
+    await expect(page.getByText(/Manuscript copied with formatting/)).toBeVisible();
+    const destination = await page.context().newPage();
+    await destination.setContent('<article contenteditable="true"></article>');
+    const pasted = destination.locator('article');
+    await pasted.click();
+    await destination.keyboard.press('ControlOrMeta+v');
+    await expect(pasted.locator('h1')).toHaveText(['Contents', 'Fieldwork']);
+    await expect(pasted.locator('img')).toHaveCount(1);
+    expect((await pasted.innerText()).match(/Saved revision/g)).toHaveLength(1);
+    await destination.close();
+    await page.bringToFront();
+  }
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
     writeText: async (text: string) => { document.body.dataset.copied = text; },
     write: async ([item]: ClipboardItem[]) => {
@@ -495,12 +511,20 @@ test('repairs a saved Word opening in a separate draft and previews without an a
   await contents.evaluate(heading => heading.ownerDocument.getSelection()!.selectAllChildren(heading));
   await button('Copy text').click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', 'Contents');
-  await output.evaluate(root => root.ownerDocument.getSelection()!.selectAllChildren(root));
-  await button('Copy text').click();
+  await button('Select manuscript').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Manuscript selected\. Choose Copy text/)).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(button('Copy text')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-copied', /Saved revision/);
   const text = await page.locator('body').getAttribute('data-copied');
   expect(text?.match(/Saved revision/g)).toHaveLength(1);
   expect(text?.match(/Contents/g)).toHaveLength(1);
-  await button('Copy formatted').click();
+  await page.keyboard.press('Tab');
+  await expect(button('Copy formatted')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Manuscript copied with formatting/)).toBeVisible();
   await expect(page.locator('body')).toHaveAttribute('data-headings', JSON.stringify(['Contents', 'Fieldwork']));
   expect(await page.locator('body').getAttribute('data-images')).toBe('1');
   expect(await page.locator('body').getAttribute('data-plain')).toBe(text);
