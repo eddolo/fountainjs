@@ -681,20 +681,29 @@ A later test renamed a local copy of the same book, downloaded both preview edit
 
 **Check a local EPUB round trip.** After `pnpm build`, run
 `node scripts/check-book-roundtrip.mjs "path/to/book.epub" "opening phrase"`.
-Use a trusted book with a distinctive phrase in an editable paragraph of its
-opening section. The [diagnostic](../scripts/check-book-roundtrip.mjs) uses
-headless Chromium and a local server on port 4293. It edits a disposable
-copy, saves a project and exports with the original layout. Each download
-opens in a fresh browser context. The source file stays untouched.
+Use a trusted book with a distinctive phrase in an editable paragraph.
+By default the checker uses the section open after import. To check a
+different section, add its exact, unique outline title as the third argument.
+For example, run `node scripts/check-book-roundtrip.mjs "path/to/book.epub" "a line from the epigraph" "Opening pages"`.
+The [diagnostic](../scripts/check-book-roundtrip.mjs) uses headless Chromium
+and a local server on port 4293. It prefixes the first line of the matching
+paragraph in a disposable copy, saves a project and exports with the
+original layout. Each download opens in a fresh browser context. The
+source file stays untouched.
 
 The check compares each reopened A5 page with the edited manuscript in
-Studio. It checks visible text, selected block positions and typography,
-page sizes and image dimensions. It expects a single changed HTML or XHTML
-entry and identical uncompressed bytes everywhere else. Books that require
-package repairs or additional metadata updates can fail this strict check.
-The original and revised editions of a local 254-page anthology each passed
-in Chromium 151.0.7922.34. Matching Studio pages do not establish identical
-pagination in Kindle Previewer or on a physical device.
+Studio. It checks visible text, selected block positions, margins, padding,
+indents, typography, page sizes and image dimensions. It permits one insertion
+in one HTML or XHTML entry, either `Edited ` or `<span>Edited </span>` for a
+separate plain run. Every other uncompressed byte must match, including
+within that entry. Books that require package repairs, metadata changes or
+other markup changes can fail this strict check.
+
+On build `166b68ec` in Chromium 151.0.7922.34, separate edits to a local
+anthology's title section and opening quotes each passed. Both edited
+copies produced 253 matching A5 sheets across the manuscript, saved project
+and reopened EPUB. This measures Studio's consistency after an edit.
+Kindle Previewer and physical readers can paginate differently.
 
 ### Reopen a book after editing it in Word
 
