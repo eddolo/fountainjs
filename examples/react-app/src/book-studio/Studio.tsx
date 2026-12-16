@@ -879,6 +879,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useRef<HTMLElement>(null);
   const outlineToggle = useRef<HTMLButtonElement>(null);
+  const writingPanel = useRef<HTMLElement>(null);
+  const settingsToggle = useRef<HTMLButtonElement>(null);
   const outlineOrigin = useRef<'title' | 'body' | undefined>(undefined);
   const focusOutline = useRef(false);
   useLayoutEffect(() => {
@@ -2090,6 +2092,17 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         </section>
       )}
       <main className="workbench" data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed}>
+        <div className="mobile-panel-controls">
+          <button type="button" aria-controls={'binder-' + book.id} aria-expanded={!leftCollapsed}
+            onClick={() => setLeftCollapsed(!leftCollapsed)}>
+            Files &amp; outline <span aria-hidden="true">{leftCollapsed ? '▸' : '▾'}</span>
+          </button>
+          <button type="button" onClick={() => {
+            revealSettings();
+            settingsToggle.current?.focus({ preventScroll: true });
+            settingsToggle.current?.scrollIntoView({ block: 'start' });
+          }}>Book settings <span aria-hidden="true">↓</span></button>
+        </div>
         <section aria-label="Manuscript outline" className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
             <ManuscriptDrop chooseFiles={chooseFiles} dropFiles={dropFiles} />
@@ -2167,7 +2180,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           </div>
         </section>
         <ColumnDivider side="left" collapsed={leftCollapsed} onToggle={() => setLeftCollapsed(!leftCollapsed)} controls={'binder-' + book.id} />
-        <section aria-label="Manuscript" className="writing" onKeyDown={event => {
+        <section aria-label="Manuscript" className="writing" ref={writingPanel} tabIndex={-1} onKeyDown={event => {
           if (mode !== 'write' || event.defaultPrevented || event.nativeEvent.isComposing) return;
           const target = event.target;
           if (!(target instanceof HTMLElement) || target.closest('dialog')) return;
@@ -2366,6 +2379,16 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             />
           )}
         </section>
+        <div className="mobile-panel-controls">
+          <button type="button" ref={settingsToggle} aria-controls={'details-' + book.id} aria-expanded={!rightCollapsed}
+            onClick={() => setRightCollapsed(!rightCollapsed)}>
+            {rightCollapsed ? 'Show settings' : 'Hide settings'} <span aria-hidden="true">{rightCollapsed ? '▸' : '▾'}</span>
+          </button>
+          <button type="button" onClick={() => {
+            writingPanel.current?.focus({ preventScroll: true });
+            writingPanel.current?.scrollIntoView({ block: 'start' });
+          }}>Manuscript <span aria-hidden="true">↑</span></button>
+        </div>
         <ColumnDivider side="right" collapsed={rightCollapsed} onToggle={() => setRightCollapsed(!rightCollapsed)} controls={'details-' + book.id} />
         <section aria-label="Book details and publishing" className="inspector" id={'details-' + book.id}>
           <details ref={metadata} open>

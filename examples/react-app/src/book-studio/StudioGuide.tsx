@@ -29,6 +29,7 @@ export function StudioGuide({ details, library, layout, publish }: Record<'detai
         <p><strong>Adjust spacing.</strong> Drag an inside divider to redistribute column widths or the outside edge to resize the whole table. <strong>Compact rows</strong> clears fixed row heights and reduces cell padding.</p>
         <p><strong>Resize an image.</strong> Select the image and drag a side handle for width or the bottom handle for height. Double-click the bottom handle or focus it and press Enter to restore automatic height.</p>
         <p><strong>Make room to write.</strong> On desktop, use the arrows beside the outline and book settings to hide or reopen either panel. Drag a divider to resize it. Double-click to reset its width.</p>
+        <p>On a phone, tap <strong>Files &amp; outline</strong> to hide the file panel. Tap <strong>Book settings ↓</strong> to jump to publishing tools, then <strong>Hide settings</strong> to close the panel or <strong>Manuscript ↑</strong> to return to your text.</p>
       </details>
       {actions.map(([label, description, go]) => <section key={label}>
         <button type="button" onClick={event => {

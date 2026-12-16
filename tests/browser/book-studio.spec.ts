@@ -10640,6 +10640,41 @@ test('preserve EPUB and Word contents links targeting headings in one reading fi
   await verifyPreview();
 });
 
+test('collapse stacked phone panels and jump across a long manuscript without losing edits', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('book-studio.html');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const files = button('Files & outline');
+  const settings = button('Book settings');
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Survey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Survey\n\n' + Array.from({ length: 80 }, (_, i) => 'Survey point ' + i).join('\n\n')),
+  });
+  await expect(writer).toContainText('Survey point 79');
+  await files.click();
+  await expect(page.locator('.binder')).toBeHidden();
+  await expect(files).toHaveAttribute('aria-expanded', 'false');
+  await settings.click();
+  await expect(button('Hide settings')).toBeFocused();
+  const title = page.getByLabel('Book title', { exact: true });
+  await expect(title).toBeInViewport();
+  await title.fill('Coastal survey');
+  await button('Hide settings').press('Enter');
+  await expect(page.locator('.inspector')).toBeHidden();
+  await button('Manuscript').click();
+  await expect(page.getByRole('region', { name: 'Manuscript', exact: true })).toBeFocused();
+  await expect(button('Write')).toBeInViewport();
+  await expect(writer).toContainText('Survey point 79');
+  await settings.click();
+  await expect(title).toBeInViewport();
+  await expect(title).toHaveValue('Coastal survey');
+  await page.screenshot({ path: info.outputPath('phone-book-settings.png') });
+  await files.click();
+  await expect(page.locator('.binder h1')).toHaveText('Coastal survey');
+  await page.screenshot({ path: info.outputPath('phone-book-outline.png') });
+});
+
 test('resize both sidebars and keep a usable writing area after reopening', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('book-studio.html');
