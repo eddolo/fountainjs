@@ -16,7 +16,9 @@ When you return to Studio, **Opening your manuscript** shows progress while Stud
 
 In **Page layout**, the preparation percentage counts manuscript blocks. Once Studio measures the text and images, the next bar counts printed sheets. Switch to **Write** at any time to stop layout and continue editing.
 
-Click a cell to reveal **Select table**, **Table width** and **Table alignment**. Choose a width such as 75% to leave room for alignment. **Fit page** uses the text column.
+Drag the outside edge to resize a table within the text column. Drag an inside divider to move space between adjacent columns. Click the grid handle beside the table or use **Select table**, then choose **Center table** under **Table alignment**. This leaves the cell text alignment alone. A full-width table needs a narrower **Table width** before you can see it move. **Compact rows** removes fixed heights and reduces vertical padding throughout the table.
+
+Select an illustration and drag its bottom handle to change the height. Choose **Auto height** to restore its proportions at the current width. The formatting toolbar stays at the top as you scroll through a chapter. Use its arrow to hide or show it.
 
 On import, a leading illustration followed by a Contents heading and chapters can become the book cover and front matter. Check the outline and Book details after importing. Book preview shows the selected cover separately. Page layout fits the artwork to its own sheet, preserving its proportions. Choose **Interior only** to leave a separate cover out of print.
 

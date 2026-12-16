@@ -155,12 +155,26 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
   const handles = table.locator('tr').first().locator('.fountain-table-cell__resize-handle');
   const term = async () => (await table.locator('td').first().boundingBox())!.width;
   const start = await term();
-  await drag(handles.first(), -70, 0);
-  expect(await term()).toBeLessThan(start - 60);
+  await drag(handles.first(), -130, 0);
+  expect(await term()).toBeLessThan(start - 120);
   const narrow = await term();
   await drag(handles.last(), 60, 0);
   expect(await term()).toBeGreaterThan(narrow + 5);
   expect((await table.boundingBox())!.width).toBeGreaterThan(before.width + 50);
+  await button('Select table').click();
+  await page.getByLabel('Table alignment', { exact: true }).selectOption('center');
+  const share = (await term()) / (await table.boundingBox())!.width;
+  await drag(handles.last(), -110, 0);
+  const dimensions = (target: Locator) => target.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const parent = element.parentElement!.getBoundingClientRect();
+    return { width: box.width / parent.width, center: (box.left + box.right - parent.left - parent.right) / 2,
+      fraction: element.querySelector('td')!.getBoundingClientRect().width / box.width };
+  });
+  const resizedTable = await dimensions(table);
+  expect(resizedTable.width).toBeLessThan(.65);
+  expect(Math.abs(resizedTable.fraction - share)).toBeLessThan(.005);
+  expect(Math.abs(resizedTable.center)).toBeLessThan(2);
   await page.screenshot({ path: info.outputPath('terms.png') });
   const image = page.locator('.sheet .fountain-image img').first();
   await image.evaluate(el => el.scrollIntoView({ block: 'center' }));
@@ -175,6 +189,31 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
   await image.click();
   await button('Auto height').click();
   await expect.poll(() => image.evaluate(el => (el as HTMLElement).style.height)).toBe('auto');
+  const download = page.waitForEvent('download');
+  await button('Save project file').click();
+  const file = await download;
+  // A clean context forces Studio to use the saved file, without any local draft.
+  const fresh = await page.context().browser()!.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    await fresh.goto(page.url());
+    await fresh.getByLabel('Open book project file').setInputFiles({
+      name: file.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(await file.path()),
+    });
+    const checkTable = async (target: Locator) => {
+      await expect(target).toContainText('A concentrated seasoning');
+      const shape = await dimensions(target);
+      expect(Math.abs(shape.center)).toBeLessThan(2);
+      expect(Math.abs(shape.fraction - resizedTable.fraction)).toBeLessThan(.01);
+      expect(Math.abs(shape.width - resizedTable.width)).toBeLessThan(.02);
+    };
+    await checkTable(fresh.locator('.sheet table').first());
+    await fresh.getByRole('button', { name: 'Book preview', exact: true }).click();
+    await checkTable(fresh.frameLocator('iframe[title="Manuscript reading preview"]').locator('table').first());
+    await fresh.getByRole('button', { name: 'Page layout', exact: true }).click();
+    await checkTable(fresh.frameLocator('iframe[title="Manuscript page layout"]').locator('#book-page-output table').first());
+  } finally {
+    await fresh.close();
+  }
 });
 
 test('illustrated Word opening pages scroll into editable chapters and tables fit the sheet', async ({ page }) => {

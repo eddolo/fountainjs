@@ -68,7 +68,10 @@ export function resizeBookTable(editor: Editor, event: PointerEvent | KeyboardEv
     const tr = editor.createTransaction();
     const preferredWidth = { unit: 'percent', value: Math.min(100, Math.round(next / available * 10000) / 100) };
     tr.setNodeAttrs(tablePath, { ...active.table.attrs, layout: 'fixed', preferredWidth });
-    const grid = widths.map(w => Math.max(40, Math.min(2000, Math.round(w * next / total))));
+    // Grid values are ratios under a percentage preference. Re-scaling them
+    // to the new sheet pixels would round narrow columns back up to 40.
+    const scale = Math.max(1, 40 / Math.min(...widths));
+    const grid = widths.map(w => Math.max(40, Math.min(2000, Math.round(w * scale))));
     for (const item of map.cells) {
       tr.setNodeAttrs(item.path, { ...item.node.attrs, colwidth: grid.slice(item.column, item.column + item.colspan) });
     }
