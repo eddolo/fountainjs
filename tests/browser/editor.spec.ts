@@ -5757,6 +5757,44 @@ test('a fitted physical table stays within the editor when a resize handle is gr
   await expect(table.locator('td').first()).toHaveAttribute('data-colwidth', '180');
 });
 
+test('a narrow fitted column never jumps or moves opposite the requested resize', async ({ page }) => {
+  await page.evaluate(() => {
+    const { editor } = (globalThis as any).fountainBrowserTest;
+    const { schema } = editor.state;
+    const row = schema.node('table_row', {}, [60, 600, 60].map(width =>
+      schema.node('table_cell', { colwidth: [width] }, [schema.node('paragraph', {}, [schema.text('X')])])));
+    const table = schema.node('table', { layout: 'fixed' }, [row]);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+  });
+  const table = page.locator('table[data-fountain-path="0"]');
+  await table.locator('..').evaluate(el => {
+    el.setAttribute('data-fountain-fit-tables', '');
+    // Keep the block controls' gutter outside the 360px writing area.
+    Object.assign(el.style, { width: '360px', boxSizing: 'content-box' });
+  });
+  const first = table.getByRole('separator').first();
+  const second = table.getByRole('separator').nth(1);
+  const width = async () => (await table.locator('td').first().boundingBox())!.width;
+  const initial = await width();
+  expect(initial).toBeLessThan(40);
+  await first.hover();
+  await page.mouse.down();
+  expect(await width()).toBeCloseTo(initial, 1);
+  await page.mouse.up();
+  await first.press('ArrowLeft');
+  await expect(table.locator('td').first()).toHaveAttribute('data-colwidth', '60');
+  await second.press('ArrowRight');
+  await expect(table.locator('td').last()).toHaveAttribute('data-colwidth', '60');
+  await first.focus();
+  const value = Number(await first.getAttribute('aria-valuenow'));
+  expect(value).toBe(Math.round(initial));
+  expect(Number(await first.getAttribute('aria-valuemin'))).toBeLessThanOrEqual(value);
+  await first.press('ArrowRight');
+  expect(Math.abs(await width() - initial - 5)).toBeLessThan(1);
+  await first.press('ControlOrMeta+z');
+  expect(await width()).toBeCloseTo(initial, 1);
+});
+
 test('an internal divider preserves a fitted print width and untouched columns on a wider page', async ({ page }) => {
   await page.evaluate(() => {
     const { editor } = (globalThis as any).fountainBrowserTest;

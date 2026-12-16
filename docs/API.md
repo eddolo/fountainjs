@@ -635,6 +635,9 @@ larger step. Set `data-fountain-fit-tables` on an editor container to use
 this behavior for automatic tables too. With the supplied CSS, a complete
 fixed grid with an inferred or matching physical width also shrinks to
 fit that container on WebKit, without changing its stored column widths.
+If fitting makes a column narrower than 40 screen pixels, grabbing its
+divider preserves that width. The divider can widen the column, and a
+move that would shrink it further leaves it in place.
 The first resize of an automatic table stores a
 fixed grid with a percentage width. The headless `resizeTableColumn`
 command still sets one logical column width.

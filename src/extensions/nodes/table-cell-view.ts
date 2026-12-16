@@ -96,8 +96,6 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       handle.tabIndex = 0;
       handle.setAttribute('role', 'separator');
       handle.setAttribute('aria-orientation', 'vertical');
-      handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
-      handle.setAttribute('aria-valuemax', String(MAX_WIDTH));
       handle.addEventListener('pointerdown', this.#onPointerDown);
       handle.addEventListener('keydown', this.#onKeyDown);
       handle.addEventListener('focus', this.#onFocus);
@@ -176,7 +174,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     #updateResizeValue(): void {
       const width = this.#cancelResize && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
       if (width === undefined) return;
-      this.#handle.setAttribute('aria-valuenow', String(width));
+      const handle = this.#handle;
+      handle.setAttribute('aria-valuemin', String(Math.min(width, MIN_WIDTH)));
+      handle.setAttribute('aria-valuemax', String(Math.max(width, MAX_WIDTH)));
+      handle.setAttribute('aria-valuenow', String(width));
       this.refreshTableLabels();
     }
 
@@ -210,8 +211,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);
         // Hidden or detached tables have no layout. Retain the exact model value there.
         const configured = Math.round(target?.getBoundingClientRect().width || 0) || projection.widths[column];
-        const measured = configured === null ? Math.round(this.dom.getBoundingClientRect().width / cell.colspan) : 0;
-        return { column, tablePath, width: configured ?? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, measured || 120)) };
+        return { column, tablePath, width: configured ?? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH,
+          Math.round(this.dom.getBoundingClientRect().width / cell.colspan) || 120)) };
       } catch { return null; /* A detached/stale view cannot resize a different node. */ }
     }
 
@@ -259,7 +260,11 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       // Physical widths also require the original sum to stay unchanged.
       const ratio = proportional ? total / (table.clientWidth || width) : 1;
       const physical = proportional && !savedWidth.endsWith('%');
-      const minimum = Math.min(Math.max(MIN_WIDTH * ratio, physical ? Math.max(MIN_WIDTH, pair - MAX_WIDTH) : 0), pair / 2);
+      const minimum = Math.max(MIN_WIDTH * ratio, physical ? Math.max(MIN_WIDTH, pair - MAX_WIDTH) : 0);
+      // A fitted column can already be narrower than the screen minimum.
+      // Keep its starting width legal so grabbing or shrinking never widens it.
+      const start = original[index];
+      const lower = Math.min(start, minimum), upper = Math.max(start, pair - minimum);
       return (delta: number, finish: boolean) => {
         delta *= this.#step;
         const widths = original.slice();
@@ -268,7 +273,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           const factor = active.table.attrs.placement === 'center' ? 2 : 1;
           next = Math.min(available, Math.max(Math.min(width, MIN_WIDTH * map.width), width + factor * delta));
         } else {
-          widths[index] = Math.max(minimum, Math.min(pair - minimum, original[index] + delta * ratio));
+          widths[index] = Math.max(lower, Math.min(upper, start + delta * ratio));
           widths[neighbor] = pair - widths[index];
         }
         table.style.width = finish ? savedWidth : next + 'px';
@@ -293,10 +298,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       };
     }
 
-    #commit(width: number): boolean {
-      const editor = this.editor;
+    #commit(width: number): void {
       const active = this.#activeColumn();
-      return Boolean(editor && active && resizeTableColumn(editor, width, active.column, active.tablePath));
+      if (active) resizeTableColumn(this.editor!, width, active.column, active.tablePath);
     }
 
     #onPointerDown = (event: PointerEvent): void => {
@@ -310,9 +314,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.#dragDirection = this.columnDirection;
       this.#dragDelta = 0;
       this.#fit = this.#fittedResize();
-      this.#startWidth = active.width;
-      this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.#current.attrs.colspan || 1);
-      this.#previewWidth = active.width;
+      this.#startWidth = this.#previewWidth = active.width;
+      this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * this.dom.colSpan;
       // The resizing state releases the CSS width cap. Start the preview at
       // the measured size before that happens, even if the pointer stays still.
       this.#fit?.(0, false);
@@ -324,13 +327,11 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       // Windows Firefox reports the screen origin outside the window.
       if (event.clientX === 0 && event.clientY < 0) return;
       const delta = this.#dragDelta = (event.clientX - this.#startX) * this.#dragDirection;
-      if (this.#fit) {
-        this.#fit(delta, false);
-        this.#updateResizeValue();
-        return;
+      if (this.#fit) this.#fit(delta, false);
+      else {
+        this.#previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.#startWidth + Math.round(delta)));
+        this.dom.style.width = `${Math.max(MIN_WIDTH, this.#startDOMWidth + this.#previewWidth - this.#startWidth)}px`;
       }
-      this.#previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.#startWidth + Math.round(delta)));
-      this.dom.style.width = `${Math.max(MIN_WIDTH, this.#startDOMWidth + this.#previewWidth - this.#startWidth)}px`;
       this.#updateResizeValue();
     };
 
@@ -352,8 +353,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       delete this.dom.dataset.fountainResizing;
       const fit = this.#fit;
       this.#fit = undefined;
-      if (fit) fit(commit && this.columnDirection === this.#dragDirection ? this.#dragDelta : 0, true);
-      else if (commit && this.#previewWidth !== this.#startWidth && this.columnDirection === this.#dragDirection) this.#commit(this.#previewWidth);
+      const apply = commit && this.columnDirection === this.#dragDirection;
+      if (fit) fit(apply ? this.#dragDelta : 0, true);
+      else if (apply && this.#previewWidth !== this.#startWidth) this.#commit(this.#previewWidth);
       this.#renderAttributes();
     }
 
