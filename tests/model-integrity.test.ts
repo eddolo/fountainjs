@@ -1,10 +1,57 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CoreSchemaSpec, Mark, Node, Schema, Selection, createEditor, createHistoryPlugin,
+  CoreSchemaSpec, EditorState, Mark, Node, Plugin, Schema, Selection, Step, createEditor, createHistoryPlugin,
   insertText, redo, undo,
 } from '../src';
 import { freezeAttributes } from '../src/core/schema/node-spec';
 import { isDeeplyImmutable } from '../src/core/schema/attributes';
+
+describe('editor document ownership', () => {
+  it('accepts a native document with its owning schema and keeps identity through initialization', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const doc = schema.node('doc', { source: 'Draft' }, [
+      schema.node('paragraph', {}, [schema.text('Notes', [schema.mark('strong')])]),
+    ]);
+    const editor = createEditor({ schema, content: doc, plugins: [createHistoryPlugin()] });
+    try {
+      expect(editor.state.schema).toBe(schema);
+      expect(editor.state.doc).toBe(doc);
+      expect(insertText(editor, 'New ')).toBe(true);
+      expect(undo(editor)).toBe(true);
+      expect(editor.getJSON()).toEqual(doc.toJSON());
+      expect(() => createEditor({ schema: new Schema(CoreSchemaSpec), content: doc })).toThrow('Foreign node');
+      expect(() => createEditor({ schema: CoreSchemaSpec, content: doc })).toThrow('Foreign node');
+    } finally { editor.destroy(); }
+  });
+
+  it('rejects a valid fragment as an editor root before plugins initialize', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const paragraph = schema.node('paragraph', {}, [schema.text('Fragment')]);
+    const init = vi.fn();
+    const plugins = [new Plugin({ props: { onCreate: init } })];
+    expect(() => schema.validate(paragraph)).not.toThrow();
+    expect(() => EditorState.create({ schema, doc: paragraph })).toThrow(/root/i);
+    expect(() => createEditor({ schema: CoreSchemaSpec, content: paragraph.toJSON(), plugins })).toThrow(/root/i);
+    expect(init).not.toHaveBeenCalled();
+  });
+
+  it('uses the configured top node and rejects a step that replaces it with a subtree', () => {
+    const spec = { ...CoreSchemaSpec, topNode: 'manuscript', nodes: {
+      ...CoreSchemaSpec.nodes, manuscript: { content: 'paragraph+' },
+    } };
+    const editor = createEditor({ schema: spec });
+    try {
+      const before = editor.state;
+      expect(before.doc.type.name).toBe('manuscript');
+      class Unwrap extends Step {
+        apply(doc: Node) { return doc.child(0); }
+      }
+      expect(() => editor.dispatch(editor.createTransaction().step(new Unwrap()))).toThrow(/root/i);
+      expect(editor.state).toBe(before);
+      expect(insertText(editor, 'Still editable')).toBe(true);
+    } finally { editor.destroy(); }
+  });
+});
 
 describe('attribute allocation and deep immutability', () => {
   it('shares frozen left alignment without folding explicit alignment or other attributes into it', () => {

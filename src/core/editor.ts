@@ -4,7 +4,8 @@ import { EditorState } from './state';
 import { Transaction } from './transaction';
 
 export interface EditorConfig {
-  schema: SchemaSpec;
+  /** Pass the owning Schema instance when content is a native Node. */
+  schema: SchemaSpec | Schema;
   content?: Node | NodeJSON;
   state?: EditorState;
   plugins?: readonly Plugin<any>[];
@@ -182,7 +183,7 @@ export class Editor {
 
 function editorState(config: EditorConfig): EditorState {
   if (config.state) return config.state;
-  const schema = new Schema(config.schema);
+  const schema = config.schema instanceof Schema ? config.schema : new Schema(config.schema);
   const doc = config.content instanceof Node
     ? config.content
     : config.content != null

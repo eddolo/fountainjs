@@ -1104,21 +1104,37 @@ examples, endpoint constraints, stale-result handling, and loopback security.
 
 `createEditor(config)` accepts:
 
-- `schema`: required `SchemaSpec`.
+- `schema`: required `SchemaSpec` or, in the development build, an existing `Schema`.
 - `content`: optional `Node` or portable `NodeJSON`.
 - `state`: optional prebuilt `EditorState`.
 - `plugins`: optional `Plugin[]`.
 - `editable`: defaults to `true`.
 - `onUpdate(state, transaction)`: called after a dispatched state change.
 
-Native nodes belong to a particular `Schema` instance. For an existing editor,
-parse/import using `editor.state.schema` before dispatching the result. A node
-created with a separate `new Schema(spec)` is not interchangeable merely because
-its specification is equal; the foreign-node guard rejects it. For initial
-portable content, pass `node.toJSON()` to `createEditor`, or supply a prebuilt
-state with the owning schema. To retain a Markdown source snapshot through
-editing, parse with the editor's owning schema, rather than transferring the
-native snapshot between independently constructed schemas.
+**Opening a native document in the development build.** Pass the same
+`Schema` instance to the importer and editor to reuse the imported document
+without converting it to JSON.
+
+```ts
+import { Schema, StarterKit, createEditor } from 'fountainjs-editor';
+
+const schema = new Schema(StarterKit.schema);
+const doc = schema.node('doc', {}, [
+  schema.node('paragraph', {}, [schema.text('Manuscript')]),
+]);
+const editor = createEditor({ schema, content: doc, plugins: StarterKit.plugins });
+```
+
+Each native node belongs to one schema instance. A second `new Schema(spec)`
+rejects that node even when the specifications match. For an existing editor,
+import with `editor.state.schema` to keep native Markdown source snapshots.
+For portable content or **beta.9**, pass the schema specification and
+`content: doc.toJSON()`, or supply a prebuilt `EditorState` with the owning schema.
+
+The development build checks that the root of every editor state matches
+`schema.topNodeType`, including after custom steps. You can still parse a
+standalone paragraph with `schema.nodeFromJSON()`. Wrap it in a valid
+document before opening it in the editor.
 
 `Editor` exposes `state`, `editable`, `setEditable(boolean)`, `createTransaction()`, `dispatch()`,
 `runCommandBatch()`, `subscribe()`, `getJSON()`, `getText()`, and `destroy()`.

@@ -65,6 +65,7 @@ export class EditorState {
     this.schema = config.schema;
     this.doc = config.doc ?? this.createDefaultDoc();
     this.schema.validate(this.doc);
+    if (this.doc.type !== this.schema.topNodeType) throw new TypeError('Invalid document root for this schema.');
     this.selection = normalizeSelection(this.doc, config.selection ?? defaultSelection(this.doc));
     this.plugins = Object.freeze([...(config.plugins ?? [])]);
     const initialMarks = config.storedMarks ?? (isTextSelection(this.selection) && this.selection.isCollapsed

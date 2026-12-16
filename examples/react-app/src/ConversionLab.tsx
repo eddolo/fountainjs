@@ -49,7 +49,7 @@ function ContentsEntries({ entries, jump }: { entries: readonly EPUBContentsEntr
     {entry.children.length > 0 && <ContentsEntries entries={entry.children} jump={jump} />}</li>)}</ol>;
 }
 function Preview({ document, context }: { document: Node; context: LabContext }) {
-  const editor = useFountain({ schema: context.kit.schema, content: document.toJSON(), plugins: [diagramPlugin, bpmnPlugin], editable: false });
+  const editor = useFountain({ schema: context.schema, content: document, plugins: [diagramPlugin, bpmnPlugin], editable: false });
   const reader = useRef<HTMLDivElement>(null);
   const preview = <FountainEditor editor={editor} ariaLabel="Reopened export preview" />;
   const contents = readEPUBContents(document);
