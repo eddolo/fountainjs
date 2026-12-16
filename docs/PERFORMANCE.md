@@ -1,5 +1,27 @@
 # Performance and memory contract
 
+## Isolating snapshot replay from editor startup
+
+Run `node scripts/compare-yjs-seed.mjs --compare-replay --edits --layout`.
+Both sides use one current bundle and the same synthetic 5,000-paragraph
+snapshot. The baseline applies the update with stock Yjs. The candidate uses
+`openTrustedYjsSnapshotV1`, reserved for complete, verified V1 snapshots.
+Keep ordinary provider updates on the standard path.
+
+On Chromium 151.0.7922.34 with editor source c728555c, median replay took
+130.60 ms with stock Yjs and 71.10 ms with trusted replay. Opening through
+layout took 224.45 ms and 168.25 ms respectively. Across ten alternating
+pairs after two warmups, trusted replay finished through layout earlier
+in all ten. The median within-pair difference was −49.30 ms. The harness
+checks unchanged opening bytes and matching HTML, then compares model,
+DOM and Yjs update hashes after two edits in the final paragraph.
+These numbers compare two existing FountainJS paths on one machine.
+
+For revision comparisons use `node scripts/compare-yjs-seed.mjs 54339cff --stock --edits --layout`
+to apply stock Yjs on both sides. The existing `--reopen` option uses trusted
+replay on both sides. In the JSON output, `paired` reports candidate minus
+baseline within each pair and counts how often the candidate was lower.
+
 ## Opening a shared manuscript with 1,000 search highlights
 
 Run `node scripts/compare-yjs-seed.mjs a30f3739 --reopen --highlights --edits --layout`.

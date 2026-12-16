@@ -4,7 +4,7 @@ import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
 window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false) => {
   const paragraph = i => blank && i === 2500 ? '' : 'Paragraph ' + i;
-  const bytes = mode === 'reopen'
+  const bytes = mode === 'trusted' || mode === 'stock'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
   const content = bytes ? undefined : {
     type: 'doc',
@@ -18,7 +18,8 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const fresh = bytes ? undefined : new Y.Doc();
   if (fresh) fresh.clientID = 123456789;
   const start = performance.now();
-  const doc = bytes ? openTrustedYjsSnapshotV1(bytes) : fresh;
+  const doc = mode === 'stock' ? new Y.Doc() : bytes ? openTrustedYjsSnapshotV1(bytes) : fresh;
+  if (mode === 'stock') Y.applyUpdate(doc, bytes);
   const loaded = bytes ? performance.now() : start;
   // Isolated benchmark only. Give the reopening writer a stable identity
   // distinct from the seed so equivalent edits have comparable Yjs bytes.
