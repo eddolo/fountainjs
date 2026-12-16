@@ -109,6 +109,22 @@ The [Conversion Lab audit](../tests/manual/nested-direction-real.spec.ts)
 checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
 [Direction model and format boundaries](HTML_CONTAINERS.md#format-only-list-and-quote-changes).
 
+### Touch editing and draft recovery (2026-12-16)
+
+The [phone workflows](../tests/browser/mobile.spec.ts) cover tapping each
+image handle, editing its caption, and moving a table divider without changing
+the table width. A two-pixel finger movement leaves the document unchanged.
+Undo after a deliberate drag restores the original column values. Chromium
+uses emulated touch input for the drag. WebKit uses dispatched pointer events
+for the drag and browser taps for the controls. Both engines also exercise
+collapsing Book Studio panels and returning to the manuscript.
+
+The [Book Studio tests](../tests/browser/book-studio.spec.ts) combine two
+drafts in Chromium, Firefox and WebKit. They check partial paragraph and
+section selections, keyboard focus after clearing a choice, and saved wording
+and formatting after reopening. These checks leave physical devices, screen
+reader output and broader mobile input coverage open.
+
 ### Table resize accessibility (2026-12-16)
 
 In the development editor, the outside handle on a fitted table reports
