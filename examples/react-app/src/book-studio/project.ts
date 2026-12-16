@@ -26,6 +26,13 @@ export const schema = new Schema(bookKit.schema);
 // in a reader. Never strip joiners, directional marks or variation selectors.
 export const hasVisibleText = (text: string) => /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
 
+// Kindle Previewer rejects the valid EPUB language "und" with E23006.
+export function kindleLanguageIssue(language: string) {
+  return /^(?:und(?:-|$)|$)/i.test(language.trim())
+    ? 'Set the book language in Book details before downloading Kindle files. Kindle Previewer rejects an undetermined language (und).'
+    : undefined;
+}
+
 export class PublicationFieldError extends Error {
   constructor(
     readonly field: 'title' | 'author' | 'additionalAuthors' | 'language' | 'description' | 'publishers' | 'rights' | 'section' | 'contentsLabel' | 'contentsHeading',

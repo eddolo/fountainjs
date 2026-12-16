@@ -22,6 +22,7 @@ import {
   bookExtensions,
   filename,
   bookByline,
+  kindleLanguageIssue,
   kindleTitleCredits,
   hasEmptyStarter,
   inReadingOrder,
@@ -1819,6 +1820,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     setNotice('');
     setPrepared(null);
     try {
+      if (kind === 'kindle' || kind === 'kindle-files') {
+        const issue = kindleLanguageIssue(snapshot.language);
+        if (issue) throw new PublicationFieldError('language', issue);
+      }
       let manuscript = snapshot;
       if (kind === 'kindle' || (kind === 'kindle-files' && kindleBody)) {
         if (!kindleBook || snapshot !== book)

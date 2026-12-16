@@ -4,7 +4,7 @@ import { belowRecommendedCoverSize, matchingArtwork } from './BookCover';
 import { epubPreviewContents } from './epub-preview-contents';
 import { epubPreviewDocument, epubPreviewLinkMessage, epubPreviewSectionMessage, type EPUBPreviewLocation } from './epub-preview-document';
 import { prepareOriginalLayoutEPUB, unpackOriginalEPUB } from './original-layout-epub';
-import { hasVisibleText, PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
+import { kindleLanguageIssue, hasVisibleText, PublicationImageError, downloadFile, filename, inReadingOrder, type Book } from './project';
 import { openingBookmarks } from './book-contents';
 import { publication, reviewExportArtwork } from './publication';
 
@@ -176,6 +176,8 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     const trigger = zipButton.current;
     return () => { if (trigger) clearReview(trigger); };
   }, [source, clearReview]);
+  // Retained editions can have different metadata from the current draft.
+  const languageIssue = source && (oneCover || (zipCover && review)) && kindleLanguageIssue(source.language ?? book.language);
   const kindleCover = oneCover ? source?.coverSize : undefined;
   const smallCover = kindleCover && belowRecommendedCoverSize(...kindleCover);
   const index = source?.chapters[location.index] ? location.index : 0;
@@ -295,7 +297,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         </option>)}
       </select></label>}
       {source?.cover && <PackagedCover cover={source.cover} />}
-      <button ref={downloadButton} disabled={!source || busy || needsAuthor} onClick={event => {
+      <button ref={downloadButton} disabled={!source || busy || needsAuthor || (oneCover && !!languageIssue)} onClick={event => {
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) {
           const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
@@ -303,7 +305,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
-      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy || needsAuthor} onClick={event => {
+      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy || needsAuthor || !!languageIssue} onClick={event => {
         // Package the displayed archive without rebuilding or replacing its artwork.
         const bundle = kindleArchive(source.bytes, zipCover);
         const warnings = [...review.warnings];
@@ -333,6 +335,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         {smallCover && ' · Check sharpness in Kindle Previewer. Use a higher-resolution original if available.'}</span>
       <button type="button" onClick={coverSettings}>Cover settings</button>
     </div>}
+    {languageIssue && <p className="preview-note" role="status">{languageIssue}</p>}
     {needsAuthor && <p className="preview-note">Draft preview. Add an author in Book details to enable the download.</p>}
     <p className="preview-note">{oneCover
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'

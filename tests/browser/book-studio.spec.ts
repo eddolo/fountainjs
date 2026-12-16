@@ -2920,10 +2920,27 @@ for (const padded of [false, true]) test('replaces a cover-only title page with 
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await expect(button('Export Kindle EPUB with one cover')).toBeVisible();
+  const language = page.getByLabel('Language', { exact: true });
+  if (!padded) {
+    await language.fill('und');
+    await button('Export Kindle EPUB with one cover').click();
+    await expect(language).toBeFocused();
+    await expect(language).toHaveAttribute('aria-invalid', 'true');
+  }
   await button('EPUB preview').click();
   const edition = page.getByRole('combobox', { name: 'Edition', exact: true });
   const frame = page.frameLocator('iframe[title="Published EPUB preview"]');
+  if (!padded) {
+    await expect(button('Download Kindle ZIP')).toBeDisabled();
+    await expect(button('Download this EPUB')).toBeEnabled();
+  }
   await edition.selectOption('kindle');
+  if (!padded) {
+    await expect(button('Download Kindle ZIP')).toBeDisabled();
+    await expect(button('Download this EPUB')).toBeDisabled();
+    await language.fill('en');
+    await expect(button('Download Kindle ZIP')).toBeEnabled();
+  }
   await expect(frame.getByRole('heading', { name: 'Tidal atlas' })).toBeVisible();
   await expect(frame.getByRole('heading', { name: 'Tidal atlas' })).toHaveCSS('text-align', 'center');
   await expect(frame.getByText('Mira Day, Alex Hill')).toHaveCSS('text-align', 'center');
