@@ -1,0 +1,643 @@
+{
+  "previous": "6e51673b",
+  "chromiumPreviousFirst": {
+    "size": 5000,
+    "formatted": false,
+    "linked": false,
+    "alternating": false,
+    "offline": true,
+    "localSha256": "4f56256cad256c3b7d6deebe9ce242e7c71cb5fa9deae415a150d490b5eedc92",
+    "remoteSha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+    "mergedSha256": "298df6ccc1dc818d6a4f779c6c7a501a3a054992d67b4cdb50dc5367a6acb5b6",
+    "chromium": "151.0.7922.34",
+    "node": "v24.24.0",
+    "bundle": "f81a6df9588c90c8dcade84002d98c1d2af03136e793ba2682d959743f023f69",
+    "harness": "5ab2fc1c81ec6bec7c17d58da7ee7889896d249e7c2bde24d5267e0052d407d1",
+    "baselineBundle": "18da17b2e5756cf44e518f659a9e8a48020874091bf9a13e2c7b289e6a6bfa92",
+    "summary": {
+      "baseline": {
+        "bytes": 3618601,
+        "sha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+        "totalMs": 969.6500000059605,
+        "viewMs": 13.849999994039536,
+        "throughMountMs": 983.7999999821186,
+        "layoutMs": 29.05000004172325,
+        "throughLayoutMs": 1012.75,
+        "firstEditMs": 12.049999982118607
+      },
+      "supplied": {
+        "bytes": 3618601,
+        "sha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+        "totalMs": 924.8000000119209,
+        "viewMs": 13.75,
+        "throughMountMs": 938.3000000119209,
+        "layoutMs": 28.599999964237213,
+        "throughLayoutMs": 968.5,
+        "firstEditMs": 11.299999982118607
+      }
+    },
+    "runs": {
+      "baseline": [
+        {
+          "total": 961.6999999880791,
+          "view": 13.900000035762787,
+          "throughMount": 975.6000000238419,
+          "layout": 28.799999952316284,
+          "throughLayout": 1004.3999999761581,
+          "firstEdit": 11.399999976158142
+        },
+        {
+          "total": 969.4000000357628,
+          "view": 13.399999976158142,
+          "throughMount": 982.8000000119209,
+          "layout": 28.600000023841858,
+          "throughLayout": 1011.4000000357628,
+          "firstEdit": 11.799999952316284
+        },
+        {
+          "total": 967,
+          "view": 13.899999976158142,
+          "throughMount": 980.8999999761581,
+          "layout": 29.400000035762787,
+          "throughLayout": 1010.3000000119209,
+          "firstEdit": 11.399999976158142
+        },
+        {
+          "total": 972.3000000119209,
+          "view": 14.399999976158142,
+          "throughMount": 986.6999999880791,
+          "layout": 28.5,
+          "throughLayout": 1015.1999999880791,
+          "firstEdit": 11.399999976158142
+        },
+        {
+          "total": 965.1999999880791,
+          "view": 13.5,
+          "throughMount": 978.6999999880791,
+          "layout": 28.5,
+          "throughLayout": 1007.1999999880791,
+          "firstEdit": 11.199999988079071
+        },
+        {
+          "total": 1079.3999999761581,
+          "view": 16.899999976158142,
+          "throughMount": 1096.2999999523163,
+          "layout": 34.200000047683716,
+          "throughLayout": 1130.5,
+          "firstEdit": 12.099999964237213
+        },
+        {
+          "total": 1010.2999999523163,
+          "view": 16.200000047683716,
+          "throughMount": 1026.5,
+          "layout": 30.69999998807907,
+          "throughLayout": 1057.199999988079,
+          "firstEdit": 12.799999952316284
+        },
+        {
+          "total": 986.4000000357628,
+          "view": 13.599999964237213,
+          "throughMount": 1000,
+          "layout": 28.700000047683716,
+          "throughLayout": 1028.7000000476837,
+          "firstEdit": 11.300000011920929
+        },
+        {
+          "total": 954.3000000119209,
+          "view": 13.800000011920929,
+          "throughMount": 968.1000000238419,
+          "layout": 28.399999976158142,
+          "throughLayout": 996.5,
+          "firstEdit": 12
+        },
+        {
+          "total": 950.8000000119209,
+          "view": 13.600000023841858,
+          "throughMount": 964.4000000357628,
+          "layout": 29.69999998807907,
+          "throughLayout": 994.1000000238419,
+          "firstEdit": 12.800000011920929
+        },
+        {
+          "total": 1074.8999999761581,
+          "view": 24.19999998807907,
+          "throughMount": 1099.0999999642372,
+          "layout": 42.90000003576279,
+          "throughLayout": 1142,
+          "firstEdit": 12.5
+        },
+        {
+          "total": 957.5,
+          "view": 13.599999964237213,
+          "throughMount": 971.0999999642372,
+          "layout": 28.400000035762787,
+          "throughLayout": 999.5,
+          "firstEdit": 13.699999988079071
+        }
+      ],
+      "supplied": [
+        {
+          "total": 973.8000000119209,
+          "view": 14.599999964237213,
+          "throughMount": 988.3999999761581,
+          "layout": 31.100000023841858,
+          "throughLayout": 1019.5,
+          "firstEdit": 13.800000011920929
+        },
+        {
+          "total": 947.0999999642372,
+          "view": 13.5,
+          "throughMount": 960.5999999642372,
+          "layout": 29.600000023841858,
+          "throughLayout": 990.1999999880791,
+          "firstEdit": 14.899999976158142
+        },
+        {
+          "total": 908.1000000238419,
+          "view": 14,
+          "throughMount": 922.1000000238419,
+          "layout": 28.30000001192093,
+          "throughLayout": 950.4000000357628,
+          "firstEdit": 10.599999964237213
+        },
+        {
+          "total": 947,
+          "view": 16.19999998807907,
+          "throughMount": 963.1999999880791,
+          "layout": 32.5,
+          "throughLayout": 995.6999999880791,
+          "firstEdit": 16.399999976158142
+        },
+        {
+          "total": 1020.9000000357628,
+          "view": 13.5,
+          "throughMount": 1034.4000000357628,
+          "layout": 28.599999964237213,
+          "throughLayout": 1063,
+          "firstEdit": 13.699999988079071
+        },
+        {
+          "total": 911,
+          "view": 13.800000011920929,
+          "throughMount": 924.8000000119209,
+          "layout": 28.599999964237213,
+          "throughLayout": 953.3999999761581,
+          "firstEdit": 11.099999964237213
+        },
+        {
+          "total": 925.5,
+          "view": 13.399999976158142,
+          "throughMount": 938.8999999761581,
+          "layout": 31.80000001192093,
+          "throughLayout": 970.6999999880791,
+          "firstEdit": 13.5
+        },
+        {
+          "total": 924.1000000238419,
+          "view": 13.600000023841858,
+          "throughMount": 937.7000000476837,
+          "layout": 28.599999964237213,
+          "throughLayout": 966.3000000119209,
+          "firstEdit": 13.300000011920929
+        },
+        {
+          "total": 913.8000000119209,
+          "view": 13.699999988079071,
+          "throughMount": 927.5,
+          "layout": 28.400000035762787,
+          "throughLayout": 955.9000000357628,
+          "firstEdit": 11.099999964237213
+        },
+        {
+          "total": 922.5,
+          "view": 13.399999976158142,
+          "throughMount": 935.8999999761581,
+          "layout": 28.69999998807907,
+          "throughLayout": 964.5999999642372,
+          "firstEdit": 11.300000011920929
+        },
+        {
+          "total": 986.4000000357628,
+          "view": 15.899999976158142,
+          "throughMount": 1002.3000000119209,
+          "layout": 29.900000035762787,
+          "throughLayout": 1032.2000000476837,
+          "firstEdit": 11.100000023841858
+        },
+        {
+          "total": 990.2999999523163,
+          "view": 14.100000023841858,
+          "throughMount": 1004.3999999761581,
+          "layout": 28.30000001192093,
+          "throughLayout": 1032.699999988079,
+          "firstEdit": 11.299999952316284
+        }
+      ]
+    }
+  },
+  "chromiumCandidateFirst": {
+    "size": 5000,
+    "formatted": false,
+    "linked": false,
+    "alternating": false,
+    "offline": true,
+    "localSha256": "4f56256cad256c3b7d6deebe9ce242e7c71cb5fa9deae415a150d490b5eedc92",
+    "remoteSha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+    "mergedSha256": "298df6ccc1dc818d6a4f779c6c7a501a3a054992d67b4cdb50dc5367a6acb5b6",
+    "chromium": "151.0.7922.34",
+    "node": "v24.24.0",
+    "bundle": "18da17b2e5756cf44e518f659a9e8a48020874091bf9a13e2c7b289e6a6bfa92",
+    "harness": "5ab2fc1c81ec6bec7c17d58da7ee7889896d249e7c2bde24d5267e0052d407d1",
+    "baselineBundle": "f81a6df9588c90c8dcade84002d98c1d2af03136e793ba2682d959743f023f69",
+    "summary": {
+      "baseline": {
+        "bytes": 3618601,
+        "sha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+        "totalMs": 930.3499999940395,
+        "viewMs": 13.950000017881393,
+        "throughMountMs": 944.0499999821186,
+        "layoutMs": 28.600000023841858,
+        "throughLayoutMs": 972.8499999940395,
+        "firstEditMs": 11.949999988079071
+      },
+      "supplied": {
+        "bytes": 3618601,
+        "sha256": "58475c4136258ee590b99e9b5ce9dd4330767e60a25fc1e250e3aaeb1e02ad56",
+        "totalMs": 971.3499999940395,
+        "viewMs": 14.150000005960464,
+        "throughMountMs": 985.75,
+        "layoutMs": 28.69999998807907,
+        "throughLayoutMs": 1015,
+        "firstEditMs": 11.750000029802322
+      }
+    },
+    "runs": {
+      "baseline": [
+        {
+          "total": 964.3000000119209,
+          "view": 13.899999976158142,
+          "throughMount": 978.1999999880791,
+          "layout": 32.10000002384186,
+          "throughLayout": 1010.3000000119209,
+          "firstEdit": 10.600000023841858
+        },
+        {
+          "total": 923.3999999761581,
+          "view": 13.800000011920929,
+          "throughMount": 937.1999999880791,
+          "layout": 30,
+          "throughLayout": 967.1999999880791,
+          "firstEdit": 12.5
+        },
+        {
+          "total": 1009.1999999880791,
+          "view": 17.399999976158142,
+          "throughMount": 1026.5999999642372,
+          "layout": 32.40000003576279,
+          "throughLayout": 1059,
+          "firstEdit": 11.800000011920929
+        },
+        {
+          "total": 902.8999999761581,
+          "view": 13.900000035762787,
+          "throughMount": 916.8000000119209,
+          "layout": 28.399999976158142,
+          "throughLayout": 945.1999999880791,
+          "firstEdit": 13.5
+        },
+        {
+          "total": 960.9000000357628,
+          "view": 15.099999964237213,
+          "throughMount": 976,
+          "layout": 32.30000001192093,
+          "throughLayout": 1008.3000000119209,
+          "firstEdit": 12
+        },
+        {
+          "total": 931.3000000119209,
+          "view": 13.199999988079071,
+          "throughMount": 944.5,
+          "layout": 28.600000023841858,
+          "throughLayout": 973.1000000238419,
+          "firstEdit": 10.899999976158142
+        },
+        {
+          "total": 937.1000000238419,
+          "view": 13.799999952316284,
+          "throughMount": 950.8999999761581,
+          "layout": 28.5,
+          "throughLayout": 979.3999999761581,
+          "firstEdit": 11.600000023841858
+        },
+        {
+          "total": 921.0999999642372,
+          "view": 13.800000011920929,
+          "throughMount": 934.8999999761581,
+          "layout": 28.600000023841858,
+          "throughLayout": 963.5,
+          "firstEdit": 11.899999976158142
+        },
+        {
+          "total": 967.8999999761581,
+          "view": 14.800000011920929,
+          "throughMount": 982.6999999880791,
+          "layout": 28,
+          "throughLayout": 1010.6999999880791,
+          "firstEdit": 12.100000023841858
+        },
+        {
+          "total": 902.0999999642372,
+          "view": 13.5,
+          "throughMount": 915.5999999642372,
+          "layout": 27.900000035762787,
+          "throughLayout": 943.5,
+          "firstEdit": 12.400000035762787
+        },
+        {
+          "total": 929.3999999761581,
+          "view": 14.199999988079071,
+          "throughMount": 943.5999999642372,
+          "layout": 29,
+          "throughLayout": 972.5999999642372,
+          "firstEdit": 11.099999964237213
+        },
+        {
+          "total": 907.8999999761581,
+          "view": 14,
+          "throughMount": 921.8999999761581,
+          "layout": 30.80000001192093,
+          "throughLayout": 952.6999999880791,
+          "firstEdit": 13.199999988079071
+        }
+      ],
+      "supplied": [
+        {
+          "total": 962.1999999880791,
+          "view": 14.900000035762787,
+          "throughMount": 977.1000000238419,
+          "layout": 29.19999998807907,
+          "throughLayout": 1006.3000000119209,
+          "firstEdit": 13.299999952316284
+        },
+        {
+          "total": 966,
+          "view": 14.400000035762787,
+          "throughMount": 980.4000000357628,
+          "layout": 28.899999976158142,
+          "throughLayout": 1009.3000000119209,
+          "firstEdit": 12.800000011920929
+        },
+        {
+          "total": 972.6999999880791,
+          "view": 14.300000011920929,
+          "throughMount": 987,
+          "layout": 28.69999998807907,
+          "throughLayout": 1015.6999999880791,
+          "firstEdit": 11.199999988079071
+        },
+        {
+          "total": 955.3000000119209,
+          "view": 14.199999988079071,
+          "throughMount": 969.5,
+          "layout": 28.5,
+          "throughLayout": 998,
+          "firstEdit": 11.299999952316284
+        },
+        {
+          "total": 1059.6000000238419,
+          "view": 13.5,
+          "throughMount": 1073.1000000238419,
+          "layout": 28.599999964237213,
+          "throughLayout": 1101.699999988079,
+          "firstEdit": 12.900000035762787
+        },
+        {
+          "total": 969.3000000119209,
+          "view": 13.5,
+          "throughMount": 982.8000000119209,
+          "layout": 28.69999998807907,
+          "throughLayout": 1011.5,
+          "firstEdit": 13.300000011920929
+        },
+        {
+          "total": 1028.6000000238419,
+          "view": 13.599999964237213,
+          "throughMount": 1042.199999988079,
+          "layout": 29.700000047683716,
+          "throughLayout": 1071.9000000357628,
+          "firstEdit": 11.400000035762787
+        },
+        {
+          "total": 970,
+          "view": 14.5,
+          "throughMount": 984.5,
+          "layout": 29.80000001192093,
+          "throughLayout": 1014.3000000119209,
+          "firstEdit": 11
+        },
+        {
+          "total": 1001.6999999880791,
+          "view": 14.100000023841858,
+          "throughMount": 1015.8000000119209,
+          "layout": 28.599999964237213,
+          "throughLayout": 1044.3999999761581,
+          "firstEdit": 12.100000023841858
+        },
+        {
+          "total": 951.2000000476837,
+          "view": 13.699999988079071,
+          "throughMount": 964.9000000357628,
+          "layout": 28.19999998807907,
+          "throughLayout": 993.1000000238419,
+          "firstEdit": 11
+        },
+        {
+          "total": 950.8000000119209,
+          "view": 14.600000023841858,
+          "throughMount": 965.4000000357628,
+          "layout": 38.299999952316284,
+          "throughLayout": 1003.6999999880791,
+          "firstEdit": 13
+        },
+        {
+          "total": 1005.9000000357628,
+          "view": 16,
+          "throughMount": 1021.9000000357628,
+          "layout": 31.799999952316284,
+          "throughLayout": 1053.699999988079,
+          "firstEdit": 13.099999964237213
+        }
+      ]
+    }
+  },
+  "nodeSequential": [
+    {
+      "label": "6e51673b",
+      "bundleSha256": "7fdbb5bff9afb40e6ac866ca010d150cfa99eb246d0fcbfd205a56e11496a010",
+      "fingerprintScope": "all top-level JS files",
+      "harnessSha256": "a5f1efc6ea0e18459109a680eb90eb6b2ed669eece6289b225b8c9f5823f07f8",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "10d19e2e797319031ee6786b1b2b9b10074eefe0e65ffba6f984249fb111231a",
+      "advancedCheckpointSha256": "14af0159de86e3728ded89a9f3adcaab8cb737b28ef171502fd49716d77c4297",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 664.0040999999999,
+          "readyMs": 664.1872999999998
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 863.3627000000001,
+          "readyMs": 863.4943000000003
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 875.5889000000002,
+          "readyMs": 876.0556999999994
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 666.1251000000002,
+          "readyMs": 666.2595000000001
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 674.4696000000004,
+          "readyMs": 674.5922
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 864.5262999999995,
+          "readyMs": 864.6551999999992
+        }
+      ]
+    },
+    {
+      "label": "candidate",
+      "bundleSha256": "fe7f3a7bfd4a1a7343c7fac2300cd62151e041962e89667b62bca6c1dc4259f1",
+      "fingerprintScope": "all top-level JS files",
+      "harnessSha256": "a5f1efc6ea0e18459109a680eb90eb6b2ed669eece6289b225b8c9f5823f07f8",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "10d19e2e797319031ee6786b1b2b9b10074eefe0e65ffba6f984249fb111231a",
+      "advancedCheckpointSha256": "14af0159de86e3728ded89a9f3adcaab8cb737b28ef171502fd49716d77c4297",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 716.5139999999999,
+          "readyMs": 716.7054
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 950.5058999999999,
+          "readyMs": 950.6360999999999
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 943.9286000000002,
+          "readyMs": 944.0853999999999
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 766.8671000000004,
+          "readyMs": 767.0009
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 756.3423000000003,
+          "readyMs": 756.4695999999994
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 933.406,
+          "readyMs": 933.7716
+        }
+      ]
+    },
+    {
+      "label": "candidate",
+      "bundleSha256": "fe7f3a7bfd4a1a7343c7fac2300cd62151e041962e89667b62bca6c1dc4259f1",
+      "fingerprintScope": "all top-level JS files",
+      "harnessSha256": "a5f1efc6ea0e18459109a680eb90eb6b2ed669eece6289b225b8c9f5823f07f8",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "10d19e2e797319031ee6786b1b2b9b10074eefe0e65ffba6f984249fb111231a",
+      "advancedCheckpointSha256": "14af0159de86e3728ded89a9f3adcaab8cb737b28ef171502fd49716d77c4297",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 738.8712,
+          "readyMs": 739.2187000000001
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 919.5342,
+          "readyMs": 919.6707000000001
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 906.7458000000001,
+          "readyMs": 906.8994000000002
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 757.2204000000002,
+          "readyMs": 757.3505999999998
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 779.0954000000002,
+          "readyMs": 779.2233999999999
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 906.8055999999997,
+          "readyMs": 906.9328000000005
+        }
+      ]
+    },
+    {
+      "label": "6e51673b",
+      "bundleSha256": "7fdbb5bff9afb40e6ac866ca010d150cfa99eb246d0fcbfd205a56e11496a010",
+      "fingerprintScope": "all top-level JS files",
+      "harnessSha256": "a5f1efc6ea0e18459109a680eb90eb6b2ed669eece6289b225b8c9f5823f07f8",
+      "node": "v24.24.0",
+      "bytes": 3683348,
+      "sourceCheckpointSha256": "10d19e2e797319031ee6786b1b2b9b10074eefe0e65ffba6f984249fb111231a",
+      "advancedCheckpointSha256": "14af0159de86e3728ded89a9f3adcaab8cb737b28ef171502fd49716d77c4297",
+      "runs": [
+        {
+          "scenario": "offline draft",
+          "providerMs": 704.4304,
+          "readyMs": 704.5695000000001
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 913.1108999999999,
+          "readyMs": 913.2430999999999
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 896.7388000000001,
+          "readyMs": 896.8841000000002
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 747.6449000000002,
+          "readyMs": 748.2115000000003
+        },
+        {
+          "scenario": "offline draft",
+          "providerMs": 735.6282000000001,
+          "readyMs": 735.7552000000005
+        },
+        {
+          "scenario": "offline combined",
+          "providerMs": 1016.5968999999996,
+          "readyMs": 1016.9331000000002
+        }
+      ]
+    }
+  ]
+}

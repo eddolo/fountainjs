@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import {applyOwnedV1} from './checkpoint-decoder';
+import {comparisonBytes} from './checkpoint-encoder';
 import type {Node,Schema} from '../core/schema';
 import {checkpointWire as wire,type RetainedCheckpoint,verifyRetainedCheckpoint} from './retained-checkpoint';
 import {RetainedRoomError} from './retained-room-store';
@@ -54,7 +55,7 @@ function normalized(update:Uint8Array):Uint8Array {
   const copy=new Y.Doc();
   try {
     applyOwnedV1(copy,update);
-    return Y.encodeStateAsUpdate(copy);
+    return comparisonBytes(copy,update);
   } finally { copy.destroy(); }
 }
 
@@ -69,7 +70,9 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
     const incomingMap=retainedStructuredMap(staged,manifest.room);
     if(manifest.room!==room)throw new Error('Admission checkpoint belongs to another namespace.');
     wire.assertIdle(document);assertRetainedWireData(document);
-    const before=Y.encodeStateAsUpdate(document),roots=wire.roots(document),guid=document.guid,gc=document.gc;
+    // The checkpoint length only selects an encoder. The local history may
+    // differ, including pending dependencies that require stock Yjs encoding.
+    const before=comparisonBytes(document,update),roots=wire.roots(document),guid=document.guid,gc=document.gc;
     if(before.length>64*1024*1024)throw new Error('Admission client exceeds checkpoint bounds.');
     const inventory=new Map(roots.map(root=>[root.name,root]));
     for(const root of manifest.roots){const local=inventory.get(root.name);if(local&&local.kind!==root.kind&&local.kind!=='unresolved'&&root.kind!=='unresolved')throw new Error('Admission shared-root types conflict.');if(!local||local.kind==='unresolved')inventory.set(root.name,root);}
@@ -95,7 +98,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       staged=wire.load(before,mergedRoots,guid);
       if (!localOnly) applyOwnedV1(staged,incoming);
       if(staged.store.pendingStructs||staged.store.pendingDs)throw new Error('Admission has unresolved shared dependencies.');
-      stagedUpdate=Y.encodeStateAsUpdate(staged);
+      stagedUpdate=comparisonBytes(staged,update);
     }
     if(retainedStructuredMap(staged,room)!==incomingMap)throw new Error('Admission changed the saved structured attribute map.');
     staged.gc=gc;
@@ -118,7 +121,7 @@ export async function prepareRetainedAdmission(document:Y.Doc,checkpoint:Retaine
       reverse.gc=false;
       wire.declare(reverse,mergedRoots);
       applyOwnedV1(reverse,before);
-      const reversed=Y.encodeStateAsUpdate(reverse);
+      const reversed=comparisonBytes(reverse,stagedUpdate);
       if(!wire.sameBytes(stagedUpdate,reversed)&&!wire.sameBytes(normalized(stagedUpdate),normalized(reversed)))
         throw new Error('Conflicting writer history. Preserve both drafts and recover the edits before reconnecting.');
     }

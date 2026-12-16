@@ -12,6 +12,8 @@ const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(
 const supplied = process.argv.includes('--supplied');
 if (supplied && !baseline) throw Error('Use --supplied with --verified and --baseline=path.');
 const verified = process.argv.includes('--verified');
+const offline = process.argv.includes('--offline');
+if (offline && !(supplied && verified)) throw Error('Use --offline with --supplied --verified --baseline=path.');
 const formatted = process.argv.includes('--formatted');
 const linked = process.argv.includes('--linked');
 const alternating = process.argv.includes('--alternating');
@@ -26,7 +28,7 @@ const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 const stockPair = baseline && !verified;
 if (stockPair && (trusted || cache)) throw Error('Use --baseline with default V1 or --verified only.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--alternating', '--linked', '--formatted', '--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--offline', '--alternating', '--linked', '--formatted', '--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -48,6 +50,24 @@ const formats = { v1: Y.encodeStateAsUpdate, v2: Y.encodeStateAsUpdateV2 };
 const snapshots = { v1: formats.v1(source), v2: formats.v2(source) };
 if (trusted) snapshots.trusted = snapshots.v1;
 if (cache) snapshots.cached = snapshots.v1;
+// Fork one saved room. Both readers start from identical offline bytes and
+// must reproduce a stock two-writer merge, including the deletion ranges.
+if (offline) {
+  const local = new Y.Doc();
+  local.clientID = 987654321;
+  Y.applyUpdate(local, snapshots.v1);
+  const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
+    extension.createYjsCollaborationExtension({ document: local, user: { id: 'offline', name: 'Offline', color: '#355577' } })]);
+  const draft = core.createEditor({ schema: kit.schema, plugins: kit.plugins });
+  try {
+    draft.dispatch(draft.createTransaction().insertText([0, 0], 0, 'LOCAL '));
+    snapshots.local = formats.v1(local);
+    const last = size - 1;
+    author.dispatch(author.createTransaction().insertText([last, 0], ('Paragraph ' + last).length, ' REMOTE'));
+    Y.applyUpdate(local, formats.v1(source));
+    snapshots.v1 = formats.v1(local);
+  } finally { draft.destroy(); local.destroy(); }
+}
 const schemaVersion = 'opening-1';
 const checkpoint = verified && await (await load('yjs-room.js')).captureRetainedCheckpoint(source, author.state.schema, schemaVersion);
 if (verified) snapshots.bound = snapshots.supplied = checkpoint.update;
@@ -111,7 +131,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: format === 'baseline' ? previous : code });
-    runs[format].push(await page.evaluate(async ({ format, size, formatted, linked, alternating, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, formatted, linked, alternating, offline, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -123,6 +143,12 @@ try {
       const bytes = async name => new Uint8Array(await (await fetch('/' + name)).arrayBuffer());
       const input = await bytes(format);
       let doc, editor, applied;
+      if (offline) {
+        doc = new Y.Doc();
+        Y.applyUpdate(doc, await bytes('local'));
+      }
+      const paragraph = i => (offline && !i ? 'LOCAL ' : '') + 'Paragraph ' + i
+        + (offline && i === size - 1 ? ' REMOTE' : '');
       if (phases) globalThis.applyTrace = [];
       const start = performance.now();
       if (manifest) {
@@ -146,7 +172,7 @@ try {
           doc = bound.document;
           editor = open(doc, user.id, bound.createExtension({ user, provider }));
         } else {
-          doc = new Y.Doc();
+          doc ??= new Y.Doc();
           editor = open(doc, user.id, extension.createYjsCollaborationExtension({
             document: doc, user, provider,
             admission: { schemaVersion, load: () => snapshot, authority: { key: reference.key, bind } },
@@ -194,11 +220,11 @@ try {
         timings.layout = laidOut - mounted;
         timings.throughLayout = laidOut - start;
         const paragraphs = host.querySelectorAll('p');
-        if (!height || paragraphs.length !== size || !Array.from(paragraphs).every((p, i) => p.textContent === 'Paragraph ' + i)) {
+        if (!height || paragraphs.length !== size || !Array.from(paragraphs).every((p, i) => p.textContent === paragraph(i))) {
           throw Error('Incomplete rendered document');
         }
       }
-      if (editor.state.doc.childCount !== size || !editor.state.doc.content.every((n, i) => n.textContent === 'Paragraph ' + i)) {
+      if (editor.state.doc.childCount !== size || !editor.state.doc.content.every((n, i) => n.textContent === paragraph(i))) {
         throw Error('Incomplete document');
       }
       function checkMarks() {
@@ -218,11 +244,11 @@ try {
       checkMarks();
       if (compareBytes) {
         // Compare the same underlying Yjs history across both wire formats.
-        const expected = format === 'v2' ? await bytes('v1') : input;
+        const expected = offline || format === 'v2' ? await bytes('v1') : input;
         const output = Y.encodeStateAsUpdate(doc);
         if (output.length !== expected.length || !expected.every((byte, i) => output[i] === byte)) throw Error('Room bytes changed');
       }
-      const last = size - 1, tail = 'Paragraph ' + last;
+      const last = size - 1, tail = paragraph(last);
       const editStart = performance.now();
       editor.dispatch(editor.createTransaction().insertText([last, 0], tail.length, '!'));
       timings.firstEdit = performance.now() - editStart;
@@ -238,7 +264,7 @@ try {
         sync(remote, doc);
         sync(doc, remote);
         const verify = suffix => {
-          if (editor.state.doc.child(0).textContent !== 'AParagraph 0' || editor.state.doc.child(last).textContent !== tail + suffix
+          if (editor.state.doc.child(0).textContent !== 'A' + paragraph(0) || editor.state.doc.child(last).textContent !== tail + suffix
             || JSON.stringify(editor.getJSON()) !== JSON.stringify(peer.getJSON())) throw Error('Peer divergence');
         };
         verify('!');
@@ -252,7 +278,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, formatted, linked, alternating, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, formatted, linked, alternating, offline, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -264,5 +290,7 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: stockPair || verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, formatted, linked, alternating, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, formatted, linked, alternating, offline, ...(offline && {
+    localSha256: hash(snapshots.local), remoteSha256: hash(checkpoint.update), mergedSha256: hash(snapshots.v1),
+  }), ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }

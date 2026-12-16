@@ -669,6 +669,35 @@ it('replays V1 primitive strings, rich-text keys and mixed values without changi
   } finally { writer.destroy(); restored.destroy(); }
 });
 
+it('preserves pending records and deletion ranges even when the reference archive is large', () => {
+  const writer = new Y.Doc(), missingInsert = new Y.Doc(), missingDelete = new Y.Doc();
+  try {
+    const text = writer.getText('body');
+    text.insert(0, 'A');
+    const first = Y.encodeStateAsUpdate(writer);
+    const vector = Y.encodeStateVector(writer);
+    text.insert(1, 'B');
+    const both = Y.encodeStateAsUpdate(writer);
+    Y.applyUpdate(missingInsert, Y.encodeStateAsUpdate(writer, vector));
+    expect(missingInsert.store.pendingStructs).not.toBeNull();
+    const inserted = Y.encodeStateVector(writer);
+    text.delete(0, 1);
+    Y.applyUpdate(missingDelete, Y.encodeStateAsUpdate(writer, inserted));
+    expect(missingDelete.store.pendingDs).not.toBeNull();
+    const reference = new Uint8Array(65536);
+    for (const [pending, base, expected] of [[missingInsert, first, 'AB'], [missingDelete, both, 'B']] as const) {
+      const bytes = comparisonBytes(pending, reference);
+      expect(bytes).toEqual(Y.encodeStateAsUpdate(pending));
+      const restored = new Y.Doc();
+      try {
+        Y.applyUpdate(restored, bytes);
+        Y.applyUpdate(restored, base);
+        expect(restored.getText('body').toString()).toBe(expected);
+      } finally { restored.destroy(); }
+    }
+  } finally { writer.destroy(); missingInsert.destroy(); missingDelete.destroy(); }
+});
+
 it('compares large rooms against stock V1 across chunk boundaries and non-ASCII fallbacks', () => {
   const doc = new Y.Doc();
   try {

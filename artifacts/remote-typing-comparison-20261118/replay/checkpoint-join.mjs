@@ -11,10 +11,10 @@ const fixture = dirname(resolve(output));
 const load = file => import(pathToFileURL(resolve(build, file)).href);
 const lib = await load('index.js'), yjs = await load('yjs.js'), room = await load('yjs-room.js');
 const fingerprint = async () => {
-  const entries = ['index.js', 'yjs.js', 'yjs-room.js'];
-  const chunks = (await readdir(build)).filter(name => name.endsWith('.js') && name.includes('-'));
+  // Shared chunks use bare hashes. Include those in the build identity too.
+  const chunks = (await readdir(build)).filter(name => name.endsWith('.js'));
   const hash = createHash('sha256');
-  for (const name of [...new Set([...entries, ...chunks])].sort()) hash.update(name).update(await readFile(resolve(build, name)));
+  for (const name of chunks.sort()) hash.update(name).update(await readFile(resolve(build, name)));
   return hash.digest('hex');
 };
 const data = size => ({ type: 'doc', content: Array.from({ length: size }, (_, i) => ({
@@ -115,6 +115,8 @@ for (const scenario of scenarios) {
   runs.push(result);
   console.log(label, result);
 }
-await writeFile(output, JSON.stringify({ label, bundleSha256: await fingerprint(), node: process.version, bytes: full.update.byteLength,
+await writeFile(output, JSON.stringify({ label, bundleSha256: await fingerprint(), fingerprintScope: 'all top-level JS files',
+  harnessSha256: createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
+  node: process.version, bytes: full.update.byteLength,
   sourceCheckpointSha256: full.manifest.checkpointSha256,
   ...(advanced && { advancedCheckpointSha256: advanced.manifest.checkpointSha256 }), runs }, null, 2) + '\n');

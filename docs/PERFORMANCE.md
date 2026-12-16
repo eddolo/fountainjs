@@ -907,6 +907,53 @@ delivery orders. The fragment tests compare the actual update bytes
 with general reconciliation and keep ambiguous cross-partition edits on
 that path. Browser timing, network and room opening are outside this measurement.
 
+### Reconnecting after both authors edit offline
+
+Retained admission now uses the existing V1 comparison encoder for private
+full-history snapshots when the reference is at least 64 KiB. A client with
+unresolved records or pending deletion ranges still uses the stock encoder.
+The checkpoint writer, provider delta encoding, merge checks and verification
+before installation are unchanged.
+
+Build `6e51673b` and keep the built files under `artifacts/previous`. Build
+the candidate into `dist`. Run the same harness in both orders.
+
+```sh
+node scripts/compare-yjs-opening.mjs dist --verified --supplied --baseline=artifacts/previous --offline --mount
+node scripts/compare-yjs-opening.mjs artifacts/previous --verified --supplied --baseline=dist --offline --mount
+```
+
+The local editor adds text at the start of a 5,000-paragraph document while
+the server independently edits the last paragraph. The timer starts with the
+local Y.Doc already populated and the server snapshot in memory. It includes
+verified admission and connecting to a local provider stub. Each sample
+checks all model and DOM paragraphs, byte equality with an independent Yjs
+merge and the first new edit. The first pair checks peer sync and author undo.
+
+[Raw samples, snapshot hashes and build fingerprints](yjs-offline-comparison.json)
+include ten measured pairs per Chromium run after two warmups. The second
+command labels the candidate as `baseline`. Medians are in milliseconds.
+
+| First build | Connected before → after | Through layout before → after | First edit before → after |
+| --- | ---: | ---: | ---: |
+| Previous | 969.65 → 924.80 | 1,012.75 → 968.50 | 12.05 → 11.30 |
+| Candidate | 971.35 → 930.35 | 1,015.00 → 972.85 | 11.75 → 11.95 |
+
+The candidate connected sooner in 17 of 20 pairs. This measures one Chromium
+reconnect workflow. It excludes network and paint. Initial room opening and
+typing performance require separate comparisons.
+
+The [Node offline runner](../artifacts/remote-typing-comparison-20261118/replay/README.md#reusing-an-isolated-offline-draft)
+used its own shared checkpoint files and ran the two builds sequentially in
+both orders. Each scenario has three samples per build per order. The case
+with only a local edit was slower in both runs. Both-author results varied.
+These observations warrant caution for headless clients.
+
+| First build | Local edit only before → after (ms) | Both edited before → after (ms) |
+| --- | ---: | ---: |
+| Previous | 666.26 → 756.47 | 864.66 → 944.09 |
+| Candidate | 735.76 → 757.35 | 913.24 → 906.93 |
+
 ### Opening paragraphs with alternating bold and italic marks
 
 The retained reader keeps two validated formatting suffixes. A single slot

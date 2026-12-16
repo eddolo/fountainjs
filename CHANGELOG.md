@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reuse V1 comparison encoding during retained Yjs reconnects. [Local measurements](docs/PERFORMANCE.md#reconnecting-after-both-authors-edit-offline) show faster Chromium reconnects after two authors edit and slower Node reconnects with only a local edit.
+
 - Reduce repeated parsing when opening shared documents with alternating marks such as bold and italic. Existing retained Yjs snapshots use the same format.
 
 - Translate the React text integrity inspector with optional `lang`, `dir` and `translate` props. Changing language preserves pending cleanup reviews. Text and selection inspections return a `TextIntegrityInspection` with full `invisibleCount` and `warningCount` totals even when the findings list is capped. Select All works for a document containing a single text-only block.

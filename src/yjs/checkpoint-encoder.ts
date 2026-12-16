@@ -20,10 +20,11 @@ class ComparisonEncoder extends UpdateEncoderV1 {
   override writeKey(key: string): void { this.writeString(key); }
 }
 
-// Only for checking a complete room against an existing V1 snapshot. Yjs
-// dispatches pending-update merges by exact encoder constructor identity.
-export function comparisonBytes(document: Doc, expected: Uint8Array): Uint8Array {
-  if (expected.length < 64 * 1024 || document.store.pendingDs || document.store.pendingStructs) {
+// Private full-history comparisons only. A reference snapshot gives a size
+// hint, never a proof of equality. Pending-update merges depend on Yjs's
+// exact encoder constructor identity and must use the stock encoder.
+export function comparisonBytes(document: Doc, reference: Uint8Array): Uint8Array {
+  if (reference.length < 64 * 1024 || document.store.pendingDs || document.store.pendingStructs) {
     return encodeStateAsUpdate(document);
   }
   return encodeStateAsUpdateV2(document, undefined, new ComparisonEncoder());

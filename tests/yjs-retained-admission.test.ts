@@ -332,6 +332,38 @@ it('keeps offline-only edits isolated through admission and refuses a stale inst
   expect(server.editor.getText()).toBe('Authoritative paper');
 });
 
+it('merges large mixed-script histories and detects a deletion after staging even with equal clocks', async () => {
+  const server = doc(), client = doc();
+  const text = '東京 🐸 שלום A\u0301 '.repeat(3000);
+  const author = make(server, text);
+  Y.applyUpdate(client, Y.encodeStateAsUpdate(server));
+  const offline = make(client);
+  offline.dispatch(offline.createTransaction().insertText([0, 0], 0, 'Left '));
+  author.dispatch(author.createTransaction().insertText([0, 0], text.length, ' Right'));
+  const schema = author.state.schema;
+  const checkpoint = await captureRetainedCheckpoint(server, schema, version);
+  expect(checkpoint.update.byteLength).toBeGreaterThan(64 * 1024);
+  const prepare = () => prepareRetainedAdmission(client, checkpoint, schema, version, 'fountain');
+  const before = Y.encodeStateAsUpdate(client);
+  const stale = await prepare();
+  expect(stale.document.textContent).toBe('Left ' + text + ' Right');
+  expect(Buffer.compare(Y.encodeStateAsUpdate(client), before)).toBe(0);
+  const vector = Y.encodeStateVector(client);
+  offline.dispatch(offline.createTransaction().replaceText([0, 0], 0, 1, ''));
+  expect(Y.encodeStateVector(client)).toEqual(vector);
+  expect(() => stale.install('late')).toThrow('changed shared state');
+  expect(offline.getText()).toBe('eft ' + text);
+  const replay = doc();
+  // Match the active editor's undo history, which retains the deleted letter.
+  replay.gc = false;
+  Y.applyUpdate(replay, Y.encodeStateAsUpdate(client));
+  Y.applyUpdate(replay, checkpoint.update);
+  const ready = await prepare();
+  ready.install('accepted');
+  expect(offline.getText()).toBe('eft ' + text + ' Right');
+  expect(Buffer.compare(Y.encodeStateAsUpdate(client), Y.encodeStateAsUpdate(replay))).toBe(0);
+});
+
 it('checks the room gate even when only the offline client has additional records', async () => {
   const server = await source(), client = doc();
   Y.applyUpdate(client, server.checkpoint.update);
