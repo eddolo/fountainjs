@@ -307,6 +307,39 @@ test('retains inline direction isolation through real editing and downloaded HTM
   await htmlInlineDirectionJourney(page, info);
 });
 
+test('copies and cuts the visible phrase before selectionchange and restores it on undo', async ({ page }) => {
+  const host = page.getByRole('textbox', { name: 'Browser contract editor' });
+  await page.evaluate(() => {
+    const { editor, inspectMarkdown } = (globalThis as any).fountainBrowserTest;
+    const doc = editor.state.doc.constructor.fromJSON(editor.state.schema, inspectMarkdown('Before **stock seasoning** after').document);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, doc.content));
+  });
+  await host.focus();
+  const strong = host.locator('strong');
+  await strong.evaluate(el => document.getSelection()!.setBaseAndExtent(el.firstChild!, 0, el.firstChild!, 5));
+  await expect.poll(() => page.evaluate(() => (globalThis as any).fountainBrowserTest.editor.state.selection.to)).toBe(5);
+  const result = await host.evaluate(el => {
+    const text = el.querySelector('strong')!.firstChild!;
+    const transfer = new DataTransfer();
+    function send(type: string) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: transfer });
+      el.dispatchEvent(event);
+      return transfer.getData('text/plain');
+    }
+    // A host command can run synchronously before the queued selectionchange.
+    document.getSelection()!.setBaseAndExtent(text, 15, text, 6);
+    const copied = send('copy');
+    transfer.clearData();
+    document.getSelection()!.setBaseAndExtent(text, 6, text, 11);
+    return [copied, send('cut')];
+  });
+  expect(result).toEqual(['seasoning', 'seaso']);
+  await expect(strong).toHaveText('stock ning');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(strong).toHaveText('stock seasoning');
+});
+
 test('copies a clipped isolate to Fountain and external editors through the native clipboard', async ({ page, browserName }, info) => {
   test.skip(browserName === 'webkit' && process.platform === 'win32', 'Independent controls reproduce Windows Playwright WebKit loss of event-authored clipboard payloads.');
   await htmlInlineDirectionCopyJourney(page, info);

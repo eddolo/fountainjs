@@ -217,6 +217,24 @@ it('copies model dependencies without editing the original document', () => {
   } finally { cleanup(); }
 });
 
+it.each(['copy', 'cut'] as const)('refuses stale %s when a plugin rejects the new visible selection', type => {
+  const { editor, view, cleanup } = mount([new Plugin({
+    filterTransaction: tr => !tr.getMeta('fountain$selectionFromDOM'),
+  })]);
+  try {
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 3)));
+    view.focus();
+    expect(document.getSelection()!.toString()).toBe('Ori');
+    const text = view.dom.querySelector('[data-fountain-text-path]')!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(text, 4, text, 8);
+    const before = editor.state.doc, transfer = clipboard(type);
+    view.dom.dispatchEvent(transfer.event);
+    expect(transfer.event.defaultPrevented).toBe(true);
+    expect(editor.state.doc).toBe(before);
+    expect(transfer.data.size).toBe(0);
+  } finally { cleanup(); }
+});
+
 it('refuses a cut when dependency projection fails, leaving the selected document intact', () => {
   const onError = vi.fn();
   const { editor, view, cleanup } = mount([new Plugin({ props: { transformCopiedDocument: () => { throw new Error('Missing dependency'); } } })], { onError });

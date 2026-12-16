@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Copy and cut use the visible text selection even when the browser has yet to fire `selectionchange`. If a plugin refuses the new selection, the editor cancels the command. Pasting a phrase selected in either direction keeps its inline marks without adding extra paragraphs.
+
 - Speed up retained Yjs history comparisons when two authors reconnect after offline edits. [Paired measurements](docs/PERFORMANCE.md#paired-reconnects-with-identical-drafts) found no consistent change for local-only Node drafts.
 
 - Reduce repeated parsing when opening shared documents with alternating marks such as bold and italic. Existing retained Yjs snapshots use the same format.

@@ -167,8 +167,8 @@ export class InputManager {
     dom.addEventListener('keyup', this.clearBreakIntent);
     dom.addEventListener('blur', this.clearBreakIntent, true);
     dom.addEventListener('paste', this.onPaste);
-    dom.addEventListener('copy', this.onCopy);
-    dom.addEventListener('cut', this.onCut);
+    dom.addEventListener('copy', this.onCopyOrCut);
+    dom.addEventListener('cut', this.onCopyOrCut);
     dom.addEventListener('dragover', this.onDragOver);
     dom.addEventListener('dragstart', this.onDragStart);
     dom.addEventListener('dragend', this.onDragEnd);
@@ -194,8 +194,8 @@ export class InputManager {
     this.dom.removeEventListener('keyup', this.clearBreakIntent);
     this.dom.removeEventListener('blur', this.clearBreakIntent, true);
     this.dom.removeEventListener('paste', this.onPaste);
-    this.dom.removeEventListener('copy', this.onCopy);
-    this.dom.removeEventListener('cut', this.onCut);
+    this.dom.removeEventListener('copy', this.onCopyOrCut);
+    this.dom.removeEventListener('cut', this.onCopyOrCut);
     this.dom.removeEventListener('dragover', this.onDragOver);
     this.dom.removeEventListener('dragstart', this.onDragStart);
     this.dom.removeEventListener('dragend', this.onDragEnd);
@@ -828,44 +828,36 @@ export class InputManager {
     } else this.options.prepareClipboard?.();
   }
 
-  private onCopy = (event: ClipboardEvent): void => {
-    const semanticSelection = this.editor.state.selection instanceof NodeSelection
-      || this.editor.state.selection instanceof AllSelection;
-    if (this.options.shouldStopEvent?.(event) && !semanticSelection) return;
-    forgetClipboardCut(this.editor);
-    for (const plugin of this.editor.state.plugins) {
-      if (plugin.spec.props?.handleCopy?.(this.editor, event)) {
-        event.preventDefault();
-        return;
-      }
-    }
+  private onCopyOrCut = (event: ClipboardEvent): void => {
+    const cut = event.type === 'cut';
+    if (cut && this.focusedCodeRegion(event)) { event.preventDefault(); return; }
+    if (cut) this.selections.requestDOMSync();
+    const { selection } = this.editor.state;
+    const semanticSelection = selection instanceof NodeSelection || selection instanceof AllSelection;
+    if ((this.options.shouldStopEvent?.(event) && !semanticSelection) || (cut && !this.editor.editable)) return;
+    // A clipboard command can precede the browser's queued selectionchange.
+    // Leave model-owned node, cell and whole-document selections intact.
     try {
-      if (!this.writeFountainSelection(event)) this.clipboardFallback(event);
-    } catch (error) { event.preventDefault(); this.options.onError?.(error); }
-  };
-
-  private onCut = (event: ClipboardEvent): void => {
-    if (this.focusedCodeRegion(event)) { event.preventDefault(); return; }
-    this.selections.requestDOMSync();
-    const semanticSelection = this.editor.state.selection instanceof NodeSelection
-      || this.editor.state.selection instanceof AllSelection;
-    if ((this.options.shouldStopEvent?.(event) && !semanticSelection) || !this.editor.editable) return;
-    forgetClipboardCut(this.editor);
-    for (const plugin of this.editor.state.plugins) {
-      if (plugin.spec.props?.handleCut?.(this.editor, event)) {
-        event.preventDefault();
-        return;
+      if ((selection instanceof Selection || selection instanceof RangeSelection) && this.selections.ownsDOMSelection()) {
+        const visible = this.selections.capture();
+        if (visible && !visible.eq(this.editor.state.selection)) return event.preventDefault();
       }
-    }
-    try {
+      forgetClipboardCut(this.editor);
+      for (const plugin of this.editor.state.plugins) {
+        if (plugin.spec.props?.[cut ? 'handleCut' : 'handleCopy']?.(this.editor, event)) {
+          event.preventDefault();
+          return;
+        }
+      }
       const before = this.editor.state;
-      const copied = this.writeFountainSelection(event, globalThis.crypto?.randomUUID?.());
-      if (copied) {
+      const copied = this.writeFountainSelection(event, cut ? globalThis.crypto?.randomUUID?.() : undefined);
+      if (!copied) this.clipboardFallback(event);
+      else if (cut) {
         const unchanged = this.editor.state.doc === before.doc && this.editor.state.selection === before.selection;
         if (unchanged && deleteSelection(this.editor) && this.editor.state.doc !== before.doc) {
           if (copied !== true) rememberClipboardCut(this.editor, copied);
         } else this.options.onError?.(new Error('The selection was copied, but could not be removed safely.'));
-      } else this.clipboardFallback(event);
+      }
     } catch (error) { event.preventDefault(); this.options.onError?.(error); }
   };
 
