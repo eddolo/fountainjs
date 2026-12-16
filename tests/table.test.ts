@@ -13,6 +13,7 @@ import {
   addTableColumn,
   addTableRow,
   compactTableRows,
+  getActiveTableCell,
   selectNode,
   createEditor,
   deleteTableColumn,
@@ -45,6 +46,23 @@ const table = (rows: readonly (readonly ReturnType<typeof cell>[])[]) => ({
 const documentWith = (value: ReturnType<typeof table>) => ({ type: 'doc', content: [value] });
 
 describe('production table editing', () => {
+  it('never applies cell operations to the first cell of a selected table', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: documentWith(table([[cell('A'), cell('B')], [cell('C'), cell('D')]])) });
+    try {
+      expect(selectNode(editor, [0])).toBe(true);
+      const original = editor.state.doc;
+      expect(deleteTableRow(editor)).toBe(false);
+      expect(deleteTableColumn(editor)).toBe(false);
+      expect(getActiveTableCell(editor)).toBeNull();
+      expect(getActiveTableCell(editor, [0, 0, 0])?.table).toBe(original.child(0));
+      expect(editor.state.doc).toBe(original);
+      expect(deleteTable(editor)).toBe(true);
+      expect(undo(editor)).toBe(true);
+      expect(editor.state.doc.toJSON()).toEqual(original.toJSON());
+    } finally { editor.destroy(); }
+  });
+
   it('compacts a whole table once while preserving merged cells, tight spacing and header policy', () => {
     const appearance = { unit: 'pt', padding: { left: 7, top: 0, bottom: 6, right: 4 } };
     const header = cell('Heading', { colspan: 2, colwidth: [100, 160], appearance: {

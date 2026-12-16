@@ -327,6 +327,10 @@ export function FountainToolbar({
   const activeCodeNode = activeCodeBlock ? getNodeAtPath(editor.state.doc, activeCodeBlock.path) : undefined;
   const activeTable = getActiveTableCell(editor);
   const tableDirection = panel === 'table' && activeTable ? getRenderedTableDirection(editor) : undefined;
+  const toggleTablePanel = () => {
+    setTableWidth(String(activeTable?.map.columnWidth(activeTable.cell.column) ?? 120));
+    setPanel(panel === 'table' ? null : 'table');
+  };
   const activeRow = activeTable?.table.child(activeTable.cell.row);
   const rowRepeats = activeRow ? tableRowRepeats(activeRow) : false;
   const toggleRowRepetition = () => {
@@ -338,13 +342,14 @@ export function FountainToolbar({
   const mergeDisabled = !(selection instanceof CellSelection) || selection.cellPaths.length < 2;
   const splitDisabled = !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1);
   const wholeTable = selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : null;
-  const tableSelected = Boolean(activeTable || wholeTable);
+  const tablePath = wholeTable ?? activeTable?.tablePath;
   const selectWholeTable = () => {
     if (!activeTable || !selectNode(editor, activeTable.tablePath)) return;
     if (panel === 'table') closePanel();
     lastFocusedRoot(editor)?.focus({ preventScroll: true });
   };
-  const alignment = wholeTable ? getNodeAtPath(editor.state.doc, wholeTable).attrs.placement : activeImage?.node.attrs.align;
+  const tableNode = wholeTable ? getNodeAtPath(editor.state.doc, wholeTable) : activeTable?.table;
+  const alignment = wholeTable ? tableNode?.attrs.placement : activeImage?.node.attrs.align;
   const clipboardHistory = getClipboardHistoryState(editor);
   const activeTextStyle = getActiveTextStyle(editor);
 
@@ -749,20 +754,15 @@ export function FountainToolbar({
       ]);
     },
     table: () => {
-      if (tableControls !== 'expanded') return tableSelected ? toolbarGroup('table', [
-        action('table-menu', 'Table options', () => {
-          const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
-          setTableWidth(String(width));
-          setPanel(panel === 'table' ? null : 'table');
-        }, { active: panel === 'table' }),
+      if (tableControls !== 'expanded') return tablePath ? toolbarGroup('table', [
+        action('table-menu', 'Table options', toggleTablePanel, { active: panel === 'table' }),
       ]) : null;
-      const outsideTable = !isInsideNode(editor, 'table');
       return toolbarGroup('table', [
-        tableEntry('add-table-row', 'Add table row', () => addTableRow(editor), outsideTable),
-        tableEntry('delete-table-row', 'Delete table row', () => deleteTableRow(editor), outsideTable),
-        tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor), outsideTable),
-        tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), outsideTable),
-        tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tableSelected),
+        tableEntry('add-table-row', 'Add table row', () => addTableRow(editor)),
+        tableEntry('delete-table-row', 'Delete table row', () => deleteTableRow(editor)),
+        tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor)),
+        tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor)),
+        tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tablePath),
         tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), mergeDisabled),
         tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), splitDisabled),
         tableEntry('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor)),
@@ -770,14 +770,10 @@ export function FountainToolbar({
         tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
         tableEntry('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor)),
         tableEntry('select-table', 'Select whole table', selectWholeTable),
-        tableEntry('compact-rows', 'Compact table rows', () => compactTableRows(editor), !tableSelected),
+        tableEntry('compact-rows', 'Compact table rows', () => compactTableRows(editor), !tablePath),
         tableEntry('select-row', 'Select table row', () => selectTableRow(editor)),
         tableEntry('select-column', 'Select table column', () => selectTableColumn(editor)),
-        entry('column-width', tool('column-width', 'Set table column width', () => {
-          const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
-          setTableWidth(String(width));
-          setPanel(panel === 'table' ? null : 'table');
-        }, { disabled: !activeTable })),
+        entry('column-width', tool('column-width', 'Set table column width', toggleTablePanel, { disabled: !activeTable })),
       ]);
     },
   };
@@ -1046,14 +1042,14 @@ export function FountainToolbar({
         <button type="submit">{t('Apply')}</button>
         <button type="button" onClick={closePanel}>{t('Cancel')}</button>
       </form>}
-      {panel === 'table' && tableSelected && <form {...panelProps('table')} className="fountain-toolbar__popover is-table-tools" onSubmit={(event) => event.preventDefault()}>
+      {panel === 'table' && tablePath && <form {...panelProps('table')} className="fountain-toolbar__popover is-table-tools" onSubmit={(event) => event.preventDefault()}>
         <div className="fountain-toolbar__table-heading">
           <strong>{t('Table options')}</strong>
           <p className="fountain-toolbar__hint">{t('Compact all rows. Shift-click adjacent cells before merging.')}</p>
         </div>
-        {activeTable?.table.type.spec.attrs?.dir && <fieldset><legend>{t('Reading direction')}</legend>
-          <label>{t('Table reading direction')} <select aria-label={t('Table reading direction')} value={String(activeTable.table.attrs.dir ?? '')} disabled={!editor.editable}
-            onChange={(event) => setNodeAttributes(editor, activeTable.tablePath, { dir: event.target.value || undefined })}>
+        {tableNode?.type.spec.attrs?.dir && <fieldset><legend>{t('Reading direction')}</legend>
+          <label>{t('Table reading direction')} <select aria-label={t('Table reading direction')} value={String(tableNode.attrs.dir ?? '')} disabled={!editor.editable}
+            onChange={(event) => setNodeAttributes(editor, tablePath, { dir: event.target.value || undefined })}>
             <option value="">{t('Inherit')}</option><option value="ltr">{t('Left to right')}</option><option value="rtl">{t('Right to left')}</option><option value="auto">{t('Automatic')}</option>
           </select></label>
           <p className="fountain-toolbar__hint">{t('Changes column layout and inherited text direction. Explicit cell and paragraph overrides remain unchanged.')}</p>
@@ -1077,13 +1073,13 @@ export function FountainToolbar({
         <fieldset><legend>{t('Columns')}</legend>
           {menuTool('add-table-column-left', 'Add column left', () => addTableColumnOnSide(editor, 'left'), { disabled: !activeTable || !tableDirection })}
           {menuTool('add-table-column-right', 'Add column right', () => addTableColumnOnSide(editor, 'right'), { disabled: !activeTable || !tableDirection })}
-          {!tableDirection && <p className="fountain-toolbar__hint">{t('Left/right insertion needs a mounted editor table. If multiple views have different layouts, focus the intended editor first.')}</p>}
+          {activeTable && !tableDirection && <p className="fountain-toolbar__hint">{t('Left/right insertion needs a mounted editor table. If multiple views have different layouts, focus the intended editor first.')}</p>}
           {menuTool('delete-table-column', 'Delete current column', () => deleteTableColumn(editor), { disabled: !activeTable })}
           {menuTool('toggle-header-column', 'Make/unmake header column', () => toggleTableHeaderColumn(editor), { disabled: !activeTable })}
         </fieldset>
         <fieldset><legend>{t('Cell')}</legend>
           {menuTool('toggle-header-cell', 'Make/unmake this cell a header', () => toggleTableHeaderCell(editor), { disabled: !activeTable })}
-          <label>{t('Column width')} <input aria-label={t('Table column width')} required type="number" min="40" max="2000" step="1" value={tableWidth} onChange={(event) => setTableWidth(event.target.value)} /></label>
+          <label>{t('Column width')} <input aria-label={t('Table column width')} disabled={!activeTable || !editor.editable} required type="number" min="40" max="2000" step="1" value={tableWidth} onChange={(event) => setTableWidth(event.target.value)} /></label>
           {menuTool('column-width', 'Apply width', () => resizeTableColumn(editor, Number(tableWidth)), { disabled: !activeTable })}
         </fieldset>
         <div className="fountain-toolbar__table-footer">

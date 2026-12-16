@@ -211,13 +211,20 @@ describe('supplied React toolbar composition', () => {
     expect(mount.querySelector('[data-fountain-toolbar-action="add-table-row"]')).not.toBeNull();
     expect(mount.querySelector('[data-fountain-toolbar-action="table-menu"]')).toBeNull();
     const selectTable = mount.querySelector<HTMLButtonElement>('[data-fountain-toolbar-action="select-table"]')!;
+    const tableButton = (id: string) => mount.querySelector<HTMLButtonElement>('[data-fountain-toolbar-action="' + id + '"]')!;
+    const cellActions = ['add-table-row', 'delete-table-row', 'add-table-column', 'delete-table-column'];
+    for (const id of cellActions) expect(tableButton(id).disabled).toBe(false);
     await act(async () => selectTable.click());
+    for (const id of cellActions) expect(tableButton(id).disabled).toBe(true);
+    for (const id of ['delete-table', 'compact-rows']) expect(tableButton(id).disabled).toBe(false);
     expect(editor.state.selection).toMatchObject({ kind: 'node', nodePath: [1], nodeType: 'table' });
 
     await act(async () => root.render(<FountainToolbar editor={editor} groups={['insert', 'table']} />));
 
     const tableOptions = mount.querySelector<HTMLButtonElement>('[aria-label="Table options"]')!;
     await act(async () => tableOptions.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true, detail: 1 })));
+    expect(mount.querySelector<HTMLInputElement>('[aria-label="Table column width"]')!.disabled).toBe(true);
+    expect(mount.textContent).not.toContain('Left/right insertion needs a mounted editor table');
     const remove = [...mount.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Delete entire table')!;
     expect(remove.disabled).toBe(false);
     await act(async () => remove.click());

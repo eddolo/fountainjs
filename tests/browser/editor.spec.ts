@@ -243,6 +243,11 @@ test('centers a whole table without resizing it or aligning cell text', async ({
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
   const height = (await table.boundingBox())!.height;
   await button('Table options').click();
+  await expect(workspace.getByRole('spinbutton', { name: 'Table column width' })).toBeDisabled();
+  await expect(button('Delete current row')).toBeDisabled();
+  await expect(button('Delete current column')).toBeDisabled();
+  await expect(workspace.getByLabel('Table reading direction')).toBeEnabled();
+  await expect(workspace.getByText(/Left\/right insertion needs a mounted editor table/)).toHaveCount(0);
   await button('Compact table rows').press('Enter');
   expect((await table.boundingBox())!.height).toBeLessThan(height - 8);
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');

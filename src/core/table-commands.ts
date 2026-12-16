@@ -17,8 +17,14 @@ const MAX_COLUMN_WIDTH = 2_000;
 
 function pathKey(path: readonly number[]): string { return path.join('.'); }
 
+function selectedTablePath({ selection }: EditorState) {
+  return selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : undefined;
+}
+
 function cellPathFromSelection(editor: Editor): readonly number[] | null {
   const selection = editor.state.selection;
+  // A table node projects onto its first text position, but no cell is active.
+  if (selectedTablePath(editor.state)) return null;
   if (selection instanceof CellSelection) return selection.headCellPath;
   for (let length = selection.path.length; length > 0; length -= 1) {
     const path = selection.path.slice(0, length);
@@ -51,9 +57,8 @@ export function getActiveTableCell(editor: Editor, requestedPath?: readonly numb
 /** Clear row heights and cap vertical cell padding at one point in a single undo step. */
 export function compactTableRows(editor: Editor): boolean {
   if (!editor.editable) return false;
-  const selection = editor.state.selection;
-  const target = getActiveTableCell(editor, selection instanceof NodeSelection && selection.nodeType === 'table'
-    ? [...selection.nodePath, 0, 0] : undefined);
+  const path = selectedTablePath(editor.state);
+  const target = getActiveTableCell(editor, path && [...path, 0, 0]);
   if (!target?.map.valid) return false;
   const tr = editor.createTransaction();
   const parent = target.table.attrs.appearance as TableAppearance | undefined;
