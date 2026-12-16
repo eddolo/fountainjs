@@ -59,6 +59,7 @@ export function splitChapter(source: BookSection, state: Editor['state'], fallba
   const heading = after[0].type === 'heading' && schema.nodeFromJSON(after[0]).textContent.trim();
   const next = section('chapter', heading || fallbackTitle);
   if (heading) next.titleFromHeading = true;
+  else if (source.omitTitle) next.omitTitle = true;
   if (source.listHeadings) next.listHeadings = true;
   if (source.language) next.language = source.language;
   if (source.direction) next.direction = source.direction;

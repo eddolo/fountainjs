@@ -2540,7 +2540,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                   combine(retain);
                 }}>
                   {hasSeparateTitle(active) && <label className="merge-title">
-                    <input type="checkbox" name="keepTitle" defaultChecked /> Keep “<bdi>{active.title}</bdi>” as a subheading
+                    <input type="checkbox" name="keepTitle" defaultChecked={!active.omitTitle} />
+                    {active.omitTitle ? 'Add the outline label' : 'Keep'} “<bdi>{active.title}</bdi>” as a subheading
                   </label>}
                   <p className="paper-settings-note">Existing headings stay in the text. The combined chapter starts a new editing history.</p>
                   {book.originalEPUB && <p className="paper-settings-note">Use Export EPUB to publish the new structure.</p>}

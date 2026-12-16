@@ -6703,21 +6703,32 @@ test('merges imported chapters, undoes and publishes working cross-references in
   const dialog = page.getByRole('dialog', { name: 'Merge chapters' });
   const confirm = dialog.getByRole('button', { name: 'Merge chapters' });
   await outline.getByRole('button', { name: 'Method', exact: true }).click();
+  const heading = page.getByRole('checkbox', { name: 'Show title as heading' });
+  await expect(heading).not.toBeChecked();
   await merge.click();
-  await expect(dialog.getByRole('checkbox')).toBeChecked();
+  const addLabel = dialog.getByRole('checkbox', { name: /Add the outline label.*Method/ });
+  await expect(addLabel).not.toBeChecked();
+  await addLabel.check();
   await page.screenshot({ path: info.outputPath('merge.png') });
   await page.keyboard.press('Escape');
   await expect(merge).toBeFocused();
   await expect(titles).toHaveText(['Observations', 'Method']);
   await merge.click();
+  await expect(addLabel).not.toBeChecked();
+  await addLabel.check();
   await confirm.click();
   await expect(titles).toHaveText(['Observations']);
   await expect(editor.getByRole('heading')).toHaveText(['Creek discharge observations', 'Method', 'Sampling method']);
   await page.getByRole('button', { name: 'Undo merge' }).click();
   await expect(titles).toHaveText(['Observations', 'Method']);
   await expect(editor.getByRole('heading')).toHaveText(['Sampling method']);
+  await heading.check();
   await merge.click();
-  await dialog.getByRole('checkbox').uncheck();
+  await expect(dialog.getByRole('checkbox', { name: /Keep.*Method/ })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await heading.uncheck();
+  await merge.click();
+  await expect(addLabel).not.toBeChecked();
   await confirm.click();
   await expect(editor.getByRole('heading')).toHaveText(['Creek discharge observations', 'Sampling method']);
   await expect(page.locator('.save-state')).toHaveText('Saved locally');
@@ -6945,17 +6956,22 @@ test('splits a formatted chapter at the caret, restores it, and keeps both halve
     await expect(editor.locator('strong')).toHaveText('River');
     await expect(editor.getByRole('heading')).toHaveText('Shore');
   };
+  const showTitle = page.getByRole('checkbox', { name: 'Show title as heading' });
   await cut();
+  await expect(showTitle).toBeChecked();
   await page.getByRole('button', { name: 'Undo split' }).click();
   await expect(titles).toHaveText(['Island']);
   await expect(editor.locator('strong')).toHaveText('ForestRiver');
+  await showTitle.uncheck();
   await cut();
+  await expect(showTitle).not.toBeChecked();
   await page.getByLabel('Section title', { exact: true }).fill('River');
   await expect(page.getByRole('button', { name: 'Undo split' })).toHaveCount(0);
   await editor.getByRole('heading').click();
   await page.keyboard.press('Home');
   await split.click();
   await expect(titles).toHaveText(['Island', 'River', 'Shore']);
+  await expect(showTitle).toHaveCount(0);
   await expect(editor.getByRole('heading')).toHaveText('Shore');
   await expect(editor.locator('p')).toHaveText('The tide rose.');
   await page.screenshot({ path: info.outputPath('split.png') });
@@ -6964,6 +6980,7 @@ test('splits a formatted chapter at the caret, restores it, and keeps both halve
   await expect(titles).toHaveText(['Island', 'River', 'Shore']);
   for (const [title, text] of [['Island', 'Forest'], ['River', 'River']]) {
     await outline.getByRole('button', { name: title, exact: true }).click();
+    await expect(showTitle).not.toBeChecked();
     await expect(editor).toHaveText(text);
     await expect(editor.locator('strong')).toHaveText(text);
   }
@@ -6974,6 +6991,9 @@ test('splits a formatted chapter at the caret, restores it, and keeps both halve
   const files = unzipSync(await readFile(path));
   expect(strFromU8(files['EPUB/chapter-2.xhtml']!)).toContain('<strong>Forest</strong>');
   expect(strFromU8(files['EPUB/chapter-3.xhtml']!)).toContain('<strong>River</strong>');
+  for (const path of ['EPUB/chapter-2.xhtml', 'EPUB/chapter-3.xhtml']) {
+    expect(strFromU8(files[path]!)).not.toMatch(/<h[1-6]\b/);
+  }
   expect(strFromU8(files['EPUB/chapter-4.xhtml']!).match(/>Shore<\/h/g)).toHaveLength(1);
 });
 

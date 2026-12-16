@@ -6,7 +6,7 @@ import { distinctPublicationFootnotes } from './publication-footnotes';
 import { inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 
 export function hasSeparateTitle(section: BookSection) {
-  return !!section.title.trim() && !section.omitTitle && !usesBodyHeading(section);
+  return !!section.title.trim() && !usesBodyHeading(section);
 }
 
 export function mergeChapters(book: Book, id: string, keepTitle: boolean) {
