@@ -184,8 +184,19 @@ and writes them to the Word grid. This leaves the saved manuscript unchanged.
 Explicit widths take precedence. For merged cells, Studio uses all rows to
 locate column boundaries. If a merge hides a boundary in every row, Studio
 keeps the regular DOCX grid. Studio sizes embedded raster figures and inline
-images to their page layout dimensions inside table cells. The Word file
-includes the image data, and the project keeps its original sizing rules.
+images to their page layout dimensions inside table cells. If the manuscript
+doesn't specify a layout for a measured table containing pictures, Studio
+uses a fixed grid with proportional columns in Word so the pictures fit
+when you reopen it in a narrower editor.
+
+When a fixed grid exceeds the printable width, Studio scales its columns
+together in the Word copy and reports the change before download. This
+requires a complete grid without an indent and either an inferred width
+or a physical width wider than the text area. If fitting would make a column
+narrower than 40 pixels, Studio warns you and keeps the original grid.
+The project keeps the original image and column sizing rules.
+
+For automatic column measurement, the following exceptions apply.
 Tables with external images, responsive image sources (srcset), other media,
 fixed layouts, custom table placement or width, and columns outside the supported 40–2,000 px
 range use the regular DOCX conversion. Word can still adjust an automatic

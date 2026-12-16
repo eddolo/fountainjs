@@ -401,7 +401,7 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   }
   if (typeof window !== 'undefined' && content.some(block => block.type === 'table')) {
     const { measureWordTables } = await import('./word-table-widths');
-    await measureWordTables(content, setup);
+    await measureWordTables(content, setup, warnings);
   }
   for (let [index, block] of content.entries()) {
     // A larger paragraph default than the visible runs expands the line box
@@ -475,6 +475,7 @@ const previewStyles = `
   .title-page img { width: auto !important; height: auto !important; max-height: 68vh; object-fit: contain; }
   blockquote { padding-inline-start: 1em; border-inline-start: 2px solid #87998c; }
   table { border-collapse: collapse; width: 100%; max-width: 100%; overflow-wrap: anywhere; }
+  table[style*="--fountain-grid-width"] { width: min(100%, var(--fountain-grid-width)) !important; }
   table:has([data-colwidth]) { table-layout: fixed !important; }
   table[data-fountain-table-layout='fixed'] > tbody > tr > :is(td, th)[data-colwidth] { width: auto !important; }
   td, th { border: 1px solid #aaa; padding: .4em; }

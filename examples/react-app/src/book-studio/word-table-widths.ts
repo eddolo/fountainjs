@@ -66,15 +66,48 @@ function eagerImages(node: NodeJSON): NodeJSON {
     content: node.content?.map(eagerImages) };
 }
 
-export async function measureWordTables(content: NodeJSON[], setup: ReturnType<typeof bookPrintSetup>) {
+// A fixed grid can exceed the paper even though max-width keeps it on screen.
+// Fit the export copy only. Never infer missing columns from merged cells.
+function fitFixedGrid(node: NodeJSON, width: number, warnings: string[]) {
+  if (node.type !== 'table' || node.attrs?.layout !== 'fixed' || node.attrs.indentTwips) return node;
+  const preference = node.attrs.preferredWidth as { unit: string; value: number } | undefined;
+  if (preference && (preference.unit !== 'pt' || preference.value * 4 / 3 <= width)) return node;
+  const grid = TableMap.create(schema.nodeFromJSON(node));
+  if (grid.problems.length) return node;
+  const columns = Array.from({ length: grid.width }, (_, i) => grid.columnWidth(i) ?? 0);
+  const total = columns.reduce((a, b) => a + b, 0);
+  if (total <= width || columns.includes(0)) return node;
+  let position = 0, edge = 0;
+  const fitted = columns.map(column => {
+    position += column;
+    const previous = edge;
+    edge = Math.round(position / total * width * 15);
+    return (edge - previous) / 15;
+  });
+  if (fitted.some(column => column < 40)) {
+    warnings.push('A wide table needs columns narrower than 40 pixels to fit. Check the table in Word.');
+    return node;
+  }
+  warnings.push('A wide table was scaled to the text margins in Word. The project keeps its original column widths.');
+  let ordinal = 0;
+  return { ...node, attrs: { ...node.attrs, preferredWidth: { unit: 'percent', value: 100 } },
+    content: node.content?.map(row => ({ ...row, content: row.content?.map(cell => {
+      const { column, colspan } = grid.cells[ordinal++];
+      return { ...cell, attrs: { ...cell.attrs, colwidth: fitted.slice(column, column + colspan) } };
+    }) })) };
+}
+
+export async function measureWordTables(content: NodeJSON[], setup: ReturnType<typeof bookPrintSetup>, warnings: string[]) {
+  // Measure before Word rounds the page size and margins to whole twips.
+  const paper = createPageGeometry({ size: setup.size, margins: setup.margins, unitsPerMillimetre: 96 / 25.4 });
+  const width = paper.size.width - paper.margins.left - paper.margins.right;
+  const wordWidth = (setup.word.width - setup.word.marginLeft - setup.word.marginRight) * 96 / 72;
+  for (const [index, node] of content.entries()) content[index] = fitFixedGrid(node, wordWidth, warnings);
   const tables = content.flatMap((node, index) => {
     const plan = measurementPlan(node);
     return plan ? [{ node, index, ...plan }] : [];
   });
   if (!tables.length || !document.body) return;
-  // Measure before Word rounds the page size and margins to whole twips.
-  const paper = createPageGeometry({ size: setup.size, margins: setup.margins, unitsPerMillimetre: 96 / 25.4 });
-  const width = paper.size.width - paper.margins.left - paper.margins.right;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;contain:strict';
   host.style.width = width + 'px';
@@ -132,7 +165,11 @@ export async function measureWordTables(content: NodeJSON[], setup: ReturnType<t
       const columns = Array.from({ length: grid.width }, (_, j) => boundary(j + 1) - boundary(j));
       if (columns.some(value => value < 40 || value > 2000)) return;
       let ordinal = 0;
-      content[index] = { ...node, content: node.content?.map(item => ({
+      // A measured picture depends on the column ratios. Absolute cell widths
+      // alone would overflow a narrower editor when the file is reopened.
+      const attrs = pictures && !node.attrs?.layout
+        ? { ...node.attrs, layout: 'fixed', preferredWidth: { unit: 'percent', value: 100 } } : node.attrs;
+      content[index] = { ...node, attrs, content: node.content?.map(item => ({
         ...item, content: item.content?.map(cell => {
           const index = ordinal++;
           const { column, colspan } = grid.cells[index];

@@ -155,11 +155,14 @@ export function tableDOMSpec(node: Node): DOMOutputSpec {
   const { widths } = tableProjection(node);
   const complete = widths.length > 0 && widths.every(width => width !== null);
   const width = complete ? widths.reduce<number>((sum, item) => sum + item!, 0) : undefined;
-  const followsGrid = !preferred.style || (isTablePreferredWidth(preference) && preference.unit === 'percent')
-    || (isTablePreferredWidth(preference) && preference.unit === 'pt'
-    && width !== undefined && Math.abs(preference.value * 4 / 3 - width) < 1e-6);
+  const physical = width !== undefined && (!preferred.style || (isTablePreferredWidth(preference)
+    && preference.unit === 'pt' && Math.abs(preference.value * 4 / 3 - width) < 1e-6));
+  const followsGrid = physical || (isTablePreferredWidth(preference) && preference.unit === 'percent');
+  // Keep the physical width for interchange. Fitted views use the same
+  // value in min() because WebKit can ignore max-width on fixed tables.
+  const sizing = physical ? `${preferred.style ? '' : `;width:${width}px`};--fountain-grid-width:${width}px` : '';
   return ['table', { ...appearance, 'data-fountain-table-layout': 'fixed',
-    style: `${style}table-layout:fixed;box-sizing:border-box;overflow-wrap:anywhere${preferred.style || width === undefined ? '' : `;width:${width}px`}` },
+    style: `${style}table-layout:fixed;box-sizing:border-box;overflow-wrap:anywhere${sizing}` },
     // An inferred whole-table width already includes the standard outer border.
     // Divide that box by the stored grid ratios instead of adding absolute
     // column widths to the border again. A matching physical preference uses

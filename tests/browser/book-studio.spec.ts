@@ -1096,10 +1096,14 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   ]));
   const summit = preview.locator('[data-fountain-page] table img[alt="Summit chart"]').first();
   await expect(summit).toBeVisible();
+  expect(await summit.evaluate(img => img.closest('table')!.offsetWidth)).toBeLessThanOrEqual(628);
   sizes.push(await summit.evaluate((img: HTMLImageElement) => [img.offsetWidth, img.offsetHeight]));
   const proportion = await table.evaluate(el => el.querySelector('td')!.offsetWidth / (el as HTMLElement).offsetWidth);
   await page.getByRole('button', { name: 'Write', exact: true }).click();
+  const originalGrid = page.locator('.sheet table').filter({ hasText: 'Summit' }).first();
+  expect(await originalGrid.evaluate(el => el.getBoundingClientRect().width - el.closest('.fountain-editor')!.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();
+  await expect(page.getByText(/A wide table was scaled/)).toBeVisible();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download with these changes' }).click();
   const path = info.outputPath('illustrated.docx');
@@ -1110,6 +1114,19 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   const dimensions = Array.from(xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g),
     match => [Math.round(Number(match[1]) / 9525), Math.round(Number(match[2]) / 9525)]);
   expect(dimensions).toEqual(sizes);
+  const checkGrid = (xml: string) => {
+    const width = Number(xml.match(/<w:pgSz [^>]*?w:w="(\d+)"/)?.[1]);
+    const margins = xml.match(/<w:pgMar [^>]+>/)![0];
+    const available = width - Number(margins.match(/w:left="(\d+)"/)?.[1]) - Number(margins.match(/w:right="(\d+)"/)?.[1]);
+    const [a, b] = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1])).slice(-2);
+    expect(a + b).toBe(available);
+    expect(a / available).toBeCloseTo(.3, 3);
+  };
+  checkGrid(xml);
+  const project = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file', exact: true }).click();
+  const source: Book = JSON.parse(await readFile(await (await project).path(), 'utf8'));
+  expect(source.sections[0].body.content!.at(-1)!.content![0].content!.map(cell => cell.attrs?.colwidth)).toEqual([[300], [700]]);
   const restored = importDOCX(await readFile(path), bookStudioSchema).document.content.find(node => node.type.name === 'table')!;
   for (const row of restored.content) expect(row.child(0).attrs.appearance).toMatchObject({ verticalAlign: 'center' });
   await page.getByLabel('Open book project file').setInputFiles(path);
@@ -1119,6 +1136,10 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   await sections.getByRole('button', { name: 'Readings', exact: true }).click();
   const reopened = page.locator('.sheet table').filter({ hasText: 'Cove' }).first();
   await expect(reopened.locator('img')).toHaveCount(2);
+  for (const name of ['Cove', 'Summit']) {
+    const grid = page.locator('.sheet table').filter({ hasText: name }).first();
+    expect(await grid.evaluate(el => el.getBoundingClientRect().width - el.closest('.fountain-editor')!.clientWidth)).toBeLessThanOrEqual(1);
+  }
   const caption = reopened.locator('[data-fountain-image-caption-content]');
   await expect(caption.locator('em')).toHaveText('Winter');
   await selectRun(caption, '', 'Winter', '');
@@ -1140,6 +1161,7 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   expect(figure.child(1).text).toBe(' readings');
   expect(roundTrip.child(1).child(1).child(0).child(1).attrs.alt).toBe('Ridge chart');
   const revisedXML = strFromU8(unzipSync(revised)['word/document.xml']!);
+  checkGrid(revisedXML);
   expect(revisedXML.match(/<w:r>.*?<\/w:r>/gu)?.find(run => run.includes('Spring'))).toContain('w:ascii="Georgia"');
   expect(Array.from(revisedXML.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g),
     match => [Math.round(Number(match[1]) / 9525), Math.round(Number(match[2]) / 9525)])).toEqual(sizes);

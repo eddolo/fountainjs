@@ -632,7 +632,10 @@ width. A 540-point table can therefore return to its print size when
 more space becomes available. Hover over a handle to see “Resize table width” or
 “Resize table column”. The same handles accept Left and Right, with Shift for a
 larger step. Set `data-fountain-fit-tables` on an editor container to use
-this behavior for automatic tables too. The first resize then stores a
+this behavior for automatic tables too. With the supplied CSS, a complete
+fixed grid with an inferred or matching physical width also shrinks to
+fit that container on WebKit, without changing its stored column widths.
+The first resize of an automatic table stores a
 fixed grid with a percentage width. The headless `resizeTableColumn`
 command still sets one logical column width.
 
