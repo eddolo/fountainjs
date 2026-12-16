@@ -240,6 +240,7 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
   // wire metadata and worst-case format for every occurrence of that type.
   // Keep this proof local to a single walk with stable names and serializers.
   const checkedMarks = new Set<Mark['type']>();
+  const checkedNames = new Set<string>();
   // During a synchronous walk, summary hits and model defaults
   // run no host serialization. Recheck after any other metadata, and at
   // the start of every call (including reentrant validation).
@@ -262,13 +263,19 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
       ? mark.type : undefined;
     const repeated = simple && checkedMarks.has(simple);
     if (!unmarked && !repeated) validateRetainedMetadata(serializeMarks(node));
-    const keys = Object.keys(node.attrs);
-    if (node.type.name.length > 200 || keys.length > 1_000 || keys.some(name => name.length > 200)) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
-    assertRetainedWireString(node.type.name);
+    // The two frozen defaults have either zero keys or just 'align'.
+    // Check names by string value so host changes still receive validation.
+    const keys = known ? undefined : Object.keys(node.attrs);
+    const name = node.type.name;
+    if (name.length > 200 || keys && (keys.length > 1_000 || keys.some(key => key.length > 200))) throw new RangeError('Retained node metadata exceeds the candidate storage bounds.');
+    if (!checkedNames.has(name)) {
+      assertRetainedWireString(name);
+      checkedNames.add(name);
+    }
     if (typeof node.text === 'string') assertRetainedWireString(node.text);
     // Plain text produces just a bounded leaf ID and the empty mark order.
     // Host serializers, marks and attributes still require the full encoding.
-    const encodeText = node.isText && (!unmarked || keys.length);
+    const encodeText = node.isText && (!unmarked || (keys ? keys.length > 0 : node.attrs !== EMPTY_ATTRS));
     if (encodeText && !repeated) {
       validateRetainedTextFormat(format(node, 'x'.repeat(200)));
       if (simple) checkedMarks.add(simple);

@@ -30,6 +30,38 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Separating initial layout from collaboration edits
+
+Run `node scripts/compare-yjs-seed.mjs 54339cff --reopen --edits --layout`.
+The comparison replaces only retained document, adapter, text and node modules
+with the baseline versions. Each fresh page opens the same trusted V1 snapshot,
+mounts all 5,000 paragraphs, checks the wire bytes and edits the final paragraph
+twice. Both versions must produce identical initial markup and correct text
+throughout the model and DOM after editing.
+
+The optional `--layout` flag reads the view height after mounting and after each
+command. The `ThroughLayout` fields include that work. Without the flag a native
+selection read inside a command can force the browser to finish pending layout.
+A Chromium trace showed this happening during the first dispatch in
+`SelectionHandler.ownsDOMSelection`. Comparing those dispatch times directly
+with edits made after the document has been displayed overstates the cost of
+the edit itself. Neither mode measures paint or input delivery.
+
+The updated validator checks each distinct node type name once per walk and
+skips key enumeration for the model's two known frozen attribute objects.
+It still checks individual text strings and custom attributes.
+[Two Chromium 151 runs](yjs-layout-54339cff.json) used ten alternating pairs
+each after two warmups. Times are medians in milliseconds, before → after.
+
+| Run | Open through layout | First dispatch | First edit through layout | Second edit through layout |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 196.65 → 197.25 | 17.55 → 15.10 | 20.10 → 17.20 | 7.65 → 7.25 |
+| 2 | 179.40 → 199.45 | 16.00 → 15.65 | 17.95 → 18.75 | 6.90 → 7.30 |
+
+The first edit through layout was faster in 12 of 20 pairs, the second in
+seven. The results establish less repeated validation work but do not show
+a consistent improvement in overall editing latency.
+
 ## Checking ownership when reopening a shared document
 
 The retained adapter records each visited node's parent during projection.
@@ -228,7 +260,7 @@ checkout. In fresh Chromium pages the probe loads identical V1 bytes,
 verifies that opening preserved the update, then inserts two characters
 at the end of paragraph 5,000 in separate transactions. It checks every
 paragraph in both the model and DOM after the edits. Timings cover
-synchronous dispatch and exclude forced layout, paint and transport.
+synchronous dispatch, including any incidental layout. The probe did not explicitly force layout or measure paint or transport.
 
 A walk over 5,000 plain paragraphs now inspects the mark serializer
 descriptor once instead of once per node (10,001 inspections). This

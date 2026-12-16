@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false) => {
+window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false) => {
   const bytes = mode === 'reopen'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
   const content = bytes ? undefined : {
@@ -39,6 +39,15 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   }
   const view = new EditorView(root, editor);
   const mounted = performance.now();
+  // Keep dispatch time distinct from pending layout. Reading the native
+  // selection during a command can otherwise flush the initial mount.
+  const timings = {};
+  const flush = (phase, since) => {
+    if (!layout) return;
+    if (!(view.dom.offsetHeight > 0)) throw Error('Missing rendered document');
+    timings[phase + 'ThroughLayout'] = performance.now() - since;
+  };
+  flush('open', start);
   const nodes = view.dom.querySelectorAll(':scope > p');
   if (
     getCollaborationState(editor).status !== 'connected' ||
@@ -54,11 +63,13 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const editStart = performance.now();
   editor.dispatch(editor.createTransaction().insertText([4999, 0], 14, '!'));
   const firstEdit = performance.now() - editStart;
+  flush('firstEdit', editStart);
   let secondEdit;
   if (edits) {
     const secondStart = performance.now();
     editor.dispatch(editor.createTransaction().insertText([4999, 0], 15, '?'));
     secondEdit = performance.now() - secondStart;
+    flush('secondEdit', secondStart);
   }
   const edited = view.dom.querySelectorAll(':scope > p');
   if (editor.state.doc.childCount !== 5000 || edited.length !== 5000 ||
@@ -67,5 +78,5 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
         return node.textContent !== expected || editor.state.doc.child(i).textContent !== expected;
       })) throw Error('edit failed');
   if (retain) window.retainedProbe = { editor, view, doc };
-  return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, ...(edits && { firstEdit, secondEdit }), html };
+  return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, ...(edits && { firstEdit, secondEdit }), ...timings, html };
 };

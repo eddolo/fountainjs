@@ -191,6 +191,24 @@ it('invalidates portable summaries when a retained node type name changes', () =
   validateRetainedDocument(document, schema);
 });
 
+it('checks every text value and new type name even when paragraphs share frozen attributes', () => {
+  const schema = boundsSchema();
+  const paragraph = (text: string) => schema.node('paragraph', { align: 'left' }, [schema.text(text)]);
+  const first = paragraph('First'), second = paragraph('Second');
+  const doc = schema.node('doc', {}, [first, second]);
+  const keys = vi.spyOn(Object, 'keys');
+  try {
+    validateRetainedDocument(doc, schema);
+    expect(keys.mock.calls.some(([obj]) => obj === first.attrs || obj === first.child(0).attrs)).toBe(false);
+  } finally { keys.mockRestore(); }
+  expect(() => validateRetainedDocument(doc.copy([first, paragraph('invalid\ud800')]), schema)).toThrow('unpaired UTF-16');
+  const type = schema.nodes.paragraph as { name: string }, original = type.name;
+  try {
+    type.name = 'invalid\udc00';
+    expect(() => validateRetainedDocument(doc, schema)).toThrow('unpaired UTF-16');
+  } finally { type.name = original; }
+});
+
 it('invalidates portable text summaries when a mark name exceeds the wire key limit', () => {
   const schema = boundsSchema(), document = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('Alpha', [schema.mark('strong')])])]);
   const type = schema.marks.strong as { name: string }, name = type.name; validateRetainedDocument(document, schema);

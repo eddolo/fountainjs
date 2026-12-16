@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 const reopen = process.argv.includes('--reopen');
+const layout = process.argv.includes('--layout');
 const heap = process.argv.includes('--heap');
 const edits = process.argv.includes('--edits');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -66,7 +67,9 @@ try {
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
       const { html: markup, ...timing } = await page.evaluate(
-        ([enabled, load, retain, typeTwice]) => window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice), [structured, reopen, heap, edits],
+        ([enabled, load, retain, typeTwice, measureLayout]) =>
+          window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout),
+        [structured, reopen, heap, edits, layout],
       );
       // Sample after the timed opening and first edit. Use a fresh page
       // per trial and explicitly retain the editor through both collections.
@@ -83,7 +86,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, heap, edits, snapshot: snapshot && sha(snapshot),
+    revision, structured, reopen, heap, edits, layout, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),
