@@ -130,6 +130,10 @@ describe('text integrity inspection', () => {
     editor.dispatch(editor.state.createTransaction().setSelection(new Selection([0, 0], 0, 3)));
     const preview = previewSelectionSanitization(editor, { zeroWidthSpace: 'remove' });
     expect(preview?.result).toBe('AB');
+    editor.setEditable(false);
+    expect(applySelectionSanitization(editor, preview!)).toBe(false);
+    expect(editor.state.doc.textContent).toBe('A\u200bB');
+    editor.setEditable(true);
     expect(applySelectionSanitization(editor, preview!)).toBe(true);
     expect(editor.state.doc.textContent).toBe('AB');
     expect(applySelectionSanitization(editor, preview!)).toBe(false);

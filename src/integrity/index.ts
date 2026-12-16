@@ -500,7 +500,7 @@ export function previewSelectionSanitization(
 /** Applies an unchanged preview target; stale selection/content fails closed. */
 export function applySelectionSanitization(editor: Editor, preview: SelectionSanitizationPreview): boolean {
   const { selection } = editor.state;
-  if (!preview.changed || selection.from !== preview.from || selection.to !== preview.to
+  if (!editor.editable || !preview.changed || selection.from !== preview.from || selection.to !== preview.to
     || comparePaths(selection.path, preview.path) || comparePaths(selection.endPath, preview.endPath ?? preview.path)) return false;
   const runs = selectedRuns(editor);
   if (!runs) return false;

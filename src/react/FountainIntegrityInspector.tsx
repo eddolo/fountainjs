@@ -73,6 +73,15 @@ export function FountainIntegrityInspector({
     if (preview) review.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [preview]);
   const [message, setMessage] = useState('');
+  // Identical selected text in two editors must not transfer a review.
+  const target = editor?.editable ? editor : null;
+  const [owner, setOwner] = useState(target);
+  if (owner !== target) {
+    setOwner(target);
+    setChoices({});
+    setPreview(null);
+    setMessage('');
+  }
   const report = useMemo(() => editor && state ? inspectSelectionIntegrity(editor) : null, [editor, state]);
   const display = editor ? getIntegrityDisplayState(editor) : undefined;
 
@@ -106,17 +115,17 @@ export function FountainIntegrityInspector({
         <button type="button" aria-pressed={display.showInvisibles} onClick={() => setShowInvisibles(editor, !display.showInvisibles)}>
           {display.showInvisibles ? 'Hide invisibles' : 'Show invisibles'}
         </button>
-        <button type="button" aria-pressed={display.verbatimRequested} onClick={() => setVerbatimMode(editor, !display.verbatimRequested)}>
+        {editor.editable && <button type="button" aria-pressed={display.verbatimRequested} onClick={() => setVerbatimMode(editor, !display.verbatimRequested)}>
           Verbatim input: {display.verbatimRequested ? 'on' : 'off'}
-        </button>
+        </button>}
       </div>
     </header>
 
-    <p className="fountain-integrity__verbatim" data-active={display.verbatimActive || undefined}>
+    {editor.editable && <p className="fountain-integrity__verbatim" data-active={display.verbatimActive || undefined}>
       {display.verbatimRequested
         ? display.verbatimActive ? 'Literal input is active in this code/verbatim block.' : 'Move the caret into a code or verbatim block to activate literal input.'
         : 'Verbatim input is off. Extensions may transform typed text.'}
-    </p>
+    </p>}
 
     {!selected || !report
       ? <p className="fountain-integrity__empty">Select continuous text in one paragraph to inspect Unicode and UTF-8.</p>
@@ -138,14 +147,14 @@ export function FountainIntegrityInspector({
           {report.invisibleCharacters.length > findings.length && <p>Showing the first {findings.length} of {report.invisibleCharacters.length} findings.</p>}
         </div>
 
-        <fieldset className="fountain-integrity__cleanup">
+        {editor.editable && <fieldset className="fountain-integrity__cleanup">
           <legend>Choose cleanup operations</legend>
           <p>Preview changes before applying. Removing joiners can change words and emoji.</p>
           {available.map(([label]) => <label key={label}>
             <input type="checkbox" checked={!!choices[label]} onChange={event => updateChoice(label, event.currentTarget.checked)} /> {label}
           </label>)}
           <button type="button" onClick={buildPreview}>Preview cleanup</button>
-        </fieldset>
+        </fieldset>}
 
         {preview && <section ref={review} className="fountain-integrity__preview" aria-label="Cleanup preview">
           <PreviewText label="Before" report={preview.before} />
