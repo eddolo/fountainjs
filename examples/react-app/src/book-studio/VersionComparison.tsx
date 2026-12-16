@@ -498,7 +498,7 @@ export function VersionComparison({ saved, current, label, close, open, recovery
         {group
           ? <span>Restore {group.earlier.map(item => item.title || 'Untitled section').join(' + ')}{group.earlier.length > 1 && ' together'}.
             {group.current.length > 0 && <> This replaces <strong>{group.current.map(item => item.title || 'Untitled section').join(' + ')}</strong> in the copy.</>}</span>
-          : <>Restore saved section <bdi>{old.title || 'Untitled section'}</bdi></>}
+          : <span>Restore saved section <bdi>{old.title || 'Untitled section'}</bdi></span>}
       </label>}
       {edited && old && now && <>
         <button aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? undefined : id)}>
