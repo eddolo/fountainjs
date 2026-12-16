@@ -250,6 +250,9 @@ const STYLE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   height: 'height',
   'line-height': 'lineHeight',
   'max-width': 'maxWidth',
+  'margin-left': 'marginLeft',
+  'margin-right': 'marginRight',
+  margin: 'margin',
   'text-align': 'textAlign',
   'table-layout': 'tableLayout',
   'text-decoration': 'textDecoration',
@@ -265,7 +268,14 @@ function parseStyle(source: string): Readonly<Record<string, string>> {
     const property = declaration.slice(0, separator).trim().toLowerCase();
     const name = STYLE_NAMES[property];
     if (!name) return;
-    style[name] = declaration.slice(separator + 1).trim().replace(/\s*!important\s*$/i, '');
+    const value = declaration.slice(separator + 1).trim().replace(/\s*!important\s*$/i, '');
+    if (name === 'margin') {
+      const sides = value.split(/\s+/);
+      if (sides.length <= 4) {
+        style.marginRight = sides[1] ?? sides[0];
+        style.marginLeft = sides[3] ?? style.marginRight;
+      }
+    } else style[name] = value;
   });
   return Object.freeze(style);
 }

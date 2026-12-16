@@ -111,6 +111,26 @@ describe('HTML fallback wrapper structure', () => {
     expect(HTMLImporter.parse(HTMLExporter.export(browser, { document: false }), schema).toJSON()).toEqual(browser.toJSON());
   });
 
+  it.each([
+    ['margin:0 auto', 'center'], ['margin:auto', 'center'], ['margin:1em auto 2em', 'center'],
+    ['margin:0 0 0 auto', 'right'], ['margin-left:auto', 'right'], ['margin-right:auto', 'left'],
+    ['margin-left:auto;margin-right:12pt', undefined],
+    ['margin-left:0;margin-right:0', undefined], ['text-align:center', undefined],
+  ])('reads physical table placement from %s independently of cell alignment', (style, placement) => {
+    for (const importer of [HTMLImporter, ServerHTMLImporter]) {
+      const read = (attrs = '') => importer.parse(
+        `<table style="${style}" ${attrs}><tr><td>Term</td></tr></table>`, schema).child(0).attrs.placement;
+      expect(read()).toBe(placement);
+      expect(read('data-fountain-table-placement="right"')).toBe('right');
+    }
+  });
+
+  it('applies later physical margin overrides on the server', () => {
+    // jsdom ignores this override. The editor browser journey checks native CSSOM.
+    const html = '<table style="margin:0 auto;margin-left:0"><tr><td>Term</td></tr></table>';
+    expect(ServerHTMLImporter.parse(html, schema).child(0).attrs.placement).toBe('left');
+  });
+
   it('retains percentage table widths with native metadata taking precedence', () => {
     for (const importer of [HTMLImporter, ServerHTMLImporter]) {
       const width = (attrs: string) => importer.parse(

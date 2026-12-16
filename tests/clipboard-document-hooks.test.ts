@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { AllSelection, CoreExtension, EditorView, Plugin, Selection, composeExtensions, createEditor, createHistoryPlugin,
-  defineExtension, undo, type Editor, type Node, type NodeJSON } from '../src';
+  defineExtension, selectNode, undo, type Editor, type Node, type NodeJSON } from '../src';
 
 const mime = 'application/x-fountainjs+json';
 const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -19,6 +19,31 @@ function mount(plugins: NonNullable<Parameters<typeof createEditor>[0]['plugins'
   editor.dispatch(editor.createTransaction().setSelection(new AllSelection(editor.state.doc)));
   return { editor, view, cleanup: () => { view.destroy(); editor.destroy(); target.remove(); } };
 }
+
+it('keeps whole-table geometry on internal paste and through clipboard HTML without custom data attributes', () => {
+  const attrs = { preferredWidth: { unit: 'percent', value: 60 }, placement: 'center' };
+  const source = mount([], {}, { type: 'doc', content: [p('Before'), {
+    type: 'table', attrs, content: [{ type: 'table_row', content: [
+      { type: 'table_cell', content: [p('Term')] }, { type: 'table_cell', content: [p('Meaning')] },
+    ] }],
+  }, p('After')] });
+  try {
+    expect(selectNode(source.editor, [1])).toBe(true);
+    const copy = clipboard('copy');
+    source.view.dom.dispatchEvent(copy.event);
+    const html = copy.data.get('text/html')!.replace(/ data-fountain-[\w-]+="[^"]*"/g, '');
+    expect(html).not.toContain('data-fountain');
+    for (const values of [Object.fromEntries(copy.data), { 'text/html': html }]) {
+      const target = mount();
+      try {
+        target.view.dom.dispatchEvent(clipboard('paste', values).event);
+        expect(target.editor.state.doc.childCount).toBe(1);
+        expect(target.editor.state.doc.child(0).attrs).toMatchObject(attrs);
+        expect(target.editor.state.doc.child(0).textContent).toBe('TermMeaning');
+      } finally { target.cleanup(); }
+    }
+  } finally { source.cleanup(); }
+});
 
 it('keeps the level of a complete heading and omits it for a phrase', () => {
   const original = mount([], {}, { type: 'doc', content: [

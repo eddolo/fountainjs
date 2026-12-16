@@ -226,12 +226,13 @@ for (const sample of listDirectionCases) {
 
 test('centers a whole table without resizing it or aligning cell text', async ({ page }) => {
   await page.goto('/conversion-lab.html');
-  const source = '<table style="width:60%"><tr><td><p>Term</p></td><td><p>Meaning</p></td></tr></table><p>After</p>';
+  const source = '<table style="width:60%;margin:0 auto;margin-left:0"><tr><td><p>Term</p></td><td><p>Meaning</p></td></tr></table><p>After</p>';
   await page.getByLabel('Choose documents').setInputFiles({ name: 'terms.html', mimeType: 'text/html', buffer: Buffer.from(source) });
   const workspace = page.getByRole('region', { name: 'Conversion workspace: terms.html' });
   const table = workspace.getByRole('textbox', { name: 'Imported document editor' }).locator('table');
   const button = (name: string) => workspace.getByRole('button', { name, exact: true });
   const term = table.locator('td p').first();
+  await expect(table).toHaveAttribute('data-fountain-table-placement', 'left');
   await term.click();
   const width = (await table.boundingBox())!.width;
   const textAlign = await term.evaluate(p => getComputedStyle(p).textAlign);
@@ -246,7 +247,7 @@ test('centers a whole table without resizing it or aligning cell text', async ({
   expect((await table.boundingBox())!.width).toBeCloseTo(width, 0);
   await expect(term).toHaveCSS('text-align', textAlign);
   await button('Undo').click();
-  await expect(table).not.toHaveAttribute('data-fountain-table-placement', 'center');
+  await expect(table).toHaveAttribute('data-fountain-table-placement', 'left');
 });
 
 for (const sample of tableColumnSideCases) {

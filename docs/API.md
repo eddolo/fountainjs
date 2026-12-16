@@ -2853,6 +2853,11 @@ previous leading indent. A full-width table has no spare space to move.
 Inside a cell the same controls align text. HTML import accepts positive
 table widths up to 100% from inline CSS or the HTML width attribute, with
 Fountain's explicit preferred width taking precedence.
+If clipboard HTML loses Fountain's placement metadata, the browser and
+server importers read inline horizontal margins. Two automatic margins
+center a table. One automatic margin with a zero or absent opposite margin
+places it on the opposite side. Cell text alignment stays independent.
+This fallback does not resolve external stylesheets or complex CSS expressions.
 
 For localization, pass `translate`, `lang` and `dir` to the toolbar or through
 `toolbarProps`. The optional `fountainjs-editor/locales/he` entry supplies

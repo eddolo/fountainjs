@@ -53,8 +53,17 @@ export function isTableRowHeight(value: unknown): value is TableRowHeight {
 export const tableRowHeightAttribute = { default: undefined,
   validate: (value: unknown) => value === undefined || isTableRowHeight(value) };
 
-export function readTablePlacement(element: { getAttribute(name: string): string | null }): Attributes {
-  const value = element.getAttribute(TABLE_PLACEMENT_DATA) ?? element.getAttribute('align')?.trim().toLowerCase();
+export function readTablePlacement(element: { getAttribute(name: string): string | null; style?: { marginLeft?: string; marginRight?: string } }): Attributes {
+  // HTML-only clipboards may strip the model attributes but retain CSS.
+  // A leading indent has its own meaning, even when its value is zero.
+  const left = element.style?.marginLeft?.toLowerCase(), right = element.style?.marginRight?.toLowerCase();
+  const zero = (side?: string) => !side || /^0(?:px|pt|%)?$/.test(side);
+  const css = left === 'auto' && right === 'auto' ? 'center'
+    : left === 'auto' && zero(right) ? 'right'
+    : right === 'auto' && zero(left) ? 'left' : undefined;
+  const value = element.getAttribute(TABLE_PLACEMENT_DATA)
+    ?? (element.getAttribute(TABLE_INDENT_DATA) === null ? css : undefined)
+    ?? element.getAttribute('align')?.trim().toLowerCase();
   return isTablePlacement(value) ? { placement: value } : {};
 }
 

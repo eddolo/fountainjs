@@ -658,6 +658,9 @@ export function FountainToolbar({
   };
   type ToolbarEntry = readonly [FountainToolbarActionId, ReactNode];
   const entry = (actionId: FountainToolbarActionId, control: ReactNode): ToolbarEntry => [actionId, control];
+  const action = (...args: Parameters<typeof tool>) => entry(args[0], tool(...args));
+  const markEntry = (id: FountainToolbarActionId, label: ToolbarMessage, name: string) =>
+    action(id, label, mark(name), { active: isMarkActive(editor, name) });
   const tableEntry = (id: FountainToolbarActionId, label: ToolbarMessage, action: () => void, disabled = !activeTable) =>
     entry(id, tool(id, label, action, { disabled }));
   const toolbarGroup = (groupId: FountainToolbarGroupId, entries: readonly ToolbarEntry[]) => {
@@ -676,32 +679,32 @@ export function FountainToolbar({
   };
   const groupRenderers: Readonly<Record<FountainToolbarGroupId, () => ReactNode>> = {
     history: () => toolbarGroup('history', [
-      entry('undo', tool('undo', 'Undo', () => undo(editor), { disabled: !canUndo(editor) })),
-      entry('redo', tool('redo', 'Redo', () => redo(editor), { disabled: !canRedo(editor) })),
-      entry('search', tool('search', 'Find and replace', () => setPanel(panel === 'search' ? null : 'search'))),
+      action('undo', 'Undo', () => undo(editor), { disabled: !canUndo(editor) }),
+      action('redo', 'Redo', () => redo(editor), { disabled: !canRedo(editor) }),
+      action('search', 'Find and replace', () => setPanel(panel === 'search' ? null : 'search')),
       entry('clipboard-history', clipboardHistory && tool('clipboard-history', 'Clipboard history (Ctrl/Command+Alt+V)', () => openClipboardHistory(editor), { active: clipboardHistory.open })),
     ]),
     'block-types': () => toolbarGroup('block-types', [
-      entry('paragraph', tool('paragraph', 'Paragraph', () => setBlockType(editor, 'paragraph'))),
-      entry('heading-1', tool('heading-1', 'H1 — Heading 1', () => setBlockType(editor, 'heading', { level: 1 }))),
-      entry('heading-2', tool('heading-2', 'H2 — Heading 2', () => setBlockType(editor, 'heading', { level: 2 }))),
-      entry('heading-3', tool('heading-3', 'H3 — Heading 3', () => setBlockType(editor, 'heading', { level: 3 }))),
+      action('paragraph', 'Paragraph', () => setBlockType(editor, 'paragraph')),
+      action('heading-1', 'H1 — Heading 1', () => setBlockType(editor, 'heading', { level: 1 })),
+      action('heading-2', 'H2 — Heading 2', () => setBlockType(editor, 'heading', { level: 2 })),
+      action('heading-3', 'H3 — Heading 3', () => setBlockType(editor, 'heading', { level: 3 })),
     ]),
     marks: () => toolbarGroup('marks', [
-      entry('bold', tool('bold', 'Bold', mark('strong'), { active: isMarkActive(editor, 'strong') })),
-      entry('italic', tool('italic', 'Italic', mark('em'), { active: isMarkActive(editor, 'em') })),
-      entry('underline', tool('underline', 'Underline', mark('underline'), { active: isMarkActive(editor, 'underline') })),
-      entry('strike', tool('strike', 'Strikethrough', mark('strike'), { active: isMarkActive(editor, 'strike') })),
-      entry('inline-code', tool('inline-code', 'Inline code', mark('code'), { active: isMarkActive(editor, 'code') })),
+      markEntry('bold', 'Bold', 'strong'),
+      markEntry('italic', 'Italic', 'em'),
+      markEntry('underline', 'Underline', 'underline'),
+      markEntry('strike', 'Strikethrough', 'strike'),
+      markEntry('inline-code', 'Inline code', 'code'),
       entry('highlight', tool('highlight', 'Highlight text and choose colour', () => setPanel(panel === 'highlight' ? null : 'highlight'), {
         active: panel === 'highlight' || isMarkActive(editor, 'highlight'),
       })),
-      entry('subscript', tool('subscript', '2 — Subscript', mark('subscript'), { active: isMarkActive(editor, 'subscript') })),
-      entry('superscript', tool('superscript', '2 — Superscript', mark('superscript'), { active: isMarkActive(editor, 'superscript') })),
-      entry('link', tool('link', 'Add or edit link', toggleLinkPanel, { active: Boolean(activeLink) || isMarkActive(editor, 'link') })),
-      entry('unlink', tool('unlink', 'Remove link', () => removeLink(editor), { disabled: !activeLink && !isMarkActive(editor, 'link') })),
+      markEntry('subscript', '2 — Subscript', 'subscript'),
+      markEntry('superscript', '2 — Superscript', 'superscript'),
+      action('link', 'Add or edit link', toggleLinkPanel, { active: Boolean(activeLink) || isMarkActive(editor, 'link') }),
+      action('unlink', 'Remove link', () => removeLink(editor), { disabled: !activeLink && !isMarkActive(editor, 'link') }),
       entry('text-color', colorControl),
-      entry('clear-text-color', tool('clear-text-color', 'Remove text color', () => unsetMark(editor, 'text_color'), { disabled: !isMarkActive(editor, 'text_color') })),
+      action('clear-text-color', 'Remove text color', () => unsetMark(editor, 'text_color'), { disabled: !isMarkActive(editor, 'text_color') }),
       entry('text-style', tool('text-style', 'A — Text styles', toggleTextStylePanel, {
         active: panel === 'text-style' || Boolean(activeTextStyle.color || activeTextStyle.backgroundColor || activeTextStyle.fontFamily || activeTextStyle.fontSize || activeTextStyle.lineHeight || activeTextStyle.letterSpacing),
       })),
@@ -714,54 +717,63 @@ export function FountainToolbar({
           : activeImage ? setImageAlignment(editor, side) : setTextAlignment(editor, side),
         { active: alignment === side }));
       }),
-      entry('justify', tool('justify', 'Justify', () => setTextAlignment(editor, 'justify'), { disabled: !!wholeTable })),
+      action('justify', 'Justify', () => setTextAlignment(editor, 'justify'), { disabled: !!wholeTable }),
     ]),
-    insert: () => toolbarGroup('insert', [
-      entry('definition-list', editor.state.schema.nodes.definition_list && tool('definition-list', 'Insert definition list', () => insertDefinitionList(editor))),
-      entry('append-definition', isInsideNode(editor, 'definition_list') && tool('append-definition', 'Add term and description', () => appendDefinitionPair(editor))),
-      entry('delete-definition-list', isInsideNode(editor, 'definition_list') && tool('delete-definition-list', 'Delete definition list', () => deleteDefinitionList(editor))),
-      entry('quote', tool('quote', isInsideNode(editor, 'blockquote') ? 'Remove quote' : 'Quote selected blocks', () => toggleQuote(editor), { active: isInsideNode(editor, 'blockquote') })),
-      entry('bullet-list', tool('bullet-list', 'Bullet list', () => toggleList(editor, 'bullet'), { active: isInsideNode(editor, 'bullet_list') })),
-      entry('ordered-list', tool('ordered-list', '123 — Numbered list', () => toggleList(editor, 'ordered'), { active: isInsideNode(editor, 'ordered_list') })),
-      entry('task-list', tool('task-list', 'Task list', () => toggleList(editor, 'task'), { active: isInsideNode(editor, 'task_list') })),
-      entry('outdent-list', tool('outdent-list', 'Lift list item', () => outdentListItem(editor), { disabled: !isInsideNode(editor, 'list_item') && !isInsideNode(editor, 'task_item') })),
-      entry('indent-list', tool('indent-list', 'Indent list item', () => indentListItem(editor), { disabled: !isInsideNode(editor, 'list_item') && !isInsideNode(editor, 'task_item') })),
-      entry('code-block', tool('code-block', 'Code block and language', toggleCodePanel, { active: Boolean(activeCodeBlock) })),
-      entry('insert-table', tool('insert-table', 'Insert table', () => setPanel(panel === 'insert-table' ? null : 'insert-table'), { active: panel === 'insert-table' })),
-      entry('image', tool('image', activeImage ? 'Edit selected image' : 'Insert image from URL', toggleImagePanel, { active: Boolean(activeImage) })),
-      entry('upload-image', tool('upload-image', activeImage ? 'Replace selected image' : 'Upload image', () => fileInput.current?.click())),
-      entry('media', editor.state.schema.nodes.audio && tool('media', activeMedia ? 'Edit selected media' : 'Insert audio, video, file, or embed', () => toggleMediaPanel(), { active: Boolean(activeMedia) })),
-      entry('upload-asset', editor.state.schema.nodes.audio && tool('upload-asset', assetUpload ? (activeMedia && activeMedia.kind !== 'embed' ? 'Replace selected media file' : 'Upload audio, video, or file') : 'Configure assetUpload to upload files', () => assetInput.current?.click(), { disabled: !assetUpload || activeMedia?.kind === 'embed' })),
-      entry('divider', tool('divider', 'Divider', () => insertBlock(editor, 'horizontal_rule'))),
-      entry('hard-break', tool('hard-break', 'Line break', () => insertHardBreak(editor))),
-    ]),
-    table: () => tableControls === 'expanded' ? toolbarGroup('table', [
-      tableEntry('add-table-row', 'Add table row', () => addTableRow(editor), !isInsideNode(editor, 'table')),
-      tableEntry('delete-table-row', 'Delete table row', () => deleteTableRow(editor), !isInsideNode(editor, 'table')),
-      tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor), !isInsideNode(editor, 'table')),
-      tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), !isInsideNode(editor, 'table')),
-      tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tableSelected),
-      tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2),
-      tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1)),
-      tableEntry('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor)),
-      entry('toggle-row-repeat-header', tool('toggle-row-repeat-header', 'Repeat row on pages', toggleRowRepetition, { disabled: !activeRow?.type.spec.attrs?.repeatHeader, active: rowRepeats })),
-      tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
-      tableEntry('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor)),
-      tableEntry('select-table', 'Select whole table', selectWholeTable),
-      tableEntry('select-row', 'Select table row', () => selectTableRow(editor)),
-      tableEntry('select-column', 'Select table column', () => selectTableColumn(editor)),
-      entry('column-width', tool('column-width', 'Set table column width', () => {
-        const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
-        setTableWidth(String(width));
-        setPanel(panel === 'table' ? null : 'table');
-      }, { disabled: !activeTable })),
-    ]) : tableSelected ? toolbarGroup('table', [
-      entry('table-menu', tool('table-menu', 'Table options', () => {
-        const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
-        setTableWidth(String(width));
-        setPanel(panel === 'table' ? null : 'table');
-      }, { active: panel === 'table' })),
-    ]) : null,
+    insert: () => {
+      const outsideList = !isInsideNode(editor, 'list_item') && !isInsideNode(editor, 'task_item');
+      const inQuote = isInsideNode(editor, 'blockquote');
+      const inDefinition = isInsideNode(editor, 'definition_list');
+      return toolbarGroup('insert', [
+        entry('definition-list', editor.state.schema.nodes.definition_list && tool('definition-list', 'Insert definition list', () => insertDefinitionList(editor))),
+        entry('append-definition', inDefinition && tool('append-definition', 'Add term and description', () => appendDefinitionPair(editor))),
+        entry('delete-definition-list', inDefinition && tool('delete-definition-list', 'Delete definition list', () => deleteDefinitionList(editor))),
+        action('quote', inQuote ? 'Remove quote' : 'Quote selected blocks', () => toggleQuote(editor), { active: inQuote }),
+        action('bullet-list', 'Bullet list', () => toggleList(editor, 'bullet'), { active: isInsideNode(editor, 'bullet_list') }),
+        action('ordered-list', '123 — Numbered list', () => toggleList(editor, 'ordered'), { active: isInsideNode(editor, 'ordered_list') }),
+        action('task-list', 'Task list', () => toggleList(editor, 'task'), { active: isInsideNode(editor, 'task_list') }),
+        action('outdent-list', 'Lift list item', () => outdentListItem(editor), { disabled: outsideList }),
+        action('indent-list', 'Indent list item', () => indentListItem(editor), { disabled: outsideList }),
+        action('code-block', 'Code block and language', toggleCodePanel, { active: Boolean(activeCodeBlock) }),
+        action('insert-table', 'Insert table', () => setPanel(panel === 'insert-table' ? null : 'insert-table'), { active: panel === 'insert-table' }),
+        action('image', activeImage ? 'Edit selected image' : 'Insert image from URL', toggleImagePanel, { active: Boolean(activeImage) }),
+        action('upload-image', activeImage ? 'Replace selected image' : 'Upload image', () => fileInput.current?.click()),
+        entry('media', editor.state.schema.nodes.audio && tool('media', activeMedia ? 'Edit selected media' : 'Insert audio, video, file, or embed', () => toggleMediaPanel(), { active: Boolean(activeMedia) })),
+        entry('upload-asset', editor.state.schema.nodes.audio && tool('upload-asset', assetUpload ? (activeMedia && activeMedia.kind !== 'embed' ? 'Replace selected media file' : 'Upload audio, video, or file') : 'Configure assetUpload to upload files', () => assetInput.current?.click(), { disabled: !assetUpload || activeMedia?.kind === 'embed' })),
+        action('divider', 'Divider', () => insertBlock(editor, 'horizontal_rule')),
+        action('hard-break', 'Line break', () => insertHardBreak(editor)),
+      ]);
+    },
+    table: () => {
+      if (tableControls !== 'expanded') return tableSelected ? toolbarGroup('table', [
+        action('table-menu', 'Table options', () => {
+          const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
+          setTableWidth(String(width));
+          setPanel(panel === 'table' ? null : 'table');
+        }, { active: panel === 'table' }),
+      ]) : null;
+      const outsideTable = !isInsideNode(editor, 'table');
+      return toolbarGroup('table', [
+        tableEntry('add-table-row', 'Add table row', () => addTableRow(editor), outsideTable),
+        tableEntry('delete-table-row', 'Delete table row', () => deleteTableRow(editor), outsideTable),
+        tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor), outsideTable),
+        tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), outsideTable),
+        tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tableSelected),
+        tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2),
+        tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1)),
+        tableEntry('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor)),
+        action('toggle-row-repeat-header', 'Repeat row on pages', toggleRowRepetition, { disabled: !activeRow?.type.spec.attrs?.repeatHeader, active: rowRepeats }),
+        tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
+        tableEntry('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor)),
+        tableEntry('select-table', 'Select whole table', selectWholeTable),
+        tableEntry('select-row', 'Select table row', () => selectTableRow(editor)),
+        tableEntry('select-column', 'Select table column', () => selectTableColumn(editor)),
+        entry('column-width', tool('column-width', 'Set table column width', () => {
+          const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
+          setTableWidth(String(width));
+          setPanel(panel === 'table' ? null : 'table');
+        }, { disabled: !activeTable })),
+      ]);
+    },
   };
   const visibleGroups = [...new Set(groups)].filter((group): group is FountainToolbarGroupId => group in groupRenderers);
 

@@ -38,7 +38,8 @@ function htmlTableSpan(value: string | null): number | null {
 }
 interface TableElement {
   readonly tagName: string;
-  readonly style: { readonly backgroundColor?: string; readonly tableLayout?: string; readonly textAlign?: string; readonly width?: string };
+  readonly style: { readonly backgroundColor?: string; readonly tableLayout?: string; readonly textAlign?: string; readonly width?: string;
+    readonly marginLeft?: string; readonly marginRight?: string };
   getAttribute(name: string): string | null;
 }
 
