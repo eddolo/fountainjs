@@ -236,18 +236,7 @@ export function textPointToPosition(doc: Node, path: readonly number[], offset: 
   const length = target.text?.length ?? 0;
   if (!Number.isInteger(offset) || offset < 0 || offset > length) throw new RangeError(`Invalid text offset ${offset}.`);
 
-  let node = doc;
-  let position = 0;
-  for (let depth = 0; depth < path.length; depth += 1) {
-    const index = path[depth] as number;
-    position += childOffset(node, index);
-    node = node.child(index);
-    if (depth < path.length - 1) {
-      if (node.isText) throw new Error('A text node cannot contain a selection descendant.');
-      position += 1;
-    }
-  }
-  return position + offset;
+  return nodeRangeAtPath(doc, path).from + offset;
 }
 
 /** Returns the structural range occupied by a node at `path`. */

@@ -1608,6 +1608,28 @@ which build goes first.
 The improvement applies to resolving batches of saved ranges. Delivery and
 local typing showed no consistent change. This test excludes room opening.
 
+### Reusing resolved text endpoints
+
+The next measurement uses the same command and fixture with `44de9c90`
+as the baseline. Both builds already use direct Yjs stream lookup.
+Previously, creating a range searched from both ends of the document
+even after locating both text endpoints. The new projection reuses each
+overlapping text leaf. Structural boundaries and adjacent runs outside
+the selected interval still use the tree search.
+
+[Chromium 151 samples](yjs-peer-ranges-44de9c90.json) give these medians
+in milliseconds, in run order, with the same warmup policy.
+
+| Build | Resolve 200 ranges | Deliver 12 selections | Local edit |
+| --- | ---: | ---: | ---: |
+| 44de9c90 | 15.65 | 49.55 | 23.30 |
+| Direct projection | 1.80 | 41.05 | 20.90 |
+| Direct projection | 1.85 | 41.05 | 20.20 |
+| 44de9c90 | 15.30 | 45.90 | 20.70 |
+
+The roughly eightfold improvement measures repeated range resolution on
+an open document. It does not establish faster cold startup or typing.
+
 ### Paragraph layout in the private experiment
 
 The compact trial previously rejected paragraphs and headings with layout

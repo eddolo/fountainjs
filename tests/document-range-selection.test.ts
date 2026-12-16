@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CoreSchemaSpec, GapSelection, RangeSelection, Schema, Selection, StarterKit, StepMap, createEditor,
   createHistoryPlugin, mapSelection, redo, resolveDocumentPoint, selectionAtPosition, setMark, undo } from '../src';
 
@@ -54,6 +54,21 @@ it('keeps wide document offsets local to each edited snapshot', () => {
   expect(resolveDocumentPoint(edited, 600)).toMatchObject({ path: [199, 0], offset: 0 });
   expect(resolveDocumentPoint(edited, 386)).toMatchObject({ kind: 'boundary', index: 128 });
   expect(resolveDocumentPoint(original, 384)).toMatchObject({ kind: 'boundary', index: 128 });
+});
+
+it('uses warmed position checkpoints for both ends of a late backward range', () => {
+  const book = schema.nodeFromJSON({ type: 'doc', content: Array.from({ length: 5000 }, () => p('abcd')) });
+  const late = 4999 * 6 + 1;
+  resolveDocumentPoint(book, late + 3);
+  const child = vi.spyOn(Object.getPrototypeOf(book), 'child');
+  try {
+    const selected = new RangeSelection(book, late + 3, late + 1);
+    expect(selected.backward).toBe(true);
+    expect(selected.textSelection?.eq(Selection.range([4999, 0], 1, [4999, 0], 3))).toBe(true);
+    expect(child.mock.calls.length).toBeLessThan(160);
+  } finally {
+    child.mockRestore();
+  }
 });
 
 it('keeps mixed range direction independently of its ordered text projection', () => {

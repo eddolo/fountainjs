@@ -186,16 +186,14 @@ export class RangeSelection extends BaseSelection {
   readonly textSelection: Selection | null;
 
   constructor(doc: Node, public readonly anchor: number, public readonly head: number) {
-    const anchorPoint = resolveDocumentPoint(doc, anchor);
-    resolveDocumentPoint(doc, head);
     const from = Math.min(anchor, head), to = Math.max(anchor, head);
-    const edge = (node: Node, path: readonly number[], before: number, reverse: boolean, root = false): PositionedTextPoint | null => {
+    const edge = (node: Node, path: readonly number[], before: number, reverse: boolean): TextPoint | null => {
       if (node.type.spec.atom) return null;
       if (node.isText) {
-        const end = before + node.nodeSize;
-        return before < to && end > from ? { path, offset: 0, from: before, to: end } : null;
+        return before < to && before + node.nodeSize > from
+          ? { path, offset: reverse ? Math.min(node.nodeSize, to - before) : Math.max(0, from - before) } : null;
       }
-      let position = reverse ? before + node.nodeSize - (root ? 2 : 1) : before + (root ? 0 : 1);
+      let position = reverse ? before + node.nodeSize - 1 : before + 1;
       for (let index = reverse ? node.childCount - 1 : 0; reverse ? index >= 0 : index < node.childCount; index += reverse ? -1 : 1) {
         const child = node.child(index), at = reverse ? position - child.nodeSize : position;
         if (at < to && at + child.nodeSize > from) {
@@ -206,11 +204,18 @@ export class RangeSelection extends BaseSelection {
       }
       return null;
     };
-    const first = anchor === head ? null : edge(doc, [], 0, false, true);
-    const last = anchor === head ? null : edge(doc, [], 0, true, true);
-    const projection = anchor === head && anchorPoint.kind === 'text' ? Selection.cursor(anchorPoint.path, anchorPoint.offset)
-      : first && last ? Selection.range(first.path, Math.max(0, from - first.from),
-        last.path, Math.min(last.to, to) - last.from) : null;
+    const endpoint = (position: number, reverse: boolean): TextPoint | null => {
+      const point = resolveDocumentPoint(doc, position, reverse ? -1 : 1);
+      if (from === to) return point.kind === 'text' ? point : null;
+      // Only structural boundaries and non-overlapping runs need a tree search.
+      if (point.kind === 'text' && !doc.type.spec.atom) {
+        const direct = edge(getNodeAtPath(doc, point.path), point.path, position - point.offset, reverse);
+        if (direct) return direct;
+      }
+      return edge(doc, [], -1, reverse);
+    };
+    const first = endpoint(from, false), last = from === to ? first : endpoint(to, true);
+    const projection = first && last ? Selection.range(first.path, first.offset, last.path, last.offset) : null;
     const point = projection ? null : nearestTextPoint(doc, from);
     super(projection?.path ?? point!.path, projection?.from ?? point!.offset,
       projection?.to ?? point!.offset, projection?.endPath ?? point!.path);
