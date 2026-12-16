@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fit fixed-width tables to narrow EPUB reading areas while preserving the editable grid, row heights, header repetition and row splitting policy on reimport.
+
 - Share `compactTableRows(editor)` between Book Studio and the React toolbar. The new `compact-rows` action clears fixed and minimum heights and preserves tighter cell padding. The `select-table` action selects the whole table for alignment. Hosts translating the table options hint should update its source string.
 - Resize fitted tables from their free edge in both reading directions. Resize handles report rendered widths. Image handles support height adjustments and editor history.
 - `EditorConfig.schema` now accepts a Schema instance as well as a schema specification. Use the owning instance for native nodes. Malformed text nodes with children are rejected before content is lost.

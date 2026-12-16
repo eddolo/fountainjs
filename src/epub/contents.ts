@@ -1,11 +1,11 @@
-import { attribute } from './attribute';
+import { nameSet, attribute } from './attribute';
 import { html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 import { xmlEscape } from '../docx/opc';
 import { expandedXMLName } from '../docx/xml-names';
 import type { XMLElement } from '../docx/xml-types';
 import { orderContentsByChapter } from './contents-order';
-import { MAX_ARCHIVE_ENTRIES } from './profile';
+import { exceeded, MAX_ARCHIVE_ENTRIES } from './profile';
 
 export interface EPUBContentsEntry {
   readonly label: string;
@@ -25,18 +25,18 @@ const ncx = 'http://www.daisy.org/z3986/2005/ncx/';
 const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const badText = /[\u0000-\u001f\u007f\ud800-\udfff\ufffe\uffff]/u;
 const maxDepth = 16;
-const omittedContent = new Set(['script', 'style', 'template', 'iframe', 'object']);
+const omittedContent = nameSet('script style template iframe object');
 
 function elements(node: Tree.Element): Tree.Element[] {
   return node.childNodes.filter((child): child is Tree.Element => 'tagName' in child && child.namespaceURI === html.NS.HTML);
 }
 
 function checkDepth(depth: number) {
-  if (depth > maxDepth) throw new RangeError('EPUB contents nesting limit exceeded.');
+  if (depth > maxDepth) exceeded('contents nesting');
 }
 
 function checkEntryCount(count: number) {
-  if (count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB contents entry limit exceeded.');
+  if (count > MAX_ARCHIVE_ENTRIES) exceeded('contents entry');
 }
 
 function normalizeLabel(value: string): string {

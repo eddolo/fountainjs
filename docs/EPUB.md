@@ -22,6 +22,20 @@ const saved = exportEPUB(opened.document, { ...opened.metadata, ...options });
 
 Both profiles limit individual images to 4 MiB and total reading-order XHTML to 24 MiB. Metadata and navigation files still have a 1 MiB limit. Processing happens in memory. A book with many repeated illustrations can exceed a placement limit even when its archive is small.
 
+## Tables on narrow screens
+
+Rebuilt EPUBs retain the authored table width on wider screens and constrain
+point and pixel widths to the available reading area using CSS `min()`.
+Complete fixed pixel grids render as proportional columns. The XHTML keeps
+original cell widths, row height rules, repeated headers and row splitting
+preferences for reopening in FountainJS. Other readers may ignore those
+preferences or remove them when resaving.
+
+The [Book Studio browser test](../tests/browser/book-studio.spec.ts) opens
+the packaged XHTML at 360 and 960 CSS pixels in Chromium, Firefox and WebKit.
+Readers without CSS math support can fall back to the original width. Test
+the exported book in your target reader, especially for wide tables.
+
 ## Using the adapter
 
 Applications can use the optional `fountainjs-editor/epub` entry in Node.js or in the browser. Pass your editor's schema so the imported document uses the same node and mark rules as the rest of your application.

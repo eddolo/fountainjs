@@ -2,7 +2,7 @@ import { unzipSync } from 'fflate';
 import { expandedXMLName } from '../docx/xml-names';
 import { parseDOCXXML } from '../docx/xml-parser';
 import type { XMLElement } from '../docx/xml-types';
-import { requireWithinLimit, remainingArchiveEntries, CONTAINER, type epubLimits, MAX_CHAPTER_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { exceeded, requireWithinLimit, remainingArchiveEntries, CONTAINER, type epubLimits, MAX_CHAPTER_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -55,7 +55,7 @@ export function openPackage(input: ArrayBuffer | Uint8Array, limits: ReturnType<
       if (!wanted.has(file.name) || cached.has(file.name)) return false;
       selectedBytes += file.originalSize;
       if (file.originalSize > limit || expanded + selectedBytes > limits.expanded) {
-        throw new RangeError('EPUB exceeds the selected expanded-content limit.');
+        exceeded('selected expanded-content');
       }
       return true;
     } });

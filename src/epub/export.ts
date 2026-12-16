@@ -1,5 +1,5 @@
 import { layoutFromStyle, readerStyles as STYLES } from './styles';
-import { attribute as getAttribute } from './attribute';
+import { nameSet, attribute as getAttribute } from './attribute';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { defaultTreeAdapter, parseFragment, serializeOuter, type DefaultTreeAdapterTypes as HTML } from 'parse5';
 import { HTMLExporter } from '../core/exporters/html-exporter';
@@ -14,7 +14,7 @@ import { chapterAttribute, chapterNode } from './chapter';
 import { readEPUBContents, writeEPUBContents } from './contents';
 import { contentsHierarchyMessage } from './contents-order';
 import { epubFootnoteReturns, epubNoteReference, epubNoteTarget } from './footnotes';
-import { requireWithinLimit, remainingArchiveEntries, pageProgression, progression, CONTAINER, DC, epubLimits, type EPUBProfileOptions, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
+import { exceeded, requireWithinLimit, remainingArchiveEntries, pageProgression, progression, CONTAINER, DC, epubLimits, type EPUBProfileOptions, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, MAX_IMAGE_BYTES, MIME, OPF } from './profile';
 
 export interface EPUBExportOptions extends EPUBProfileOptions {
   readonly title?: string;
@@ -45,12 +45,12 @@ export interface EPUBExportResult {
 
 const XHTML = 'http://www.w3.org/1999/xhtml';
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
-const elements = new Set(('a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup data dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input ins kbd li main mark nav ol p pre q rp rt ruby s samp section small span strong sub summary sup table tbody td tfoot th thead time tr u ul var wbr').split(' '));
-const voidElements = new Set(['br', 'col', 'hr', 'img', 'input', 'wbr']);
-const media = new Set(['audio', 'video', 'iframe', 'object', 'embed']);
-const skip = new Set(['script', 'style', 'template', 'source', 'track']);
-const attributes = new Set(('alt aria-describedby aria-hidden aria-label aria-labelledby checked class colspan data-align data-checked data-language data-latex data-line-numbers data-math-aria-label data-type dir disabled headers lang open role rowspan scope span start style title type value').split(' '));
-const fountainAttribute = /^data-fountain-(?:math(?:-expression)?|inline-image|rich-caption|caption-align|code-theme|direction-(?:group|origin|scope)|footnote-(?:reference|definition|number)|paragraph-(?:layout|spacing|marker-font)|table-(?:appearance|indent|layout|placement|preferred-width|spacing))$/;
+const elements = nameSet('a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup data dd del details dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input ins kbd li main mark nav ol p pre q rp rt ruby s samp section small span strong sub summary sup table tbody td tfoot th thead time tr u ul var wbr');
+const voidElements = nameSet('br col hr img input wbr');
+const media = nameSet('audio video iframe object embed');
+const skip = nameSet('script style template source track');
+const attributes = nameSet('alt aria-describedby aria-hidden aria-label aria-labelledby checked class colspan data-align data-checked data-colwidth data-language data-latex data-line-numbers data-math-aria-label data-type dir disabled headers lang open role rowspan scope span start style title type value');
+const fountainAttribute = /^data-fountain-(?:math(?:-expression)?|inline-image|repeat-header|row-(?:height|keep-together)|rich-caption|caption-align|code-theme|direction-(?:group|origin|scope)|footnote-(?:reference|definition|number)|paragraph-(?:layout|spacing|marker-font)|table-(?:appearance|indent|layout|placement|preferred-width|spacing))$/;
 const invalidXMLCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
 const heading = /^h[1-6]$/;
 const safeID = /^[A-Za-z_][\w.:-]*$/;
@@ -117,12 +117,12 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   let textLength = 0;
   let sourceLength = 0;
   for (let entry = model.pop(); entry; entry = model.pop()) {
-    if (++count > limits.nodes || entry.depth > 64) throw new RangeError('EPUB document exceeds the export structure limit.');
+    if (++count > limits.nodes || entry.depth > 64) exceeded('export structure');
     textLength += entry.node.text?.length ?? 0;
     const source = entry.node.attrs.src;
     if (typeof source === 'string') sourceLength += source.length;
     if (textLength > (structured ? MAX_EXPANDED_BYTES : limits.chapter) || sourceLength > limits.expanded * 4 / 3) {
-      throw new RangeError('EPUB text or referenced media exceeds the export size limit.');
+      exceeded('export size');
     }
     for (const node of entry.node.content) model.push({ node, depth: entry.depth + 1 });
   }
@@ -200,7 +200,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     children.length = end;
   }
   const inspect = (children: readonly HTML.ChildNode[], part: ReadingChapter, depth: number, large: boolean): void => {
-    if (depth > 128) throw new RangeError('EPUB XHTML exceeds the export nesting limit.');
+    if (depth > 128) exceeded('export nesting');
     for (const node of children) {
       if (!('tagName' in node) || skip.has(node.tagName) || media.has(node.tagName)) continue;
       const id = getAttribute(node, 'id');
@@ -282,7 +282,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
     if (!image) return;
     const { bytes, type: mime } = image;
     expanded += bytes.length;
-    if (expanded > limits.expanded || assets.length >= availableFiles) throw new RangeError('EPUB media exceeds the export package limit.');
+    if (expanded > limits.expanded || assets.length >= availableFiles) exceeded('export package');
     const href = `images/image-${assets.length + 1}.${mime.slice(6)}`;
     assets.push({ href, mime, bytes });
     return href;
@@ -294,6 +294,16 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
       return '';
     }
     const tag = node.tagName;
+    // Absolute column tracks can force the table beyond even a bounded
+    // width. The cells retain their original grid in data-colwidth.
+    if (tag === 'colgroup') {
+      const tracks = node.childNodes.map(col => 'attrs' in col && col.attrs.find(attr => attr.name === 'style'));
+      const widths = tracks.map(track => track && /^width:[\d.]+px$/.test(track.value) ? parseFloat(track.value.slice(6)) : 0);
+      const total = widths.reduce((sum, width) => sum + width, 0);
+      if (widths.every(Boolean)) tracks.forEach((track, i) => {
+        if (track) track.value = `width:${widths[i] / total * 100}%`;
+      });
+    }
     if (getAttribute(node, chapterAttribute) !== undefined) {
       report('epub-nested-chapter', 'Nested chapters stay in their parent file.');
     }
@@ -327,7 +337,12 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
         report('epub-style-omitted', 'Unsupported inline style omitted.');
         continue;
       }
-      output.push(` ${name}="${escape(value)}"`);
+      // Keep the authored width for older readers. WebKit needs a constrained
+      // width on fixed tables because max-width alone can still overflow.
+      const rendered = tag === 'table' && name === 'style'
+        ? value.replace(/(^|;)width:([\d.]+(?:pt|px))(?=;|$)/, '$&;max-width:100%;width:min(100%,$2)')
+        : value;
+      output.push(` ${name}="${escape(rendered)}"`);
     }
     if (tag === 'a') {
       const href = getAttribute(node, 'href')?.trim();
@@ -434,7 +449,7 @@ export function exportEPUB(document: Node, options: EPUBExportOptions = {}): EPU
   for (const { path, bytes } of contentFiles) archive[path] = bytes;
   for (const { href, bytes } of assets) archive[`EPUB/${href}`] = [bytes, { level: 0 }];
   const expandedText = contentFiles.reduce((sum, part) => sum + part.bytes.length, container.length + opf.length + nav.length + STYLES.length);
-  if (expanded + expandedText > limits.expanded) throw new RangeError('EPUB exceeds the expanded-content limit.');
+  if (expanded + expandedText > limits.expanded) exceeded('expanded-content');
   const bytes = zipSync(archive, { level: 6, mtime: new Date(2000, 0, 1) });
   requireWithinLimit(bytes.length, limits.archive, 'archive');
   for (const issue of issues.values()) {

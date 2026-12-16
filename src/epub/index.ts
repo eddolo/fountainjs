@@ -1,10 +1,11 @@
+import { nameSet } from './attribute';
 import { defaultTreeAdapter, html as htmlNames, parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 import type { Node, Schema } from '../core/schema';
 import { rasterDataURL, rasterType } from '../core/raster-type';
 import { readParagraphLayout, type ParagraphLayout } from '../core/paragraph-layout';
 import { ServerHTMLImporter } from '../html/server';
 export type { EPUBProfileOptions } from './profile';
-import { requireWithinLimit, epubLimits, type EPUBProfileOptions, pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
+import { exceeded, requireWithinLimit, epubLimits, type EPUBProfileOptions, pageProgression, progression, DC, MAX_ARCHIVE_ENTRIES, MAX_CHAPTER_BYTES, MAX_EXPANDED_BYTES, OPF } from './profile';
 import { children, decoder, openPackage, partPath, xmlPart } from './archive';
 import { MATHML, mathAttribute, readMathML } from '../mathml/presentation';
 import { collectEPUBNavigation, flowContainers } from './navigation';
@@ -17,8 +18,8 @@ export { exportEPUB, type EPUBExportOptions, type EPUBExportResult } from './exp
 export { EPUBChapterExtension } from './chapter';
 export { readEPUBContents, type EPUBContents, type EPUBContentsEntry } from './contents';
 
-const excluded = new Set(['audio', 'video', 'iframe', 'embed', 'object', 'script', 'style', 'svg', 'link', 'source', 'base', 'template']);
-const breakBlocks = new Set(['article', 'aside', 'blockquote', 'div', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'ol', 'p', 'pre', 'section', 'table', 'ul']);
+const excluded = nameSet('audio video iframe embed object script style svg link source base template');
+const breakBlocks = nameSet('article aside blockquote div figure h1 h2 h3 h4 h5 h6 hr ol p pre section table ul');
 const pageBreakAttribute = 'data-fountain-page-break';
 
 const isMathML = (node: DefaultTreeAdapterTypes.ChildNode): node is DefaultTreeAdapterTypes.Element & { tagName: 'math' } =>
@@ -236,7 +237,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, opti
   }
   const chapters: string[] = [];
   const refs = children(spine, OPF, 'itemref');
-  if (refs.length > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the reading-order entry limit.');
+  if (refs.length > MAX_ARCHIVE_ENTRIES) exceeded('reading-order entry');
   for (const ref of refs) {
     if (ref.attrs.linear === 'no') {
       report('epub-nonlinear-part-omitted', 'Nonlinear item stays in source.', packagePath);
@@ -260,7 +261,7 @@ export function importEPUB(input: ArrayBuffer | Uint8Array, schema: Schema, opti
     const bytes = archive.get(chapter);
     if (!bytes) throw new Error('A linear EPUB chapter is missing from the archive.');
     readingBytes += bytes.length;
-    if (readingBytes > MAX_EXPANDED_BYTES) throw new RangeError('EPUB exceeds the expanded reading-order limit.');
+    if (readingBytes > MAX_EXPANDED_BYTES) exceeded('expanded reading-order');
   }
   const noteMarkup = /\b(?:noteref|footnote)\b/iu;
   const projectFootnotes = schema.nodes.footnote_reference && schema.nodes.footnote_definition

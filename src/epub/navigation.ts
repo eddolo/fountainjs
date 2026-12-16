@@ -1,11 +1,11 @@
-import { attribute } from './attribute';
+import { nameSet, attribute } from './attribute';
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Tree } from 'parse5';
 import type { Node } from '../core/schema';
 
 const bookmark = /^epub-bookmark-[1-9]\d{0,5}$/u;
 const textBlock = /^(?:p|h[1-6]|figcaption|dt)$/u;
-export const flowContainers = new Set(['body', 'article', 'aside', 'div', 'section', 'main', 'footer', 'header', 'blockquote', 'li', 'dd', 'td', 'th']);
-const ignored = new Set(['audio', 'video', 'iframe', 'object', 'embed', 'script', 'style', 'svg', 'math', 'template']);
+export const flowContainers = nameSet('body article aside div section main footer header blockquote li dd td th');
+const ignored = nameSet('audio video iframe object embed script style svg math template');
 type Issue = (code: string, message: string) => void;
 
 export function* epubContentElements(root: Tree.Element): Iterable<Tree.Element> {

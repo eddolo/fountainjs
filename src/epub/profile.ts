@@ -24,11 +24,15 @@ export function epubLimits(options: EPUBProfileOptions) {
     : { chapter: MAX_CHAPTER_BYTES, nodes: 20_000, archive: MAX_ARCHIVE_BYTES, expanded: MAX_EXPANDED_BYTES };
 }
 
+export function exceeded(kind: string): never {
+  throw new RangeError(`EPUB exceeds the ${kind} limit.`);
+}
+
 export function requireWithinLimit(size: number, limit: number, kind: string) {
-  if (size > limit) throw new RangeError(`EPUB exceeds the ${limit / MAX_CHAPTER_BYTES} MiB ${kind} limit.`);
+  if (size > limit) exceeded(`${limit / MAX_CHAPTER_BYTES} MiB ${kind}`);
 }
 
 export function remainingArchiveEntries(count: number) {
-  if (count > MAX_ARCHIVE_ENTRIES) throw new RangeError('EPUB exceeds the archive entry limit.');
+  if (count > MAX_ARCHIVE_ENTRIES) exceeded('archive entry');
   return MAX_ARCHIVE_ENTRIES - count;
 }

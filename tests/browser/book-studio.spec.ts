@@ -4,7 +4,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { BarChartExtension, insertBarChart } from 'fountainjs-editor/charts';
 import { composeExtensions, CoreExtension, createEditor, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
-import { importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
+import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
 import { createLabContext } from '../../examples/react-app/src/conversion-lab';
 import { schema as bookStudioSchema, type Book } from '../../examples/react-app/src/book-studio/project';
 import { chartAlt, crossChapterNotes, firstChapter, imagePath, legacyContentsPath, legacyNCXSource, pairedContents, makeEPUB, makeInheritedTypographyEPUB, makeLegacyEPUB, makeScopedStyleEPUB, nativeMath, nativeNotes, pngChunk, secondChapter } from '../fixtures/epub-fixture';
@@ -213,6 +213,45 @@ test('pasting part of a formatted Word paragraph stays inline in the manuscript'
   await page.keyboard.press('Control+z');
   await expect(destination).toHaveText(prefix + suffix);
   await expect(source).toHaveText('Soup' + fragment + ' and soy');
+});
+
+test('published EPUB tables fit a phone and retain their Word grid when reopened', async ({ page }) => {
+  const row = { repeatHeader: true, keepTogether: true, rowHeight: { rule: 'atLeast', twips: 340 } };
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'table', attrs: { layout: 'fixed', preferredWidth: { unit: 'pt', value: 470.5 } },
+      content: [{ type: 'table_row', attrs: row, content: [
+        { type: 'table_cell', attrs: { colspan: 2, colwidth: [220, 407] }, content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Glossary' }] },
+        ] },
+      ] }, { type: 'table_row', attrs: { keepTogether: false, repeatHeader: false },
+        content: ['Term', 'A long explanation that must wrap without clipping.'].map((text, i) => ({
+          type: 'table_cell', attrs: { colwidth: [i ? 407 : 220] },
+          content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+        })) }] },
+  ] });
+  const { bytes } = exportEPUB(doc);
+  const files = unzipSync(bytes);
+  await page.route('https://reader.test/*', route => {
+    const file = new URL(route.request().url()).pathname;
+    return route.fulfill({ body: Buffer.from(files['EPUB' + file]!),
+      contentType: file.endsWith('.css') ? 'text/css' : 'application/xhtml+xml' });
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('https://reader.test/book.xhtml');
+  const table = page.locator('table');
+  await expect(table).toContainText('without clipping.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect((await table.boundingBox())!.width).toBeGreaterThan(300);
+  await page.setViewportSize({ width: 960, height: 740 });
+  expect((await table.boundingBox())!.width).toBeCloseTo(470.5 * 4 / 3, 0);
+  const reopened = importEPUB(bytes, bookStudioSchema).document;
+  const tables = reopened.content.filter(node => node.type.name === 'table');
+  expect(tables).toHaveLength(1);
+  const [grid] = tables;
+  expect(grid.attrs.preferredWidth).toEqual({ unit: 'pt', value: 470.5 });
+  expect(grid.child(0).attrs).toMatchObject(row);
+  expect(grid.child(0).child(0).attrs.colwidth).toEqual([220, 407]);
+  expect(grid.child(1).attrs).toMatchObject({ keepTogether: false, repeatHeader: false });
 });
 
 test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
