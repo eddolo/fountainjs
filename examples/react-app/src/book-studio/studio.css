@@ -1200,6 +1200,9 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   overflow: auto;
 }
 .version-comparison ol { padding-inline-start: 1.5rem; }
+/* Each choice already names its source block. A second number counts edits
+   instead and can cover the checkbox in WebKit. */
+.version-comparison .recovery-choices { list-style: none; }
 .version-comparison ol li { display: list-item; overflow-wrap: anywhere; margin-block: 8px; }
 .book-versions ul { max-height: 18rem; overflow: auto; padding: 0; margin: 12px 0 0; }
 .book-versions > ul > li { align-items: center; border-top: 1px solid #deded6; padding: 10px 0; }

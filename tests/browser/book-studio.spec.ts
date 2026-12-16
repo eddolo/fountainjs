@@ -11532,6 +11532,12 @@ test('combines formatted paragraphs from both tabs within one chapter', async ({
   const dialog = other.getByRole('dialog', { name: 'Compare manuscript' });
   await button('Show edits').click();
   const first = dialog.getByRole('checkbox', { name: 'Use saved paragraph 1' });
+  const second = dialog.getByRole('checkbox', { name: 'Use saved paragraph 2' });
+  for (const checkbox of [first, second]) {
+    await expect(checkbox.locator('xpath=ancestor::li[1]')).toHaveCSS('list-style-type', 'none');
+  }
+  await second.check();
+  await second.uncheck();
   await first.check();
   const whole = dialog.getByRole('checkbox', { name: 'Restore saved section Chapter 1' });
   await whole.check();

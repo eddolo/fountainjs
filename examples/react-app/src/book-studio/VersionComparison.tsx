@@ -291,7 +291,7 @@ function ChapterEdits({ saved, current, choice, choose }: {
   if (!rows.length && !comparison.root.length) return <p>Only the stored representation changed.</p>;
   return <>
     {comparison.root.map(change => <div key={change.id}>{describe(change, saved)}</div>)}
-    <ol>{rows.slice(0, limit).map(({ index, before, after, edits }) => {
+    <ol className={choose ? 'recovery-choices' : undefined} role="list">{rows.slice(0, limit).map(({ index, before, after, edits }) => {
       const type = before === undefined ? current.body.content![after!].type : saved.body.content![before].type;
       const name = type.replaceAll('_', ' ');
       const wording = choice?.words?.get(index);
