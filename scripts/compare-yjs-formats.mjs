@@ -1,4 +1,5 @@
-// After pnpm build, run node scripts/compare-yjs-formats.mjs [dist].
+// Use --build on a clean checkout to attribute the runtime to a Git commit.
+// Existing builds are identified by content only, never by the checkout's HEAD.
 // Append --sparse for the private paragraph prototype instead of XML.
 // --chapters adds a centered heading every 100 blocks and bold every tenth block.
 // --formatted seeds every paragraph with bold text.
@@ -11,7 +12,8 @@
 // Synthetic rooms also exchange edits between builds. Add --manuscript=local.epub for a book.
 // Add --trusted-v1 to use each build's trusted loader on identical V1 bytes.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync, execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { seedOpeningRoom } from './fixtures/yjs-opening-seed.mjs';
@@ -19,10 +21,30 @@ import { createHash } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
 import * as Y from 'yjs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
 const dist = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'dist');
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const hash = (data) => createHash('sha256').update(data).digest('hex');
+function cleanRevision() {
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  if (git('status', '--porcelain')) throw Error('--build requires a clean checkout.');
+  return git('rev-parse', 'HEAD');
+}
+function runtimeHash(directory) {
+  const modules = readdirSync(directory).filter(name => name.endsWith('.js')).sort();
+  return hash(JSON.stringify(modules.map(name => [name, hash(readFileSync(resolve(directory, name)))])));
+}
+let fountainCommit = null;
+if (process.argv.includes('--build')) {
+  if (dist !== resolve(repo, 'dist')) throw Error('--build requires this checkout’s dist directory.');
+  fountainCommit = cleanRevision();
+  // Keep stdout reserved for the machine-readable comparison.
+  execSync('pnpm build', { cwd: repo, stdio: ['ignore', 2, 2] });
+  assert.equal(cleanRevision(), fountainCommit, 'Source changed during build');
+}
+const fountainRuntime = runtimeHash(dist);
 const load = (name) => import(pathToFileURL(resolve(dist, name + '.js')).href);
 const core = await load('index');
 // Encode before opening a fresh page so neither decoder gets a warm-up.
@@ -45,6 +67,7 @@ if (fixture && (!(sparse || trusted) || chapters))
   throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain or bold paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
+const baselineRuntime = baseline && runtimeHash(baseline);
 if (baseline && (sparse || fixture || v2))
   throw Error('Use --baseline only for a retained V1 comparison.');
 const control = baseline ? 'baseline' : trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
@@ -52,7 +75,6 @@ const formats = {
   retained: await load('yjs'),
   ...(!trusted && !baseline && { [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy') }),
 };
-const hash = (data) => createHash('sha256').update(data).digest('hex');
 const manuscript = process.argv.find(arg => arg.startsWith('--manuscript='))?.slice('--manuscript='.length);
 let body, proof, extensions = [];
 function canonical(model) {
@@ -556,9 +578,12 @@ try {
       row.median[key] = +((values[4] + values[5]) / 2).toFixed(2);
     }
   }
+  assert.equal(runtimeHash(dist), fountainRuntime, 'FountainJS runtime changed during comparison');
+  if (baseline) assert.equal(runtimeHash(baseline), baselineRuntime, 'Baseline changed during comparison');
+  if (fountainCommit) assert.equal(cleanRevision(), fountainCommit, 'Source changed during comparison');
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1',
+      { fountainCommit, fountainRuntime, baselineRuntime, size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1',
         ...((proof || baseline) && { trustedOpen: trusted }),
         chromium: browser.version(), bundle: hash(code), baselineBundle: previous && hash(previous), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,

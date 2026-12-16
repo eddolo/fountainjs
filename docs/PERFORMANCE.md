@@ -276,6 +276,15 @@ an overall speedup. They exclude layout, paint, transport and admission.
 
 ## Collaboration format trade-offs
 
+For a comparison you plan to publish, run
+`node scripts/compare-yjs-formats.mjs --build` from a clean checkout.
+This builds the library before importing it and records the full Git revision
+in `fountainCommit`. For an existing build that field is `null`, since a
+previously compiled directory can differ from the current source.
+Both modes fingerprint the sorted names and SHA-256 hashes of the top-level
+JavaScript modules in each distribution. The run fails if that fingerprint
+changes. The browser bundle, harness and input snapshots have separate hashes.
+
 Run `pnpm build` and then `node scripts/compare-yjs-formats.mjs` with
 Playwright Chromium installed. The diagnostic opens separate synthetic
 5,000-paragraph V1 rooms, checks every paragraph in the model and DOM and
