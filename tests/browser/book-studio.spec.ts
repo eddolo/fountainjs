@@ -14540,7 +14540,7 @@ async function openLegacyNotes(page: Page) {
   return { titles, button };
 }
 
-async function checkStationNotes(page: Page, info: TestInfo, titles: string[]) {
+async function checkStationNotes(page: Page, info: TestInfo, titles: string[], merged = false) {
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: /Export EPUB/ }).click();
   const path = info.outputPath('recovered.epub');
@@ -14556,8 +14556,10 @@ async function checkStationNotes(page: Page, info: TestInfo, titles: string[]) {
     });
     for (const [index, title] of titles.entries()) {
       await reader.goto(base + 'EPUB/nav.xhtml');
-      await reader.getByRole('link', { name: title, exact: true }).click();
-      const marker = reader.locator('a[role="doc-noteref"]');
+      await reader.getByRole('link', { name: merged ? titles[0] : title, exact: true }).click();
+      const markers = reader.locator('a[role="doc-noteref"]');
+      await expect(markers).toHaveCount(merged ? titles.length : 1);
+      const marker = markers.nth(merged ? index : 0);
       await expect(marker).toHaveText(String(index + 1));
       const ref = await marker.getAttribute('id');
       await marker.click();
@@ -14569,6 +14571,50 @@ async function checkStationNotes(page: Page, info: TestInfo, titles: string[]) {
     }
   } finally { await reader.close(); }
 }
+
+test('merges chapters with reused Word note numbers without confusing their EPUB links', async ({ page }, info) => {
+  const { titles, button } = await openLegacyNotes(page);
+  await button('Estuary').click();
+  await button('Merge with previous chapter').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Merge chapters' }).click();
+  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText(['1', '2']);
+  await checkStationNotes(page, info, titles, true);
+});
+
+test('warns before removing a footnote chapter and locates the broken marker until restored', async ({ page }) => {
+  const { button } = await openLegacyNotes(page);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await button('Estuary').click();
+  await editor.getByText('More observations').click();
+  await page.keyboard.press('Home');
+  await button('Split chapter at cursor').click();
+  await expect(button('Chapter 3')).toBeVisible();
+  let warning = '';
+  page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+  await button('Delete section').click();
+  expect(warning).toContain('footnote');
+  await page.getByRole('button', { name: /Export EPUB/ }).click();
+  await expect(page.locator('.notice')).toContainText('Restore the note or replace the selected marker');
+  await expect(editor).toContainText('Estuary observations');
+  await button('EPUB preview').click();
+  await expect(page.locator('iframe[title="Published EPUB preview"]')).toBeVisible();
+  await expect(page.getByText(/Draft preview. 1 footnote reference/)).toBeVisible();
+  await expect(button('Download this EPUB')).toBeDisabled();
+  await button('Write').click();
+  await button('Harbour').click();
+  await button('Check links and images').click();
+  await expect(page.getByText('1 footnote reference has no destination.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Find footnote/ }).click();
+  await expect(editor).toContainText('Estuary observations');
+  await expect(editor).toBeFocused();
+  await button('Restore section').click();
+  await expect(page.getByText(/footnote reference has no destination/)).toHaveCount(0);
+  await button('Check links and images').click();
+  await expect(page.getByRole('button', { name: /Find footnote/ })).toHaveCount(0);
+  await button('Estuary').click();
+  await editor.locator('[data-fountain-footnote-reference] a').click();
+  await expect(editor.locator('[data-fountain-footnote-definition]')).toHaveText('Estuary datum.');
+});
 
 test('keeps reused Word note numbers distinct across a chapter split and EPUB export', async ({ page }, info) => {
   const { titles, button } = await openLegacyNotes(page);

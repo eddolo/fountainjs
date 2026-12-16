@@ -167,6 +167,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
   }, [edition, clearReview]);
   const current = prepared?.book === book && prepared.edition === edition && prepared.selectedKindle === selectedKindle ? prepared : undefined;
   const source = current?.source;
+  const footnoteWarning = source?.result && 'footnoteWarning' in source.result && source.result.footnoteWarning;
   const picture = current?.picture;
   const review = source?.result ?? source?.artwork;
   // Edited editions have already been reimported and checked against book.coverImage.
@@ -297,7 +298,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
         </option>)}
       </select></label>}
       {source?.cover && <PackagedCover cover={source.cover} />}
-      <button ref={downloadButton} disabled={!source || busy || needsAuthor || (oneCover && !!languageIssue)} onClick={event => {
+      <button ref={downloadButton} disabled={!source || busy || needsAuthor || !!footnoteWarning || (oneCover && !!languageIssue)} onClick={event => {
         if (source?.result) download(source.result, filename(book) + (edition === 'kindle' ? ' - Kindle.epub' : '.epub'), event.currentTarget);
         else if (source) {
           const blob = new Blob([source.bytes], { type: 'application/epub+zip' });
@@ -305,7 +306,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
           else downloadFile(blob, book.originalEPUB!.name);
         }
       }}>Download this EPUB</button>
-      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy || needsAuthor || !!languageIssue} onClick={event => {
+      {source && zipCover && review && <button ref={zipButton} type="button" disabled={busy || needsAuthor || !!footnoteWarning || !!languageIssue} onClick={event => {
         // Package the displayed archive without rebuilding or replacing its artwork.
         const bundle = kindleArchive(source.bytes, zipCover);
         const warnings = [...review.warnings];
@@ -337,6 +338,7 @@ export function OriginalEPUBPreview({ book, kindle, download, clearReview, busy,
     </div>}
     {languageIssue && <p className="preview-note" role="status">{languageIssue}</p>}
     {needsAuthor && <p className="preview-note">Draft preview. Add an author in Book details to enable the download.</p>}
+    {footnoteWarning && <p className="preview-note" role="status">Draft preview. {footnoteWarning} Use Check links and images to find the markers before downloading.</p>}
     <p className="preview-note">{oneCover
       ? 'The cover is packaged separately from the title page. Check device layout in Kindle Previewer.'
       : 'Read the exported ebook with its packaged styles and images. Text reflows with the screen. Use Page layout for printed sheets.'}

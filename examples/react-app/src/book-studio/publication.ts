@@ -14,7 +14,7 @@ import { renderedLinkDestination } from '../../../../src/core/link-destination';
 import { rasterDimensions } from '../../../../src/core/raster-dimensions';
 import { contentsHierarchyMessage } from '../../../../src/epub/contents-order';
 import { bookContents, missingContentsLinks, validateBookXML, type BookContentsEntry } from './book-contents';
-import { distinctPublicationFootnotes, isFootnoteDefinition } from './publication-footnotes';
+import { distinctPublicationFootnotes, footnoteIssues, isFootnoteDefinition } from './publication-footnotes';
 import { hasRunningPageNumbers, isRunningTemplate, publicationTemplates, withRunningHeaders } from './page-numbering';
 import { hasVisibleText, additionalAuthors, bookByline, originalEPUBBytes, PublicationFieldError, invalidXMLText, firstInvalidXMLCharacter, type CharacterTarget, bookExtensions, bookMarginMm, bookPrintSetup, inReadingOrder, schema, usesBodyHeading, type Book, type BookSection } from './project';
 import { firstStrongDirection } from '../../../../src/core/first-strong-direction';
@@ -766,7 +766,7 @@ export function previewHTML(book: Book, fallback: PreviewEquation[] = []) {
 }
 
 export type ReviewTarget = CharacterTarget | {
-  kind: 'link' | 'image' | 'equation';
+  kind: 'link' | 'image' | 'equation' | 'footnote';
   linkedImage?: boolean;
   path: number[];
   label: string;
@@ -808,7 +808,47 @@ function recordOmission(omitted: Omissions, id: string | undefined, source: stri
 const chapterSkeleton = new Set(['doc', 'paragraph', 'heading', 'text', 'blockquote', 'direction_scope',
   'inline_direction', 'html_anchor', 'hard_break', 'horizontal_rule', 'page_break']);
 
+export class PublicationFootnoteError extends Error {
+  constructor(readonly section: BookSection, readonly target: ReviewTarget, message: string) {
+    super(message + ' Check “' + section.title + '”. Restore the note or replace the selected marker before publishing.');
+  }
+}
+
+function reviewFootnotes(book: Book) {
+  const issues = footnoteIssues(book.sections);
+  const targets = new Map<string, ReviewTarget[]>();
+  let missing = 0, ambiguous = 0;
+  for (const section of book.sections) {
+    const affected = issues.get(section.id);
+    if (!affected) continue;
+    const markers: ReviewTarget[] = [];
+    const path: number[] = [];
+    function visit(node: NodeJSON) {
+      if (node.type === 'footnote_reference') {
+        const reason = affected?.get(String(node.attrs?.id));
+        if (!reason) return;
+        if (reason === 'missing') missing++;
+        else ambiguous++;
+        markers.push({ kind: 'footnote', path: [...path], label: reason + ' destination ' + (markers.length + 1) });
+      }
+      node.content?.forEach((child, index) => {
+        path.push(index);
+        visit(child);
+        path.pop();
+      });
+    }
+    visit(section.body);
+    targets.set(section.id, markers);
+  }
+  const warnings = [
+    missing === 1 ? '1 footnote reference has no destination.' : missing ? missing + ' footnote references have no destination.' : '',
+    ambiguous === 1 ? '1 footnote reference has multiple destinations.' : ambiguous ? ambiguous + ' footnote references have multiple destinations.' : '',
+  ].filter(Boolean);
+  return { targets, warnings };
+}
+
 export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
+  const notes = reviewFootnotes(book);
   const pendingImages = new Set<string>();
   if (book.coverImage && !failed) pendingImages.add(book.coverImage);
   const brokenCover = !!book.coverImage && !!failed?.has(book.coverImage);
@@ -830,6 +870,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     const skipHeading = usesBodyHeading(section);
     const targets = sections.get(section.id) ?? [];
     links += targets.length;
+    targets.push(...(notes.targets.get(section.id) ?? []));
     targets.push(...(conflicts.get(section.id) ?? []));
     // Count occurrences, including repeated uses of a single image. Descriptions
     // belong to the individual placement and may intentionally be empty.
@@ -872,7 +913,7 @@ export function checkLinksAndImages(book: Book, failed?: ReadonlySet<string>) {
     if (!hasBody) emptyChapters.push(section);
     if (targets.length) sections.set(section.id, targets);
   }
-  return { sections, emptyChapters, links, duplicates, bookmarkConflicts, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
+  return { sections, emptyChapters, links, footnoteWarnings: notes.warnings, duplicates, bookmarkConflicts, images, localImages, webImages, pendingImages, brokenImages, brokenCover, missingContents: missingContentsLinks(book).length };
 }
 
 function fragmentId(value: string) {
@@ -1014,12 +1055,17 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
     ? (await import('../mathjax-docx')).compileTeXForDOCX : undefined;
   validateBookXML(book, kind === 'docx' ? 'Word' : 'EPUB', draft);
   validatePublication(book, kind === 'epub' && mode === 'preview');
+  const notes = reviewFootnotes(draft);
+  if (mode === 'export' && notes.targets.size) {
+    const section = inReadingOrder(draft).find(item => notes.targets.has(item.id))!;
+    throw new PublicationFootnoteError(section, notes.targets.get(section.id)![0], notes.warnings.join(' '));
+  }
   const sections = parts(book, undefined, kind);
   const authored = bookContents(book);
   const hierarchyIssues = authored?.hierarchyChanged ? [contentsHierarchyMessage] : [];
   const original = originalTitlePage(book);
   const generatedTitleCount = original ? 0 : 1;
-  const warnings = [...hierarchyIssues];
+  const warnings = [...hierarchyIssues, ...notes.warnings];
   if (book.description.trim() === 'generated by python-docx') warnings.push(generatedDescriptionWarning);
   const missing = missingContentsLinks(book);
   const contentsWarning = missing.length ? 'The table of contents will omit ' +
@@ -1363,6 +1409,7 @@ export async function publication(book: Book, kind: 'epub' | 'docx', draft = boo
   const { bytes, archive } = await finishEPUB(files, mode === 'preview', signal);
   if (bytes.length > maxEPUBBytes) throw Error(epubSizeError);
   return {
+    footnoteWarning: notes.warnings.join(' '),
     archive,
     hiddenNumbers,
     sectionByBookmark,

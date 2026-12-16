@@ -1,7 +1,38 @@
 import { expect, it } from 'vitest';
 import { validateBookXML } from '../examples/react-app/src/book-studio/book-contents';
 import { newBook, section } from '../examples/react-app/src/book-studio/project';
-import { checkLinksAndImages, validatePublication } from '../examples/react-app/src/book-studio/publication';
+import { checkLinksAndImages, publication, validatePublication } from '../examples/react-app/src/book-studio/publication';
+import { breaksFootnote } from '../examples/react-app/src/book-studio/publication-footnotes';
+
+it('reports ambiguous external notes without flagging chapter-local Word markers', () => {
+  const book = newBook();
+  const marker = { type: 'paragraph', content: [{ type: 'footnote_reference', attrs: { id: '1' } }] };
+  book.sections = ['First', 'Next', 'External'].map((name, index) => ({
+    ...section('chapter', name), body: { type: 'doc', content: index === 2 ? [marker] : [marker,
+      { type: 'footnote_definition', attrs: { id: '1' }, content: [
+        { type: 'paragraph', content: [{ type: 'text', text: name }] },
+      ] },
+    ] },
+  }));
+  const check = checkLinksAndImages(book);
+  expect(check.footnoteWarnings).toEqual(['1 footnote reference has multiple destinations.']);
+  expect([...check.sections.keys()]).toEqual([book.sections[2].id]);
+  expect(breaksFootnote(book.sections.slice(0, 2), book.sections[0])).toBe(false);
+  expect(breaksFootnote(book.sections.slice(1), book.sections[1])).toBe(true);
+});
+
+it.each(['docx', 'epub'] as const)('locates missing footnotes in %s export review', async kind => {
+  const book = newBook();
+  book.author = 'Ada';
+  const chapter = book.sections[0];
+  chapter.body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Measurement' }, { type: 'footnote_reference', attrs: { id: '1' } },
+  ] }] };
+  await expect(publication(book, kind)).rejects.toMatchObject({
+    message: expect.stringContaining('1 footnote reference has no destination.'),
+    section: chapter, target: { kind: 'footnote', path: [0, 1] },
+  });
+});
 
 it('flags blank chapter bodies but keeps artwork, imported heading pairs and intentional front and back matter', () => {
   const book = newBook();

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Book Studio warns before deleting a section another chapter needs for a footnote. Check links and images locates missing or ambiguous markers. Rebuilt Word and EPUB downloads wait for a repair while draft EPUB preview remains available.
+
 - Book Studio keeps a footnote linked to its original marker when a chapter split separates them in older projects with reused Word note numbers.
 
 - In WebKit, collaborators now see the selected emoji without neighboring text or emoji being highlighted. The underlying selection coordinates are unchanged.

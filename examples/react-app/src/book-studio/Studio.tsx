@@ -45,8 +45,8 @@ import {
   type BlockCount,
   type CustomBookPaper,
 } from './project';
-import { checkLinksAndImages, generatedDescriptionWarning, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
-import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels, separateSplitFootnotes } from './publication-footnotes';
+import { checkLinksAndImages, generatedDescriptionWarning, markMissingPreviewLinks, previewHTML, publication, PublicationFootnoteError, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
+import { breaksFootnote, chapterFootnotes, importedFootnotes, publicationFootnoteLabels, separateSplitFootnotes } from './publication-footnotes';
 import { manuscriptBody, manuscriptWriter } from './manuscript-body';
 import { VerifyProjectBackup } from './VerifyProjectBackup';
 import { ManuscriptCount } from './ManuscriptCount';
@@ -943,7 +943,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     reported.current = !!saveProblem;
     reportSave(tabKey, saveProblem);
   }, [status, saveProblem, tabKey, reportSave]);
-  const [notice, setNotice] = useState<string | PublicationSectionError>((session.db && session.error) || session.versionNotice || '');
+  const [notice, setNotice] = useState<string | PublicationSectionError | PublicationFootnoteError>((session.db && session.error) || session.versionNotice || '');
   const [library, setLibrary] = useState<DraftListing[] | null>(null);
   const [recoverySource, setRecoverySource] = useState<DraftListing>();
   const libraryRead = useRef<symbol | null>(null);
@@ -1120,7 +1120,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           return !section.omitFromContents && section.contentsLabel === previous.contentsLabel ? error : undefined;
         return section.title === previous.title ? error : undefined;
       });
-      setNotice(message => message instanceof PublicationSectionError ? '' : message);
+      setNotice(message => typeof message === 'string' ? message : '');
       setPrepared(null);
       setManuscriptCheck(undefined);
       save(next);
@@ -1280,7 +1280,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         return;
       }
       if ('target' in jump) {
-        if (jump.target.kind === 'equation' || jump.target.kind === 'image' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
+        if (jump.target.kind === 'equation' || jump.target.kind === 'image' || jump.target.kind === 'footnote' || jump.target.kind === 'link' && jump.target.linkedImage) selectNode(editor, jump.target.path);
         else if (jump.target.kind === 'character') {
           selectText(editor, jump.target.path, jump.target.offset, jump.target.offset + 1);
         } else if (jump.target.kind === 'heading' || jump.target.kind === 'paragraph') {
@@ -1744,7 +1744,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
     const contents = missingContentsLinks(latest, active.id).length ? 'This will break links in the table of contents. ' : '';
     const links = hasIncomingLinks(latest, active.id)
       ? 'Other sections link here. Deleting this section will break those links. ' : '';
-    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + contents + warning)) return;
+    const notes = breaksFootnote(sections, sections[index]) ? 'Another section refers to a footnote here. Deleting this section will break that reference. ' : '';
+    if (!window.confirm('Delete “' + (sections[index].title || 'Untitled section') + '” from this manuscript? ' + links + contents + notes + warning)) return;
     const [section] = sections.splice(index, 1);
     deleted.current = {
       section, index, following: sections[index]?.id,
@@ -1883,8 +1884,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body))) {
           goToReviewTarget(e.sectionId, e.target);
         }
-      } else if (e instanceof PublicationTextError) {
-        setNotice(e.message);
+      } else if (e instanceof PublicationTextError || e instanceof PublicationFootnoteError) {
+        setNotice(e instanceof PublicationFootnoteError ? e : e.message);
         if (document.activeElement === trigger || (trigger.isConnected && document.activeElement === document.body)) {
           go(e.section.id, true);
           setJump({ section: e.section.id, target: e.target });
@@ -2011,6 +2012,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                 composer.current?.view?.focus();
                 setNotice(message);
               }} />
+          ) : notice instanceof PublicationFootnoteError ? (
+            <button className="notice-section" onClick={() => goToReviewTarget(notice.section.id, notice.target)}>Go to marker</button>
           ) : notice instanceof PublicationSectionError && book.sections.some(section => section.id === notice.sectionId) &&
             <button className="notice-section" onClick={() => {
               go(notice.sectionId, true);
@@ -2594,6 +2597,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             <div id={manuscriptCheckId} className="export-review">
               <div role="status">
                 {manuscriptCheck && <>
+                  {manuscriptCheck.footnoteWarnings.map(message => <p key={message}>{message}</p>)}
                   {manuscriptCheck.links > 0 && <p>{manuscriptCheck.links === 1 ? '1 missing link destination.' : manuscriptCheck.links + ' missing link destinations.'}</p>}
                   {!!manuscriptCheck.duplicates.size && <p>
                     Multiple destinations share a bookmark. {manuscriptCheck.bookmarkConflicts.length
@@ -2666,7 +2670,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                       <button key={target.kind + ':' + target.path.join('.')} onClick={() => {
                         go(section.id, true);
                         setJump({ section: section.id, target });
-                      }}>{target.kind === 'image' ? 'Find image ' + target.label : 'Find link · ' + target.label.slice(0, 80)}</button>
+                      }}>{target.kind === 'image' ? 'Find image ' + target.label : 'Find ' + target.kind + ' · ' + target.label.slice(0, 80)}</button>
                     ))}
                   </li>;
                 })}

@@ -26,6 +26,35 @@ export function chapterFootnotes(section: BookSection) {
   return index;
 }
 
+// Chapter-local Word notes take precedence. A marker without a local
+// definition must have exactly one destination elsewhere in the book.
+export function footnoteIssues(sections: readonly BookSection[]) {
+  const counts = new Map<string, number>();
+  for (const section of sections) for (const id of chapterFootnotes(section).definitions) {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const issues = new Map<string, Map<string, 'missing' | 'ambiguous'>>();
+  for (const section of sections) {
+    const { references, definitions } = chapterFootnotes(section);
+    for (const id of references) {
+      if (definitions.has(id) || counts.get(id) === 1) continue;
+      if (!issues.has(section.id)) issues.set(section.id, new Map());
+      issues.get(section.id)!.set(id, counts.has(id) ? 'ambiguous' : 'missing');
+    }
+  }
+  return issues;
+}
+
+export function breaksFootnote(sections: readonly BookSection[], removed: BookSection) {
+  const { definitions } = chapterFootnotes(removed);
+  if (!definitions.size) return false;
+  const remaining = sections.filter(section => section.id !== removed.id);
+  for (const issues of footnoteIssues(remaining).values()) {
+    for (const [id, reason] of issues) if (reason === 'missing' && definitions.has(id)) return true;
+  }
+  return false;
+}
+
 export function publicationFootnoteLabels(sections: readonly BookSection[], active: BookSection) {
   // Older projects may still contain independent local definitions with the
   // same ID. Mirror export order without changing their stored chapter data.
