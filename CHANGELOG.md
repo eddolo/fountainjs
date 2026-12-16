@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Transfer large Word manuscripts to Book Studio in validated batches and group repeated diagnostics in the background reader. The DOCX adapter still reports individual locations.
+
 - Choose worksheet values per chart during Word import in Book Studio. Review horizontal and vertical ranges across worksheet tabs in Conversion Lab and apply numeric changes to a Word chart in one undoable edit. DOCX import accepts an optional `chartSources` weak map to associate native chart nodes with their package parts.
 - Check the publication language before Kindle downloads in Book Studio. Standard EPUB export still supports undetermined language.
 

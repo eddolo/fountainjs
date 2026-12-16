@@ -464,6 +464,15 @@ export function recordImport(book: Book, report?: BookImportReport): Book {
 
 export interface BlockCount { checked: number; total: number }
 
+// Blocks are validated as they arrive. Check the root grammar, attributes
+// and marks before exposing the assembled document to the editor.
+export function restoreDocumentRoot(target: Schema, json: NodeJSON, children: readonly ReturnType<Schema['node']>[]) {
+  if (json.type !== target.topNodeType.name || json.text !== undefined) throw Error('Invalid manuscript root.');
+  const document = target.node(json.type, json.attrs ?? {}, children, undefined, json.marks?.map(mark => target.markFromJSON(mark)));
+  target.validate(document);
+  return document;
+}
+
 // Share a time budget across sections, including books with many short chapters.
 export function documentReader(target: Schema, total: number, progress?: (count: BlockCount) => void, signal?: AbortSignal) {
   let checked = 0;
@@ -487,11 +496,7 @@ export function documentReader(target: Schema, total: number, progress?: (count:
         deadline = performance.now() + 12;
       }
     }
-    // Individual blocks have passed validation. Check the document grammar,
-    // attributes and marks as well before exposing any restored content.
-    const document = target.node(json.type, json.attrs ?? {}, children, undefined, json.marks?.map(mark => target.markFromJSON(mark)));
-    target.validate(document);
-    return document;
+    return restoreDocumentRoot(target, json, children);
   };
 }
 

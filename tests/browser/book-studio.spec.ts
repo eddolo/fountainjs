@@ -74,6 +74,46 @@ test('cancel a large Word read and retry without changing the current manuscript
   await expect(page.locator('.sheet [contenteditable=true]').first()).not.toContainText('Illustrated survey');
 });
 
+test('cancels between real Word batches and saves every block in order on retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    let held = false;
+    Worker.prototype.postMessage = function (data: unknown, options?: StructuredSerializeOptions | Transferable[]) {
+      if (data === 'next' && !held) {
+        held = true;
+        return;
+      }
+      Reflect.apply(send, this, [data, options]);
+    };
+  });
+  const blocks = Array.from({ length: 193 }, (_, i) => bookStudioSchema.node('paragraph', {},
+    [bookStudioSchema.text('Survey entry ' + i, i % 3 ? [] : [bookStudioSchema.mark('strong')])]));
+  const parts = unzipSync(exportDOCX(bookStudioSchema.node('doc', {}, blocks)).bytes);
+  parts['word/media/unused.bin'] = new Uint8Array(1024 * 1024);
+  const buffer = Buffer.from(zipSync(parts, { level: 0 }));
+  const expected = importDOCX(buffer, bookStudioSchema).document.toJSON();
+  const file = { name: 'Entries.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer };
+  await page.goto('book-studio.html');
+  const title = page.getByLabel('Book title', { exact: true });
+  await title.fill('My open book');
+  const picker = page.getByLabel('Open book project file');
+  await picker.setInputFiles(file);
+  const meter = page.getByRole('progressbar', { name: 'Checking Word blocks' });
+  await expect(meter).toHaveAttribute('max', '193');
+  expect(Number(await meter.getAttribute('value'))).toBeGreaterThan(0);
+  expect(Number(await meter.getAttribute('value'))).toBeLessThan(193);
+  await page.getByRole('button', { name: 'Cancel opening' }).click();
+  await expect(meter).toHaveCount(0);
+  await expect(title).toHaveValue('My open book');
+  await picker.setInputFiles(file);
+  await expect(title).toHaveValue('Entries');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save project file' }).click();
+  const saved: Book = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(saved.sections).toHaveLength(1);
+  expect(saved.sections[0]!.body).toEqual(expected);
+});
+
 test('cancels Word validation after the reader finishes without replacing the open draft', async ({ page }) => {
   await page.addInitScript(() => {
     const send = Worker.prototype.postMessage;

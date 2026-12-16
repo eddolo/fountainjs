@@ -1,8 +1,25 @@
-import { importDOCX } from 'fountainjs-editor/docx';
+import { importDOCX, type DOCXReport } from 'fountainjs-editor/docx';
 import { composeExtensions, Schema, type Node } from 'fountainjs-editor';
 import { createTrackedChangesExtension } from 'fountainjs-editor/tracked-changes';
 import { bookExtensions, schema } from './project';
 import { wordImportLimits } from './word-limits';
+
+// Studio displays unique messages and checks issue codes for revision review.
+// Collapse repeated locations before structured cloning, retaining first-seen
+// order and every distinct code, severity and message. The adapter stays lossless
+// with respect to diagnostic locations for callers that need the full report.
+export function wordImportReport(report: DOCXReport): DOCXReport {
+  const seen = new Map<string, Set<string>>();
+  const issues = report.issues.filter(({ code, severity, message }) => {
+    const key = severity + ':' + code;
+    let messages = seen.get(key);
+    if (!messages) seen.set(key, messages = new Set());
+    if (messages.has(message)) return false;
+    messages.add(message);
+    return true;
+  });
+  return { ...report, issues };
+}
 
 export function wordReviewSchema() {
   const review = createTrackedChangesExtension({ enabled: false, user: { id: 'studio', name: 'Book Studio' } });

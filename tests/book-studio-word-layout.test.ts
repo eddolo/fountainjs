@@ -1,4 +1,5 @@
 import { readChapter } from '../examples/react-app/src/book-studio/WordChapterImport';
+import { wordImportReport } from '../examples/react-app/src/book-studio/word-parser';
 import { titlePageUpdate } from '../examples/react-app/src/book-studio/title-page';
 import { readFileSync } from 'node:fs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -12,6 +13,15 @@ import { printedNumber, publicationTemplates, withRunningHeaders } from '../exam
 import { paperbackMarginCheck } from '../examples/react-app/src/book-studio/paperback';
 import type { NodeJSON } from 'fountainjs-editor';
 import { imagePath, makeEPUB } from './fixtures/epub-fixture';
+
+it('collapses repeated Word locations while retaining distinct messages, severities and revision signals', () => {
+  const first = { code: 'layout', severity: 'info' as const, message: 'Review the source.', path: [0] };
+  const issues = [first, { ...first, path: [1] }, { ...first, code: 'accepted-insertion' },
+    { ...first, severity: 'warning' as const }, { ...first, message: 'Another issue' }];
+  const report = { format: 'docx' as const, fidelity: 'lossy' as const, issues };
+  expect(wordImportReport(report)).toEqual({ ...report, issues: [first, ...issues.slice(2)] });
+  expect(report.issues).toHaveLength(5);
+});
 
 it('validates the entire stored book across batches before opening it', async () => {
   const book = newBook();
