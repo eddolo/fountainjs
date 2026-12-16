@@ -84,8 +84,13 @@ const bundle = await build({
   ],
   build: { write: false, lib: { entry, name: 'fixture', formats: ['iife'] } },
 });
-for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
-  const browser = await engine.launch();
+const engines = peers ? [chromium] : [chromium, firefox, webkit];
+const selectedEngine = process.env.FOUNTAIN_CLIPBOARD_ENGINE;
+if (selectedEngine && !engines.some(engine => engine.name() === selectedEngine))
+  throw Error('Requested clipboard browser is unavailable for this check.');
+for (const engine of engines) {
+  if (selectedEngine && engine.name() !== selectedEngine) continue;
+  const browser = await engine.launch({ headless: process.env.FOUNTAIN_CLIPBOARD_HEADED !== '1' });
   try {
     const page = await browser.newPage();
     if (burst) {
@@ -1382,7 +1387,21 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           await page.keyboard.press('Control+v');
           const field = page.locator('#external-copy');
           assert.equal(await field.inputValue(), phrase);
-          await field.evaluate(element => element.remove());
+          await field.evaluate(element => {
+            const rich = document.createElement('div');
+            rich.id = 'external-rich';
+            rich.contentEditable = 'true';
+            element.replaceWith(rich);
+            rich.focus();
+          });
+          await page.keyboard.press('Control+v');
+          const rich = page.locator('#external-rich');
+          assert.equal(await rich.innerText(), phrase);
+          assert.equal(await rich.evaluate(el => {
+            const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+            return Number(getComputedStyle(text.parentElement).fontWeight) >= 600;
+          }), true, 'Native paste lost bold formatting');
+          await rich.evaluate(element => element.remove());
         }
       }
       await caret('b', multi ? 2 : 1, phrasePaste ? prefix.length : emptyPaste ? 0 : 2);

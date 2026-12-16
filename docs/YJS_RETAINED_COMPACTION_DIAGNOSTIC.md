@@ -2101,11 +2101,18 @@ After undoing that character, the other writer adds punctuation offline.
 Both documents must agree on the text, emphasis and alignment through
 independent undo and redo of the paste and punctuation.
 
-Chromium 151 and Firefox 153 also pasted the native clipboard into a
-standalone textarea and verified the exact phrase with no extra line
-breaks. Windows WebKit 26.5 used transferred clipboard events and checked
-the plain-text payload directly. This does not verify the native WebKit
-clipboard or a separate desktop application.
+Chromium 151 and Firefox 153 on Windows and WebKit 26.5 on Linux also
+pasted the exact phrase into a standalone textarea and kept it bold in
+a separate rich-text field. Windows WebKit used transferred clipboard
+events. To exercise the native Linux WebKit clipboard, run each command
+above under `xvfb-run -a env GDK_BACKEND=x11 FOUNTAIN_CLIPBOARD_HEADED=1 FOUNTAIN_CLIPBOARD_ENGINE=webkit`.
+
+A separate Linux WebKit to LibreOffice Writer 24.2.7.2 check found that
+wrapping a partial selection in a paragraph inserted an extra line break.
+With inline HTML, pasting between `concentrated` and ` seasoning` and
+reopening the saved ODT kept the exact sentence in one paragraph. Writer
+assigned Strong Emphasis to the phrase. Its font metrics differed from
+the browser's.
 
 ### Multiline plain-text paste across a quote boundary
 

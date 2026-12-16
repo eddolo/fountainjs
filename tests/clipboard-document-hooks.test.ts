@@ -124,6 +124,7 @@ it.each(phrases)('pastes a partial styled paragraph inline but keeps the full bl
     const copied = clipboard('copy');
     original.view.dom.dispatchEvent(copied.event);
     expect(copied.data.get('text/plain')).toBe('-chicken stock');
+    expect(copied.data.get('text/html')).toBe('-chicken<strong> stock</strong>');
     target.editor.dispatch(target.editor.createTransaction().setSelection(Selection.cursor([0, 0], 4)));
     const paste = clipboard('paste', source === 'fountain' ? { [mime]: copied.data.get(mime)! }
       : { 'text/html': copied.data.get('text/html')! });
@@ -138,6 +139,7 @@ it.each(phrases)('pastes a partial styled paragraph inline but keeps the full bl
     const whole = clipboard('copy');
     original.view.dom.dispatchEvent(whole.event);
     expect(JSON.parse(whole.data.get(mime)!).document.content[0].attrs.align).toBe('center');
+    expect(whole.data.get('text/html')).toMatch(/^<p\b/);
   } finally { original.cleanup(); target.cleanup(); }
 });
 

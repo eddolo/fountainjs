@@ -553,37 +553,30 @@ export class InputManager {
   }
 
   private insertFountainClipboard(event: Event, fountain: string): true | ExternalPasteIssue | null {
-    if (fountain && fountain.length <= MAX_FOUNTAIN_CLIPBOARD_CHARACTERS) {
-      let document: Node;
-      let snapshots: unknown;
-      try {
-        const payload = JSON.parse(fountain) as Partial<FountainClipboardPayload>;
-        if (payload.version !== 1 || !payload.document) throw new TypeError('Unsupported Fountain clipboard payload.');
-        document = copySharedDirectionGroups(this.editor.state.schema.nodeFromJSON(payload.document));
-        snapshots = payload.directionSnapshots;
-      } catch {
-        return Object.freeze({ code: 'fountain-document-fallback', count: 1,
-          message: 'Fountain clipboard content is incompatible with this schema; HTML or text was used.', lossy: true });
-      }
-      const cut = getClipboardCut(this.editor);
-      if (this.insertParsedClipboard(document, 'fountain', cut?.native === fountain ? cut : undefined)) {
-        event.preventDefault();
-        this.reportPaste(createExternalPasteReport(
-          'fountain', 'inserted-fountain-document', fountain, fountain, directionSnapshotIssues(snapshots),
-        ));
-        return true;
-      }
-      this.rejectPaste(event, 'fountain', fountain);
-      return true;
-    } else if (fountain) {
-      return Object.freeze({
-        code: 'fountain-document-fallback',
-        count: 1,
-        message: 'Fountain clipboard content exceeds the import limit; HTML or text was used.',
-        lossy: true,
-      });
+    if (!fountain) return null;
+    const fallback = (reason: string) => Object.freeze({ code: 'fountain-document-fallback', count: 1,
+      message: `Fountain clipboard content ${reason}; HTML or text was used.`, lossy: true });
+    if (fountain.length > MAX_FOUNTAIN_CLIPBOARD_CHARACTERS) return fallback('exceeds the import limit');
+    let document: Node;
+    let snapshots: unknown;
+    try {
+      const payload = JSON.parse(fountain) as Partial<FountainClipboardPayload>;
+      if (payload.version !== 1 || !payload.document) return fallback('is incompatible with this schema');
+      document = copySharedDirectionGroups(this.editor.state.schema.nodeFromJSON(payload.document));
+      snapshots = payload.directionSnapshots;
+    } catch {
+      return fallback('is incompatible with this schema');
     }
-    return null;
+    const cut = getClipboardCut(this.editor);
+    if (this.insertParsedClipboard(document, 'fountain', cut?.native === fountain ? cut : undefined)) {
+      event.preventDefault();
+      this.reportPaste(createExternalPasteReport(
+        'fountain', 'inserted-fountain-document', fountain, fountain, directionSnapshotIssues(snapshots),
+      ));
+      return true;
+    }
+    this.rejectPaste(event, 'fountain', fountain);
+    return true;
   }
 
   private insertParsedClipboard(document: Node, source: 'fountain' | 'html', cut?: ClipboardCutTransfer): boolean {
@@ -719,7 +712,7 @@ export class InputManager {
     }]));
   }
 
-  private selectedFountainDocument(): Node | null {
+  private selectedFountainDocument(): [document: Node, clipped?: boolean | null] | null {
     const { doc, schema, selection } = this.editor.state;
     let document: Node | null = null;
     if (selection instanceof AllSelection) document = doc;
@@ -754,20 +747,20 @@ export class InputManager {
         try {
           const inline = document.copy([paragraph.create({}, scope.content)]);
           schema.validate(inline);
-          document = inline;
+          return [inline, clipped];
         } catch { /* A custom schema can require the original carrier. */ }
       }
     }
     try { schema.validate(document); }
     catch { return null; }
-    return document;
+    return [document];
   }
 
   private writeFountainSelection(event: ClipboardEvent, cutToken?: string): ClipboardCutTransfer | true | false {
     if (!event.clipboardData) return false;
     const fragmentDocument = this.selectedFountainDocument();
     if (!fragmentDocument) return false;
-    let selected: Node = fragmentDocument;
+    let [selected, clipped] = fragmentDocument;
     let inheritedSnapshots = 0;
     const selection = this.editor.state.selection;
     if (selection instanceof NodeSelection) {
@@ -786,7 +779,10 @@ export class InputManager {
     }
     const projection = snapshotIncompleteSharedDirections(selected, this.editor.state.doc);
     const document = projection.document, detached = projection.detached + inheritedSnapshots;
-    const fragment = HTMLExporter.export(document, { document: false });
+    let fragment = HTMLExporter.export(document, { document: false });
+    // Writer inserts a paragraph break for the temporary carrier of a copied phrase.
+    if (clipped && selected === fragmentDocument[0])
+      fragment = fragment.replace(/^<p>(.*)<\/p>$/s, '$1');
     const html = cutToken || detached ? `<div${cutToken ? ` data-fountain-cut="${cutToken}"` : ''}${detached ? ` data-fountain-clipboard-direction-snapshots="${detached}"` : ''}>${fragment}</div>` : fragment;
     const payload: FountainClipboardPayload = { version: 1, document: document.toJSON(),
       ...(cutToken ? { cutToken } : {}), ...(detached ? { directionSnapshots: detached } : {}) };
