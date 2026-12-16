@@ -3,9 +3,13 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import * as Y from 'yjs';
 
-const [build, label, output] = process.argv.slice(2);
+const [build, label, output, previous, previousLabel] = process.argv.slice(2);
+const child = previous === '--paired-child';
+const paired = !!previous;
 assert.ok(build && label && output, 'Supply a built package directory, build ID and result JSON path.');
 const fixture = dirname(resolve(output));
 const load = file => import(pathToFileURL(resolve(build, file)).href);
@@ -21,7 +25,7 @@ const data = size => ({ type: 'doc', content: Array.from({ length: size }, (_, i
   type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i }],
 })) });
 const version = 'admission-benchmark-1';
-const offline = process.env.FOUNTAIN_ADMISSION_OFFLINE === '1';
+const offline = paired || process.env.FOUNTAIN_ADMISSION_OFFLINE === '1';
 const reconnect = offline || process.env.FOUNTAIN_ADMISSION_RECONNECT === '1';
 const make = (document, extra, content) => {
   const kit = lib.composeExtensions([...lib.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -49,7 +53,7 @@ const run = async (size, snapshot, scenario = 'fresh', local = snapshot) => {
   if (scenario === 'acknowledged' || scenario === 'behind' || localEdit) {
     Y.applyUpdate(doc, local.update);
   }
-  if (localEdit) {
+  if (localEdit && !paired) {
     const editor = make(doc, {});
     try { assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'LOCAL ')), true); }
     finally { editor.destroy(); }
@@ -76,6 +80,7 @@ const run = async (size, snapshot, scenario = 'fresh', local = snapshot) => {
     for (let i = 0; i < size; i++) assert.equal(editor.state.doc.child(i).textContent,
       i === 0 ? first : i === size - 1 ? last : 'Paragraph ' + i);
     if (!localEdit) assert.deepEqual(Y.encodeStateVectorFromUpdate(snapshot.update), Y.encodeStateVector(doc));
+    if (paired && localEdit) assert.equal(Buffer.compare(Y.encodeStateAsUpdate(doc), local.expected), 0);
     assert.equal(doc.share.has('local-extra'), extraRoot);
     if (map) assert.equal(doc.share.get('local-extra'), map);
     assert.equal(editor.dispatch(editor.createTransaction().insertText([0, 0], 0, 'X')), true);
@@ -107,16 +112,75 @@ if (reconnect) {
   }
   advanced = { manifest: JSON.parse(await readFile(stem + '.json', 'utf8')), update: await readFile(stem + '.bin') };
 }
-const scenarios = offline ? ['offline draft', 'offline combined', 'offline combined', 'offline draft', 'offline draft', 'offline combined'] : reconnect
-  ? ['empty application root', 'acknowledged', 'behind', 'offline draft', 'behind', 'acknowledged', 'empty application root', 'behind', 'acknowledged', 'empty application root']
-  : ['fresh', 'empty application root', 'fresh', 'fresh'];
-for (const scenario of scenarios) {
-  const result = await run(5000, scenario === 'behind' || scenario === 'offline combined' ? advanced : full, scenario, full);
-  runs.push(result);
-  console.log(label, result);
+if (paired) {
+  await compare();
+} else {
+  const scenarios = offline ? ['offline draft', 'offline combined', 'offline combined', 'offline draft', 'offline draft', 'offline combined'] : reconnect
+    ? ['empty application root', 'acknowledged', 'behind', 'offline draft', 'behind', 'acknowledged', 'empty application root', 'behind', 'acknowledged', 'empty application root']
+    : ['fresh', 'empty application root', 'fresh', 'fresh'];
+  for (const scenario of scenarios) {
+    const result = await run(5000, scenario === 'behind' || scenario === 'offline combined' ? advanced : full, scenario, full);
+    runs.push(result);
+    console.log(label, result);
+  }
+  await writeFile(output, JSON.stringify({ label, bundleSha256: await fingerprint(), fingerprintScope: 'all top-level JS files',
+    harnessSha256: createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
+    node: process.version, bytes: full.update.byteLength,
+    sourceCheckpointSha256: full.manifest.checkpointSha256,
+    ...(advanced && { advancedCheckpointSha256: advanced.manifest.checkpointSha256 }), runs }, null, 2) + '\n');
 }
-await writeFile(output, JSON.stringify({ label, bundleSha256: await fingerprint(), fingerprintScope: 'all top-level JS files',
-  harnessSha256: createHash('sha256').update(await readFile(new URL(import.meta.url))).digest('hex'),
-  node: process.version, bytes: full.update.byteLength,
-  sourceCheckpointSha256: full.manifest.checkpointSha256,
-  ...(advanced && { advancedCheckpointSha256: advanced.manifest.checkpointSha256 }), runs }, null, 2) + '\n');
+
+// Run each build in its own process so Yjs and the JIT never see the other
+// build's encoder classes. Only one timed connection runs at a time.
+async function compare() {
+  const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+  if (child) {
+    process.send(await fingerprint());
+    process.on('message', async ({ scenario, local }) => {
+      process.send(await run(5000, scenario === 'offline combined' ? advanced : full, scenario, local));
+    });
+    return;
+  }
+  assert.ok(previousLabel && label !== previousLabel);
+  const draft = new Y.Doc();
+  Y.applyUpdate(draft, full.update);
+  const writer = make(draft, {});
+  let update, merged;
+  try {
+    assert.ok(writer.dispatch(writer.createTransaction().insertText([0, 0], 0, 'LOCAL ')));
+    update = Y.encodeStateAsUpdate(draft);
+    Y.applyUpdate(draft, advanced.update);
+    merged = Y.encodeStateAsUpdate(draft);
+  } finally { writer.destroy(); draft.destroy(); }
+  const children = [], hashes = Object.create(null);
+  try {
+    for (const [directory, name] of [[previous, previousLabel], [build, label]]) {
+      const worker = fork(new URL(import.meta.url), [directory, name, output, '--paired-child'], {
+        serialization: 'advanced', env: { ...process.env, FOUNTAIN_SAVE_ADMISSION_FIXTURE: '' },
+      });
+      children.push({ worker, name });
+      worker.on('exit', (code, signal) => {
+        if (signal || code) worker.emit('error', Error('Benchmark process exited with ' + (signal ?? code)));
+      });
+      [hashes[name]] = await once(worker, 'message');
+    }
+    assert.notEqual(hashes[label], hashes[previousLabel]);
+    for (let pair = 0; pair < 8; pair++) {
+      for (const scenario of ['offline draft', 'offline combined']) {
+        const expected = scenario === 'offline draft' ? update : merged;
+        for (const { worker, name } of pair % 2 ? [...children].reverse() : children) {
+          const next = once(worker, 'message');
+          worker.send({ scenario, local: { update, expected } });
+          const [result] = await next;
+          runs.push({ pair, name, ...result });
+          console.log(pair, name, scenario, result.readyMs);
+        }
+      }
+    }
+    await writeFile(output, JSON.stringify({ node: process.version, warmupPairs: 2, hashes,
+      harnessSha256: sha(await readFile(new URL(import.meta.url))), localSha256: sha(update), mergedSha256: sha(merged),
+      source: full.manifest.checkpointSha256, advanced: advanced.manifest.checkpointSha256, runs }, null, 2) + '\n');
+  } finally {
+    for (const { worker } of children) if (worker.connected) worker.disconnect();
+  }
+}

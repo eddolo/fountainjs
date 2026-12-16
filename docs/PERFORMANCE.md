@@ -378,7 +378,7 @@ programmatic edit cannot establish sustained typing performance.
 
 ## Reading initial placements in V1 rooms
 
-Trusted snapshot and checkpoint replay now recognize the exact two-field
+At the time of this measurement, trusted snapshot and checkpoint replay recognized the exact two-field
 seed records for child and parent placements. The decoder reads the ID as
 UTF-8 and creates a separate object per placement. Other placements keep
 the general decoding path. Provider traffic and wire bytes stay unchanged.
@@ -906,6 +906,34 @@ each character's formatting through independent undo and redo in both
 delivery orders. The fragment tests compare the actual update bytes
 with general reconciliation and keep ambiguous cross-partition edits on
 that path. Browser timing, network and room opening are outside this measurement.
+
+### Paired reconnects with identical drafts
+
+The private V1 comparison encoder reuses its short string path for object
+keys, string values and JSON formatting. The reader shares key validation
+between initial and subsequent placements. These changes leave persisted
+checkpoints and provider messages unchanged.
+
+In a 5,000-paragraph room with edits by both authors, median Chromium
+connection time fell from 949.2 to 843.6 ms against `217cc6b0` (10 of 10
+pairs faster). Node fell from 971.7 to 941.0 ms (6 of 6). Local-only Node
+drafts were essentially unchanged at 790.4 and 789.0 ms (3 of 6 faster).
+An earlier paired recheck of `6e51673b` against `217cc6b0` also split 3 of 6
+for local-only drafts, so the sequential slowdown below was inconclusive.
+These are local FountainJS comparisons. [Raw samples and build hashes](yjs-paired-reconnect.json)
+include two warmup pairs per comparison, excluded from the medians.
+
+Save the JavaScript build of `217cc6b0` under `artifacts/previous` and
+build the candidate into `dist`. Node alternates two separate processes,
+passing the same draft to each and checking the resulting bytes against
+an independent Yjs merge. Use a fresh output directory for new fixtures.
+
+```powershell
+$env:FOUNTAIN_SAVE_ADMISSION_FIXTURE = '1'
+node --expose-gc artifacts/remote-typing-comparison-20261118/replay/checkpoint-join.mjs dist candidate artifacts/paired/result.json artifacts/previous 217cc6b0
+Remove-Item Env:FOUNTAIN_SAVE_ADMISSION_FIXTURE
+node scripts/compare-yjs-opening.mjs dist --verified --supplied --baseline=artifacts/previous --offline --mount
+```
 
 ### Reconnecting after both authors edit offline
 

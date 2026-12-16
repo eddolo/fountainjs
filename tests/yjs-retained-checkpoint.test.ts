@@ -721,6 +721,28 @@ it('compares large rooms against stock V1 across chunk boundaries and non-ASCII 
   } finally { doc.destroy(); }
 });
 
+it('keeps V1 Any and JSON encoding byte-exact across nested mixed data and length boundaries', () => {
+  const doc = new Y.Doc({ gc: false });
+  try {
+    const data = doc.getArray('data');
+    const values = ['', '\0\x7f', '日本語', 'שָׁלוֹם', '🐸', 'abé', 'a'.repeat(127), 'b'.repeat(128)];
+    data.push(['x'.repeat(65536), ...values, ...values.map((value, index) => ({
+      [value]: { '10': value, '2': 'second', token: 's', index },
+      buffer: Uint8Array.of(0, 128, 255), nested: [null, false, true, value, 0.5, undefined, 5n],
+    }))]);
+    for (const count of [0, 1, 127, 128, 256]) {
+      data.push([Object.fromEntries(Array.from({ length: count }, (_, i) => ['k' + i, 'v' + i]))]);
+    }
+    const text = doc.getText('notes');
+    values.forEach((value, index) => text.insertEmbed(index, { value }, { style: [index, value] }));
+    const reference = wire(doc);
+    expect(reference.byteLength).toBeGreaterThan(65536);
+    expect(Buffer.compare(comparisonBytes(doc, reference), reference)).toBe(0);
+    data.delete(1, 2);
+    expect(Buffer.compare(comparisonBytes(doc, reference), wire(doc))).toBe(0);
+  } finally { doc.destroy(); }
+});
+
 it('checks large V1 archives against the stock wire and keeps their input isolated', async () => {
   const pair = fixture();
   try {

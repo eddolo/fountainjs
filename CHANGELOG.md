@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reuse V1 comparison encoding during retained Yjs reconnects. [Local measurements](docs/PERFORMANCE.md#reconnecting-after-both-authors-edit-offline) show faster Chromium reconnects after two authors edit and slower Node reconnects with only a local edit.
+- Speed up retained Yjs history comparisons when two authors reconnect after offline edits. [Paired measurements](docs/PERFORMANCE.md#paired-reconnects-with-identical-drafts) found no consistent change for local-only Node drafts.
 
 - Reduce repeated parsing when opening shared documents with alternating marks such as bold and italic. Existing retained Yjs snapshots use the same format.
 

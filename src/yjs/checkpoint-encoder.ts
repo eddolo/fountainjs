@@ -18,6 +18,26 @@ class ComparisonEncoder extends UpdateEncoderV1 {
   }
 
   override writeKey(key: string): void { this.writeString(key); }
+
+  // V1 encodes JSON as a string, including the format reset "null".
+  override writeJSON(value: unknown): void { this.writeString(JSON.stringify(value)); }
+
+  // lib0's Any object and string tags. Retained placements and text layout
+  // repeat short keys. Keep native key order and delegate every other tag.
+  override writeAny(value: unknown): void {
+    if (typeof value === 'string') {
+      this.writeInfo(119);
+      this.writeString(value);
+    } else if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Uint8Array)) {
+      const keys = Object.keys(value);
+      this.writeInfo(118);
+      this.writeLen(keys.length);
+      for (const key of keys) {
+        this.writeString(key);
+        this.writeAny((value as Record<string, unknown>)[key]);
+      }
+    } else super.writeAny(value);
+  }
 }
 
 // Private full-history comparisons only. A reference snapshot gives a size

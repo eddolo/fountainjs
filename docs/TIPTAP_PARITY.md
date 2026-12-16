@@ -1,8 +1,8 @@
 # FountainJS → ProseMirror + Tiptap capability programme
 
-In a [5,000-paragraph offline reconnect comparison](PERFORMANCE.md#reconnecting-after-both-authors-edit-offline),
-Chromium connected faster in 17 of 20 pairs against `6e51673b`. Headless Node
-showed slower local-only reconnects and mixed results with two authors.
+In a [5,000-paragraph paired reconnect comparison](PERFORMANCE.md#paired-reconnects-with-identical-drafts),
+Chromium and Node connected faster after two authors edited offline than
+FountainJS build `217cc6b0`. Local-only Node drafts showed no consistent change.
 This comparison covers two FountainJS builds.
 
 The retained Yjs reader now reuses two validated mark definitions when
