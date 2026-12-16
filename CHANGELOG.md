@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduce retained memory when decoding Yjs formatting references in large V1 snapshots. The [5,000-paragraph measurements](docs/PERFORMANCE.md#memory-after-reopening-a-shared-manuscript) include first-edit timing.
+
 - Book Studio can format and link a plain caption on an existing EPUB figure and add a local illustration with a formatted caption between uniquely identifiable paragraphs in an imported EPUB 3 book while retaining the original chapter markup and artwork.
 
 - Table and image handles now ignore small finger movements before a touch drag starts. Selected images have larger touch targets, and tapping the caption in Chrome places focus in the text field.

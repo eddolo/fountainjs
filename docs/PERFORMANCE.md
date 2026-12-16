@@ -1,5 +1,33 @@
 # Performance and memory contract
 
+## Memory after reopening a shared manuscript
+
+The trusted V1 decoder now allocates each formatting reference as a
+three-number array after validating the complete triple. Each Yjs item
+still owns a separate array. Other JSON values use the existing fallback.
+
+On Windows with Chromium 151.0.7922.34, build `4ff3a8f9` used the decoder from
+`90248557` for the baseline. Each row covers ten alternating pairs after
+two warmups. The probe measured live JS heap after two edits and two forced
+collections, keeping the editor, view and shared document alive. Heap savings
+are median within-pair differences. Times are per-build medians in ms through layout.
+
+| Seed writer ID | Heap saved | Lower heap | Opening before → after | First edit before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 123456789 | 281,334 bytes | 9/10 | 173.05 → 169.15 | 15.10 → 18.75 |
+| 4294967295 | 553,736 bytes | 10/10 | 261.70 → 208.65 | 19.85 → 17.25 |
+
+Both fixtures reached layout sooner in eight pairs. First-edit results
+were mixed and absolute timings varied substantially between runs. The
+memory result applies to these 5,000-paragraph fixtures. The probe checks
+unchanged opening bytes and compares DOM, model and Yjs updates across
+both builds. This comparison covers only FountainJS.
+
+```sh
+node scripts/compare-yjs-seed.mjs 90248557 --decoder --reopen --heap --edits --layout
+node scripts/compare-yjs-seed.mjs 90248557 --decoder --reopen --heap --edits --layout --wide-client
+```
+
 ## Reopening a room after deleting a paragraph
 
 Run `node scripts/compare-yjs-seed.mjs ecce13a5 --reopen --deleted --edits --layout`.
