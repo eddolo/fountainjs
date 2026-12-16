@@ -4,23 +4,23 @@ import { CoreSchemaSpec, Node, Schema, createEditor } from '../src';
 import { replaceNodeAtPath } from '../src/core/transaction/path';
 
 describe('immutable node sizes and shared-document equality', () => {
-  it('reuses a snapshot size and recomputes only changed descendants', () => {
+  it.each([false, true])('reuses a snapshot size and recomputes only changed descendants (mixed marks: %s)', mixed => {
     const schema = new Schema(CoreSchemaSpec);
     const doc = schema.node('doc', {}, Array.from({ length: 100 }, () =>
-      schema.node('paragraph', {}, [schema.text('abc')])));
+      schema.node('paragraph', {}, mixed ? [schema.text('ab'), schema.text('c', [schema.mark('strong')])] : [schema.text('abc')])));
     const getter = vi.spyOn(Node.prototype, 'nodeSize', 'get');
     try {
       expect(doc.nodeSize).toBe(502);
-      expect(getter).toHaveBeenCalledTimes(201);
+      // Single runs read their text length directly. Mixed paragraphs visit both runs.
+      expect(getter).toHaveBeenCalledTimes(mixed ? 301 : 101);
       getter.mockClear();
       expect(doc.nodeSize).toBe(502);
       expect(getter).toHaveBeenCalledTimes(1);
-      const edited = replaceNodeAtPath(doc, [99, 0], schema.text('abcdef'));
+      const edited = replaceNodeAtPath(doc, [99, 0], schema.text(mixed ? 'abcde' : 'abcdef'));
       getter.mockClear();
       expect(edited.nodeSize).toBe(505);
-      // Root, 100 children, and the changed text; shared paragraphs don't
-      // traverse their descendants again. The old snapshot remains intact.
-      expect(getter).toHaveBeenCalledTimes(102);
+      // Only the changed mixed paragraph visits its two runs.
+      expect(getter).toHaveBeenCalledTimes(mixed ? 103 : 101);
       getter.mockClear();
       expect(doc.nodeSize).toBe(502);
       expect(edited.nodeSize).toBe(505);
