@@ -9,7 +9,7 @@ import {
   type AnySelection,
 } from '../selection';
 import { Node } from '../schema';
-import { getNodeAtPath, nodeRangeAtPath as rangeAtPath, type NodeRange } from './path';
+import { getNodeAtPath, nodeRangeAtPath as rangeAtPath } from './path';
 import { childNear, seekText } from './document-point';
 import { childOffset } from '../schema/child-offset';
 
@@ -28,11 +28,9 @@ export interface TextPoint {
   readonly offset: number;
 }
 
-export type { NodeRange } from './path';
-
-/** Returns the structural range occupied by a node at `path`. */
-export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
-  return rangeAtPath(doc, path);
+export interface NodeRange {
+  readonly from: number;
+  readonly to: number;
 }
 
 function validatePosition(position: number): void {
@@ -240,6 +238,11 @@ export function textPointToPosition(doc: Node, path: readonly number[], offset: 
   if (!Number.isInteger(offset) || offset < 0 || offset > length) throw new RangeError(`Invalid text offset ${offset}.`);
 
   return nodeRangeAtPath(doc, path).from + offset;
+}
+
+/** Returns the structural range occupied by a node at `path`. */
+export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
+  return rangeAtPath(doc, path);
 }
 
 /** Returns the position before a top-level child, including the end position. */

@@ -1,13 +1,8 @@
 import { Node } from '../schema';
 import { childOffset } from '../schema/child-offset';
 
-export interface NodeRange {
-  readonly from: number;
-  readonly to: number;
-}
-
 /** Returns the structural range occupied by a node at `path`. */
-export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
+export function nodeRangeAtPath(doc: Node, path: readonly number[]) {
   if (!path.length) return { from: 0, to: Math.max(0, doc.nodeSize - 2) };
   let node = doc;
   let position = 0;
