@@ -68,6 +68,8 @@ test('undo, redo and save a text highlight on the original PDF page', async ({ p
 });
 
 test('add a drawn signature and fill a native field without replacing the original PDF pages', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
   const inputFile = 'tests/fixtures/pdf-workspace-agreement.pdf';
   const source = await readFile(inputFile);
   await page.setViewportSize({ width: 1260, height: 920 });
@@ -94,6 +96,11 @@ test('add a drawn signature and fill a native field without replacing the origin
   await page.mouse.down();
   for (const [x, y] of [[.31, .67], [.33, .74], [.38, .69], [.39, .77], [.45, .72], [.51, .74]]) await move(x, y);
   await page.mouse.up();
+  // Lift the pen and underline the signature in a separate stroke.
+  await move(.28, .78);
+  await page.mouse.down();
+  await move(.50, .78);
+  await page.mouse.up();
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF' }).click();
@@ -102,6 +109,29 @@ test('add a drawn signature and fill a native field without replacing the origin
   const edited = await readFile(output);
   expect(edited.length).toBeGreaterThan(source.length);
   expect(edited.subarray(0, source.length).equals(source)).toBe(true);
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = getDocument({ data: new Uint8Array(edited), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' });
+  try {
+    const pdf = await task.promise;
+    const signedPage = await pdf.getPage(1);
+    const annotations = await signedPage.getAnnotations();
+    const ink = annotations.filter(annotation => annotation.subtype === 'Ink');
+    expect(ink).toHaveLength(1);
+    expect(ink[0].inkLists).toHaveLength(2);
+    const [signature, underline] = ink[0].inkLists as Float32Array[];
+    const viewport = signedPage.getViewport({ scale: 1 });
+    const points = (stroke: Float32Array) => Array.from({ length: stroke.length / 2 }, (_, i) => {
+      const [x, y] = viewport.convertToViewportPoint(stroke[2 * i], stroke[2 * i + 1]);
+      return { x: x / viewport.width, y: y / viewport.height };
+    });
+    const line = points(underline);
+    expect(line[0].x).toBeCloseTo(.28, 1);
+    expect(line.at(-1)!.x).toBeCloseTo(.50, 1);
+    expect(line.every(point => Math.abs(point.y - .78) < .01)).toBe(true);
+    expect(Math.max(...points(signature).map(point => point.y))).toBeLessThan(line[0].y);
+  } finally {
+    await task.destroy();
+  }
   await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeEnabled();
   await page.setViewportSize({ width: 320, height: 740 });
   await picker.setInputFiles({ name: 'Edited agreement.pdf', mimeType: 'application/pdf', buffer: edited });
@@ -118,6 +148,7 @@ test('add a drawn signature and fill a native field without replacing the origin
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
+  expect(errors).toEqual([]);
 });
 
 test('PDF page navigation keeps keyboard focus at both ends and jumps by page number', async ({ page }) => {
