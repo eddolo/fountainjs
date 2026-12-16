@@ -5294,6 +5294,37 @@ test('selects and deletes a block image through real pointer and keyboard input'
   await expect(image).toHaveCount(0);
 });
 
+test('announces fitted image width and resizes from the visible edge without losing the original on undo', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 760 });
+  expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.insertImage({
+    src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+    alt: 'Wide diagram', width: '1200px', height: '100px',
+  }))).toBe(true);
+  const figure = page.locator('.fountain-image');
+  const image = figure.locator('img');
+  const grips = figure.getByRole('slider', { name: /Resize image from/ });
+  await expect(grips).toHaveCount(2);
+  const width = Math.round((await image.boundingBox())!.width);
+  expect(width).toBeLessThan(760);
+  const checkFit = async () => {
+    for (const grip of await grips.all()) {
+      await expect(grip).toHaveAttribute('aria-valuenow', String(width));
+      await expect(grip).toHaveAttribute('aria-valuetext', width + 'px displayed, 1200px set');
+    }
+  };
+  await checkFit();
+  await page.waitForTimeout(600); // Separate insertion from resize in history.
+  await grips.last().press('ArrowLeft');
+  await expect(grips.first()).toHaveAttribute('aria-valuetext', (width - 10) + 'px');
+  expect(Math.round((await image.boundingBox())!.width)).toBe(width - 10);
+  await grips.last().press('ControlOrMeta+z');
+  await checkFit();
+  await page.setViewportSize({ width: 620, height: 760 });
+  const narrow = Math.round((await image.boundingBox())!.width);
+  expect(narrow).toBeLessThan(width);
+  await expect(grips.last()).toHaveAttribute('aria-valuetext', narrow + 'px displayed, 1200px set');
+});
+
 test('preserves relative image units through keyboard resizing, undo and drag cancellation', async ({ page }) => {
   expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.insertImage({
     src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',

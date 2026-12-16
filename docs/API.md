@@ -2100,8 +2100,11 @@ use Left/Right (10 px) or Shift+Left/Right (50 px). On the bottom handle use
 Up/Down (1 px) or Shift+Up/Down (10 px). Home and End choose the minimum and
 maximum. Double-click the bottom handle or press Enter on it to restore automatic
 height at the current width. Resize sliders expose the authored size, such as
-`25%` or `2rem`, through `aria-valuetext`. For relative sizes the numeric
-slider value tracks the observed pixel size within the resize limits. A resize
+`25%` or `2rem`, through `aria-valuetext`. When the page constrains a fixed
+pixel width, the side handles report both the displayed and authored widths.
+Keyboard resizing starts from the displayed edge. The numeric slider value
+tracks the observed size within the resize limits, including changes to
+automatic height during a width drag. A resize
 commits pixels only for the changed dimension. Undo restores the original units.
 Read-only views hide the controls and keep populated
 captions visible.

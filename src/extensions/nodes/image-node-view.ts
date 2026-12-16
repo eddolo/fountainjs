@@ -272,12 +272,16 @@ export class ImageNodeView implements NodeViewLike {
       // Keep the live grip's pixel preview while measuring the other axis
       // (for example automatic height during a width drag).
       if (preview ? preview !== axis : this.#dragAxis === axis) return;
-      // Announce the authored units. Use observed dimensions for relative
-      // sizes without forcing layout while mounting a book.
+      // A fixed width can also be constrained by the page. Keep the
+      // authored value available without forcing layout while mounting.
       const value = size ? size + 'px' : String(this.#current.attrs[axis]);
-      const pixels = size ?? clamp(value.endsWith('px') ? parseFloat(value) : this.#measured?.[axis] || min);
+      const fixed = value.endsWith('px') ? parseFloat(value) : 0;
+      const displayed = size ?? this.#measured?.[axis];
+      const pixels = clamp(displayed || fixed || min);
       handle.setAttribute('aria-valuenow', String(pixels));
-      handle.setAttribute('aria-valuetext', value === 'auto' ? 'Automatic ' + axis : value);
+      handle.setAttribute('aria-valuetext', value === 'auto' ? 'Automatic ' + axis
+        : fixed && displayed && Math.round(displayed) !== Math.round(fixed)
+          ? Math.round(displayed) + 'px displayed, ' + value + ' set' : value);
     };
   }
 
