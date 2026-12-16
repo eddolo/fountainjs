@@ -265,7 +265,7 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
         </button>
         <div id={toolbarId} hidden={!expanded} className="book-toolbar-controls">
         <FountainToolbar editor={editor} imageUpload={readIllustration} lang="en" dir="ltr"
-          groups={['history', 'block-types', 'marks', 'alignment', 'insert', 'table']}
+          groups={['history', 'block-types', 'alignment', 'marks', 'insert', 'table']}
           extraActions={<>
           {/* Match the contextual table menu's footprint even before the
               first click. Changing toolbar height can retarget a double click. */}

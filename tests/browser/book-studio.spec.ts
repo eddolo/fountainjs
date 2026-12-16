@@ -1897,11 +1897,16 @@ test('edits a pie chart title without flattening formatted text or moving the ta
 });
 
 test('keeps table controls and the manuscript steady when moving between prose and cells', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('book-studio.html');
   const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
   const tools = page.getByRole('group', { name: 'Table layout', exact: true });
+  const chart = page.getByRole('button', { name: 'Chart this table', exact: true });
   await expect(writer).toBeVisible();
   await expect(tools).toBeHidden();
+  await expect(chart).toBeHidden();
+  await expect(page.locator('.book-table-slot')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Insert footnote', exact: true })).toBeInViewport();
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'Survey.md', mimeType: 'text/markdown',
     buffer: Buffer.from('# Survey\n\nDaily readings\n\n| Day | Count |\n| --- | --- |\n| Friday | 42 |'),
@@ -1910,12 +1915,14 @@ test('keeps table controls and the manuscript steady when moving between prose a
   const value = writer.getByText('42', { exact: true });
   await prose.click();
   await expect(tools).toBeVisible();
+  await expect(chart).toBeDisabled();
   const width = tools.getByLabel('Table width');
   await expect(width).toBeDisabled();
   const position = () => value.evaluate(el => el.getBoundingClientRect().top - el.closest('.sheet')!.getBoundingClientRect().top);
   const initial = await position();
   await value.dblclick();
   await expect(width).toBeEnabled();
+  await expect(chart).toBeEnabled();
   expect(await position()).toBeCloseTo(initial, 0);
   await prose.click();
   await expect(width).toBeDisabled();

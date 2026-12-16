@@ -36,6 +36,8 @@ the screenshots and save a separate DOCX copy before reimporting.
 
 Select an illustration and drag its bottom handle to change the height. Choose **Auto height** to restore its proportions at the current width. The formatting toolbar stays at the top as you scroll through a chapter. Use its arrow to hide or show it.
 
+Table and chart controls appear in sections containing a table. Click inside a table to use them. On small screens, scroll inside the expanded toolbar to reach the remaining commands.
+
 On import, a leading illustration followed by a Contents heading and chapters can become the book cover and front matter. Check the outline and Book details after importing. Book preview shows the selected cover separately. Page layout fits the artwork to its own sheet, preserving its proportions. Choose **Interior only** to leave a separate cover out of print.
 
 In a rebuilt EPUB, an uncaptioned opening image selected as the book cover scales to the reader’s width while keeping its proportions. If Studio recognized the manuscript’s own Contents page and turned off the generated print list, **Next file** goes straight from the cover to that page. The ebook’s **Contents** menu still links to the chapters. Printed page numbers in the original text remain as written and may differ from the reader’s page numbers.

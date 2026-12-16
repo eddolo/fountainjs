@@ -789,7 +789,8 @@ button:disabled,
   background: transparent;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  padding: 8px 0;
+  padding: 4px 0;
+  gap: 3px;
   flex-wrap: wrap;
 }
 .book-toolbar-dock {
@@ -826,7 +827,9 @@ button:disabled,
 .sheet [data-fountain-toolbar-group="table"] + .book-table-slot { display: none; }
 /* Keep the same toolbar rows when a pointer enters or leaves a table.
    Use the mounted section so plain prose needs no extra row or document scan. */
-.sheet .fountain-composer:not(:has(.fountain-editor table)) .book-table-tools { display: none; }
+.sheet .fountain-composer:not(:has(.fountain-editor table)) :is(.book-table-tools, .book-table-slot, .book-chart-tools) {
+  display: none;
+}
 .sheet .book-table-tools select:disabled { opacity: .4; }
 .sheet .book-chart-tools button { width: 8rem; }
 .sheet .book-table-tools select, .sheet .book-chart-tools select { height: 34px; font: 600 13px system-ui; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
@@ -861,7 +864,13 @@ button:disabled,
 @media (max-width: 430px) {
   .book-chart-dialog .paragraph-spacing-fields { grid-template-columns: 1fr; }
 }
-.sheet .fountain-toolbar__group { max-width: 100%; flex-wrap: wrap; }
+.sheet .fountain-toolbar__group {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-inline-end: 3px;
+  margin-inline-end: 0;
+}
 .book-image-error.notice {
   position: sticky;
   inset-block-end: 0;
