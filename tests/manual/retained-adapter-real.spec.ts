@@ -8,7 +8,24 @@ auditCompiledRuntime(...(defaultAdapter ? ['/dist/index.js', '/dist/yjs.js', '/d
 ] : []));
 const url = defaultAdapter ? '/artifacts/yjs-default-fixture.html' : installedPreview ? '/index.html' : '/artifacts/retained-adapter-fixture-compiled-20261106.html';
 async function snapshot(page:Page){return page.evaluate(()=> (window as any).audit.snapshot());}
-async function caret(page:Page,name:string,offset:number){const editor=page.getByRole('textbox',{name:`${name} editor`});await editor.click();await page.keyboard.press('Control+Home');for(let i=0;i<offset;i++)await page.keyboard.press('ArrowRight');return editor;}
+async function caret(page: Page, name: string, offset: number) {
+  const editor = page.getByRole('textbox', { name: `${name} editor` });
+  // The editor's geometric center can hit the figure or its resize controls.
+  // Establish a native text caret in the intended peer before sending keys.
+  const first = editor.locator('p').first();
+  await first.click();
+  await page.keyboard.press('Control+Home');
+  for (let i = 0; i < offset; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => first.evaluate(paragraph => {
+    const selection = paragraph.ownerDocument.getSelection();
+    if (!selection?.isCollapsed || !paragraph.contains(selection.anchorNode)) return null;
+    const range = paragraph.ownerDocument.createRange();
+    range.selectNodeContents(paragraph);
+    range.setEnd(selection.anchorNode!, selection.anchorOffset);
+    return range.toString().length;
+  })).toBe(offset);
+  return editor;
+}
 for(const operation of ['Quote','Bullet','Ordered','Task','Bold','Enter'])test(`native offline typing survives ${operation}, author undo and redo`,async({page},testInfo)=>{
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(url);await expect(page.getByRole('textbox',{name:'Ada editor'})).toBeVisible();
  await page.getByRole('button',{name:'Pause sync',exact:true}).click();await caret(page,'Ada',2);await page.keyboard.type('X');await caret(page,'Grace',operation==='Bold'?1:3);
