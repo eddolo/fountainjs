@@ -1072,6 +1072,12 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
             ] },
           ] }] },
         ] },
+        { type: 'table', attrs: { layout: 'fixed' }, content: [{ type: 'table_row', content: [
+          { ...label('Summit'), attrs: { colwidth: [300] } },
+          { type: 'table_cell', attrs: { colwidth: [700] }, content: [
+            { type: 'image_super', attrs: { src, alt: 'Summit chart', width: '80%', height: 'auto' } },
+          ] },
+        ] }] },
       ] } },
     ],
   };
@@ -1088,6 +1094,9 @@ test('fits embedded illustrations to Word table cells at page preview dimensions
   const sizes = await table.locator('img').evaluateAll(images => images.map(img => [
     (img as HTMLImageElement).offsetWidth, (img as HTMLImageElement).offsetHeight,
   ]));
+  const summit = preview.locator('[data-fountain-page] table img[alt="Summit chart"]').first();
+  await expect(summit).toBeVisible();
+  sizes.push(await summit.evaluate((img: HTMLImageElement) => [img.offsetWidth, img.offsetHeight]));
   const proportion = await table.evaluate(el => el.querySelector('td')!.offsetWidth / (el as HTMLElement).offsetWidth);
   await page.getByRole('button', { name: 'Write', exact: true }).click();
   await page.getByRole('button', { name: 'Export Word document', exact: true }).click();

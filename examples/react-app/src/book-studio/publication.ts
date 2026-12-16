@@ -357,7 +357,8 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
     if (id && !reservedDestinations(book).has(id)) title.content = withBookmark(title.content, id);
     else warnings.push('The title page keeps its artwork. Choose the cover again after importing this Word document.');
   }
-  const paper = bookPrintSetup(book).word;
+  const setup = bookPrintSetup(book);
+  const paper = setup.word;
   const bodyWidth = (paper.width - paper.marginLeft - paper.marginRight) * 96 / 72;
   const bodyHeight = (paper.height - paper.marginTop - paper.marginBottom) * 96 / 72;
   const content: NodeJSON[] = [];
@@ -400,7 +401,7 @@ async function wordDocument(book: Book, outline: ReturnType<typeof parts>, autho
   }
   if (typeof window !== 'undefined' && content.some(block => block.type === 'table')) {
     const { measureWordTables } = await import('./word-table-widths');
-    await measureWordTables(content, bodyWidth);
+    await measureWordTables(content, setup);
   }
   for (let [index, block] of content.entries()) {
     // A larger paragraph default than the visible runs expands the line box

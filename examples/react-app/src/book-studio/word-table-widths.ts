@@ -1,6 +1,8 @@
 import { Editor, EditorState, EditorView, TableMap, type NodeJSON } from 'fountainjs-editor';
 import editorStyles from 'fountainjs-editor/styles.css?inline';
-import { schema } from './project';
+import { createPageGeometry } from 'fountainjs-editor/pages';
+import { type bookPrintSetup, schema } from './project';
+import { printTableStyles } from './print-tables';
 
 // Never fetch an external resource to calculate Word dimensions.
 function embedded(node: NodeJSON) {
@@ -64,20 +66,31 @@ function eagerImages(node: NodeJSON): NodeJSON {
     content: node.content?.map(eagerImages) };
 }
 
-export async function measureWordTables(content: NodeJSON[], width: number) {
+export async function measureWordTables(content: NodeJSON[], setup: ReturnType<typeof bookPrintSetup>) {
   const tables = content.flatMap((node, index) => {
     const plan = measurementPlan(node);
     return plan ? [{ node, index, ...plan }] : [];
   });
   if (!tables.length || !document.body) return;
+  // Measure before Word rounds the page size and margins to whole twips.
+  const paper = createPageGeometry({ size: setup.size, margins: setup.margins, unitsPerMillimetre: 96 / 25.4 });
+  const width = paper.size.width - paper.margins.left - paper.margins.right;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;contain:strict';
   host.style.width = width + 'px';
   host.inert = true;
   const root = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
-  style.textContent = editorStyles + '\n.fountain-editor {padding:0;font:17px/1.65 Georgia,serif}';
+  style.textContent = editorStyles + `
+    #book-page-measure > .fountain-editor {
+      padding: 0; font: 17px/1.65 Georgia, serif; overflow-wrap: anywhere;
+      display: flex; flex-direction: column; align-items: stretch; min-width: 0;
+      --book-image-height: ${paper.bodyHeight - 44}px;
+    }
+    #book-page-measure > .fountain-editor > * { flex-shrink: 0; }
+    ${printTableStyles}`;
   const mount = document.createElement('div');
+  mount.id = 'book-page-measure';
   root.append(style, mount);
   const doc = schema.nodeFromJSON({ type: 'doc', content: tables.map(({ node, pictures }) => pictures ? eagerImages(node) : node) });
   const editor = new Editor(EditorState.create({ schema, doc }), undefined, false);
