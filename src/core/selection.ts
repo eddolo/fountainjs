@@ -1,7 +1,6 @@
 import type { Node } from './schema';
 import { TableMap } from './table-map';
-import { comparePaths, getNodeAtPath } from './transaction/path';
-import { childOffset } from './schema/child-offset';
+import { comparePaths, getNodeAtPath, nodeRangeAtPath } from './transaction/path';
 import { resolveDocumentPoint, seekText } from './transaction/document-point';
 
 export type SelectionKind = 'text' | 'node' | 'gap' | 'all' | 'cell' | 'range';
@@ -29,18 +28,9 @@ function nearestTextPoint(doc: Node, position: number, association: SelectionAss
     ?? { path: [], offset: 0 };
 }
 
-function structuralRangeAtPath(doc: Node, path: readonly number[]): { from: number; to: number } {
+function structuralRangeAtPath(doc: Node, path: readonly number[]) {
   validatePath(path);
-  if (!path.length) return { from: 0, to: Math.max(0, doc.nodeSize - 2) };
-  let node = doc;
-  let position = 0;
-  for (let depth = 0; depth < path.length; depth += 1) {
-    const index = path[depth] as number;
-    position += childOffset(node, index);
-    node = node.child(index);
-    if (depth < path.length - 1) position += 1;
-  }
-  return { from: position, to: position + node.nodeSize };
+  return nodeRangeAtPath(doc, path);
 }
 
 function structuralGapAtPosition(doc: Node, target: number): { parentPath: readonly number[]; index: number } | null {

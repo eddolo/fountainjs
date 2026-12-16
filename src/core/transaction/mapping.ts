@@ -9,7 +9,7 @@ import {
   type AnySelection,
 } from '../selection';
 import { Node } from '../schema';
-import { getNodeAtPath } from './path';
+import { getNodeAtPath, nodeRangeAtPath as rangeAtPath, type NodeRange } from './path';
 import { childNear, seekText } from './document-point';
 import { childOffset } from '../schema/child-offset';
 
@@ -28,9 +28,11 @@ export interface TextPoint {
   readonly offset: number;
 }
 
-export interface NodeRange {
-  readonly from: number;
-  readonly to: number;
+export type { NodeRange } from './path';
+
+/** Returns the structural range occupied by a node at `path`. */
+export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
+  return rangeAtPath(doc, path);
 }
 
 function validatePosition(position: number): void {
@@ -238,23 +240,6 @@ export function textPointToPosition(doc: Node, path: readonly number[], offset: 
   if (!Number.isInteger(offset) || offset < 0 || offset > length) throw new RangeError(`Invalid text offset ${offset}.`);
 
   return nodeRangeAtPath(doc, path).from + offset;
-}
-
-/** Returns the structural range occupied by a node at `path`. */
-export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
-  if (!path.length) return { from: 0, to: Math.max(0, doc.nodeSize - 2) };
-  let node = doc;
-  let position = 0;
-  for (let depth = 0; depth < path.length; depth += 1) {
-    const index = path[depth] as number;
-    position += childOffset(node, index);
-    node = node.child(index);
-    if (depth < path.length - 1) {
-      if (node.isText) throw new Error('A text node cannot contain a descendant node.');
-      position += 1;
-    }
-  }
-  return { from: position, to: position + node.nodeSize };
 }
 
 /** Returns the position before a top-level child, including the end position. */

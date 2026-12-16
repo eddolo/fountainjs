@@ -1,4 +1,27 @@
 import { Node } from '../schema';
+import { childOffset } from '../schema/child-offset';
+
+export interface NodeRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Returns the structural range occupied by a node at `path`. */
+export function nodeRangeAtPath(doc: Node, path: readonly number[]): NodeRange {
+  if (!path.length) return { from: 0, to: Math.max(0, doc.nodeSize - 2) };
+  let node = doc;
+  let position = 0;
+  for (let depth = 0; depth < path.length; depth += 1) {
+    const index = path[depth] as number;
+    position += childOffset(node, index);
+    node = node.child(index);
+    if (depth < path.length - 1) {
+      if (node.isText) throw new Error('A text node cannot contain a descendant node.');
+      position += 1;
+    }
+  }
+  return { from: position, to: position + node.nodeSize };
+}
 
 export interface TextRangeSegment {
   readonly node: Node;
