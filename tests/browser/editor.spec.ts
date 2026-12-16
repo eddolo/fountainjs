@@ -5573,6 +5573,19 @@ test('fixed table edges resize the whole grid independently of internal dividers
   const term = async () => (await table.locator('td').first().boundingBox())!.width;
   const initial = await width();
   const original = await term();
+  for (const edge of [handles.first(), handles.last()]) {
+    await edge.hover();
+    const start = (await edge.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(start.x + 44, start.y + 10, { steps: 4 });
+    await expect(edge).toBeFocused();
+    expect(await term()).toBeGreaterThan(original + 5);
+    await page.keyboard.press('Escape');
+    expect(await term()).toBeCloseTo(original, 0);
+    await page.mouse.up();
+    expect(await width()).toBeCloseTo(initial, 0);
+    expect(await term()).toBeCloseTo(original, 0);
+  }
   await handles.first().press('Shift+ArrowLeft');
   expect(await term()).toBeLessThan(original - 20);
   expect(await width()).toBeCloseTo(initial, 0);
@@ -5585,6 +5598,15 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await width()).toBeGreaterThan(initial + 45);
   expect(await term()).toBeGreaterThan(narrow);
   expect((await term()) / await width()).toBeCloseTo(narrow / initial, 2);
+  const current = await width();
+  const editable = (value: boolean) => page.evaluate(flag =>
+    (globalThis as any).fountainBrowserTest.editor.setEditable(flag), value);
+  await editable(false);
+  await expect(handles).toHaveCount(0);
+  expect(await width()).toBeCloseTo(current, 0);
+  await editable(true);
+  await expect(handles).toHaveCount(2);
+  expect(await width()).toBeCloseTo(current, 0);
 });
 
 test('announces table resize values through real keyboard, pointer and history workflows', async ({ page }, info) => {

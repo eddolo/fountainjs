@@ -43,6 +43,40 @@ const table = (rows: readonly (readonly ReturnType<typeof cell>[])[]) => ({
 const documentWith = (value: ReturnType<typeof table>) => ({ type: 'doc', content: [value] });
 
 describe('production table editing', () => {
+  it('removes resize controls in reader mode and restores them when editing resumes', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: documentWith(table([[cell('Header', {}, true), cell('Text')]])), editable: false });
+    const view = new EditorView(document.createElement('div'), editor);
+    const handles = () => view.dom.querySelectorAll('[role="separator"]');
+    try {
+      expect(handles()).toHaveLength(0);
+      expect(view.dom.textContent).toBe('HeaderText');
+      editor.setEditable(true);
+      expect(handles()).toHaveLength(2);
+      editor.setEditable(false);
+      expect(handles()).toHaveLength(0);
+    } finally { view.destroy(); editor.destroy(); }
+  });
+
+  it('cancels a column drag with Escape before pointer release without adding an undo step', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: documentWith(table([[cell('Term', { colwidth: [150] }), cell('Meaning')]])) });
+    const mount = document.createElement('div'); document.body.append(mount);
+    const view = new EditorView(mount, editor);
+    try {
+      const handle = view.dom.querySelector<HTMLElement>('[role="separator"]')!;
+      const doc = editor.state.doc;
+      handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, bubbles: true, cancelable: true }));
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 60 }));
+      expect(handle.getAttribute('aria-valuenow')).toBe('200');
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      expect(handle.getAttribute('aria-valuenow')).toBe('150');
+      window.dispatchEvent(new MouseEvent('pointerup'));
+      expect(editor.state.doc).toBe(doc);
+      expect(undo(editor)).toBe(false);
+    } finally { view.destroy(); editor.destroy(); mount.remove(); }
+  });
+
   it('resizes the logical end of an RTL merged cell despite its own LTR text override', async () => {
     const value = { ...table([
       [cell('Merged', { dir: 'ltr', colspan: 2, colwidth: [150, 250] }), cell('Other', { colwidth: [90] })],

@@ -650,9 +650,11 @@ HTML waits for deferred delivery before choosing a text fallback; missing HTML
 still reports its loss while distributing available TSV into selected cells.
 
 Cells store optional per-logical-column
-`colwidth` values from 40 through 2,000 pixels. The default cell NodeView exposes
-a labelled separator handle: Left/Right resizes by 5 px and Shift modifies by
-25 px; dragging previews locally and commits one undoable transaction on release.
+`colwidth` values from 40 through 2,000 pixels. In editable views the default
+cell NodeView exposes a labelled separator. Left/Right move the divider by
+5 px, or 25 px with Shift. Dragging previews locally and commits one undoable
+transaction on release. Press Escape during a drag to restore the original
+widths without an undo step. Read-only tables omit the resize handles.
 
 ### Trailing editable block
 

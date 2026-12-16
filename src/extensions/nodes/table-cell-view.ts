@@ -98,19 +98,22 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     constructor(node: Node, private readonly view: unknown, private readonly getPath: () => number[]) {
       this.current = node;
       this.contentDOM.className = 'fountain-table-cell__content';
-      this.handle.className = 'fountain-table-cell__resize-handle';
-      this.handle.contentEditable = 'false';
-      this.handle.tabIndex = 0;
-      this.handle.setAttribute('role', 'separator');
-      this.handle.setAttribute('aria-orientation', 'vertical');
-      this.handle.setAttribute('aria-label', 'Resize table column');
-      this.handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
-      this.handle.setAttribute('aria-valuemax', String(MAX_WIDTH));
-      this.handle.addEventListener('pointerdown', this.onPointerDown);
-      this.handle.addEventListener('keydown', this.onKeyDown);
-      this.handle.addEventListener('focus', this.onFocus);
-      this.dom.append(this.contentDOM, this.handle);
+      this.dom.append(this.contentDOM);
       this.renderAttributes();
+      if (!this.editor?.editable) return;
+      const handle = this.handle;
+      handle.className = 'fountain-table-cell__resize-handle';
+      handle.contentEditable = 'false';
+      handle.tabIndex = 0;
+      handle.setAttribute('role', 'separator');
+      handle.setAttribute('aria-orientation', 'vertical');
+      handle.setAttribute('aria-label', 'Resize table column');
+      handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
+      handle.setAttribute('aria-valuemax', String(MAX_WIDTH));
+      handle.addEventListener('pointerdown', this.onPointerDown);
+      handle.addEventListener('keydown', this.onKeyDown);
+      handle.addEventListener('focus', this.onFocus);
+      this.dom.append(handle);
     }
 
     update(node: Node): boolean {
@@ -335,6 +338,11 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     private onKeyDown = (event: KeyboardEvent): void => {
+      if (this.dragging && event.key === 'Escape') {
+        event.preventDefault();
+        this.finishDrag(false);
+        return;
+      }
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
       if (!direction) return;
       const active = this.activeColumn();
