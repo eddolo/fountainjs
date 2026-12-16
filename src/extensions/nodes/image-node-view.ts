@@ -7,7 +7,7 @@ import {
 import { inheritBlockLineage } from '../../core/schema/block-lineage';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { imageText } from './image-attributes';
-import { ownsResizeEvent } from './resize-event';
+import { ownsResizeEvent, trackResize } from './resize-event';
 import { imageCaptionDOMAttributes, imageMediaFrameStyle, imageParagraphDOMAttributes } from '../../core/image-caption';
 
 import type { EditorViewOptions } from '../../view/view';
@@ -243,33 +243,21 @@ export class ImageNodeView implements NodeViewLike {
       selectNode(this.#editor as Editor, this.getPath());
       const initial = measure();
       let size = initial;
-      const pointer = event.type === 'pointerdown';
       const move = (e: MouseEvent) => {
-        if ('pointerId' in event && 'pointerId' in e && e.pointerId !== event.pointerId) return;
         size = clamp(initial + (e[coordinate] - event[coordinate]) * (side === 'left' ? -1 : 1));
         if (vertical) this.#image.style.height = size + 'px';
         else this.#setWidth(size + 'px');
         for (const update of this.#handles) update(axis, size);
       };
-      const listeners = new AbortController();
-      const options = { signal: listeners.signal };
       const finish = (commit: boolean) => {
-        listeners.abort();
         this.#dragAxis = undefined;
         this.#cancelResize = undefined;
         delete this.dom.dataset.fountainImageResizing;
         if (!commit || initial === size || !this.#commitAttrs({ [axis]: size + 'px' })) this.#render();
       };
-      const cancel = this.#cancelResize = () => finish(false);
+      this.#cancelResize = trackResize(event, move, finish);
       this.#dragAxis = axis;
       this.dom.dataset.fountainImageResizing = 'true';
-      window.addEventListener(pointer ? 'pointermove' : 'mousemove', move, options);
-      window.addEventListener(pointer ? 'pointerup' : 'mouseup', e => {
-        if (!('pointerId' in event && 'pointerId' in e) || e.pointerId === event.pointerId) finish(true);
-      }, options);
-      window.addEventListener('pointercancel', cancel, options);
-      window.addEventListener('blur', cancel, options);
-      window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
     };
     handle.addEventListener('pointerdown', start);
     handle.addEventListener('mousedown', start);

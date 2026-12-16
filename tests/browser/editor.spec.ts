@@ -5458,6 +5458,8 @@ test('edits, aligns, resizes, and undoes a production image through accessible c
   const vertical = figure.getByRole('slider', { name: 'Resize image height' });
   const draggedHeight = Math.round((await figure.locator('img').boundingBox())!.height);
   expect(draggedHeight).toBeGreaterThan(360);
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 901 })));
+  await expect(figure).toHaveAttribute('data-fountain-image-resizing', 'true');
   await expect(vertical).toHaveAttribute('aria-valuenow', String(draggedHeight));
   await page.mouse.up();
   const resized = await page.evaluate(() => String((globalThis as any).fountainBrowserTest.editor.state.doc.content.find((node: any) => node.type.name === 'image_super')?.attrs.width));
@@ -5736,6 +5738,10 @@ test('fixed table edges resize the whole grid independently of internal dividers
   const initial = await width();
   const original = await term();
   const checkSizes = async () => {
+    await expect(handles.first()).toHaveAttribute('title', 'Resize table column');
+    await expect(handles.last()).toHaveAttribute('title', 'Resize table width');
+    await expect(handles.first()).toHaveCSS('cursor', 'col-resize');
+    await expect(handles.last()).toHaveCSS('cursor', 'ew-resize');
     await expect(handles.first()).toHaveAttribute('aria-valuenow', String(Math.round(await term())));
     await expect(handles.last()).toHaveAttribute('aria-label', 'Resize table width');
     await expect(handles.last()).toHaveAttribute('aria-valuetext', Math.round(await width()) + ' pixels');
@@ -5750,7 +5756,15 @@ test('fixed table edges resize the whole grid independently of internal dividers
     await expect(edge).toBeFocused();
     expect(await term()).toBeGreaterThan(original + 5);
     await expect(edge).toHaveAttribute('aria-valuenow', String(Math.round(await target())));
-    await page.keyboard.press('Escape');
+    const preview = await target();
+    await page.evaluate(() => {
+      for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
+        window.dispatchEvent(new PointerEvent(type, { pointerId: 901, clientX: 12 }));
+      }
+    });
+    expect(await target()).toBeCloseTo(preview, 0);
+    if (target === term) await page.keyboard.press('Escape');
+    else await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     expect(await term()).toBeCloseTo(original, 0);
     await page.mouse.up();
     expect(await width()).toBeCloseTo(initial, 0);

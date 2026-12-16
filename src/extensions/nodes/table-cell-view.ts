@@ -11,7 +11,7 @@ import {
 } from '../../core';
 import { getNodeAtPath } from '../../core/transaction/path';
 import { tableBackground } from '../../core/table-background';
-import { ownsResizeEvent } from './resize-event';
+import { ownsResizeEvent, trackResize } from './resize-event';
 import { isTableColumnWidth } from '../../core/table-column-width';
 import { cellAppearanceAttribute, cellAppearanceDOMAttributes } from '../../core/table-appearance';
 import { textDirectionAttribute, sharedDirectionGroupAttribute, textDirectionDOMAttributes } from '../../core/text-direction';
@@ -72,7 +72,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     #previewWidth = 0;
     #fit?: (delta: number, finish: boolean) => void;
     #dragDelta = 0;
-    #dragging = false;
+    #cancelResize?: () => void;
     #dragDirection = 1;
     #step = 1;
 
@@ -114,7 +114,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     destroy(): void {
-      this.#finishDrag(false);
+      this.#cancelResize?.();
       this.#handle.removeEventListener('pointerdown', this.#onPointerDown);
       this.#handle.removeEventListener('keydown', this.#onKeyDown);
       this.#handle.removeEventListener('focus', this.#onFocus);
@@ -150,7 +150,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       else delete this.dom.dataset.colwidth;
       const previewWidth = this.dom.style.width;
       this.dom.style.cssText = String(attrs.style ?? '');
-      if (this.#dragging) this.dom.style.width = previewWidth;
+      if (this.#cancelResize) this.dom.style.width = previewWidth;
       const appearance = attrs['data-fountain-table-appearance'];
       if (appearance) this.dom.setAttribute('data-fountain-table-appearance', String(appearance));
       else this.dom.removeAttribute('data-fountain-table-appearance');
@@ -161,7 +161,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     #updateResizeValue(): void {
-      const width = this.#dragging && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
+      const width = this.#cancelResize && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
       if (width === undefined) return;
       this.#handle.setAttribute('aria-valuenow', String(width));
       this.#handle.setAttribute('aria-valuetext', `${width} pixels`);
@@ -190,7 +190,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         if (!cell) return null;
         const { column, outside } = this.#edge(cell, projection.map.width);
         const fitted = this.#fittedTable();
-        this.#handle.setAttribute('aria-label', fitted && outside ? 'Resize table width' : 'Resize table column');
+        this.#handle.title = fitted && outside ? 'Resize table width' : 'Resize table column';
+        this.#handle.style.cursor = fitted && outside ? 'ew-resize' : '';
+        this.#handle.setAttribute('aria-label', this.#handle.title);
         // Stored widths in fitted grids are ratios, not rendered pixels.
         // WebKit can give <col> zero width even when the cell is visible.
         const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);
@@ -275,12 +277,12 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     #onPointerDown = (event: PointerEvent): void => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || this.#cancelResize) return;
       const active = this.#activeColumn();
       if (!active) return;
       event.preventDefault();
       this.#handle.focus({ preventScroll: true });
-      this.#dragging = true;
+      this.#cancelResize = trackResize(event, this.#onPointerMove, commit => this.#finishDrag(commit));
       this.#startX = event.clientX;
       this.#dragDirection = this.columnDirection;
       this.#dragDelta = 0;
@@ -290,13 +292,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.#previewWidth = active.width;
       this.#updateResizeValue();
       this.dom.dataset.fountainResizing = 'true';
-      window.addEventListener('pointermove', this.#onPointerMove);
-      window.addEventListener('pointerup', this.#onPointerUp, { once: true });
-      window.addEventListener('pointercancel', this.#onPointerCancel, { once: true });
     };
 
-    #onPointerMove = (event: PointerEvent): void => {
-      if (!this.#dragging) return;
+    #onPointerMove = (event: MouseEvent): void => {
       // Windows Firefox reports the screen origin outside the window.
       if (event.clientX === 0 && event.clientY < 0) return;
       const delta = this.#dragDelta = (event.clientX - this.#startX) * this.#dragDirection;
@@ -309,9 +307,6 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.dom.style.width = `${Math.max(MIN_WIDTH, this.#startDOMWidth + this.#previewWidth - this.#startWidth)}px`;
       this.#updateResizeValue();
     };
-
-    #onPointerUp = (): void => { this.#finishDrag(true); };
-    #onPointerCancel = (): void => { this.#finishDrag(false); };
 
     #onFocus = (): void => {
       // Auto-sized columns may change without a document transaction.
@@ -327,11 +322,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     };
 
     #finishDrag(commit: boolean): void {
-      if (!this.#dragging) return;
-      this.#dragging = false;
-      window.removeEventListener('pointermove', this.#onPointerMove);
-      window.removeEventListener('pointerup', this.#onPointerUp);
-      window.removeEventListener('pointercancel', this.#onPointerCancel);
+      this.#cancelResize = undefined;
       delete this.dom.dataset.fountainResizing;
       const fit = this.#fit;
       this.#fit = undefined;
@@ -341,9 +332,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     #onKeyDown = (event: KeyboardEvent): void => {
-      if (this.#dragging && event.key === 'Escape') {
+      if (this.#cancelResize && event.key === 'Escape') {
         event.preventDefault();
-        this.#finishDrag(false);
+        this.#cancelResize();
         return;
       }
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;

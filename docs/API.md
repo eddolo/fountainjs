@@ -624,7 +624,8 @@ geometry.
 
 In the shared editor view, drag a fixed table’s outside edge to resize the
 table within its container. An inside divider redistributes space between
-adjacent columns. The same handles accept Left and Right, with Shift for a
+adjacent columns. Hover over a handle to see “Resize table width” or
+“Resize table column”. The same handles accept Left and Right, with Shift for a
 larger step. Set `data-fountain-fit-tables` on an editor container to use
 this behavior for automatic tables too. The first resize then stores a
 fixed grid with a percentage width. The headless `resizeTableColumn`
@@ -662,8 +663,9 @@ Cells store optional per-logical-column
 `colwidth` values from 40 through 2,000 pixels. In editable views the default
 cell NodeView exposes a labelled separator. Left/Right move the divider by
 5 px, or 25 px with Shift. Dragging previews locally and commits one undoable
-transaction on release. Press Escape during a drag to restore the original
-widths without an undo step. Read-only tables omit the resize handles.
+transaction when the initiating pointer is released. Escape, window blur or
+cancellation of that pointer restores the original widths without an undo
+step. Read-only tables omit the resize handles.
 
 ### Trailing editable block
 
