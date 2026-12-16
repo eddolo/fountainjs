@@ -693,6 +693,41 @@ test('protects touch authoring from embedded provider focus requests while allow
   await embedFocusJourney(page, info);
 });
 
+test('touch resize grips extend into the selected image without covering its caption', async ({ page }, info) => {
+  await page.goto('/browser-tests.html');
+  expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.insertImage({
+    src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+    alt: 'Ramen diagram', width: '180px', height: '120px', align: 'center',
+  }))).toBe(true);
+  const figure = page.locator('.fountain-image');
+  const image = figure.locator('img');
+  await image.tap();
+  await expect(figure).toHaveAttribute('data-fountain-image-selected', 'true');
+  await page.evaluate(() => document.addEventListener('pointerdown', event => {
+    document.body.dataset.hit = (event.target as Element).getAttribute('aria-label') ?? '';
+  }, true));
+  await page.screenshot({ path: info.outputPath('touch-image.png') });
+  for (const [name, x, y] of [
+    ['Resize image from left', 18, 60],
+    ['Resize image from right', 162, 60],
+    ['Resize image height', 90, 102],
+  ] as const) {
+    const box = (await image.boundingBox())!;
+    await page.touchscreen.tap(box.x + x, box.y + y);
+    await expect(page.locator('body')).toHaveAttribute('data-hit', name);
+    await expect(figure).not.toHaveAttribute('data-fountain-image-resizing', 'true');
+  }
+  const caption = figure.getByRole('textbox', { name: 'Image caption' });
+  await caption.tap();
+  await expect(caption).toBeFocused();
+  await page.keyboard.insertText('Stock and tare');
+  await expect(caption).toHaveValue('Stock and tare');
+  await caption.press('Control+Enter');
+  await expect(figure.locator('[data-fountain-image-caption-content]')).toHaveText('Stock and tare');
+  await expect(image).toHaveCSS('width', '180px');
+  await expect(image).toHaveCSS('height', '120px');
+});
+
 test('toggle manuscript panels by touch without losing edits', async ({ page }, info) => {
   await bookPanelJourney(page, info, true);
 });

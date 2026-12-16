@@ -50,13 +50,17 @@ export class ImageNodeView implements NodeViewLike {
     // The complete caption line is an editing target, including blank space
     // beside short or differently aligned text.
     this.contentDOM.dataset.fountainImageCaptionContent = '';
-    this.#captionInput.className = 'fountain-image__caption-input';
-    this.#captionInput.rows = 1;
-    this.#captionInput.maxLength = 20_000;
-    this.#captionInput.addEventListener('blur', this.#commitCaption);
-    this.#captionInput.addEventListener('keydown', this.#onCaptionKeyDown);
+    const input = this.#captionInput;
+    input.className = 'fountain-image__caption-input';
+    input.rows = 1;
+    input.maxLength = 20_000;
+    // Chromium touch taps can dispatch click but leave the outer editing
+    // host focused, sending the next keystroke to the selected image.
+    input.onclick = () => input.focus();
+    input.addEventListener('blur', this.#commitCaption);
+    input.addEventListener('keydown', this.#onCaptionKeyDown);
     this.#captionText.className = 'fountain-image__caption-text';
-    this.#caption.append(this.contentDOM, this.#captionInput, this.#captionText);
+    this.#caption.append(this.contentDOM, input, this.#captionText);
 
     this.#error.className = 'fountain-image__error';
     this.#error.contentEditable = 'false';

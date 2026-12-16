@@ -2145,7 +2145,10 @@ The block-image NodeView supplies a legacy caption field that promotes an edit
 to model-owned inline content, direct rich-caption editing, selection state,
 load-error status and retry, and three resize sliders. Image commands still target
 the parent image while the caret is in its caption. Drag a side handle for width
-or the bottom handle for height. Escape cancels a drag. With a side handle focused,
+or the bottom handle for height. On touch screens, tap the image first. The
+shared stylesheet extends each handle's touch area inward on coarse pointers,
+leaving the caption below available for typing.
+Escape cancels a drag. With a side handle focused,
 use Left/Right (10 px) or Shift+Left/Right (50 px). On the bottom handle use
 Up/Down (1 px) or Shift+Up/Down (10 px). Home and End choose the minimum and
 maximum. Double-click the bottom handle or press Enter on it to restore automatic
