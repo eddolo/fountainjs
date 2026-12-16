@@ -30,6 +30,26 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Editing a shared manuscript with repeated text styles
+
+The retained adapter can check unchanged built-in font family, font size,
+text color and line height rules once per type on unrelated text edits.
+Changing a validator, default or mark factory invalidates that shortcut.
+Links and custom validators still run against individual inputs.
+
+Using the EPUB procedure below with baseline `8e61baf7` and the same
+2,089-block manuscript gave these medians in milliseconds in Chromium
+151.0.7922.34. Compare within this run because timings vary between runs.
+
+| Measurement | 8e61baf7 | With style reuse |
+| --- | ---: | ---: |
+| Open through layout | 667.15 | 650.05 |
+| First edit through layout | 138.20 | 107.95 |
+
+The first edit was faster in nine of ten measured pairs. Both builds
+produced matching document and rendered text checks. This measures the
+collaborative editor after import and excludes Book Studio's file loading.
+
 ## Editing prose beside bookmarks and formatted breaks
 
 The retained adapter now checks formatting on inline nodes using the same

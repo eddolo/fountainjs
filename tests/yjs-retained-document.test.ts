@@ -1688,6 +1688,70 @@ it.each([['heading', 'level'], ['ordered_list', 'start'], ['list_item', 'layout'
     }
   });
 
+it.each([['font_family', 'family', 'Georgia'], ['font_size', 'size', '12pt'],
+  ['text_color', 'color', '#113355'], ['line_height', 'lineHeight', '1.5']])(
+  'checks repeated %s rules once and revalidates when the receiver changes its policy', (type, field, value) => {
+    const marks = [{ type, attrs: { [field]: value } }];
+    const pair = peers({ type: 'doc', content: [
+      ...Array.from({ length: 40 }, () => ({ type: 'paragraph', content: [
+        { type: 'text', text: 'First', marks }, { type: 'hard_break', marks }, { type: 'text', text: 'Last', marks },
+      ] })), source.content![0],
+    ] });
+    const { left, right } = pair;
+    const rule = right.editor.state.schema.marks[type].spec.attrs![field];
+    const original = rule.validate;
+    const receive = (tx: Y.Transaction) => {
+      if (tx.local) return;
+      if (rule.validate === original) expect(right.store.readAfterRemote(tx).toJSON()).toEqual(left.editor.getJSON());
+      else expect(() => right.store.readAfterRemote(tx)).toThrow('Invalid value for attribute: ' + field);
+    };
+    right.doc.on('afterTransaction', receive);
+    try {
+      for (const reject of [false, true]) {
+        left.editor.dispatch(left.editor.createTransaction().insertText([40, 0], 1, '!'));
+        left.apply();
+        if (reject) rule.validate = vi.fn(() => false);
+        Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+        if (!reject) {
+          const proof = (right.store as unknown as { textProjection: { checkedMarks: unknown[] } }).textProjection;
+          expect(proof.checkedMarks.length).toBe(0);
+        }
+      }
+      expect(rule.validate).toHaveBeenCalledWith(value);
+    } finally {
+      rule.validate = original;
+      right.doc.off('afterTransaction', receive);
+      pair.destroy();
+    }
+  });
+
+it('honors a host mark reader installed after the initial projection', () => {
+  const mark = { type: 'font_size', attrs: { size: '12pt' } };
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Styled', marks: [mark] }] },
+    source.content![0],
+  ] });
+  const { left, right } = pair;
+  const reader = vi.spyOn(right.editor.state.schema, 'markFromJSON');
+  const receive = (tx: Y.Transaction) => {
+    if (tx.local) return;
+    reader.mockClear();
+    expect(right.store.readAfterRemote(tx).toJSON()).toEqual(left.editor.getJSON());
+    expect(reader).toHaveBeenCalledWith(mark);
+  };
+  right.doc.on('afterTransaction', receive);
+  try {
+    left.editor.dispatch(left.editor.createTransaction().insertText([1, 0], 1, '!'));
+    left.apply();
+    Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+    expect(reader).toHaveBeenCalledWith(mark);
+  } finally {
+    reader.mockRestore();
+    right.doc.off('afterTransaction', receive);
+    pair.destroy();
+  }
+});
+
 it('keeps both peers incremental beside a marked line break and rechecks its link policy', () => {
   const pair = peers({ type: 'doc', content: [
     { type: 'paragraph', content: [

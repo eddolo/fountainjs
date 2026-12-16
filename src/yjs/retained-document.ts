@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
-import type { AttributeSpec, Attributes, Mark, MarkJSON, NodeType, Schema } from '../core/schema';
+import type { AttributeSpec, Attributes, Mark, MarkJSON, NodeType } from '../core/schema';
+import { Schema, MarkType } from '../core/schema/schema';
 import { Node } from '../core/schema/node';
 import { Mark as ModelMark } from '../core/schema/mark';
 import { checkAttrs, computeAttrs, hasStableAttributeRule, isDeeplyImmutable } from '../core/schema/attributes';
@@ -90,12 +91,17 @@ function refreshFrame(frame: ProjectionFrame, partitions: readonly RetainedTextP
 type StaticAttributes = readonly [string, AttributeSpec][];
 const factoryFields = ['attrs', 'validate'] as const;
 
-function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticAttributes | undefined {
-  if (Object.getOwnPropertyDescriptor(schema.nodes, type.name)?.value !== type) return;
+const nativeMarkReader = Schema.prototype.markFromJSON, nativeMark = Schema.prototype.mark;
+const nativeCreate = MarkType.prototype.create, nativeFromJSON = ModelMark.fromJSON;
+
+function staticFactory(schema: Schema, type: NodeType | MarkType, kind: 'node' | 'root' | 'mark'): StaticAttributes | undefined {
+  if (kind === 'mark' && (schema.markFromJSON !== nativeMarkReader || schema.mark !== nativeMark
+    || type.create !== nativeCreate || ModelMark.fromJSON !== nativeFromJSON)) return;
+  if (Object.getOwnPropertyDescriptor(kind === 'mark' ? schema.marks : schema.nodes, type.name)?.value !== type) return;
   const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value as NodeType['spec'] | undefined;
   if (!spec || Object.getPrototypeOf(spec) !== Object.prototype) return;
   for (const key of factoryFields) if (key in spec && !('value' in (Object.getOwnPropertyDescriptor(spec, key) ?? {}))) return;
-  if (!root && spec.validate || type.name === 'text' && spec.attrs) return;
+  if (kind === 'node' && (spec.validate || type.name === 'text' && spec.attrs)) return;
   if (!spec.attrs) return [];
   const attrs: [string, AttributeSpec][] = [];
   for (const name of Object.keys(spec.attrs)) {
@@ -109,7 +115,7 @@ function staticFactory(schema: Schema, type: NodeType, root: boolean): StaticAtt
 interface TextProjection {
   model: Node;
   factories: ReadonlyMap<NodeType, StaticAttributes>;
-  marks: ReadonlyMap<Mark['type'], string>;
+  marks: ReadonlyMap<MarkType, { name: string; attrs: StaticAttributes }>;
   checkedMarks: { input: MarkJSON; mark: Mark }[];
   inlineLeaves: { source: RetainedNodeProjection; node: Node }[];
 }
@@ -587,11 +593,6 @@ export class RetainedDocumentStore {
 
   private sameFactories({ factories, model, marks, checkedMarks, inlineLeaves }: TextProjection): boolean {
     const root = model.type;
-    for (const [type, name] of marks) {
-      const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value;
-      if (!spec || 'attrs' in spec || type.name !== name ||
-          Object.getOwnPropertyDescriptor(this.schema.marks, name)?.value !== type) return false;
-    }
     // Replay the wire input, including omitted defaults, against live rules.
     // A link must still satisfy the current URL policy after an unrelated edit.
     for (const { input, mark } of checkedMarks) {
@@ -606,10 +607,13 @@ export class RetainedDocumentStore {
       const next = node.type.create(source.attrs, [], undefined, node.marks);
       if (!sameOrdered(node.attrs, next.attrs)) return false;
     }
+    const matches = (current: StaticAttributes | undefined, attrs: StaticAttributes) =>
+      current && current.length === attrs.length && current.every(([key, rule], i) => key === attrs[i][0] && rule === attrs[i][1]);
+    for (const [type, { name, attrs }] of marks) {
+      if (type.name !== name || !matches(staticFactory(this.schema, type, 'mark'), attrs)) return false;
+    }
     for (const [type, attrs] of factories) {
-      const current = staticFactory(this.schema, type, type === root);
-      if (!current || current.length !== attrs.length
-        || current.some(([key, rule], index) => key !== attrs[index][0] || rule !== attrs[index][1])) return false;
+      if (!matches(staticFactory(this.schema, type, type === root ? 'root' : 'node'), attrs)) return false;
     }
     return true;
   }
@@ -887,7 +891,8 @@ export class RetainedDocumentStore {
     const previousPartitions = indexEdit === 'remote' ? this.frame?.partitions : undefined;
     // Record the factory rules while building a one-to-one text projection.
     // A custom rule or a changed leaf shape requires the full normalizer.
-    const markTypes = new Map<Mark['type'], string>();
+    const markTypes = new Map<MarkType, { name: string; attrs: StaticAttributes }>();
+    const liveMarks = new Set<MarkType>();
     const checkedMarks: TextProjection['checkedMarks'] = [];
     const inlineLeaves: TextProjection['inlineLeaves'] = [];
     let factories = !placements.size && projection.root.type === this.schema.topNodeType.name
@@ -896,7 +901,7 @@ export class RetainedDocumentStore {
       if (!factories) return;
       if (!root && type === this.schema.topNodeType) { factories = undefined; return; }
       if (factories.has(type)) return;
-      const attrs = staticFactory(this.schema, type, root);
+      const attrs = staticFactory(this.schema, type, root ? 'root' : 'node');
       if (attrs) factories.set(type, attrs);
       else factories = undefined;
     };
@@ -907,15 +912,22 @@ export class RetainedDocumentStore {
       if (!factories) return;
       for (let i = 0; i < marks.length; i++) {
         const mark = marks[i];
-        if (!('attrs' in mark.type.spec) && !Object.keys(mark.attrs).length) {
-          markTypes.set(mark.type, mark.type.name);
-          continue;
-        }
         const input = markJSON[i];
         // A custom validator could mutate nested values during replay.
         if (!scalarAttrs(input.attrs) || !scalarAttrs(mark.attrs)) {
           factories = undefined;
           break;
+        }
+        // Only native factories with unchanged input-only rules may be
+        // checked once per type. Host policies such as links remain live.
+        if (markTypes.get(mark.type)?.name === input.type) continue;
+        if (!liveMarks.has(mark.type)) {
+          const attrs = staticFactory(this.schema, mark.type, 'mark');
+          if (attrs && mark.type.name === input.type) {
+            markTypes.set(mark.type, { name: input.type, attrs });
+            continue;
+          }
+          liveMarks.add(mark.type);
         }
         checkedMarks.push({ input, mark });
       }
@@ -1021,7 +1033,7 @@ export class RetainedDocumentStore {
       if (raw.type !== type.name || fragments.length < ordered.length ||
           (factories && fragments.some(child => child.bindings && child.bindings.length !== 1))) factories = undefined;
       const leaf = factories && type.isInline && type !== this.schema.topNodeType && !raw.content.length
-        && !factories.has(type) && !staticFactory(this.schema, type, false);
+        && !factories.has(type) && !staticFactory(this.schema, type, 'node');
       if (!leaf) recordFactory(type, raw === projection.root);
       if (marks.length) recordMarks(raw.marks!, marks);
       const specs = type.spec.attrs;

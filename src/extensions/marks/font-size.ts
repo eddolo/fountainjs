@@ -1,4 +1,5 @@
 import type { MarkSpec } from '../../core';
+import { stableAttribute } from '../../core/schema/attributes';
 import { normalizeFontSize } from '../../text-style/values';
 
 const styleRule = {
@@ -11,10 +12,10 @@ const styleRule = {
 
 export const fontSize: MarkSpec = {
   attrs: {
-    size: {
+    size: stableAttribute({
       default: '16px',
-      validate: (value) => normalizeFontSize(value) === value,
-    },
+      validate: (value: unknown) => normalizeFontSize(value) === value,
+    }),
   },
   parseHTML: [styleRule],
   parseDOM: [styleRule],

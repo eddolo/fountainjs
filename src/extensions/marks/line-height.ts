@@ -1,4 +1,5 @@
 import type { MarkSpec } from '../../core';
+import { stableAttribute } from '../../core/schema/attributes';
 import { normalizeLineHeight } from '../../text-style/values';
 
 const styleRule = {
@@ -11,10 +12,10 @@ const styleRule = {
 
 export const lineHeight: MarkSpec = {
   attrs: {
-    lineHeight: {
+    lineHeight: stableAttribute({
       default: '1.5',
-      validate: (value) => normalizeLineHeight(value) === value,
-    },
+      validate: (value: unknown) => normalizeLineHeight(value) === value,
+    }),
   },
   parseHTML: [styleRule],
   parseDOM: [styleRule],

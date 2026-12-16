@@ -1,4 +1,5 @@
 import type { MarkSpec } from '../../core';
+import { stableAttribute } from '../../core/schema/attributes';
 import { fontFamilyCSS, normalizeFontFamily } from '../../text-style/values';
 
 const styleRule = {
@@ -11,10 +12,10 @@ const styleRule = {
 
 export const fontFamily: MarkSpec = {
   attrs: {
-    family: {
+    family: stableAttribute({
       default: 'system-ui',
-      validate: (value) => normalizeFontFamily(value) === value,
-    },
+      validate: (value: unknown) => normalizeFontFamily(value) === value,
+    }),
   },
   parseHTML: [styleRule],
   parseDOM: [styleRule],
