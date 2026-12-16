@@ -410,7 +410,9 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
       await fresh.getByRole('button', { name: format === 'Word' ? 'Export Word document' : 'Export EPUB ↓', exact: true }).click();
       const confirm = fresh.getByRole('button', { name: 'Download with these changes' });
       if (await Promise.race([saved.then(() => false), confirm.waitFor().then(() => true)])) await confirm.click();
-      const bytes = await readFile(await (await saved).path());
+      const exported = info.outputPath(format === 'Word' ? 'terms.docx' : 'terms.epub');
+      await (await saved).saveAs(exported);
+      const bytes = await readFile(exported);
       const restored = (format === 'Word' ? importDOCX : importEPUB)(bytes, bookStudioSchema).document;
       const reopened = restored.content.find(node => node.type.name === 'table')!;
       expect(reopened.attrs.placement, format).toBe('center');

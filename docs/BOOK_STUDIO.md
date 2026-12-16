@@ -22,6 +22,18 @@ On desktop, use the arrow beside either column to collapse it. Both can be folde
 
 Drag the outside edge to resize a table within the text column. Drag an inside divider to move space between adjacent columns. Click the grid handle beside the table or use **Select table**, then choose **Center table** under **Table alignment**. This leaves the cell text alignment alone. A full-width table needs a narrower **Table width** before you can see it move. **Compact rows** removes fixed heights and reduces vertical padding throughout the table.
 
+Word processors may round percentage widths. In the glossary example, Book Studio
+exported a centered DOCX table at 54.9% of the text area. LibreOffice Writer
+24.2.7.2 rendered it at 54% and wrote 54% into the resaved DOCX. Reopening
+both files with the Book Studio schema preserved the six cell texts, centering
+and the first column's 29.5% share to one decimal place. Microsoft Word
+rendering was not checked in this comparison.
+
+To reproduce, run `pnpm exec playwright test tests/browser/book-studio.spec.ts --project=chromium --grep "long manuscript controls"`.
+The test output folder contains `terms.png`, `terms.docx`, `terms.epub` and
+`published-terms.png`. Open the DOCX in Writer, compare the glossary with
+the screenshots and save a separate DOCX copy before reimporting.
+
 Select an illustration and drag its bottom handle to change the height. Choose **Auto height** to restore its proportions at the current width. The formatting toolbar stays at the top as you scroll through a chapter. Use its arrow to hide or show it.
 
 On import, a leading illustration followed by a Contents heading and chapters can become the book cover and front matter. Check the outline and Book details after importing. Book preview shows the selected cover separately. Page layout fits the artwork to its own sheet, preserving its proportions. Choose **Interior only** to leave a separate cover out of print.
