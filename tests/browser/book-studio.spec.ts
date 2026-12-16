@@ -14338,6 +14338,56 @@ test('repairs only the chosen missing note, supports undo and saves both replace
   await checkStationNotes(page, info, ['East', 'West'], 'Stations');
 });
 
+test('copies a cross-chapter citation into another chapter with its own editable note', async ({ page, browserName }) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'citations', title: 'Field work', author: 'Ada', language: 'en', description: '',
+    sections: [
+      { id: 'east', kind: 'chapter', title: 'East', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Reading' }, { type: 'footnote_reference', attrs: { id: 'gauge' } }] },
+      ] } },
+      { id: 'west', kind: 'chapter', title: 'West', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'See here.' }] },
+      ] } },
+      { id: 'notes', kind: 'chapter', title: 'Sources', body: { type: 'doc', content: [
+        { type: 'footnote_definition', attrs: { id: 'gauge' }, content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Gauge datum.', marks: [{ type: 'strong' }] }] },
+        ] },
+      ] } },
+    ],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'citations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const clipboard = await manuscriptClipboard(page, browserName, editor);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const source = editor.locator('p').filter({ hasText: 'Reading' });
+  await source.click({ position: { x: 2, y: 8 } });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  expect(await page.evaluate(() => getSelection()?.toString())).toContain('Reading');
+  await clipboard('Control+c');
+  await button('West').click();
+  await selectRun(editor.locator('p').filter({ hasText: 'See here.' }), 'See ', '', 'here.');
+  await clipboard('Control+v');
+  const marker = editor.locator('[data-fountain-footnote-reference] a');
+  const note = editor.locator('[data-fountain-footnote-definition]');
+  await expect(editor.locator('p').first()).toHaveText('See Reading2here.');
+  await expect(note.locator('strong')).toHaveText('Gauge datum.');
+  await page.keyboard.press('Control+z');
+  await expect(editor).toHaveText('See here.');
+  await page.keyboard.press('Control+y');
+  await expect(marker).toHaveText('2');
+  await marker.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Revised.');
+  await expect(note).toHaveText('Gauge datum. Revised.');
+  await button('East').click();
+  await marker.click();
+  await expect(note).toHaveText('Gauge datum.');
+});
+
 test('adds a local footnote beside a cross-chapter EPUB reference without breaking either note', async ({ page }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({

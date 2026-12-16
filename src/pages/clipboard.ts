@@ -2,6 +2,8 @@ import { Plugin, NodeSelection, insertDocument, type Editor, type Node } from '.
 import { isAutomaticTrailingParagraph } from '../core/editing-provenance';
 
 export interface FootnoteClipboardOptions {
+  /** Return a sibling definition, null for a reserved or ambiguous ID, or undefined for an unused ID. */
+  readonly resolveFootnote?: (editor: Editor, id: string) => Node | null | undefined;
   readonly idFactory?: (editor: Editor) => string;
   readonly label?: (node: Node) => string;
   /** Host-specific source metadata, such as labels, is prepared before insertion. */
@@ -32,7 +34,7 @@ function references(document: Node): string[] {
   document.descendants(node => { if (isReference(node)) result.push(String(node.attrs.id)); });
   return result;
 }
-function completeCopy(editor: Editor, supplied: Node): Node {
+function completeCopy(editor: Editor, supplied: Node, resolve: FootnoteClipboardOptions['resolveFootnote']): Node {
   if (!containsNotes(supplied)) return supplied;
   let document = supplied;
   const selection = editor.state.selection;
@@ -45,8 +47,8 @@ function completeCopy(editor: Editor, supplied: Node): Node {
   for (let index = 0; index < queue.length; index++) {
     const id = queue[index]!;
     if (needed.has(id)) continue;
-    const definition = current.get(id);
-    if (!definition) throw new Error('FOUNTAIN_CLIPBOARD_MISSING_FOOTNOTE');
+    const definition = current.get(id) ?? resolve?.(editor, id);
+    if (!definition || !isDefinition(definition) || definition.attrs.id !== id) throw new Error('FOUNTAIN_CLIPBOARD_MISSING_FOOTNOTE');
     needed.set(id, definition);
     queue.push(...references(definition));
   }
@@ -56,10 +58,17 @@ function completeCopy(editor: Editor, supplied: Node): Node {
   for (const [id, definition] of needed) if (!selected.has(id)) content.push(definition);
   return document.copy(content);
 }
-function freshen(document: Node, current: Node, editor: Editor, factory: NonNullable<FootnoteClipboardOptions['idFactory']>, move: boolean): { document: Node; reused: ReadonlySet<string> } {
-  const incoming = definitions(document), used = new Set<string>(), assigned = new Map<string, string>();
-  current.descendants(node => { if (isDefinition(node) || isReference(node)) used.add(String(node.attrs.id)); });
-  const existing = definitions(current), reused = new Set<string>();
+function invalidId(): never { throw new Error('FOUNTAIN_CLIPBOARD_FOOTNOTE_ID'); }
+function freshen(document: Node, current: Node, editor: Editor, factory: NonNullable<FootnoteClipboardOptions['idFactory']>, move: boolean, resolve: FootnoteClipboardOptions['resolveFootnote']) {
+  const incoming = definitions(document), assigned = new Map<string, string>();
+  const local = definitions(current), reused = new Set<string>();
+  const existing = new Map<string, Node | null>(local);
+  if (resolve) for (const id of incoming.keys()) {
+    if (local.has(id)) continue;
+    const sibling = resolve(editor, id);
+    if (sibling !== undefined) existing.set(id, sibling);
+  }
+  const used = new Set([...references(current), ...existing.keys()]);
   if (move) {
     for (const [id, note] of incoming) if (existing.get(id)?.eq(note)) reused.add(id);
     // Remove parents of changed dependencies in linear time, including cycles.
@@ -76,16 +85,18 @@ function freshen(document: Node, current: Node, editor: Editor, factory: NonNull
       for (const parent of parents.get(conflicts[index]!) ?? []) if (reused.delete(parent)) conflicts.push(parent);
     }
   }
-  const incomingIds = new Set(incoming.keys()), counters = new Map<string, number>();
+  const counters = new Map<string, number>();
   for (const reference of references(document)) if (!incoming.has(reference)) throw new Error('FOUNTAIN_CLIPBOARD_MISSING_FOOTNOTE');
   for (const id of incoming.keys()) {
     let target = id;
-    if (used.has(target) && !reused.has(id) && !(move && !existing.has(id))) {
+    if (used.has(target) && !reused.has(id) && (!move || existing.has(id))) {
       const base = factory(editor);
-      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(base)) throw new Error('FOUNTAIN_CLIPBOARD_FOOTNOTE_ID');
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(base)) invalidId();
       target = base;
       let next = counters.get(base) ?? 2;
-      while (used.has(target) || incomingIds.has(target)) {
+      const limit = next + used.size + incoming.size + 1024;
+      while (used.has(target) || incoming.has(target) || resolve?.(editor, target) !== undefined) {
+        if (next >= limit) invalidId();
         const suffix = '-' + next++;
         target = base.slice(0, 128 - suffix.length) + suffix;
       }
@@ -98,7 +109,7 @@ function freshen(document: Node, current: Node, editor: Editor, factory: NonNull
     const content = node.content.map(project);
     return node.type.create(id === undefined ? node.attrs : { ...node.attrs, id }, content, node.text, node.marks);
   };
-  return { document: document.copy(document.content.filter(node => !isDefinition(node) || !reused.has(String(node.attrs.id))).map(project)), reused };
+  return { document: document.copy(document.content.filter(node => !isDefinition(node) || !reused.has(String(node.attrs.id))).map(project)), reused, local };
 }
 
 /** Keeps clipboard references self-contained and inserts their definitions at the document root. */
@@ -108,7 +119,7 @@ export function createFootnoteClipboardPlugin(options: FootnoteClipboardOptions 
     return globalThis.crypto.randomUUID();
   });
   return new Plugin({ props: {
-    transformCopiedDocument: completeCopy,
+    transformCopiedDocument: (editor, document) => completeCopy(editor, document, options.resolveFootnote),
     serializeCopiedNode(_editor, node, serialize) {
       if (!isReference(node) && !isDefinition(node)) return undefined;
       const label = options.label?.(node) ?? String(node.attrs.id);
@@ -120,7 +131,7 @@ export function createFootnoteClipboardPlugin(options: FootnoteClipboardOptions 
       if (!containsNotes(supplied)) return undefined;
       if (!editor.editable) return false;
       return editor.runCommandBatch(() => {
-        const prepared = freshen(supplied, editor.state.doc, editor, factory, context.move === true);
+        const prepared = freshen(supplied, editor.state.doc, editor, factory, context.move === true, options.resolveFootnote);
         let document = prepared.document;
         document = options.prepareDocument?.(document, editor.state.doc, { reusedDefinitionIds: prepared.reused }) ?? document;
         if (document.type !== editor.state.schema.topNodeType) throw new Error('FOUNTAIN_CLIPBOARD_FOOTNOTE_SCHEMA');
@@ -134,8 +145,8 @@ export function createFootnoteClipboardPlugin(options: FootnoteClipboardOptions 
         // example Select all). Restore those bodies instead of leaving dangling
         // references after the body insertion replaces that selection.
         if (prepared.reused.size) {
-          const remaining = definitions(editor.state.doc), original = definitions(supplied);
-          for (const id of prepared.reused) if (!remaining.has(id)) notes.push(original.get(id)!);
+          const remaining = definitions(editor.state.doc);
+          for (const id of prepared.reused) if (!remaining.has(id) && prepared.local.has(id)) notes.push(prepared.local.get(id)!);
         }
         if (notes.length) {
           const transaction = editor.createTransaction(), last = transaction.doc.content.findLastIndex(isDefinition);

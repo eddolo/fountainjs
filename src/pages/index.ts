@@ -4,12 +4,13 @@ import {
   insertNode,
   type Editor,
   type Node,
+  type HTMLParseElement,
   type NodeDOMContext,
   type NodeSpec,
 } from '../core';
 import { comparePaths, getNodeAtPath, getTextLeaves } from '../core/transaction/path';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
-import { createFootnoteClipboardPlugin } from './clipboard';
+import { createFootnoteClipboardPlugin, type FootnoteClipboardOptions } from './clipboard';
 import {
   assertPageTemplates,
   insertPageField,
@@ -113,38 +114,28 @@ export const pageBreakNode: NodeSpec = {
   toText: () => '\f',
 };
 
+const referenceRules = [
+  {
+    tag: 'sup[data-fountain-footnote-reference]',
+    getAttrs: (element: Pick<HTMLParseElement, 'dataset' | 'getAttribute'>) => ({ id: element.dataset.fountainFootnoteReference ?? '' }),
+  },
+  {
+    tag: 'a[role~="doc-noteref"][href^="#"]',
+    getAttrs: (element: Pick<HTMLParseElement, 'dataset' | 'getAttribute'>) => {
+      const id = footnoteIdFromFragment(element.getAttribute('href'));
+      return id ? { id } : false as const;
+    },
+  },
+];
+
 export const footnoteReferenceNode: NodeSpec = {
   group: 'inline',
   inline: true,
   atom: true,
   contextualDOM: true,
   attrs: { id: { validate: validFootnoteId } },
-  parseHTML: [
-    {
-      tag: 'sup[data-fountain-footnote-reference]',
-      getAttrs: (element) => ({ id: element.dataset.fountainFootnoteReference ?? '' }),
-    },
-    {
-      tag: 'a[role~="doc-noteref"][href^="#"]',
-      getAttrs: (element) => {
-        const id = footnoteIdFromFragment(element.getAttribute('href'));
-        return id ? { id } : false;
-      },
-    },
-  ],
-  parseDOM: [
-    {
-      tag: 'sup[data-fountain-footnote-reference]',
-      getAttrs: (element) => ({ id: element.dataset.fountainFootnoteReference ?? '' }),
-    },
-    {
-      tag: 'a[role~="doc-noteref"][href^="#"]',
-      getAttrs: (element) => {
-        const id = footnoteIdFromFragment(element.getAttribute('href'));
-        return id ? { id } : false;
-      },
-    },
-  ],
+  parseHTML: referenceRules,
+  parseDOM: referenceRules,
   toDOM: (node, context) => {
     const label = displayFootnoteLabel(node, context);
     return ['sup', {
@@ -160,37 +151,27 @@ export const footnoteReferenceNode: NodeSpec = {
   toText: (node) => `[^${String(node.attrs.id)}]`,
 };
 
+const definitionRules = [
+  {
+    tag: 'section[data-fountain-footnote-definition], aside[data-fountain-footnote-definition]',
+    getAttrs: (element: Pick<HTMLParseElement, 'dataset' | 'getAttribute'>) => ({ id: element.dataset.fountainFootnoteDefinition ?? '' }),
+  },
+  {
+    tag: 'section[role~="doc-footnote"][id], aside[role~="doc-footnote"][id], section[role~="doc-endnote"][id], aside[role~="doc-endnote"][id]',
+    getAttrs: (element: Pick<HTMLParseElement, 'dataset' | 'getAttribute'>) => {
+      const id = footnoteIdFromFragment(element.getAttribute('id'));
+      return id ? { id } : false as const;
+    },
+  },
+];
+
 export const footnoteDefinitionNode: NodeSpec = {
   group: 'block',
   content: 'block+',
   contextualDOM: true,
   attrs: { id: { validate: validFootnoteId } },
-  parseHTML: [
-    {
-      tag: 'section[data-fountain-footnote-definition], aside[data-fountain-footnote-definition]',
-      getAttrs: (element) => ({ id: element.dataset.fountainFootnoteDefinition ?? '' }),
-    },
-    {
-      tag: 'section[role~="doc-footnote"][id], aside[role~="doc-footnote"][id], section[role~="doc-endnote"][id], aside[role~="doc-endnote"][id]',
-      getAttrs: (element) => {
-        const id = footnoteIdFromFragment(element.getAttribute('id'));
-        return id ? { id } : false;
-      },
-    },
-  ],
-  parseDOM: [
-    {
-      tag: 'section[data-fountain-footnote-definition], aside[data-fountain-footnote-definition]',
-      getAttrs: (element) => ({ id: element.dataset.fountainFootnoteDefinition ?? '' }),
-    },
-    {
-      tag: 'section[role~="doc-footnote"][id], aside[role~="doc-footnote"][id], section[role~="doc-endnote"][id], aside[role~="doc-endnote"][id]',
-      getAttrs: (element) => {
-        const id = footnoteIdFromFragment(element.id);
-        return id ? { id } : false;
-      },
-    },
-  ],
+  parseHTML: definitionRules,
+  parseDOM: definitionRules,
   toDOM: (node, context) => {
     const label = displayFootnoteLabel(node, context);
     return ['aside', {
@@ -283,6 +264,7 @@ export interface InsertFootnoteOptions {
 }
 
 export interface PagesExtensionOptions {
+  readonly resolveFootnote?: FootnoteClipboardOptions['resolveFootnote'];
   /** Supplies collision-resistant portable IDs. Defaults to `crypto.randomUUID`. */
   readonly footnoteIdFactory?: (editor: Editor) => string;
 }
@@ -451,7 +433,7 @@ export function createPagesExtension(options: PagesExtensionOptions = {}): Fount
   const idFactory = options.footnoteIdFactory ?? defaultFootnoteId;
   return defineExtension({
     name: 'pages',
-    plugins: [createFootnoteClipboardPlugin({ idFactory })],
+    plugins: [createFootnoteClipboardPlugin({ idFactory, resolveFootnote: options.resolveFootnote })],
     nodes: {
       page_break: pageBreakNode,
       footnote_reference: footnoteReferenceNode,

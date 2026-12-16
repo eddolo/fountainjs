@@ -420,6 +420,13 @@ of its own for that ID. The command only edits the active document.
 With no indexes, insertion still validates the standalone document.
 `inspectFootnotes` and `assertFootnotes` always report on one document.
 
+For clipboard operations, pass `resolveFootnote(editor, id)` to
+`createPagesExtension`. Return a sibling definition in the active schema,
+`null` for an ambiguous or reserved ID, or `undefined` for an unused ID.
+Local definitions take precedence. Copy includes the referenced bodies.
+Paste allocates independent IDs across chapters. A verified move within
+one editor can reuse the unchanged sibling note in place.
+
 ## Cut and move ownership
 
 A successful native cut records one transient transfer in the live editor.

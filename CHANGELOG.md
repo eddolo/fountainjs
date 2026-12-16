@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Pages clipboard accepts an optional `resolveFootnote` callback. Book Studio uses it to copy footnotes stored in other chapters and keep pasted notes independent.
+
 - The shared Pages command `insertFootnote` accepts optional `otherSections` indexes for documents with cross-chapter notes. Book Studio can insert new notes beside these references and write an undoable replacement for one broken marker.
 
 - Book Studio warns before deleting a section another chapter needs for a footnote. Check links and images locates missing or ambiguous markers. Rebuilt Word and EPUB downloads wait for a repair while draft EPUB preview remains available.

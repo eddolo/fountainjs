@@ -12,6 +12,25 @@ function setup() {
   return { editor, schema, p, note, ref };
 }
 
+it('copies sibling notes independently and reuses their original owner on a verified move', () => {
+  const { editor, schema, p, note } = setup();
+  const fragment = schema.node('doc', {}, [p('Reading', 'a')]);
+  const original = note('a', 'Gauge datum');
+  const props = createFootnoteClipboardPlugin({
+    resolveFootnote: (_, id) => id === 'a' ? original : id === 'copy' ? null : undefined,
+    idFactory: () => 'copy',
+  }).spec.props!;
+  const copied = props.transformCopiedDocument!(editor, fragment);
+  expect(copied.content[1]?.eq(original)).toBe(true);
+  expect(props.handlePasteDocument!(editor, copied, { source: 'fountain', move: true })).toBe(true);
+  expect(inspectFootnotes(editor.state.doc).definitions).toHaveLength(0);
+  expect(props.handlePasteDocument!(editor, copied, { source: 'fountain' })).toBe(true);
+  expect(inspectFootnotes(editor.state.doc).definitions.map(item => item.id)).toEqual(['copy-2']);
+  const ambiguous = createFootnoteClipboardPlugin({ resolveFootnote: () => null }).spec.props!;
+  expect(() => ambiguous.transformCopiedDocument!(editor, fragment)).toThrow('FOUNTAIN_CLIPBOARD_MISSING_FOOTNOTE');
+  editor.destroy();
+});
+
 it('copies transitive and cyclic note dependencies once, without unrelated unused bodies', () => {
   const { editor, schema, p, note } = setup();
   const body = p('Selected', 'a');

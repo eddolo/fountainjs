@@ -8,7 +8,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { composeExtensions, createEditor, EditorState, RangeSelection, Selection, textPointToPosition, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
-import { selectFootnoteDefinition } from 'fountainjs-editor/pages';
+import { createPagesExtension, PagesExtension, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { hasIncomingLinks, manuscriptClipboard } from './chapter-links';
 import { bookContents, ContentsLabelError, missingContentsLinks, openingBookmarks } from './book-contents';
@@ -75,7 +75,6 @@ import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from '
 
 // Literal input must run after core and before manuscript shortcuts.
 const [core, ...otherExtensions] = bookExtensions;
-const writingKit = composeExtensions([core, InvisibleCharacterExtension, ...otherExtensions]);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
@@ -988,6 +987,30 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   };
   const editors = useRef(new Map<string, Editor>());
   const deleted = useRef<DeletedSection | undefined>(session.draft.deleted);
+  const writingKit = useMemo(() => {
+    const pages = createPagesExtension({
+      resolveFootnote(editor, id) {
+        const sections = current.current.sections;
+        const active = sections.find(section => editors.current.get(section.id) === editor);
+        if (!active) return undefined;
+        const removed = deleted.current && chapterFootnotes(deleted.current.section);
+        let reserved = removed?.references.has(id) || removed?.definitions.has(id);
+        let owner: BookSection | undefined;
+        for (const section of sections) {
+          if (section === active) continue;
+          const index = chapterFootnotes(section);
+          reserved ||= index.references.has(id);
+          if (!index.definitions.has(id)) continue;
+          if (owner) return null;
+          owner = section;
+        }
+        if (!owner) return reserved ? null : undefined;
+        const notes = owner.body.content?.filter(node => node.type === 'footnote_definition' && node.attrs?.id === id);
+        return notes?.length === 1 ? editor.state.schema.nodeFromJSON(notes[0]!) : null;
+      },
+    });
+    return composeExtensions([core, InvisibleCharacterExtension, ...otherExtensions.map(ext => ext === PagesExtension ? pages : ext)]);
+  }, []);
   const plugins = useMemo(() => [
     manuscriptClipboard(writingKit.plugins, editor => ({
       book: current.current, deleted: deleted.current?.section,
@@ -998,7 +1021,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       return !!section && usesBodyHeading(section);
     }),
     ...writingKit.plugins,
-  ], []);
+  ], [writingKit]);
   const dirty = useRef(false);
   const checking = useRef<Promise<void> | null>(null);
   const pendingCopy = useRef(false);
@@ -1403,7 +1426,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
         editors.current.delete(active.id);
       }
     };
-  }, [active.id, change, editorVersion, plugins]);
+  }, [active.id, change, editorVersion, plugins, writingKit]);
   const titlePage = book.sections.find(section => section.titlePage);
   const artwork = useMemo(() => titlePage && book.coverImage ? matchingArtwork(titlePage.body, book.coverImage) : undefined,
     [titlePage?.body, book.coverImage]);
