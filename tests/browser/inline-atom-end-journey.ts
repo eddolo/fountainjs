@@ -18,6 +18,12 @@ export async function inlineAtomEndJourney(page: Page, info: TestInfo) {
     await paragraph.click();
     const before = await paragraph.boundingBox();
     await page.keyboard.press('End');
+    await page.keyboard.press('Home');
+    expect(await page.evaluate(() => {
+      const { editor } = (globalThis as any).fountainBrowserTest.pages;
+      return [getSelection()?.isCollapsed, editor.state.selection.isCollapsed, editor.state.selection.from];
+    })).toEqual([true, true, 0]);
+    await page.keyboard.press('End');
     await page.keyboard.insertText(' typed');
     await expect(paragraph).toContainText(' typed');
     await expect(editor.locator(':scope > p').nth(1)).toHaveText('Following paragraph.');

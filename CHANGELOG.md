@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed a Firefox selection error after an inline footnote or equation. Home now moves the caret to the start of the line, so Shift+End and Copy include the preceding text.
+
 - The Pages clipboard accepts an optional `resolveFootnote` callback. Book Studio uses it to copy footnotes stored in other chapters and keep pasted notes independent.
 
 - The shared Pages command `insertFootnote` accepts optional `otherSections` indexes for documents with cross-chapter notes. Book Studio can insert new notes beside these references and write an undoable replacement for one broken marker.

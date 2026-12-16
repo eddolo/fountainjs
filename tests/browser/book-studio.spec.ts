@@ -14363,8 +14363,9 @@ test('copies a cross-chapter citation into another chapter with its own editable
   const clipboard = await manuscriptClipboard(page, browserName, editor);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const source = editor.locator('p').filter({ hasText: 'Reading' });
-  await source.click({ position: { x: 2, y: 8 } });
+  await source.click();
   await page.keyboard.press('Home');
+  expect(await page.evaluate(() => getSelection()?.isCollapsed)).toBe(true);
   await page.keyboard.press('Shift+End');
   expect(await page.evaluate(() => getSelection()?.toString())).toContain('Reading');
   await clipboard('Control+c');

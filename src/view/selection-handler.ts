@@ -286,7 +286,10 @@ export class SelectionHandler {
     // user navigation. Keep the semantic gap until a pointer or navigation
     // key actually places a different caret; typing still inserts at the gap.
     if (semantic instanceof GapSelection && domSelection.isCollapsed && !allowNativeAnchor) return null;
+    // Firefox can report Home before keyup. Two collapsed carets represent
+    // movement, never a selection from the previous inline boundary.
     const retainStructuralAnchor = semantic instanceof RangeSelection && !allowNativeAnchor
+      && !(semantic.isCollapsed && domSelection.isCollapsed)
       && resolveDocumentPoint(this.editor.state.doc, semantic.anchor).kind === 'boundary';
     if (retainStructuralAnchor && !semantic.isCollapsed && domSelection.isCollapsed) return null;
     const range = domSelection.rangeCount ? domSelection.getRangeAt(0) : null;
@@ -677,10 +680,9 @@ export class SelectionHandler {
       return;
     }
     const nativeNavigation = event instanceof KeyboardEvent && !event.shiftKey
-      && ['Home', 'End', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key);
-    const documentNavigation = event instanceof KeyboardEvent && (event.ctrlKey || event.metaKey)
-      && ['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key);
-    if (!this.syncing) this.capture(event.type === 'pointerup' || nativeNavigation && !documentNavigation);
+      && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+        || !event.ctrlKey && !event.metaKey && ['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key));
+    if (!this.syncing) this.capture(event.type === 'pointerup' || nativeNavigation);
   };
 
   private endPointerSelection = (): void => {
