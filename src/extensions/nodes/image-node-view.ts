@@ -28,6 +28,7 @@ export class ImageNodeView implements NodeViewLike {
   #current: Node;
   #observer?: ResizeObserver;
   #measured?: DOMRectReadOnly;
+  #dragAxis?: 'width' | 'height';
   #cancelResize?: () => void;
   #sourceKey = '';
   #usingFallbackSource = false;
@@ -73,7 +74,7 @@ export class ImageNodeView implements NodeViewLike {
     this.#render();
     if (this.#editable && typeof ResizeObserver !== 'undefined') {
       this.#observer = new ResizeObserver(([entry]) => {
-        if (this.#cancelResize || !entry) return;
+        if (!entry) return;
         this.#measured = entry.contentRect;
         for (const update of this.#handles) update();
       });
@@ -248,11 +249,13 @@ export class ImageNodeView implements NodeViewLike {
       const options = { signal: listeners.signal };
       const finish = (commit: boolean) => {
         listeners.abort();
+        this.#dragAxis = undefined;
         this.#cancelResize = undefined;
         delete this.dom.dataset.fountainImageResizing;
         if (!commit || initial === size || !this.#commitAttrs({ [axis]: size + 'px' })) this.#render();
       };
       const cancel = this.#cancelResize = () => finish(false);
+      this.#dragAxis = axis;
       this.dom.dataset.fountainImageResizing = 'true';
       window.addEventListener(pointer ? 'pointermove' : 'mousemove', move, options);
       window.addEventListener(pointer ? 'pointerup' : 'mouseup', e => {
@@ -266,7 +269,9 @@ export class ImageNodeView implements NodeViewLike {
     handle.addEventListener('mousedown', start);
     this.#controls.append(handle);
     return (preview?: string, size?: number) => {
-      if (preview && preview !== axis) return;
+      // Keep the live grip's pixel preview while measuring the other axis
+      // (for example automatic height during a width drag).
+      if (preview ? preview !== axis : this.#dragAxis === axis) return;
       // Announce the authored units. Use observed dimensions for relative
       // sizes without forcing layout while mounting a book.
       const value = size ? size + 'px' : String(this.#current.attrs[axis]);

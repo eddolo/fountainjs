@@ -5390,10 +5390,15 @@ test('edits, aligns, resizes, and undoes a production image through accessible c
   await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2 - 55, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  // The square image grows on both axes while the width grip is held.
+  const vertical = figure.getByRole('slider', { name: 'Resize image height' });
+  const draggedHeight = Math.round((await figure.locator('img').boundingBox())!.height);
+  expect(draggedHeight).toBeGreaterThan(360);
+  await expect(vertical).toHaveAttribute('aria-valuenow', String(draggedHeight));
   await page.mouse.up();
   const resized = await page.evaluate(() => String((globalThis as any).fountainBrowserTest.editor.state.doc.content.find((node: any) => node.type.name === 'image_super')?.attrs.width));
   expect(Number.parseInt(resized, 10)).toBeGreaterThanOrEqual(410);
-  const vertical = figure.getByRole('slider', { name: 'Resize image height' });
+  await expect(vertical).toHaveAttribute('aria-valuenow', String(draggedHeight));
   const media = figure.locator('img');
   await expect(vertical).toHaveAttribute('aria-orientation', 'vertical');
   const original = (await media.boundingBox())!;
