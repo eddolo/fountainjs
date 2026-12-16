@@ -1,7 +1,7 @@
 import { zipSync, strToU8, strFromU8, unzipSync } from 'fflate';
 import { describe, it, expect } from 'vitest';
-import { Schema } from '../src/core';
-import { StarterKit } from '../src/extensions';
+import { compactTableRows, createEditor, Schema, selectNode } from '../src/core';
+import { StarterKit, undo } from '../src/extensions';
 import { exportDOCX, importDOCX } from '../src/docx';
 const schema = new Schema(StarterKit.schema);
 const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -10,6 +10,35 @@ function source(properties = '', cellProperties = '', rowProperties = '') {
 }
 function xml(bytes: Uint8Array) { return strFromU8(unzipSync(bytes)['word/document.xml']!); }
 describe('native direct table borders and margins', () => {
+  it('reopens compacted Word rows with inherited side margins, shading and header policy intact', () => {
+    const margins = '<w:tblCellMar>' + ['top', 'left', 'bottom', 'right'].map(side =>
+      `<w:${side} w:w="75" w:type="dxa"/>`).join('') + '</w:tblCellMar>';
+    const input = source(margins, '<w:shd w:fill="123456"/>',
+      '<w:trPr><w:trHeight w:val="900" w:hRule="exact"/><w:cantSplit/><w:tblHeader/></w:trPr>');
+    const { document } = importDOCX(input, schema);
+    const editor = createEditor({ schema, content: document, plugins: StarterKit.plugins });
+    try {
+      selectNode(editor, [0]);
+      // StarterKit adds a trailing editable paragraph after a final table.
+      const before = editor.state.doc;
+      expect(before.child(0).eq(document.child(0))).toBe(true);
+      expect(compactTableRows(editor)).toBe(true);
+      const { bytes } = exportDOCX(editor.state.doc);
+      const word = xml(bytes);
+      expect(word).not.toContain('<w:trHeight');
+      expect(word).toContain('<w:tcMar><w:top w:w="20" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/></w:tcMar>');
+      const table = importDOCX(bytes, schema).document.child(0);
+      expect(table.attrs.appearance).toEqual(document.child(0).attrs.appearance);
+      expect(table.child(0).attrs).toMatchObject({ keepTogether: true, repeatHeader: true });
+      const cell = table.child(0).child(0);
+      expect(cell.attrs.background).toBe('#123456');
+      expect(cell.attrs.appearance).toEqual({ unit: 'pt', padding: { top: 1, bottom: 1 } });
+      expect(cell.textContent).toBe('Measured value');
+      expect(undo(editor)).toBe(true);
+      expect(editor.state.doc.eq(before)).toBe(true);
+    } finally { editor.destroy(); }
+  });
+
   it.each([['', true], [' w:val="off"', false], [' w:val="1"', true], [' w:val="0"', false]])(
     'round-trips explicit Word row splitting policy (%s)', (flag, keepTogether) => {
       const input = source('', '', `<w:trPr><w:cantSplit${flag}/></w:trPr>`);

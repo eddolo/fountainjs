@@ -306,6 +306,11 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
     });
     const checkTable = async (target: Locator) => {
       await expect(target).toContainText('A concentrated seasoning');
+      const padding = await target.locator('td').first().evaluate(cell => {
+        const style = getComputedStyle(cell);
+        return [style.paddingTop, style.paddingBottom].map(parseFloat);
+      });
+      for (const side of padding) expect(side).toBeCloseTo(4 / 3, 1);
       const shape = await dimensions(target);
       expect(Math.abs(shape.center)).toBeLessThan(2);
       expect(Math.abs(shape.fraction - resizedTable.fraction)).toBeLessThan(.01);
