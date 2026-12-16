@@ -1,0 +1,358 @@
+{
+  "size": 5000,
+  "formatted": true,
+  "chapters": false,
+  "layout": true,
+  "encoding": "V1",
+  "trustedOpen": false,
+  "chromium": "151.0.7922.34",
+  "bundle": "7fbc2540800e36868ca35bdc3c5ac23661e4ed78b4c5493db0be3885af6ebef0",
+  "baselineBundle": "f885142492583e636029c6d179b478e0b0784be948bec2272a1e83b9ded443c6",
+  "harness": "7283b34e0a367789af7fb8b92cf78a1ea467c149a14a3792c86cb5df2d4f78c8",
+  "results": {
+    "retained": {
+      "bytes": 3958345,
+      "items": 90010,
+      "hash": "9fcda12dacadb13e95397153ac4ba6a5819248a9ee511ae16011abfcb2db4b0a",
+      "movements": [
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        },
+        {
+          "moved": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ],
+          "undone": [
+            "XParagraph 0",
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3"
+          ],
+          "redone": [
+            "Paragraph 1",
+            "Paragraph 2",
+            "Paragraph 3",
+            "XParagraph 0"
+          ]
+        }
+      ],
+      "runs": [
+        {
+          "apply": 116.19999998807907,
+          "model": 52,
+          "mount": 20.099999964237213,
+          "total": 188.29999995231628,
+          "firstEdit": 31,
+          "openLayout": 32.80000001192093,
+          "openThroughLayout": 221.0999999642372,
+          "editLayout": 1.7000000476837158,
+          "editThroughLayout": 32.700000047683716
+        },
+        {
+          "apply": 119.19999998807907,
+          "model": 49.60000002384186,
+          "mount": 20.399999976158142,
+          "total": 189.19999998807907,
+          "firstEdit": 13.800000011920929,
+          "openLayout": 40.60000002384186,
+          "openThroughLayout": 229.80000001192093,
+          "editLayout": 2,
+          "editThroughLayout": 15.800000011920929
+        },
+        {
+          "apply": 113.60000002384186,
+          "model": 50.5,
+          "mount": 20,
+          "total": 184.10000002384186,
+          "firstEdit": 15.599999964237213,
+          "openLayout": 36.10000002384186,
+          "openThroughLayout": 220.20000004768372,
+          "editLayout": 1.9000000357627869,
+          "editThroughLayout": 17.5
+        },
+        {
+          "apply": 117.29999995231628,
+          "model": 51.90000003576279,
+          "mount": 21.30000001192093,
+          "total": 190.5,
+          "firstEdit": 14.600000023841858,
+          "openLayout": 41.19999998807907,
+          "openThroughLayout": 231.69999998807907,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 16.5
+        },
+        {
+          "apply": 113.89999997615814,
+          "model": 50.30000001192093,
+          "mount": 21.599999964237213,
+          "total": 185.79999995231628,
+          "firstEdit": 29.899999976158142,
+          "openLayout": 32.10000002384186,
+          "openThroughLayout": 217.89999997615814,
+          "editLayout": 2.100000023841858,
+          "editThroughLayout": 32
+        },
+        {
+          "apply": 115.19999998807907,
+          "model": 49.90000003576279,
+          "mount": 21.399999976158142,
+          "total": 186.5,
+          "firstEdit": 13.399999976158142,
+          "openLayout": 37.40000003576279,
+          "openThroughLayout": 223.9000000357628,
+          "editLayout": 2,
+          "editThroughLayout": 15.399999976158142
+        },
+        {
+          "apply": 114.19999998807907,
+          "model": 52.60000002384186,
+          "mount": 20.399999976158142,
+          "total": 187.19999998807907,
+          "firstEdit": 15.699999988079071,
+          "openLayout": 36.5,
+          "openThroughLayout": 223.69999998807907,
+          "editLayout": 2,
+          "editThroughLayout": 17.69999998807907
+        },
+        {
+          "apply": 113.5,
+          "model": 52.89999997615814,
+          "mount": 20.899999976158142,
+          "total": 187.29999995231628,
+          "firstEdit": 13.799999952316284,
+          "openLayout": 37.40000003576279,
+          "openThroughLayout": 224.69999998807907,
+          "editLayout": 1.9000000357627869,
+          "editThroughLayout": 15.699999988079071
+        },
+        {
+          "apply": 114,
+          "model": 49.89999997615814,
+          "mount": 21.399999976158142,
+          "total": 185.29999995231628,
+          "firstEdit": 25,
+          "openLayout": 36.200000047683716,
+          "openThroughLayout": 221.5,
+          "editLayout": 1.7999999523162842,
+          "editThroughLayout": 26.799999952316284
+        },
+        {
+          "apply": 116.59999996423721,
+          "model": 52.80000001192093,
+          "mount": 21.100000023841858,
+          "total": 190.5,
+          "firstEdit": 12.400000035762787,
+          "openLayout": 37.69999998807907,
+          "openThroughLayout": 228.19999998807907,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 14.300000011920929
+        },
+        {
+          "apply": 120.69999998807907,
+          "model": 52.60000002384186,
+          "mount": 20.19999998807907,
+          "total": 193.5,
+          "firstEdit": 23.900000035762787,
+          "openLayout": 36.59999996423721,
+          "openThroughLayout": 230.0999999642372,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 25.80000001192093
+        },
+        {
+          "apply": 113.5,
+          "model": 49.40000003576279,
+          "mount": 21.30000001192093,
+          "total": 184.20000004768372,
+          "firstEdit": 23.69999998807907,
+          "openLayout": 36.69999998807907,
+          "openThroughLayout": 220.9000000357628,
+          "editLayout": 1.9000000357627869,
+          "editThroughLayout": 25.600000023841858
+        }
+      ],
+      "verifiedPeerBundle": "f885142492583e636029c6d179b478e0b0784be948bec2272a1e83b9ded443c6",
+      "median": {
+        "apply": 114.1,
+        "model": 51.2,
+        "mount": 21.2,
+        "total": 186.85,
+        "firstEdit": 15.65,
+        "openLayout": 36.65,
+        "openThroughLayout": 223.8,
+        "editLayout": 1.9,
+        "editThroughLayout": 17.6
+      }
+    },
+    "baseline": {
+      "bytes": 3958345,
+      "items": 90010,
+      "hash": "9fcda12dacadb13e95397153ac4ba6a5819248a9ee511ae16011abfcb2db4b0a",
+      "runs": [
+        {
+          "apply": 112.5,
+          "model": 51.69999998807907,
+          "mount": 21.19999998807907,
+          "total": 185.39999997615814,
+          "firstEdit": 13.5,
+          "openLayout": 34.60000002384186,
+          "openThroughLayout": 220,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 15.399999976158142
+        },
+        {
+          "apply": 114.60000002384186,
+          "model": 49.89999997615814,
+          "mount": 22.5,
+          "total": 187,
+          "firstEdit": 13.5,
+          "openLayout": 41.40000003576279,
+          "openThroughLayout": 228.4000000357628,
+          "editLayout": 1.9000000357627869,
+          "editThroughLayout": 15.400000035762787
+        },
+        {
+          "apply": 113.59999996423721,
+          "model": 51.40000003576279,
+          "mount": 21,
+          "total": 186,
+          "firstEdit": 23.30000001192093,
+          "openLayout": 36.299999952316284,
+          "openThroughLayout": 222.29999995231628,
+          "editLayout": 1.800000011920929,
+          "editThroughLayout": 25.100000023841858
+        },
+        {
+          "apply": 111.69999998807907,
+          "model": 53.5,
+          "mount": 20.399999976158142,
+          "total": 185.5999999642372,
+          "firstEdit": 12.300000011920929,
+          "openLayout": 39,
+          "openThroughLayout": 224.5999999642372,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 14.199999988079071
+        },
+        {
+          "apply": 112.30000001192093,
+          "model": 50.80000001192093,
+          "mount": 21.19999998807907,
+          "total": 184.30000001192093,
+          "firstEdit": 22.5,
+          "openLayout": 33,
+          "openThroughLayout": 217.30000001192093,
+          "editLayout": 1.800000011920929,
+          "editThroughLayout": 24.30000001192093
+        },
+        {
+          "apply": 123.80000001192093,
+          "model": 52.10000002384186,
+          "mount": 21.19999998807907,
+          "total": 197.10000002384186,
+          "firstEdit": 35,
+          "openLayout": 32.5,
+          "openThroughLayout": 229.60000002384186,
+          "editLayout": 2.100000023841858,
+          "editThroughLayout": 37.10000002384186
+        },
+        {
+          "apply": 111.30000001192093,
+          "model": 50.30000001192093,
+          "mount": 21.69999998807907,
+          "total": 183.30000001192093,
+          "firstEdit": 24.600000023841858,
+          "openLayout": 32.5,
+          "openThroughLayout": 215.80000001192093,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 26.5
+        },
+        {
+          "apply": 115.10000002384186,
+          "model": 50.19999998807907,
+          "mount": 22.69999998807907,
+          "total": 188,
+          "firstEdit": 22.400000035762787,
+          "openLayout": 34.80000001192093,
+          "openThroughLayout": 222.80000001192093,
+          "editLayout": 1.800000011920929,
+          "editThroughLayout": 24.200000047683716
+        },
+        {
+          "apply": 113.59999996423721,
+          "model": 52,
+          "mount": 20.900000035762787,
+          "total": 186.5,
+          "firstEdit": 34.200000047683716,
+          "openLayout": 32.5,
+          "openThroughLayout": 219,
+          "editLayout": 2.099999964237213,
+          "editThroughLayout": 36.30000001192093
+        },
+        {
+          "apply": 113.10000002384186,
+          "model": 53.19999998807907,
+          "mount": 20.69999998807907,
+          "total": 187,
+          "firstEdit": 25,
+          "openLayout": 33.40000003576279,
+          "openThroughLayout": 220.4000000357628,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 26.899999976158142
+        },
+        {
+          "apply": 114.19999998807907,
+          "model": 50.39999997615814,
+          "mount": 21,
+          "total": 185.5999999642372,
+          "firstEdit": 26.599999964237213,
+          "openLayout": 32.10000002384186,
+          "openThroughLayout": 217.69999998807907,
+          "editLayout": 1.9000000357627869,
+          "editThroughLayout": 28.5
+        },
+        {
+          "apply": 118.69999998807907,
+          "model": 49.39999997615814,
+          "mount": 21.200000047683716,
+          "total": 189.30000001192093,
+          "firstEdit": 22.80000001192093,
+          "openLayout": 39.09999996423721,
+          "openThroughLayout": 228.39999997615814,
+          "editLayout": 1.899999976158142,
+          "editThroughLayout": 24.69999998807907
+        }
+      ],
+      "verifiedPeerBundle": "7fbc2540800e36868ca35bdc3c5ac23661e4ed78b4c5493db0be3885af6ebef0",
+      "median": {
+        "apply": 113.6,
+        "model": 51.1,
+        "mount": 21.1,
+        "total": 186.25,
+        "firstEdit": 23.95,
+        "openLayout": 33.2,
+        "openThroughLayout": 221.35,
+        "editLayout": 1.9,
+        "editThroughLayout": 25.8
+      }
+    }
+  }
+}

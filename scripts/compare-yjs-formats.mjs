@@ -7,7 +7,8 @@
 // --layout also measures through synchronous browser layout before and after the edit.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 // --sparse --layout --manuscript=local.epub compares the imported spine bodies.
-// --baseline=earlier/dist --layout --manuscript=local.epub compares two retained builds.
+// --baseline=earlier/dist --layout compares two retained builds on identical V1 bytes.
+// Synthetic rooms also exchange edits between builds. Add --manuscript=local.epub for a book.
 // Add --trusted-v1 to use each build's trusted loader on identical V1 bytes.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
@@ -44,8 +45,8 @@ if (fixture && (!(sparse || trusted) || chapters))
   throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain or bold paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
-if (baseline && (sparse || fixture || v2 || !process.argv.some(arg => arg.startsWith('--manuscript='))))
-  throw Error('Use --baseline only for a V1 manuscript comparison.');
+if (baseline && (sparse || fixture || v2))
+  throw Error('Use --baseline only for a retained V1 comparison.');
 const control = baseline ? 'baseline' : trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
 const formats = {
   retained: await load('yjs'),
@@ -265,9 +266,18 @@ try {
       );
       await page.goto('https://room.invalid/');
       await page.addScriptTag({ content: name === 'baseline' ? previous : code });
+      // Isolate both Yjs runtimes. Only serialized bytes may cross the frame
+      // boundary. Keep the first warmup's existing same-build verification.
+      const mixed = !!baseline && !manuscript && pair === 1;
+      if (mixed) {
+        await page.evaluate(() => {
+          document.body.appendChild(document.createElement('iframe')).hidden = true;
+        });
+        await page.mainFrame().childFrames()[0].addScriptTag({ content: name === 'baseline' ? code : previous });
+      }
       if (manuscript) await page.addStyleTag({ path: resolve(dist, 'styles.css') });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, chapters, v2, layout, proof, checkSync, trustedOpen }) => {
+        async ({ name, size, formatted, chapters, v2, layout, proof, checkSync, trustedOpen, mixed }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
@@ -410,19 +420,44 @@ try {
           check('!');
           if (core.getCollaborationState(editor).status !== 'connected') throw Error('Writer disconnected');
           if (checkSync) {
-            const remote = new Y.Doc();
+            const other = mixed ? window.frames[0] : window;
+            const { Y: remoteY, core: remoteCore, open: remoteOpen } = other.probe;
+            const remoteAdapter = mixed ? other.probe.retained : adapter;
+            const remote = new remoteY.Doc();
             // Keep the peer and live deltas on V1 even when bootstrapping
             // the first client from a cached V2 snapshot.
             const canonical = v2 ? Y.convertUpdateFormatV2ToV1(data) : data;
-            Y.applyUpdate(remote, canonical);
+            remoteY.applyUpdate(remote, mixed ? other.Uint8Array.from(canonical) : canonical);
             if (v2) {
               const roundTrip = Y.encodeStateAsUpdateV2(remote);
               if (roundTrip.length !== data.length || !roundTrip.every((byte, i) => byte === data[i]))
                 throw Error('V2 snapshot differs from the peer encoding');
             }
-            const peer = open(adapter, remote, 'peer');
-            const exchange = (from, to) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)));
-            if (!core.moveBlock(peer, size - 1, 0)) throw Error('Peer move failed');
+            const peer = remoteOpen(remoteAdapter, remote, 'peer');
+            // Anchor three characters inside the last paragraph before the
+            // peer moves it. A fresh reader must recover the same passage.
+            let anchor;
+            if (mixed) {
+              const model = editor.state.doc;
+              const start = core.textPointToPosition(model, [size - 1, 0], 2);
+              anchor = core.getCollaborationAdapter(editor).captureRelativeRange(model, start, start + 3);
+              if (!anchor) throw Error('Writer could not anchor the edited paragraph');
+            }
+            const checkAnchor = (reader, index) => {
+              if (!mixed) return;
+              const model = reader.state.doc;
+              const start = remoteCore.textPointToPosition(model, [index, 0], 2);
+              const range = remoteCore.getCollaborationAdapter(reader).resolveRelativeRange(model, anchor);
+              if (range?.from !== start || range.to !== start + 3) throw Error('Cross-build range drift');
+            };
+            const exchange = (from, to) => {
+              const sender = from === remote ? other : window, receiver = to === remote ? other : window;
+              const target = receiver.probe.Y;
+              const vector = target.encodeStateVector(to);
+              const delta = sender.probe.Y.encodeStateAsUpdate(from, mixed ? sender.Uint8Array.from(vector) : vector);
+              target.applyUpdate(to, mixed ? receiver.Uint8Array.from(delta) : delta);
+            };
+            if (!remoteCore.moveBlock(peer, size - 1, 0)) throw Error('Peer move failed');
             const verify = (index, suffix) => {
               exchange(remote, doc);
               exchange(doc, remote);
@@ -433,11 +468,12 @@ try {
                 JSON.stringify(editor.getJSON()) !== JSON.stringify(peer.getJSON())
               )
                 throw Error('Diverged after concurrent move or undo');
+              checkAnchor(peer, index);
             };
             verify(0, '!');
-            if (!core.undoCollaboration(peer)) throw Error('Move undo failed');
+            if (!remoteCore.undoCollaboration(peer)) throw Error('Move undo failed');
             verify(size - 1, '!');
-            if (!core.redoCollaboration(peer)) throw Error('Move redo failed');
+            if (!remoteCore.redoCollaboration(peer)) throw Error('Move redo failed');
             verify(0, '!');
             if (!core.undoCollaboration(editor)) throw Error('Text undo failed');
             verify(0, '');
@@ -469,13 +505,16 @@ try {
               if (!core.redoCollaboration(editor)) throw Error('Insert redo failed');
               compare('Inserted!');
             }
-            const restored = new Y.Doc();
-            Y.applyUpdate(restored, Y.encodeStateAsUpdate(doc));
-            const reopened = open(adapter, restored, 'reopened');
+            const restored = new remoteY.Doc();
+            const saved = Y.encodeStateAsUpdate(doc);
+            remoteY.applyUpdate(restored, mixed ? other.Uint8Array.from(saved) : saved);
+            const reopened = remoteOpen(remoteAdapter, restored, 'reopened');
             if (JSON.stringify(reopened.getJSON()) !== JSON.stringify(editor.getJSON()))
               throw Error('Saved room mismatch');
+            checkAnchor(reopened, 0);
             reopened.destroy();
             restored.destroy();
+            if (mixed) rendering.mixedPeerVerified = true;
             peer.destroy();
             remote.destroy();
           }
@@ -484,9 +523,14 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit, ...rendering };
         },
-        { name, size, formatted, chapters, v2, layout, proof, checkSync: (sparse || trusted || !!baseline) && pair === 0,
+        { name, size, formatted, chapters, v2, layout, proof, mixed, checkSync: mixed || ((sparse || trusted || !!baseline) && pair === 0),
           trustedOpen: name === 'trusted' || (!!baseline && trusted) }
       );
+      if (mixed) {
+        assert.equal(timing.mixedPeerVerified, true, name + ' skipped cross-build sync');
+        results[name].verifiedPeerBundle = hash(name === 'baseline' ? code : previous);
+        delete timing.mixedPeerVerified;
+      }
       if (proof) {
         if (pair === 0) {
           assert.equal(timing.peerVerified, true, name + ' skipped manuscript sync');
@@ -515,7 +559,7 @@ try {
   console.log(
     JSON.stringify(
       { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1',
-        ...(proof && { trustedOpen: trusted }),
+        ...((proof || baseline) && { trustedOpen: trusted }),
         chromium: browser.version(), bundle: hash(code), baselineBundle: previous && hash(previous), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2

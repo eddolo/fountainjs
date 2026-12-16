@@ -1630,6 +1630,34 @@ in milliseconds, in run order, with the same warmup policy.
 The roughly eightfold improvement measures repeated range resolution on
 an open document. It does not establish faster cold startup or typing.
 
+### Editing across the range projection change
+
+In Chromium 151, the previous build (`44de9c90`) and updated build
+(`8f89ed36`) opened identical retained V1 snapshots of 5,000 paragraphs.
+The writer appended a character to the final paragraph while the peer
+moved that paragraph to the top. Each side undid and redid its own edit.
+After each exchange the harness checked the rendered paragraph, both
+document trees and the position of a saved three-character range. The
+peer reopened the writer's saved room and checked the tree and range again.
+Both builds passed in both roles on [plain text with the trusted loader](yjs-mixed-8f89ed36.json)
+and [bold text with the default loader](yjs-mixed-bold-8f89ed36.json).
+
+To reproduce, save the earlier build's `dist/*.js` under
+`artifacts/peer-range-44de9c90`, build the candidate and run
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --baseline=artifacts/peer-range-44de9c90 --trusted-v1 --layout
+node scripts/compare-yjs-formats.mjs dist --baseline=artifacts/peer-range-44de9c90 --formatted --layout
+```
+
+The first warmup checks same-build peers. The second loads the opposite
+bundle in a separate frame and exchanges serialized Yjs updates. Each
+result records the other bundle's SHA-256 as `verifiedPeerBundle` after
+successful recovery. The ten timed pairs exclude both warmups.
+Median opening through layout was 151.95 → 154.85 ms for plain text and
+221.35 → 223.80 ms for bold text. These runs establish interoperability
+for these two builds and fixtures. They show no startup improvement.
+
 ### Paragraph layout in the private experiment
 
 The compact trial previously rejected paragraphs and headings with layout
