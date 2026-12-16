@@ -46,7 +46,7 @@ import {
   type CustomBookPaper,
 } from './project';
 import { checkLinksAndImages, generatedDescriptionWarning, markMissingPreviewLinks, previewHTML, publication, reviewExportArtwork, type PreviewEquation, type ReviewLocations, type ReviewTarget } from './publication';
-import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels } from './publication-footnotes';
+import { chapterFootnotes, importedFootnotes, publicationFootnoteLabels, separateSplitFootnotes } from './publication-footnotes';
 import { manuscriptBody, manuscriptWriter } from './manuscript-body';
 import { VerifyProjectBackup } from './VerifyProjectBackup';
 import { ManuscriptCount } from './ManuscriptCount';
@@ -1672,7 +1672,11 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       const titles = new Set(sections.map(item => item.title));
       let number = peers.indexOf(active) + 2;
       while (titles.has('Chapter ' + number)) number++;
-      const { first, next, movePlace } = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
+      const cut = splitChapter({ ...source, body: manuscriptBody(editor.state.doc) }, editor.state, 'Chapter ' + number, mode);
+      const { movePlace } = cut;
+      const others = sections.filter(item => item !== source);
+      if (deleted.current) others.push(deleted.current.section);
+      const [first, next] = separateSplitFootnotes(cut.first, cut.next, others);
       // A bookmarked subheading can become a chapter opening. Track its
       // initial title so matching contents labels follow later renames.
       if (latest.contents && next.titleFromHeading && next.title.length <= 512 && openingBookmarks(next).length) {

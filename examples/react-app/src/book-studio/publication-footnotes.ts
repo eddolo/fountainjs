@@ -64,6 +64,34 @@ export function distinctPublicationFootnotes(sections: BookSection[], reserveFro
   return renumberFootnotes(sections, reserveFrom, new Set());
 }
 
+// A legacy project can reuse a Word note ID in independent chapters. Once
+// a split puts the marker and definition in different chapters, that local
+// scope disappears. Give only those crossing pairs a shared, unused ID.
+export function separateSplitFootnotes(first: BookSection, next: BookSection, others: readonly BookSection[]) {
+  const left = chapterFootnotes(first), right = chapterFootnotes(next);
+  const crossing = [...left.definitions].filter(id => right.references.has(id))
+    .concat([...right.definitions].filter(id => left.references.has(id)));
+  if (!crossing.length) return [first, next] as const;
+  const occupied = new Set<string>();
+  const conflicts = new Set<string>();
+  for (const section of [first, next, ...others]) {
+    const { references, definitions } = chapterFootnotes(section);
+    for (const id of references) occupied.add(id);
+    for (const id of definitions) {
+      occupied.add(id);
+      if (section !== first && section !== next) conflicts.add(id);
+    }
+  }
+  const replacements = new Map<string, string>();
+  let number = 1;
+  for (const id of crossing) {
+    if (!conflicts.has(id)) continue;
+    while (occupied.has(String(number))) number++;
+    replacements.set(id, String(number++));
+  }
+  return [rewriteNotes(first, replacements), rewriteNotes(next, replacements)] as const;
+}
+
 function renumberFootnotes(sections: BookSection[], reserveFrom: readonly BookSection[], seen: Set<string>) {
   const reserved = new Set(seen);
   const reserve = (node: NodeJSON) => {
@@ -86,13 +114,17 @@ function renumberFootnotes(sections: BookSection[], reserveFrom: readonly BookSe
       }
       seen.add(id);
     }
-    if (!replacements.size) return section;
-    const rewrite = (node: NodeJSON): NodeJSON => {
-      const id = footnoteId(node);
-      const replacement = id === undefined ? undefined : replacements.get(id);
-      if (replacement) return { ...node, attrs: { ...node.attrs, id: replacement } };
-      return node.content ? { ...node, content: node.content.map(rewrite) } : node;
-    };
-    return { ...section, body: rewrite(section.body) };
+    return rewriteNotes(section, replacements);
   });
+}
+
+function rewriteNotes(section: BookSection, replacements: ReadonlyMap<string, string>) {
+  if (!replacements.size) return section;
+  const rewrite = (node: NodeJSON): NodeJSON => {
+    const id = footnoteId(node);
+    const replacement = id === undefined ? undefined : replacements.get(id);
+    if (replacement) return { ...node, attrs: { ...node.attrs, id: replacement } };
+    return node.content ? { ...node, content: node.content.map(rewrite) } : node;
+  };
+  return { ...section, body: rewrite(section.body) };
 }

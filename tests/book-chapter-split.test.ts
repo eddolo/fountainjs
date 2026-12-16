@@ -1,8 +1,29 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { createEditor, Selection } from 'fountainjs-editor';
-import { bookKit, section } from '../examples/react-app/src/book-studio/project';
+import { bookKit, schema, section } from '../examples/react-app/src/book-studio/project';
 import { splitChapter } from '../examples/react-app/src/book-studio/split-chapter';
+import { chapterFootnotes, separateSplitFootnotes } from '../examples/react-app/src/book-studio/publication-footnotes';
+
+it('remaps only conflicting notes crossing the cut and reserves outstanding references in either direction', () => {
+  const part = (refs: string[], notes: string[]) => ({
+    ...section('chapter', 'Field notes'),
+    body: schema.node('doc', {}, [
+      schema.node('paragraph', {}, refs.map(id => schema.node('footnote_reference', { id }))),
+      ...notes.map(id => schema.node('footnote_definition', { id }, [schema.node('paragraph', {}, [schema.text(id)])])),
+    ]).toJSON(),
+  });
+  const left = part(['1', '3', '4'], ['2', '4']);
+  const right = part(['2'], ['1', '3']);
+  const other = part(['5'], ['1', '2', '4']);
+  const [first, next] = separateSplitFootnotes(left, right, [other]);
+  expect(chapterFootnotes(first).references).toEqual(new Set(['7', '3', '4']));
+  expect(chapterFootnotes(first).definitions).toEqual(new Set(['6', '4']));
+  expect(chapterFootnotes(next).references).toEqual(new Set(['6']));
+  expect(chapterFootnotes(next).definitions).toEqual(new Set(['7', '3']));
+  expect(left.body.content![0].content![0].attrs?.id).toBe('1');
+  expect(right.body.content![0].content![0].attrs?.id).toBe('2');
+});
 
 it('rejects a chapter break inside a character even when formatting changes there', () => {
   const source = section('chapter', 'Source');

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { BarChartExtension, insertBarChart, insertChart } from 'fountainjs-editor/charts';
@@ -14518,13 +14518,14 @@ test('returns from a footnote in a long chapter on a narrow screen', async ({ pa
   await expect(editor).toBeFocused();
 });
 
-test('recovers chapters with reused Word note numbers and follows their exported EPUB destinations', async ({ page }, info) => {
+async function openLegacyNotes(page: Page) {
   const titles = ['Harbour', 'Estuary'];
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'legacy-notes', title: 'Shore readings', author: 'Survey team',
     language: 'en', description: '',
     sections: titles.map(title => ({ id: title, kind: 'chapter', title, body: { type: 'doc', content: [
       { type: 'paragraph', content: [{ type: 'text', text: title + ' observations' }, { type: 'footnote_reference', attrs: { id: '1' } }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'More observations' }] },
       { type: 'footnote_definition', attrs: { id: '1' }, content: [
         { type: 'paragraph', content: [{ type: 'text', text: title + ' datum.' }] },
       ] },
@@ -14536,27 +14537,10 @@ test('recovers chapters with reused Word note numbers and follows their exported
   });
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(book.title);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const library = page.getByRole('region', { name: 'Manuscript library' });
-  const show = async () => {
-    await button('Library').click();
-    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
-  };
-  await show();
-  await library.getByLabel('Version name').fill('Both stations');
-  await button('Save version').click();
-  await expect(library.getByRole('status')).toContainText('Version saved');
-  await library.getByRole('button', { name: 'Close', exact: true }).click();
-  await button('Estuary').click();
-  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
-  page.once('dialog', dialog => dialog.accept());
-  await button('Delete section').click();
-  await expect(button('Estuary')).toHaveCount(0);
-  await show();
-  await button('Compare').click();
-  await page.getByRole('checkbox', { name: /Restore saved section Estuary/ }).check();
-  await button('Open recovered copy (1)').click();
-  await button('Estuary').click();
-  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
+  return { titles, button };
+}
+
+async function checkStationNotes(page: Page, info: TestInfo, titles: string[]) {
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: /Export EPUB/ }).click();
   const path = info.outputPath('recovered.epub');
@@ -14584,6 +14568,52 @@ test('recovers chapters with reused Word note numbers and follows their exported
       await expect(reader.locator(':target')).toHaveAttribute('id', ref!);
     }
   } finally { await reader.close(); }
+}
+
+test('keeps reused Word note numbers distinct across a chapter split and EPUB export', async ({ page }, info) => {
+  const { titles, button } = await openLegacyNotes(page);
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await button('Estuary').click();
+  await editor.getByText('More observations').click();
+  await page.keyboard.press('Home');
+  await button('Split chapter at cursor').click();
+  await expect(button('Chapter 3')).toBeVisible();
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await button('Estuary').click();
+  const marker = editor.locator('[data-fountain-footnote-reference] a');
+  await expect(marker).toHaveText('2');
+  await marker.click();
+  await expect(editor.locator('[data-fountain-footnote-definition]')).toHaveText('Estuary datum.');
+  await button('Back to reference').click();
+  await expect(marker).toHaveText('2');
+  await checkStationNotes(page, info, titles);
+});
+
+test('recovers chapters with reused Word note numbers and follows their exported EPUB destinations', async ({ page }, info) => {
+  const { titles, button } = await openLegacyNotes(page);
+  const library = page.getByRole('region', { name: 'Manuscript library' });
+  const show = async () => {
+    await button('Library').click();
+    await library.getByText('Saved versions of this manuscript', { exact: true }).click();
+  };
+  await show();
+  await library.getByLabel('Version name').fill('Both stations');
+  await button('Save version').click();
+  await expect(library.getByRole('status')).toContainText('Version saved');
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await button('Estuary').click();
+  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
+  page.once('dialog', dialog => dialog.accept());
+  await button('Delete section').click();
+  await expect(button('Estuary')).toHaveCount(0);
+  await show();
+  await button('Compare').click();
+  await page.getByRole('checkbox', { name: /Restore saved section Estuary/ }).check();
+  await button('Open recovered copy (1)').click();
+  await button('Estuary').click();
+  await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText('2');
+  await checkStationNotes(page, info, titles);
 });
 
 test('keeps Word footnotes with their chapters and separates IDs from different files', async ({ page, context, browserName }, info) => {

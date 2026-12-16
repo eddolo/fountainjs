@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Book Studio keeps a footnote linked to its original marker when a chapter split separates them in older projects with reused Word note numbers.
+
 - In WebKit, collaborators now see the selected emoji without neighboring text or emoji being highlighted. The underlying selection coordinates are unchanged.
 
 - Paragraph and Book Studio chapter splits now reject cuts inside a visible character, even across adjacent text runs with different formatting. Forward Delete in WebKit keeps the preceding letter when removing a joined emoji. Runtimes without `Intl.Segmenter` protect Unicode code points only.
