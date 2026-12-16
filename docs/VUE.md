@@ -135,6 +135,9 @@ button `type="button"` to avoid submitting the form and prevent the default
 Bind `:disabled` to make the field inert and block local document changes.
 Use `:read-only` when readers should be able to focus the field, select text and
 copy it. Both modes accept parent updates and provider-designated remote changes.
+In the development build, a local edit dispatched by an editor subscriber
+during a parent update still obeys the field mode. To transform an incoming
+value, prepare it before assigning it to `v-model`.
 Changing modes keeps the same editor view and local history. Custom block
 views that implement [`updateEditable`](API.md#custom-nodeviews) can keep their
 local controls and UI state as well.

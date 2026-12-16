@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, NgZone, booleanAttribute, computed, effect, forwardRef, inject, input, signal, untracked } from '@angular/core';
 import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms';
-import { EditorState, Plugin, type EditorConfig, type NodeJSON } from 'fountainjs-editor/core';
+import { EditorState, Plugin, type EditorConfig, type NodeJSON, type Transaction } from 'fountainjs-editor/core';
 import type { EditorViewOptions } from 'fountainjs-editor';
 import { createFountain, FountainEditorDirective } from './index.js';
 
@@ -22,7 +22,7 @@ export class FountainDocumentField implements ControlValueAccessor {
   private readonly zone = inject(NgZone);
   private readonly disabledState = signal(false);
   private pending: NodeJSON | null = null;
-  private writing = false;
+  private writing?: Transaction;
   private change: (value: NodeJSON) => void = () => {};
   private touched: () => void = () => {};
   readonly disabled = this.disabledState.asReadonly();
@@ -40,7 +40,7 @@ export class FountainDocumentField implements ControlValueAccessor {
     this.pending = null;
     return {
       schema, content, editable: this.allowsEditing(),
-      plugins: [new Plugin({ filterTransaction: tx => this.writing || this.allowsEditing() || !tx.docChanged }), ...plugins],
+      plugins: [new Plugin({ filterTransaction: tx => tx === this.writing || this.allowsEditing() || !tx.docChanged }), ...plugins],
       onUpdate: (state, tx) => {
         if (tx.docChanged && !this.writing && this.allowsEditing()) this.zone.run(() => this.change(state.doc.toJSON()));
       },
@@ -66,10 +66,11 @@ export class FountainDocumentField implements ControlValueAccessor {
     if (!next.doc.eq(editor.state.doc)) tx.replaceDocument(next.doc);
     tx.setSelection(next.selection).setStoredMarks(next.storedMarks)
       .setMeta('content$replace', true).setMeta('addToHistory', false).setMeta('history$reset', true);
-    this.writing = true;
+    const previous = this.writing;
+    this.writing = tx;
     try {
       if (!editor.dispatch(tx)) throw new Error('The Fountain form field rejected the document.');
-    } finally { this.writing = false; }
+    } finally { this.writing = previous; }
   }
 
   registerOnChange(change: (value: NodeJSON) => void): void { this.change = change; }

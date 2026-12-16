@@ -101,8 +101,14 @@ describe('Vue first-party lifecycle', () => {
     expect(insertText(editor, 'Blocked')).toBe(false);
     expect(update).not.toHaveBeenCalled();
     const saved: NodeJSON = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Saved' }] }] };
+    const other = editor.state.schema.nodeFromJSON({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Nested edit' }] },
+    ] });
+    const nested = vi.fn(() => editor.dispatch(editor.createTransaction().replaceDocument(other)));
+    const stop = editor.subscribe(() => { stop(); nested(); });
     model.value = saved;
     await nextTick();
+    expect(nested).toHaveReturnedWith(false);
     expect(editor.getText()).toBe('Saved');
     expect(update).not.toHaveBeenCalled();
     const remote = editor.state.schema.nodeFromJSON({ type: 'doc', content: [

@@ -138,7 +138,13 @@ it('syncs an Angular FormControl, isolates writes from undo and disposes its edi
   expect(editable().parentElement?.inert).toBe(true);
   insertText(editor, 'Blocked ');
   expect(editor.getText()).toBe('Updated Initial brief');
+  const other = editor.state.schema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Nested edit' }] },
+  ] });
+  const nested = vi.fn(() => editor.dispatch(editor.createTransaction().replaceDocument(other)));
+  const stop = editor.subscribe(() => { stop(); nested(); });
   control.setValue(formDocument('Loaded by host'));
+  expect(nested).toHaveReturnedWith(false);
   expect(changes).toHaveBeenCalledTimes(2);
   expect(editor.getText()).toBe('Loaded by host');
   expect(canUndo(editor)).toBe(false);

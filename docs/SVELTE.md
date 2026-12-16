@@ -120,6 +120,10 @@ value. Keep the key stable during edits and mode changes.
 Use `onBlur` to track when focus leaves the field. `readOnly` keeps the field
 focusable for reading and selection. `disabled` prevents interaction. Pass the
 same disabled flag to your named form input so native `FormData` omits its value.
+In the development build, either mode accepts a replacement through `value`.
+A subscriber that dispatches another local edit while the replacement is
+being applied still has to respect the mode. Prepare any changes to the
+incoming value before passing it to the action.
 Keep `config` and `options` identities stable and use a keyed host for a different
 schema or plugin configuration. The live Svelte report includes a ticket handoff
 form to try editing, submission, read-only mode, disabling and reset.

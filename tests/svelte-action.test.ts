@@ -99,7 +99,13 @@ it('keeps history through value reflection and resets it on external document re
   dom.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: document.body }));
   expect(onBlur).toHaveBeenCalledTimes(1);
 
+  const other = field.editor.state.schema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Nested edit' }] },
+  ] });
+  const nested = vi.fn(() => field.editor.dispatch(field.editor.createTransaction().replaceDocument(other)));
+  const stop = field.editor.subscribe(() => { stop(); nested(); });
   field.update({ ...initial, disabled: true });
+  expect(nested).toHaveReturnedWith(false);
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(dom.textContent).toBe('');
   expect(dom.getAttribute('aria-disabled')).toBe('true');

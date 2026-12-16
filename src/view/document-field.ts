@@ -5,8 +5,10 @@ const fieldWrite = 'fountain$documentField';
 
 /** Shared replacement and publication rules for controlled framework fields. */
 export function createDocumentFieldBinding(allowsEditing: () => boolean) {
-  let replacing = false;
-  const guard = new Plugin({ filterTransaction: tx => replacing || allowsEditing()
+  // A listener or plugin can dispatch another transaction before replace returns.
+  // Only the field's own write is exempt from the current interaction mode.
+  let replacing: Transaction | undefined;
+  const guard = new Plugin({ filterTransaction: tx => tx === replacing || allowsEditing()
     || !tx.docChanged || tx.getMeta(COLLABORATION_REMOTE_META) === true });
   return {
     guard,
@@ -21,11 +23,12 @@ export function createDocumentFieldBinding(allowsEditing: () => boolean) {
         .setSelection(next.selection).setStoredMarks(next.storedMarks)
         .setMeta('content$replace', true).setMeta('addToHistory', false)
         .setMeta('history$reset', true).setMeta(fieldWrite, next.doc);
-      replacing = true;
+      const previous = replacing;
+      replacing = tx;
       try {
         if (!editor.dispatch(tx)) throw new Error('The Fountain document field rejected the replacement value.');
       } finally {
-        replacing = false;
+        replacing = previous;
       }
     },
   };

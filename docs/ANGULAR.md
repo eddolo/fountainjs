@@ -87,6 +87,11 @@ value. Both modes allow host `setValue()` and preserve the existing view. Use
 the field's mode controls for editability and the textbox's `aria-readonly`
 state. Other view options still pass through to Fountain.
 
+In the development build, a disabled or read-only field accepts `setValue()`
+but rejects a separate document edit dispatched from an editor subscriber
+during that write. Apply any intended transformation to the JSON before
+calling `setValue()` so the editor and the form receive the same document.
+
 Keep validators, form submission and persistence in the application. Angular's
 ordinary required validator checks value presence. Use a content validator if
 an empty document should be rejected. This field is designed for local form
