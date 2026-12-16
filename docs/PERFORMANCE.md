@@ -30,6 +30,31 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Editing a shared document containing a blank paragraph
+
+A paragraph with one explicit empty text field used to force a complete
+projection on every edit elsewhere. Its placeholder has no sibling that can
+suppress it, so the retained adapter can keep the validated projection when
+an unrelated text run changes. Filling that blank still rebuilds the projection.
+The two-peer test matching `beside a blank paragraph` checks this distinction
+and restores the original bold empty field on undo.
+
+Run `node scripts/compare-yjs-seed.mjs 495108a8 --reopen --edits --layout --blank`.
+Paragraph 2,501 of 5,000 has an empty text field. The probe opens identical
+trusted V1 bytes and inserts two characters into the last paragraph in separate
+transactions. It checks the snapshot bytes, initial markup, edited model and
+DOM. [Two Chromium 151 runs](yjs-blank-495108a8.json) each used ten alternating
+pairs after two warmups. Medians in milliseconds include synchronous layout.
+
+| Run | Open before → after | First edit before → after | Second edit before → after |
+| --- | ---: | ---: | ---: |
+| 1 | 177.15 → 177.05 | 31.90 → 17.30 | 20.85 → 8.90 |
+| 2 | 201.85 → 203.60 | 33.85 → 19.95 | 27.00 → 7.15 |
+
+The first edit was faster in 19 of 20 pairs and the second in all 20.
+Opening was faster in nine. The change addresses editing in this document
+shape. The benchmark excludes network, paint and input delivery.
+
 ## Separating initial layout from collaboration edits
 
 Run `node scripts/compare-yjs-seed.mjs 54339cff --reopen --edits --layout`.

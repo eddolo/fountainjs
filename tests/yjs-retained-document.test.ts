@@ -1606,6 +1606,43 @@ it.each(['text', 'paragraph attributes', 'mark attributes'] as const)('rebuilds 
   }
 });
 
+it('keeps edits incremental beside a blank paragraph and rebuilds when it gains text', () => {
+  const blank = { type: 'text', text: '', marks: [{ type: 'strong' }] };
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [blank] }, source.content![0],
+  ] });
+  const { left, right } = pair;
+  const spies = [left, right].map(peer => vi.spyOn(peer.store as unknown as { normalizeFrame: () => unknown }, 'normalizeFrame'));
+  let received: ModelNode | undefined;
+  const receive = (tx: Y.Transaction) => {
+    if (!tx.local) received = right.store.readAfterRemote(tx);
+  };
+  right.doc.on('afterTransaction', receive);
+  const sync = () => {
+    left.apply();
+    Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+    expect(received?.toJSON()).toEqual(left.editor.getJSON());
+  };
+  try {
+    left.editor.dispatch(left.editor.createTransaction().insertText([1, 0], 1, 'X'));
+    sync();
+    expect(received!.child(0).child(0).toJSON()).toEqual(blank);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    left.editor.dispatch(left.editor.createTransaction().insertText([0, 0], 0, 'Hello'));
+    sync();
+    expect(received!.child(0).textContent).toBe('Hello');
+    for (const spy of spies) expect(spy).toHaveBeenCalled();
+    expect(undo(left.editor)).toBe(true);
+    sync();
+    expect(received!.child(0).child(0).toJSON()).toEqual(blank);
+    expect(right.store.read().toJSON()).toEqual(left.editor.getJSON());
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    right.doc.off('afterTransaction', receive);
+    pair.destroy();
+  }
+});
+
 it.each([['heading', 'level'], ['ordered_list', 'start'], ['list_item', 'layout']])(
   'edits a structured chapter incrementally and rechecks changed %s.%s validation', (kind, field) => {
     const pair = peers({ type: 'doc', content: [

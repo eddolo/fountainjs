@@ -960,7 +960,10 @@ export class RetainedDocumentStore {
         if (child.type !== 'text') { append(visit(child)); continue; }
         newGroups?.set(child.id, { parent: raw.id, value: child });
         const partition = partitions.get(child.id)!;
-        if (!partition.runs.length) factories = undefined;
+        // A sole explicit blank has no sibling that could suppress its
+        // placeholder. Edits elsewhere leave that binding intact. Filling
+        // it changes the run count and still requires full normalization.
+        if (!partition.runs.length && (child !== only || !child.textLayout!.empty)) factories = undefined;
         let offset = 0;
         for (const run of partition.runs) {
           if (!run.text) factories = undefined;

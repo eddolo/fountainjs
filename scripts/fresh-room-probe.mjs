@@ -2,14 +2,15 @@ import * as Y from 'yjs';
 import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false) => {
+window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false) => {
+  const paragraph = i => blank && i === 2500 ? '' : 'Paragraph ' + i;
   const bytes = mode === 'reopen'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
   const content = bytes ? undefined : {
     type: 'doc',
     content: Array.from({ length: 5000 }, (_, i) => ({
       type: 'paragraph',
-      content: [{ type: 'text', text: 'Paragraph ' + i }],
+      content: [{ type: 'text', text: paragraph(i) }],
     })),
   };
   crypto.randomUUID = () => '11111111-1111-4111-8111-111111111111';
@@ -52,7 +53,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   if (
     getCollaborationState(editor).status !== 'connected' ||
     nodes.length !== 5000 ||
-    [...nodes].some((n, i) => n.textContent !== 'Paragraph ' + i)
+    [...nodes].some((n, i) => n.textContent !== paragraph(i))
   )
     throw Error('projection mismatch ' + nodes.length);
   const update = Y.encodeStateAsUpdate(doc);
@@ -74,7 +75,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const edited = view.dom.querySelectorAll(':scope > p');
   if (editor.state.doc.childCount !== 5000 || edited.length !== 5000 ||
       getCollaborationState(editor).status !== 'connected' || [...edited].some((node, i) => {
-        const expected = 'Paragraph ' + i + (i === 4999 ? edits ? '!?' : '!' : '');
+        const expected = paragraph(i) + (i === 4999 ? edits ? '!?' : '!' : '');
         return node.textContent !== expected || editor.state.doc.child(i).textContent !== expected;
       })) throw Error('edit failed');
   if (retain) window.retainedProbe = { editor, view, doc };

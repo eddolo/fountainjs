@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 const reopen = process.argv.includes('--reopen');
+const blank = process.argv.includes('--blank');
 const layout = process.argv.includes('--layout');
 const heap = process.argv.includes('--heap');
 const edits = process.argv.includes('--edits');
@@ -51,7 +52,7 @@ try {
   if (reopen) {
     const source = await browser.newPage();
     await source.addScriptTag({ content: code.base });
-    const encoded = await source.evaluate(enabled => window.probe(enabled, 'seed'), structured);
+    const encoded = await source.evaluate(([enabled, empty]) => window.probe(enabled, 'seed', false, false, false, empty), [structured, blank]);
     snapshot = Buffer.from(encoded, 'base64');
     await source.close();
   }
@@ -67,9 +68,9 @@ try {
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
       const { html: markup, ...timing } = await page.evaluate(
-        ([enabled, load, retain, typeTwice, measureLayout]) =>
-          window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout),
-        [structured, reopen, heap, edits, layout],
+        ([enabled, load, retain, typeTwice, measureLayout, empty]) =>
+          window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout, empty),
+        [structured, reopen, heap, edits, layout, blank],
       );
       // Sample after the timed opening and first edit. Use a fresh page
       // per trial and explicitly retain the editor through both collections.
@@ -86,7 +87,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, heap, edits, layout, snapshot: snapshot && sha(snapshot),
+    revision, structured, reopen, heap, edits, layout, blank, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),
