@@ -17,7 +17,7 @@ export function createDocumentFieldBinding(allowsEditing: () => boolean) {
     },
     replace(editor: Editor, value: NodeJSON | null): void {
       const schema = editor.state.schema;
-      const next = EditorState.create({ schema, doc: value ? schema.nodeFromJSON(value) : undefined });
+      const next = EditorState.create({ schema, doc: value == null ? undefined : schema.nodeFromJSON(value) });
       if (next.doc.eq(editor.state.doc)) return;
       const tx = editor.createTransaction().replaceDocument(next.doc)
         .setSelection(next.selection).setStoredMarks(next.storedMarks)

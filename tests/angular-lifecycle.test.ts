@@ -124,6 +124,12 @@ it('syncs an Angular FormControl, isolates writes from undo and disposes its edi
   expect(control.value).toEqual(editor.getJSON());
   expect(control.dirty).toBe(true);
   expect(canUndo(editor)).toBe(true);
+  for (const invalid of [false, 0, '']) {
+    expect(() => field.writeValue(invalid as unknown as NodeJSON)).toThrow('Invalid node JSON');
+    expect(editor.getText()).toBe('Updated Initial brief');
+    expect(canUndo(editor)).toBe(true);
+    expect(changes).toHaveBeenCalledOnce();
+  }
   editable().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: editable().firstElementChild }));
   expect(control.untouched).toBe(true);
   editable().dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: fixture.nativeElement.querySelector('button') }));

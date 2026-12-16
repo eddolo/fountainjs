@@ -124,6 +124,12 @@ In the development build, either mode accepts a replacement through `value`.
 A subscriber that dispatches another local edit while the replacement is
 being applied still has to respect the mode. Prepare any changes to the
 incoming value before passing it to the action.
+
+To clear the document, pass `null`. The development action rejects malformed
+values such as `false`, `0` and `""` and keeps the last accepted draft and
+undo history. If a rejected update also changes the mode, the field keeps
+existing restrictions and applies any new ones. Send a valid update with
+the desired mode to resume editing.
 Keep `config` and `options` identities stable and use a keyed host for a different
 schema or plugin configuration. The live Svelte report includes a ticket handoff
 form to try editing, submission, read-only mode, disabling and reset.

@@ -74,6 +74,46 @@ it('does not mount a destroyed editor and forwards source-aware paste reporting'
   disposed.destroy(); element.remove();
 });
 
+it.each([false, 0, ''])('rejects malformed document input %j on creation and update without clearing the draft', invalid => {
+  const host = document.createElement('div');
+  const initial = { config: { schema: StarterKit.schema, plugins: StarterKit.plugins }, value: null, onChange: vi.fn() };
+  const malformed = { ...initial, value: invalid as unknown as NodeJSON };
+  expect(() => fountainDocumentField(host, malformed)).toThrow('Invalid node JSON');
+  const field = fountainDocumentField(host, initial);
+  try {
+    insertText(field.editor, 'Keep this draft');
+    expect(() => field.update(malformed)).toThrow('Invalid node JSON');
+    expect(field.editor.getText()).toBe('Keep this draft');
+    expect(initial.onChange).toHaveBeenCalledTimes(1);
+    expect(undo(field.editor)).toBe(true);
+    expect(field.editor.getText()).toBe('');
+  } finally { field.destroy(); }
+});
+
+it.each(['readOnly', 'disabled'] as const)('keeps %s in force when a simultaneous replacement fails', mode => {
+  const host = document.createElement('div');
+  const initial = { config: { schema: StarterKit.schema, plugins: StarterKit.plugins }, value: null, onChange: vi.fn() };
+  const field = fountainDocumentField(host, initial);
+  const dom = host.querySelector<HTMLElement>('[role=textbox]')!;
+  try {
+    insertText(field.editor, 'Saved notes');
+    const broken = { ...initial, value: { type: 'unknown' } };
+    expect(() => field.update({ ...broken, [mode]: true })).toThrow();
+    expect(field.editor.editable).toBe(false);
+    expect(dom.contentEditable).toBe('false');
+    expect(dom.getAttribute('aria-readonly')).toBe('true');
+    expect(dom.inert).toBe(mode === 'disabled');
+    expect(() => field.update(broken)).toThrow();
+    expect(insertText(field.editor, 'Unwanted')).toBe(false);
+    expect(field.editor.getText()).toBe('Saved notes');
+    expect(initial.onChange).toHaveBeenCalledTimes(1);
+    field.update(initial);
+    expect(field.editor.editable).toBe(true);
+    expect(undo(field.editor)).toBe(true);
+    expect(dom.textContent).toBe('');
+  } finally { field.destroy(); }
+});
+
 it('keeps history through value reflection and resets it on external document replacement', () => {
   const host = document.createElement('div');
   document.body.append(host);

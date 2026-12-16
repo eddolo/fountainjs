@@ -185,7 +185,7 @@ function editorState(config: EditorConfig): EditorState {
   const schema = new Schema(config.schema);
   const doc = config.content instanceof Node
     ? config.content
-    : config.content
+    : config.content != null
       ? schema.nodeFromJSON(config.content)
       : undefined;
   return EditorState.create({ schema, doc, plugins: config.plugins });

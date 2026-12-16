@@ -61,7 +61,7 @@ export class FountainDocumentField implements ControlValueAccessor {
     const editor = this.editor();
     if (!editor) { this.pending = value; return; }
     const schema = editor.state.schema;
-    const next = EditorState.create({ schema, doc: value ? schema.nodeFromJSON(value) : undefined });
+    const next = EditorState.create({ schema, doc: value == null ? undefined : schema.nodeFromJSON(value) });
     const tx = editor.createTransaction();
     if (!next.doc.eq(editor.state.doc)) tx.replaceDocument(next.doc);
     tx.setSelection(next.selection).setStoredMarks(next.storedMarks)

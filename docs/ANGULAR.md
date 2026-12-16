@@ -91,6 +91,10 @@ In the development build, a disabled or read-only field accepts `setValue()`
 but rejects a separate document edit dispatched from an editor subscriber
 during that write. Apply any intended transformation to the JSON before
 calling `setValue()` so the editor and the form receive the same document.
+Use `null` for a reset. The development field rejects malformed writes such
+as `false`, `0` and `""` while retaining the editor draft and undo history.
+Validate external data before calling `setValue()` because Angular can
+already have updated the control's value when the field rejects the write.
 
 Keep validators, form submission and persistence in the application. Angular's
 ordinary required validator checks value presence. Use a content validator if

@@ -102,14 +102,11 @@ export function fountainDocumentField(element: HTMLElement, initial: FountainDoc
     const attrs = parameters.options?.attributes;
     const disabled = Boolean(parameters.disabled);
     const editable = allowsEditing() && editor.editable;
-    const ariaReadOnly = editable ? attrs?.['aria-readonly'] : 'true';
     dom.inert = disabled;
     dom.contentEditable = String(editable);
     dom.tabIndex = disabled ? -1 : Number(attrs?.tabindex ?? 0);
-    if (disabled) dom.setAttribute('aria-disabled', 'true');
-    else dom.removeAttribute('aria-disabled');
-    if (ariaReadOnly === undefined) dom.removeAttribute('aria-readonly');
-    else dom.setAttribute('aria-readonly', ariaReadOnly);
+    dom.ariaDisabled = disabled ? 'true' : null;
+    dom.ariaReadOnly = editable ? attrs?.['aria-readonly'] ?? null : 'true';
   };
   const focusOut = (event: FocusEvent) => {
     const NodeClass = element.ownerDocument.defaultView?.Node;
@@ -127,7 +124,15 @@ export function fountainDocumentField(element: HTMLElement, initial: FountainDoc
       const previous = parameters;
       parameters = next;
       try { if (next.value !== previous.value) binding.replace(editor, next.value); }
-      catch (error) { parameters = previous; throw error; }
+      catch (error) {
+        // Keep the last accepted value and callbacks. A failed load must
+        // neither undo a new restriction nor unlock the previous draft.
+        parameters = { ...previous, disabled: previous.disabled || next.disabled,
+          readOnly: previous.readOnly || next.readOnly };
+        editor.setEditable(allowsEditing());
+        syncMode();
+        throw error;
+      }
       editor.setEditable(allowsEditing());
       surface.update({ editor, options: next.options });
       syncMode();

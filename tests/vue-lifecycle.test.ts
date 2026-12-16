@@ -132,19 +132,33 @@ describe('Vue first-party lifecycle', () => {
 
   it('reports an invalid parent value through Vue and retains the last accepted document', async () => {
     const config = { schema: StarterKit.schema, plugins: StarterKit.plugins };
+    const field = shallowRef<FountainDocumentFieldHandle | null>(null);
     const model = shallowRef<NodeJSON | null>({ type: 'doc', content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'Valid draft' }] },
     ] });
     const report = vi.fn();
     const Harness = defineComponent({ setup() {
       onErrorCaptured(error => { report(error); return false; });
-      return () => h(FountainDocumentField, { config, modelValue: model.value });
+      return () => h(FountainDocumentField, { config, modelValue: model.value, ref: field });
     } });
     const { element } = mount(Harness); await nextTick();
     model.value = { type: 'doc', content: [{ type: 'unknown_node' }] };
     await nextTick();
     expect(report).toHaveBeenCalledTimes(1);
     expect(element.querySelector('[role=textbox]')?.textContent).toBe('Valid draft');
+    const editor = field.value!.editor!;
+    expect(insertText(editor, 'Local ')).toBe(true);
+    const accepted = editor.getJSON();
+    model.value = false as unknown as NodeJSON;
+    await nextTick();
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(editor.getJSON()).toEqual(accepted);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getText()).toBe('Valid draft');
+    model.value = null;
+    await nextTick();
+    expect(editor.getText()).toBe('');
+    expect(canUndo(editor)).toBe(false);
   });
 
   it('creates and disposes one unproxied engine/provider per mount, after the view', async () => {

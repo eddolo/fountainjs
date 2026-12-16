@@ -138,6 +138,10 @@ copy it. Both modes accept parent updates and provider-designated remote changes
 In the development build, a local edit dispatched by an editor subscriber
 during a parent update still obeys the field mode. To transform an incoming
 value, prepare it before assigning it to `v-model`.
+Pass `null` for an intentional reset. The development field reports malformed
+replacements such as `false`, `0` or `""` through Vue's error handling and
+preserves the visible draft and undo history. Restore a valid parent value
+before submitting the form.
 Changing modes keeps the same editor view and local history. Custom block
 views that implement [`updateEditable`](API.md#custom-nodeviews) can keep their
 local controls and UI state as well.
