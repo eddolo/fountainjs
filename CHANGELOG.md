@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ImageNodeView` now implements the optional `updateEditable(editable: boolean)` hook. Failed images keep their retry action when editing resumes. A collaborator can resize or align an image while you type its caption without interrupting your draft. Replacing the image source or caption itself still takes precedence.
+
 - Keep fitted tables inside narrow editors when a resize starts. In Book Studio, the Quick guide explains table alignment, image sizing and side panels. [Word export](docs/BOOK_STUDIO.md) now measures illustrated tables against the print margins and reports scaling of oversized fixed grids.
 
 - Keep hidden image error messages out of manuscript selections. On narrow screens, embedded menus and PDF Studio controls fit the viewport.
