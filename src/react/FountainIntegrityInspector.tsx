@@ -4,6 +4,7 @@ import {
   applySelectionSanitization,
   inspectSelectionIntegrity,
   previewSelectionSanitization,
+  scanInvisibleCharacters,
   type TextIntegrityReport,
   type SelectionSanitizationPreview,
   type TextSanitizationPolicy,
@@ -86,6 +87,10 @@ export function FountainIntegrityInspector({
     setMessage('');
   }
   const report = useMemo(() => editor && state ? inspectSelectionIntegrity(editor) : null, [editor, state]);
+  const limit = Math.max(1, Math.floor(maximumListedFindings) || 1);
+  const limited = report && report.invisibleCharacters.length > limit;
+  const warnings = useMemo(() => limited && report
+    ? scanInvisibleCharacters(report.text, { warningsOnly: true, maxFindings: limit }) : [], [limited, report, limit]);
   const display = editor ? getIntegrityDisplayState(editor) : undefined;
 
   if (!editor || !state || !display) return null;
@@ -113,7 +118,7 @@ export function FountainIntegrityInspector({
     (editor.state.selection.isCollapsed ? displayButton : previewButton).current?.focus();
   };
 
-  const findings = report?.invisibleCharacters.slice(0, maximumListedFindings) ?? [];
+  const findings = warnings.length ? warnings : report?.invisibleCharacters.slice(0, limit) ?? [];
   return <section className={['fountain-integrity', className].filter(Boolean).join(' ')} aria-label={title}>
     <header className="fountain-integrity__header">
       <div><span>VERBATIM &amp; UNICODE</span><h2>{title}</h2></div>
@@ -150,7 +155,7 @@ export function FountainIntegrityInspector({
               <code>{finding.marker}</code><span><b>{finding.name}</b><small>{finding.codePoints.join(' + ')} · UTF-16 offset {finding.index}</small></span>
             </li>)}</ol>
             : <p>No invisible characters were found in this selection.</p>}
-          {report.invisibleCharacters.length > findings.length && <p>Showing the first {findings.length} of {report.invisibleCharacters.length} findings.</p>}
+          {limited && <p>{warnings.length ? 'Warnings only' : 'Findings'} · Showing up to {limit}</p>}
         </div>
 
         {editor.editable && <fieldset className="fountain-integrity__cleanup">

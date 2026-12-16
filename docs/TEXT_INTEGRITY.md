@@ -6,6 +6,8 @@ FountainJS separates three operations that editors often blur together:
 2. view decorations make selected invisible characters visible without storing markers;
 3. sanitization changes text only after the application supplies an explicit policy and reviews a preview.
 
+The inspector counts warnings across the full input, even when the displayed list is capped. If ordinary spaces fill the list, the inspector prioritizes warnings and keeps their original offsets. Use `scanInvisibleCharacters(text, { warningsOnly: true })` for a warning-only list.
+
 The headless APIs are in `fountainjs-editor/integrity`. They run in Node.js
 without `document`, `window`, `TextEncoder`, jsdom, or another fake DOM.
 

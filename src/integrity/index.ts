@@ -37,6 +37,8 @@ export interface InvisibleCharacter {
 }
 
 export interface InvisibleScanOptions {
+  /** Apply the findings limit to warnings only, skipping informational whitespace. */
+  readonly warningsOnly?: boolean;
   readonly spaces?: boolean;
   readonly lineEndings?: boolean;
   readonly tabs?: boolean;
@@ -193,20 +195,20 @@ function codePointLabel(value: number): string {
 
 function utf8BytesForCodePoint(value: number): readonly number[] {
   // Standard Web UTF-8 encoders replace isolated UTF-16 surrogates with U+FFFD.
-  if (value >= 0xd800 && value <= 0xdfff) return Object.freeze([0xef, 0xbf, 0xbd]);
-  if (value <= 0x7f) return Object.freeze([value]);
-  if (value <= 0x7ff) return Object.freeze([0xc0 | (value >> 6), 0x80 | (value & 0x3f)]);
-  if (value <= 0xffff) return Object.freeze([
+  if (value >= 0xd800 && value <= 0xdfff) value = 0xfffd;
+  if (value <= 0x7f) return [value];
+  if (value <= 0x7ff) return [0xc0 | (value >> 6), 0x80 | (value & 0x3f)];
+  if (value <= 0xffff) return [
     0xe0 | (value >> 12),
     0x80 | ((value >> 6) & 0x3f),
     0x80 | (value & 0x3f),
-  ]);
-  return Object.freeze([
+  ];
+  return [
     0xf0 | (value >> 18),
     0x80 | ((value >> 12) & 0x3f),
     0x80 | ((value >> 6) & 0x3f),
     0x80 | (value & 0x3f),
-  ]);
+  ];
 }
 
 function hexBytes(bytes: readonly number[]): string {
@@ -214,6 +216,7 @@ function hexBytes(bytes: readonly number[]): string {
 }
 
 function included(descriptor: CharacterDescriptor, options: InvisibleScanOptions): boolean {
+  if (options.warningsOnly && descriptor.severity !== 'warning') return false;
   switch (descriptor.kind) {
     case 'space': return options.spaces !== false;
     case 'line-feed': case 'carriage-return': case 'crlf': return options.lineEndings !== false;
@@ -257,41 +260,40 @@ function occurrence(
 
 /** Finds invisible and integrity-sensitive characters without changing input. */
 export function scanInvisibleCharacters(text: string, options: InvisibleScanOptions = {}): readonly InvisibleCharacter[] {
+  return scan(text, options, false).findings;
+}
+
+const CRLF = character('crlf', 'CARRIAGE RETURN + LINE FEED', 'CRLF', 'informational');
+
+// Standalone scans can stop at the cap. Reports still need accurate totals
+// for the whole input, without allocating occurrences beyond the limit.
+function scan(text: string, options: InvisibleScanOptions, complete: boolean) {
   if (typeof text !== 'string') throw new TypeError('Integrity scanning requires a string.');
   const maximumLength = boundedInteger(options.maxInputLength, MAXIMUM_INPUT_LENGTH, 1, 50_000_000, 'Maximum input length');
   const maximumFindings = boundedInteger(options.maxFindings, MAXIMUM_FINDINGS, 1, 1_000_000, 'Maximum findings');
   if (text.length > maximumLength) throw new RangeError(`Integrity input exceeds ${maximumLength} UTF-16 code units.`);
   const results: InvisibleCharacter[] = [];
-  for (let index = 0; index < text.length && results.length < maximumFindings;) {
-    if (text.charCodeAt(index) === 0x0d && text.charCodeAt(index + 1) === 0x0a) {
-      const descriptor: CharacterDescriptor = {
-        kind: 'crlf', name: 'CARRIAGE RETURN + LINE FEED', marker: 'CRLF', severity: 'informational',
-      };
-      if (included(descriptor, options)) results.push(occurrence(descriptor, index, '\r\n', [0x0d, 0x0a]));
-      index += 2;
-      continue;
+  let count = 0, warnings = 0, lf = 0, crlf = 0, cr = 0;
+  for (let index = 0; index < text.length && (complete || count < maximumFindings);) {
+    const value = text.codePointAt(index)!;
+    const pair = value === 13 && text.charCodeAt(index + 1) === 10;
+    if (pair) crlf++;
+    else if (value === 13) cr++;
+    else if (value === 10) lf++;
+    const descriptor = pair ? CRLF : CHARACTER_DESCRIPTORS[value] ?? controlDescriptor(value);
+    const length = pair || value > 0xffff ? 2 : 1;
+    if (descriptor && included(descriptor, options)) {
+      count++;
+      if (descriptor.severity === 'warning') warnings++;
+      if (count <= maximumFindings) {
+        results.push(occurrence(descriptor, index, text.slice(index, index + length), pair ? [13, 10] : [value]));
+      }
     }
-    const value = text.codePointAt(index) as number;
-    const character = String.fromCodePoint(value);
-    const descriptor = CHARACTER_DESCRIPTORS[value] ?? controlDescriptor(value);
-    if (descriptor && included(descriptor, options)) results.push(occurrence(descriptor, index, character, [value]));
-    index += character.length;
+    index += length;
   }
-  return Object.freeze(results);
-}
-
-function lineEndings(text: string): LineEndingInspection {
-  let lf = 0;
-  let crlf = 0;
-  let cr = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    if (text.charCodeAt(index) === 0x0d) {
-      if (text.charCodeAt(index + 1) === 0x0a) { crlf += 1; index += 1; }
-      else cr += 1;
-    } else if (text.charCodeAt(index) === 0x0a) lf += 1;
-  }
-  const kinds = Number(lf > 0) + Number(crlf > 0) + Number(cr > 0);
-  return Object.freeze({ lf, crlf, cr, mixed: kinds > 1 });
+  const mixed = Number(lf > 0) + Number(crlf > 0) + Number(cr > 0) > 1;
+  return { findings: Object.freeze(results), count, warnings, maximumFindings,
+    endings: Object.freeze({ lf, crlf, cr, mixed }) };
 }
 
 function normalization(text: string): UnicodeNormalizationInspection {
@@ -307,9 +309,8 @@ function normalization(text: string): UnicodeNormalizationInspection {
   });
 }
 
-function summary(findings: readonly InvisibleCharacter[], endings: LineEndingInspection, normal: UnicodeNormalizationInspection): string {
-  const warnings = findings.filter((finding) => finding.severity === 'warning').length;
-  const parts = [`${findings.length} invisible character${findings.length === 1 ? '' : 's'} found`, `${warnings} warning${warnings === 1 ? '' : 's'}`];
+function summary(count: number, warnings: number, endings: LineEndingInspection, normal: UnicodeNormalizationInspection): string {
+  const parts = [`${count} invisible character${count === 1 ? '' : 's'} found`, `${warnings} warning${warnings === 1 ? '' : 's'}`];
   if (endings.mixed) parts.push('mixed line endings');
   if (normal.supported && !normal.currentForms.includes('NFC')) parts.push('text is not NFC-normalized');
   return `${parts.join('; ')}.`;
@@ -317,8 +318,8 @@ function summary(findings: readonly InvisibleCharacter[], endings: LineEndingIns
 
 /** Returns code points, UTF-8 bytes, invisibles, line endings, and normalization facts. */
 export function inspectTextIntegrity(text: string, options: InvisibleScanOptions = {}): TextIntegrityReport {
-  const findings = scanInvisibleCharacters(text, options);
-  const maximumCodePoints = Math.min(MAXIMUM_CODE_POINTS, boundedInteger(options.maxFindings, MAXIMUM_FINDINGS, 1, 1_000_000, 'Maximum findings'));
+  const { findings, count, warnings, maximumFindings, endings } = scan(text, options, true);
+  const maximumCodePoints = Math.min(MAXIMUM_CODE_POINTS, maximumFindings);
   const points: UnicodeCodePointInspection[] = [];
   const bytes: number[] = [];
   let totalPoints = 0;
@@ -335,7 +336,7 @@ export function inspectTextIntegrity(text: string, options: InvisibleScanOptions
         text: character,
         codePoint: codePointLabel(value),
         decimal: value,
-        utf8: encoded,
+        utf8: Object.freeze(encoded),
         utf8Hex: hexBytes(encoded),
         ...(descriptor ? { invisible: descriptor.kind, name: descriptor.name } : {}),
       }));
@@ -343,7 +344,6 @@ export function inspectTextIntegrity(text: string, options: InvisibleScanOptions
     totalPoints += 1;
     index += character.length;
   }
-  const endings = lineEndings(text);
   const normal = normalization(text);
   return Object.freeze({
     text,
@@ -353,27 +353,32 @@ export function inspectTextIntegrity(text: string, options: InvisibleScanOptions
     invisibleCharacters: findings,
     lineEndings: endings,
     normalization: normal,
-    truncated: totalPoints > maximumCodePoints || findings.length >= (options.maxFindings ?? MAXIMUM_FINDINGS),
-    accessibleSummary: summary(findings, endings, normal),
+    // The code point limit never exceeds the findings limit.
+    truncated: totalPoints > maximumCodePoints,
+    accessibleSummary: summary(count, warnings, endings, normal),
   });
+}
+
+function removal(action?: string): string | undefined {
+  return action === 'remove' ? '' : undefined;
 }
 
 function sanitizedReplacement(kind: InvisibleCharacterKind, policy: TextSanitizationPolicy, value: number): string | undefined {
   switch (kind) {
     case 'zero-width-space':
-      return (value === 0x180e ? policy.mongolianVowelSeparator ?? policy.zeroWidthSpace : policy.zeroWidthSpace) === 'remove' ? '' : undefined;
-    case 'zero-width-non-joiner': return policy.zeroWidthNonJoiner === 'remove' ? '' : undefined;
-    case 'zero-width-joiner': return policy.zeroWidthJoiner === 'remove' ? '' : undefined;
-    case 'word-joiner': return policy.wordJoiner === 'remove' ? '' : undefined;
-    case 'byte-order-mark': return policy.byteOrderMark === 'remove' ? '' : undefined;
-    case 'bidi-control': return policy.bidiControls === 'remove' ? '' : undefined;
-    case 'soft-hyphen': return policy.softHyphen === 'remove' ? '' : undefined;
-    case 'combining-grapheme-joiner': return policy.combiningGraphemeJoiner === 'remove' ? '' : undefined;
+      return removal(value === 0x180e ? policy.mongolianVowelSeparator ?? policy.zeroWidthSpace : policy.zeroWidthSpace);
+    case 'zero-width-non-joiner': return removal(policy.zeroWidthNonJoiner);
+    case 'zero-width-joiner': return removal(policy.zeroWidthJoiner);
+    case 'word-joiner': return removal(policy.wordJoiner);
+    case 'byte-order-mark': return removal(policy.byteOrderMark);
+    case 'bidi-control': return removal(policy.bidiControls);
+    case 'soft-hyphen': return removal(policy.softHyphen);
+    case 'combining-grapheme-joiner': return removal(policy.combiningGraphemeJoiner);
     case 'unpaired-surrogate':
       return policy.unpairedSurrogate === 'remove'
         ? ''
         : policy.unpairedSurrogate === 'replacement-character' ? '\ufffd' : undefined;
-    case 'control': return policy.controls === 'remove' ? '' : undefined;
+    case 'control': return removal(policy.controls);
     case 'no-break-space': return policy.noBreakSpace === 'space' ? ' ' : undefined;
     case 'tab': return policy.tabs === 'spaces' ? ' '.repeat(boundedInteger(policy.tabSize, 2, 1, 16, 'Tab size')) : undefined;
     default: return undefined;
@@ -410,7 +415,7 @@ function clean(text: string, policy: TextSanitizationPolicy, edits?: TextSanitiz
     const value = text.codePointAt(index) as number;
     const character = isCRLF ? '\r\n' : String.fromCodePoint(value);
     const descriptor = isCRLF
-      ? { kind: 'crlf', name: 'CARRIAGE RETURN + LINE FEED', marker: 'CRLF', severity: 'informational' } as const
+      ? CRLF
       : CHARACTER_DESCRIPTORS[value] ?? controlDescriptor(value);
     let replacement = descriptor ? sanitizedReplacement(descriptor.kind, policy, value) : undefined;
     if (policy.lineEndings && descriptor && ['line-feed', 'carriage-return', 'crlf'].includes(descriptor.kind)) {

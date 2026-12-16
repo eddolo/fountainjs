@@ -20,6 +20,22 @@ import {
 } from '../src/integrity/dom';
 
 describe('text integrity inspection', () => {
+  it('counts warnings past the retained list without changing offsets or scan filters', () => {
+    const text = ' \r\n\u200b\u202e\t\ud800\r\n';
+    const report = inspectTextIntegrity(text, { maxFindings: 2 });
+    expect(report.invisibleCharacters).toEqual(scanInvisibleCharacters(text, { maxFindings: 2 }));
+    expect(report.invisibleCharacters.map(item => item.index)).toEqual([0, 1]);
+    expect(report.accessibleSummary).toBe('7 invisible characters found; 3 warnings.');
+    expect(report.truncated).toBe(true);
+    expect(scanInvisibleCharacters(text, { warningsOnly: true, maxFindings: 2 }).map(item => item.index)).toEqual([3, 4]);
+    expect(scanInvisibleCharacters(' \t\r\n\r\u202e', { warningsOnly: true, bidiControls: false }).map(item => item.kind))
+      .toEqual(['carriage-return']);
+    const filtered = inspectTextIntegrity(text, { maxFindings: 1, bidiControls: false, lineEndings: false });
+    expect(filtered.accessibleSummary).toBe('4 invisible characters found; 2 warnings.');
+    expect(filtered.lineEndings).toEqual({ crlf: 2, cr: 0, lf: 0, mixed: false });
+    expect(inspectTextIntegrity('\u200b', { maxFindings: 1 }).truncated).toBe(false);
+  });
+
   it('reports exact UTF-16 positions, Unicode names, bytes, endings, and normalization', () => {
     const text = `A\u200bB\u00a0e\u0301\r\n\u202e`;
     const report = inspectTextIntegrity(text);

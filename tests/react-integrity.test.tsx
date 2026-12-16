@@ -9,6 +9,28 @@ import { FountainIntegrityInspector } from '../src/react/integrity';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+it('shows late warnings with original offsets when ordinary spaces fill the list', () => {
+  const kit = composeExtensions([CoreExtension, InvisibleCharacterExtension]);
+  const text = 'a '.repeat(51) + '🌱\u202e';
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins,
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+  });
+  const mount = document.createElement('div');
+  const root = createRoot(mount);
+  try {
+    editor.dispatch(editor.createTransaction().setSelection(new Selection([0, 0], 0, text.length)));
+    act(() => root.render(<FountainIntegrityInspector editor={editor} />));
+    expect(mount.textContent).toContain('52 invisible characters found; 1 warning.');
+    expect(mount.textContent).toContain('Warnings only');
+    expect(mount.querySelectorAll('li')).toHaveLength(1);
+    expect(mount.querySelector('li')?.textContent).toContain('U+202E · UTF-16 offset 104');
+    expect(editor.state.doc.textContent).toBe(text);
+  } finally {
+    act(() => root.unmount());
+    editor.destroy();
+  }
+});
+
 it('retires stale previews on selection and document changes, including identical passages', () => {
   const kit = composeExtensions([CoreExtension, InvisibleCharacterExtension]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins,
