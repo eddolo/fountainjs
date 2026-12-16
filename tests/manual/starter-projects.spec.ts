@@ -300,6 +300,29 @@ for (const [name, port, key, title, prop, submit] of [
   ['Svelte', 4206, 'fountainjs-svelte-handoff-v1', 'Shift', 'shift', 'Save handoff'],
   ['Angular', 4207, 'fountainjs-angular-handoff-v1', 'Incident', 'incident', 'Save handoff'],
 ] as const) {
+  test(`protects additional record fields in the installed ${name} starter`, async ({ page }) => {
+    const url = `http://127.0.0.1:${port}/`;
+    const newer = JSON.stringify({ [prop]: 'Existing record', notes: {
+      type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Known text' }] }],
+    }, reviewers: ['Keep me'] });
+    await page.goto(url);
+    await page.evaluate(([k, value]) => localStorage.setItem(k, value), [key, newer]);
+    await page.reload();
+    const field = page.getByRole('textbox', { name: title, exact: true });
+    const notes = page.getByRole('textbox', { name: /notes/i });
+    await field.fill('Working copy');
+    await notes.fill('New notes');
+    await field.press('Enter');
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(newer);
+    await expect(page.getByRole('button', { name: submit })).toBeDisabled();
+    await page.getByLabel('Open draft JSON').setInputFiles({
+      name: 'future.json', mimeType: 'application/json', buffer: Buffer.from(newer),
+    });
+    await expect(page.getByRole('status')).toContainText('Could not open this draft');
+    await expect(field).toHaveValue('Working copy');
+    await expect(notes).toHaveText('New notes');
+  });
+
   test(`protects unreadable and newer records in the installed ${name} starter`, async ({ page }, info) => {
     const url = `http://127.0.0.1:${port}/`;
     const raw = JSON.stringify({ [prop]: 'Future record', notes: { type: 'doc', content: [{ type: 'unknown', attrs: { value: 'Keep' } }] } });

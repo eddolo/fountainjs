@@ -24,6 +24,10 @@ application, send the form data to your backend and validate it there.
 
 ## Recover a draft
 
+This form recognizes only `shift` and `notes` at the top level. It refuses
+to open a draft or overwrite a saved record with extra fields. When extending
+the form, update the reader and writer together so those fields survive.
+
 If the saved record cannot be opened or has changed since this tab last
 read or saved it, the form blocks saving. Choose **Download draft JSON**
 to keep a copy of the current form before reloading. The file contains

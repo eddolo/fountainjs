@@ -6,7 +6,7 @@ FountainJS beta.
 
 - [Plain DOM](plain-dom) uses `EditorView` and saves and reopens a custom callout.
 - [React](react) uses the supplied toolbar and saves and reopens formatted text.
-- [Vue](vue) binds rich-text release review notes with `v-model`.
+- [Vue](vue) binds rich-text release review notes with `v-model` and reopens saved reviews.
 - [Svelte](svelte) submits rich-text handoff notes through native `FormData` and
   reopens the saved document in the browser.
 - [Angular](angular) uses a standalone Angular CLI application with Reactive

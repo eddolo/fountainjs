@@ -18,7 +18,8 @@ const status = ref('');
 
 function parseReview(raw) {
   const saved = JSON.parse(raw);
-  if (typeof saved.title !== 'string' || saved.notes?.type !== 'doc') throw Error('Invalid review');
+  if (typeof saved?.title !== 'string' || saved.notes?.type !== 'doc'
+    || Object.keys(saved).some(key => key !== 'title' && key !== 'notes')) throw Error('Invalid review');
   return { title: saved.title, notes: new Schema(schema).nodeFromJSON(saved.notes).toJSON() };
 }
 

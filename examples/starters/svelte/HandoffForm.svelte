@@ -12,12 +12,18 @@
   let status = $state('');
   let host;
 
+  function parseHandoff(raw) {
+    const saved = JSON.parse(raw);
+    if (typeof saved?.shift !== 'string' || saved.notes?.type !== 'doc'
+      || Object.keys(saved).some(key => key !== 'shift' && key !== 'notes')) throw Error('Invalid handoff');
+    return saved;
+  }
+
   function openHandoff() {
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw === null) return undefined;
-      const saved = JSON.parse(raw);
-      if (typeof saved.shift !== 'string' || saved.notes?.type !== 'doc') throw new Error('Invalid handoff');
+      const saved = parseHandoff(raw);
       const document = schema.nodeFromJSON(saved.notes);
       shift = saved.shift;
       baseline = raw;
@@ -66,8 +72,7 @@
     input.value = '';
     input.disabled = true;
     try {
-      const draft = JSON.parse(await file.text());
-      if (typeof draft.shift !== 'string' || draft.notes?.type !== 'doc') throw Error('Invalid handoff');
+      const draft = parseHandoff(await file.text());
       const current = $editor.state.schema;
       const next = EditorState.create({ schema: current, doc: current.nodeFromJSON(draft.notes) });
       if (!window.confirm('Replace the current form with this draft? Unsaved edits will be lost. Saved browser data will stay unchanged.')) return;

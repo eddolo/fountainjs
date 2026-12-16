@@ -13,6 +13,13 @@ const schemaSpec = { nodes: { doc, paragraph, text }, marks: { strong } };
 const schema = new Schema(schemaSpec);
 const storageKey = 'fountainjs-angular-handoff-v1';
 
+function parseHandoff(raw: string): { incident: string; notes?: NodeJSON | null } {
+  const saved = JSON.parse(raw);
+  if (typeof saved?.incident !== 'string' || saved.incident.length > 140
+    || Object.keys(saved).some(key => key !== 'incident' && key !== 'notes')) throw Error('Invalid handoff');
+  return saved;
+}
+
 function hasText(node: NodeJSON | null): boolean {
   return Boolean(node?.text?.trim() || node?.content?.some(hasText));
 }
@@ -102,10 +109,8 @@ export class IncidentHandoff {
     try {
       const stored = localStorage.getItem(storageKey);
       if (stored === null) return;
-      const saved = JSON.parse(stored);
-      if (typeof saved?.incident !== 'string' || !saved.incident.trim() || saved.incident.length > 140) {
-        throw new Error('Invalid incident name');
-      }
+      const saved = parseHandoff(stored);
+      if (!saved.incident.trim() || saved.notes === null) throw Error('Invalid saved handoff');
       const notes = saved.notes === undefined ? null : schema.nodeFromJSON(saved.notes).toJSON();
       if (notes && (notes.type !== 'doc' || !hasText(notes))) throw new Error('Invalid handoff notes');
       this.form.setValue({ incident: saved.incident, notes });
@@ -162,8 +167,7 @@ export class IncidentHandoff {
     input.value = '';
     input.disabled = true;
     try {
-      const draft = JSON.parse(await file.text());
-      if (typeof draft?.incident !== 'string' || draft.incident.length > 140) throw Error('Invalid incident');
+      const draft = parseHandoff(await file.text());
       const include = draft.notes !== undefined;
       if (draft.notes !== undefined && draft.notes !== null && draft.notes.type !== 'doc') throw Error('Invalid notes');
       const notes = draft.notes == null ? null : schema.nodeFromJSON(draft.notes).toJSON();
