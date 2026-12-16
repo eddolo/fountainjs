@@ -5279,6 +5279,30 @@ test('edits, aligns, resizes, and undoes a production image through accessible c
   await page.mouse.up();
   const resized = await page.evaluate(() => String((globalThis as any).fountainBrowserTest.editor.state.doc.content.find((node: any) => node.type.name === 'image_super')?.attrs.width));
   expect(Number.parseInt(resized, 10)).toBeGreaterThanOrEqual(410);
+  const vertical = figure.getByRole('slider', { name: 'Resize image height' });
+  const media = figure.locator('img');
+  await expect(vertical).toHaveAttribute('aria-orientation', 'vertical');
+  const original = (await media.boundingBox())!;
+  await vertical.press('Shift+ArrowUp');
+  expect((await media.boundingBox())!.height).toBeCloseTo(original.height - 10, 0);
+  expect((await media.boundingBox())!.width).toBe(original.width);
+  await vertical.press('Enter');
+  await expect.poll(() => media.evaluate(image => (image as HTMLImageElement).style.height)).toBe('auto');
+  await vertical.hover();
+  const grip = (await vertical.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 80, { steps: 4 });
+  expect((await media.boundingBox())!.height).toBeCloseTo(original.height - 80, -1);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect((await media.boundingBox())!.height).toBeCloseTo(original.height, 0);
+  await vertical.press('ArrowDown');
+  await vertical.dblclick();
+  await expect.poll(() => media.evaluate(image => (image as HTMLImageElement).style.height)).toBe('auto');
+  await page.screenshot({ path: test.info().outputPath('image-height-reset.png') });
+  await expect(richCaption).toHaveText('A caption edited in the node view!');
+  expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.editor.state.doc.content
+    .find((node: any) => node.type.name === 'image_super')?.attrs)).toMatchObject({ height: 'auto', width: resized });
 });
 
 test('inserts and removes a true inline image without breaking surrounding text', async ({ page }) => {

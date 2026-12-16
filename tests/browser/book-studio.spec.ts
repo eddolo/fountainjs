@@ -238,7 +238,7 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
   await image.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await image.click();
   const size = (await image.boundingBox())!;
-  await drag(button('Resize image height'), 0, -70);
+  await drag(page.getByRole('slider', { name: 'Resize image height' }), 0, -70);
   const resized = (await image.boundingBox())!;
   expect(resized.width).toBeCloseTo(size.width, 0);
   expect(resized.height).toBeCloseTo(size.height - 70, -1);

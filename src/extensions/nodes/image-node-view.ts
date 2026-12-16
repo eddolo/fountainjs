@@ -9,9 +9,6 @@ import { getNodeAtPath } from '../../core/transaction/path';
 import { imageText } from './image-attributes';
 import { imageCaptionDOMAttributes, imageMediaFrameStyle, imageParagraphDOMAttributes } from '../../core/image-caption';
 
-const MIN_IMAGE_WIDTH = 50;
-const MAX_IMAGE_WIDTH = 2_000;
-
 interface ImageEditorView { readonly editor: Editor }
 
 /** Framework-neutral, accessible editing surface for block images. */
@@ -29,11 +26,8 @@ export class ImageNodeView implements NodeViewLike {
   private readonly leftHandle = this.createHandle('left');
   private readonly rightHandle = this.createHandle('right');
   private current: Node;
-  private dragging = false;
-  private dragDirection: -1 | 1 = 1;
-  private startX = 0;
-  private startWidth = 0;
-  private previewWidth = 0;
+  private readonly bottomHandle = this.createHandle('bottom');
+  private cancelResize?: () => void;
   private sourceKey = '';
   private usingFallbackSource = false;
 
@@ -73,7 +67,7 @@ export class ImageNodeView implements NodeViewLike {
 
     this.controls.className = 'fountain-image__resize-controls';
     this.controls.contentEditable = 'false';
-    this.controls.append(this.leftHandle, this.rightHandle);
+    this.controls.append(this.leftHandle, this.rightHandle, this.bottomHandle);
     this.mediaFrame.append(this.image, this.controls);
     this.dom.append(this.mediaFrame, this.caption, this.error);
     this.render();
@@ -81,6 +75,7 @@ export class ImageNodeView implements NodeViewLike {
 
   update(node: Node): boolean {
     if (node.type !== this.current.type) return false;
+    this.cancelResize?.();
     this.current = node;
     this.render();
     return true;
@@ -111,7 +106,7 @@ export class ImageNodeView implements NodeViewLike {
   }
 
   destroy(): void {
-    this.finishResize(false);
+    this.cancelResize?.();
     this.image.removeEventListener('load', this.onLoad);
     this.image.removeEventListener('error', this.onError);
     this.captionInput.removeEventListener('blur', this.commitCaption);
@@ -169,10 +164,15 @@ export class ImageNodeView implements NodeViewLike {
     this.retry.hidden = !this.editable;
     delete this.dom.dataset.fountainImageError;
     this.error.hidden = true;
-    const numericWidth = Number.parseFloat(String(attrs.width));
-    [this.leftHandle, this.rightHandle].forEach((handle) => {
-      handle.setAttribute('aria-valuenow', String(Number.isFinite(numericWidth) ? Math.round(numericWidth) : MIN_IMAGE_WIDTH));
-    });
+    this.announceWidth(parseFloat(String(attrs.width)) || 50);
+    const height = parseFloat(String(attrs.height));
+    this.bottomHandle.setAttribute('aria-valuenow', String(height || 16));
+    if (attrs.height === 'auto') this.bottomHandle.setAttribute('aria-valuetext', 'Automatic height');
+    else this.bottomHandle.removeAttribute('aria-valuetext');
+  }
+
+  private announceWidth(width: number) {
+    for (const handle of [this.leftHandle, this.rightHandle]) handle.setAttribute('aria-valuenow', String(Math.round(width)));
   }
 
   private setWidth(width: string): void {
@@ -184,22 +184,91 @@ export class ImageNodeView implements NodeViewLike {
     this.mediaFrame.style.cssText = `position:relative;${independent ? imageMediaFrameStyle(align, width) : ''}`;
   }
 
-  private createHandle(side: 'left' | 'right'): HTMLSpanElement {
+  private createHandle(side: 'left' | 'right' | 'bottom'): HTMLSpanElement {
     const handle = document.createElement('span');
-    handle.className = `fountain-image__resize-handle is-${side}`;
+    const vertical = side === 'bottom';
+    const axis = vertical ? 'height' : 'width';
+    const coordinate = vertical ? 'clientY' : 'clientX';
+    const min = vertical ? 16 : 50, max = vertical ? 4000 : 2000;
+    const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
+    const measure = () => {
+      const configured = String(this.current.attrs[axis]);
+      return clamp((vertical ? this.image : this.mediaFrame).getBoundingClientRect()[axis]
+        || (configured.endsWith('px') && parseFloat(configured)) || min);
+    };
+    handle.className = 'fountain-image__resize-handle is-' + side;
     handle.contentEditable = 'false';
     handle.tabIndex = 0;
     handle.setAttribute('role', 'slider');
-    handle.setAttribute('aria-label', `Resize image from ${side}`);
-    handle.setAttribute('aria-valuemin', String(MIN_IMAGE_WIDTH));
-    handle.setAttribute('aria-valuemax', String(MAX_IMAGE_WIDTH));
-    handle.setAttribute('aria-orientation', 'horizontal');
-    const direction = side === 'left' ? -1 : 1;
-    handle.addEventListener('pointerdown', (event) => this.startResize(event, direction));
-    handle.addEventListener('mousedown', (event) => {
-      if (!this.dragging) this.startMouseResize(event, direction);
+    handle.setAttribute('aria-label', vertical ? 'Resize image height' : 'Resize image from ' + side);
+    handle.setAttribute('aria-valuemin', String(min));
+    handle.setAttribute('aria-valuemax', String(max));
+    handle.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
+    handle.addEventListener('focus', () => handle.setAttribute('aria-valuenow', String(measure())));
+    if (vertical) {
+      handle.title = 'Double-click or press Enter for automatic height';
+    }
+    handle.addEventListener('keydown', event => {
+      const step = vertical ? (event.shiftKey ? 10 : 1) : (event.shiftKey ? 50 : 10);
+      let value: number;
+      if (event.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) value = measure() - step;
+      else if (event.key === (vertical ? 'ArrowDown' : 'ArrowRight')) value = measure() + step;
+      else if (event.key === 'Home') value = min;
+      else if (event.key === 'End') value = max;
+      else if (vertical && event.key === 'Enter') value = 0;
+      else return;
+      event.preventDefault();
+      this.commitAttrs({ [axis]: vertical && event.key === 'Enter' ? 'auto' : clamp(value) + 'px' });
     });
-    handle.addEventListener('keydown', (event) => this.onResizeKeyDown(event));
+    const start = (event: MouseEvent) => {
+      if (!this.editable || event.button !== 0) return;
+      // The editor can capture pointerup, so the browser may retarget
+      // mouseup away from the slider and omit the final dblclick.
+      if (event.type === 'mousedown') {
+        event.preventDefault();
+        if (vertical && event.detail === 2) {
+          this.cancelResize?.();
+          this.commitAttrs({ height: 'auto' });
+          return;
+        }
+      }
+      if (this.cancelResize) return;
+      selectNode(this.editor as Editor, this.getPath());
+      const initial = measure();
+      let size = initial;
+      const pointer = event.type === 'pointerdown';
+      const move = (e: MouseEvent) => {
+        if ('pointerId' in event && 'pointerId' in e && e.pointerId !== event.pointerId) return;
+        size = clamp(initial + (e[coordinate] - event[coordinate]) * (side === 'left' ? -1 : 1));
+        if (vertical) {
+          this.image.style.height = size + 'px';
+          handle.removeAttribute('aria-valuetext');
+          handle.setAttribute('aria-valuenow', String(size));
+        } else {
+          this.setWidth(size + 'px');
+          this.announceWidth(size);
+        }
+      };
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal };
+      const finish = (commit: boolean) => {
+        listeners.abort();
+        this.cancelResize = undefined;
+        delete this.dom.dataset.fountainImageResizing;
+        if (!commit || initial === size || !this.commitAttrs({ [axis]: size + 'px' })) this.render();
+      };
+      const cancel = this.cancelResize = () => finish(false);
+      this.dom.dataset.fountainImageResizing = 'true';
+      window.addEventListener(pointer ? 'pointermove' : 'mousemove', move, options);
+      window.addEventListener(pointer ? 'pointerup' : 'mouseup', e => {
+        if (!('pointerId' in event && 'pointerId' in e) || e.pointerId === event.pointerId) finish(true);
+      }, options);
+      window.addEventListener('pointercancel', cancel, options);
+      window.addEventListener('blur', cancel, options);
+      window.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
+    };
+    handle.addEventListener('pointerdown', start);
+    handle.addEventListener('mousedown', start);
     return handle;
   }
 
@@ -255,81 +324,6 @@ export class ImageNodeView implements NodeViewLike {
       this.commitCaption();
       this.captionInput.blur();
     }
-  };
-
-  private startResize(event: PointerEvent, direction: -1 | 1): void {
-    if (!this.editable || event.button !== 0) return;
-    event.preventDefault();
-    try { (event.currentTarget as HTMLElement | null)?.setPointerCapture(event.pointerId); }
-    catch { /* Pointer capture is an enhancement; the window listeners remain authoritative. */ }
-    this.beginResize(event.clientX, direction);
-  }
-
-  private startMouseResize(event: MouseEvent, direction: -1 | 1): void {
-    if (!this.editable || event.button !== 0) return;
-    event.preventDefault();
-    this.beginResize(event.clientX, direction);
-  }
-
-  private beginResize(clientX: number, direction: -1 | 1): void {
-    selectNode(this.editor as Editor, this.getPath());
-    this.dragging = true;
-    this.dragDirection = direction;
-    this.startX = clientX;
-    this.startWidth = Math.max(MIN_IMAGE_WIDTH, Math.round(this.mediaFrame.getBoundingClientRect().width || MIN_IMAGE_WIDTH));
-    this.previewWidth = this.startWidth;
-    this.dom.dataset.fountainImageResizing = 'true';
-    window.addEventListener('pointermove', this.onPointerMove);
-    window.addEventListener('pointerup', this.onPointerUp, { once: true });
-    window.addEventListener('pointercancel', this.onPointerCancel, { once: true });
-    window.addEventListener('mousemove', this.onMouseMove);
-    window.addEventListener('mouseup', this.onMouseUp, { once: true });
-  }
-
-  private onPointerMove = (event: PointerEvent): void => {
-    this.previewResize(event.clientX);
-  };
-
-  private onMouseMove = (event: MouseEvent): void => {
-    this.previewResize(event.clientX);
-  };
-
-  private previewResize(clientX: number): void {
-    if (!this.dragging) return;
-    const delta = (clientX - this.startX) * this.dragDirection;
-    this.previewWidth = Math.max(MIN_IMAGE_WIDTH, Math.min(MAX_IMAGE_WIDTH, Math.round(this.startWidth + delta)));
-    this.setWidth(`${this.previewWidth}px`);
-    [this.leftHandle, this.rightHandle].forEach((handle) => handle.setAttribute('aria-valuenow', String(this.previewWidth)));
-  }
-
-  private onPointerUp = (): void => { this.finishResize(true); };
-  private onPointerCancel = (): void => { this.finishResize(false); };
-  private onMouseUp = (): void => { this.finishResize(true); };
-
-  private finishResize(commit: boolean): void {
-    if (!this.dragging) return;
-    this.dragging = false;
-    window.removeEventListener('pointermove', this.onPointerMove);
-    window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerCancel);
-    window.removeEventListener('mousemove', this.onMouseMove);
-    window.removeEventListener('mouseup', this.onMouseUp);
-    delete this.dom.dataset.fountainImageResizing;
-    if (commit) this.commitAttrs({ width: `${this.previewWidth}px` });
-    else this.render();
-  }
-
-  private onResizeKeyDown = (event: KeyboardEvent): void => {
-    let width: number | null = null;
-    const configured = /px$/.test(String(this.current.attrs.width)) ? Number.parseFloat(String(this.current.attrs.width)) : 0;
-    const current = Math.max(MIN_IMAGE_WIDTH, Math.round(this.mediaFrame.getBoundingClientRect().width || configured || MIN_IMAGE_WIDTH));
-    if (event.key === 'ArrowLeft') width = current - (event.shiftKey ? 50 : 10);
-    else if (event.key === 'ArrowRight') width = current + (event.shiftKey ? 50 : 10);
-    else if (event.key === 'Home') width = MIN_IMAGE_WIDTH;
-    else if (event.key === 'End') width = MAX_IMAGE_WIDTH;
-    if (width === null) return;
-    event.preventDefault();
-    this.commitAttrs({ width: `${Math.max(MIN_IMAGE_WIDTH, Math.min(MAX_IMAGE_WIDTH, width))}px` });
   };
 
   private onLoad = (): void => {

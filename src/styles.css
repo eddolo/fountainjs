@@ -301,13 +301,14 @@
 .fountain-editor figcaption { margin-top: 8px; color: var(--fountain-muted); font-size: .875em; text-align: center; }
 .fountain-image { position: relative; box-sizing: border-box; }
 .fountain-image__caption-input { box-sizing: border-box; width: 100%; min-height: 2.25rem; padding: 5px 8px; resize: vertical; color: inherit; text-align: center; background: transparent; border: 1px solid transparent; border-radius: 6px; font: inherit; }
-.fountain-image__caption-input:hover, .fountain-image__caption-input:focus { background: var(--fountain-surface); border-color: var(--fountain-border); outline: 0; }
+.fountain-image__caption-input:is(:hover, :focus) { background: var(--fountain-surface); border-color: var(--fountain-border); outline: 0; }
 .fountain-image__caption-text { white-space: pre-wrap; }
 .fountain-image__resize-controls { position: absolute; inset: 0; pointer-events: none; }
-.fountain-image__resize-handle { position: absolute; z-index: 2; top: 50%; display: block; width: 12px; height: 54px; max-height: 80%; pointer-events: auto; touch-action: none; background: var(--fountain-surface); border: 2px solid var(--fountain-accent); border-radius: 999px; opacity: 0; cursor: ew-resize; transform: translateY(-50%); }
+.fountain-image__resize-handle { position: absolute; z-index: 2; top: 50%; width: 12px; height: 54px; max-height: 80%; pointer-events: auto; touch-action: none; background: var(--fountain-surface); border: 2px solid var(--fountain-accent); border-radius: 999px; opacity: 0; cursor: ew-resize; transform: translateY(-50%); }
 .fountain-image__resize-handle.is-left { left: -7px; }
 .fountain-image__resize-handle.is-right { right: -7px; }
-.fountain-image:hover .fountain-image__resize-handle, .fountain-image[data-fountain-image-selected="true"] .fountain-image__resize-handle, .fountain-image__resize-handle:focus-visible { opacity: 1; }
+.fountain-image__resize-handle.is-bottom { top: 100%; left: 50%; transform: translate(-50%, -50%) rotate(90deg); cursor: ns-resize; }
+.fountain-image:is(:hover, [data-fountain-image-selected="true"]) .fountain-image__resize-handle, .fountain-image__resize-handle:focus-visible { opacity: 1; }
 .fountain-image__resize-handle:focus-visible { outline: 3px solid color-mix(in srgb, var(--fountain-accent) 35%, transparent); outline-offset: 2px; }
 .fountain-image__error { padding: 9px 11px; color: #a51f38; text-align: center; background: #fff1f3; border-radius: 8px; }
 .fountain-image__error button { margin-inline-start: 6px; padding: 4px 8px; color: inherit; background: #fff; border: 1px solid currentcolor; border-radius: 6px; cursor: pointer; }

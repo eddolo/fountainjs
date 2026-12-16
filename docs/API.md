@@ -2080,11 +2080,14 @@ or browser-only wrapper is required.
 
 The block-image NodeView supplies a legacy caption field that promotes an edit
 to model-owned inline content, direct rich-caption editing, selection state,
-load-error status and retry, and two resize sliders. Image commands still target
-the parent image while the caret is in its caption. Drag either handle with a
-pointer/touch input, or focus it and use Left/Right (10 px), Shift+Left/Right
-(50 px), Home (minimum), or End (maximum). Captions and controls disappear
-safely in read-only mode while populated caption text remains visible.
+load-error status and retry, and three resize sliders. Image commands still target
+the parent image while the caret is in its caption. Drag a side handle for width
+or the bottom handle for height. Escape cancels a drag. With a side handle focused,
+use Left/Right (10 px) or Shift+Left/Right (50 px). On the bottom handle use
+Up/Down (1 px) or Shift+Up/Down (10 px). Home and End choose the minimum and
+maximum. Double-click the bottom handle or press Enter on it to restore automatic
+height at the current width. Read-only views hide the controls and keep populated
+captions visible.
 
 Extensions can set `NodeSpec.selectable` when a non-atomic NodeView needs both a
 whole-node selection shell and editable model-owned `contentDOM`. Pointer input

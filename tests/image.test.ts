@@ -356,6 +356,16 @@ describe('production image editing', () => {
     expect(editor.state.doc.child(0).content.map((node) => node.textContent).join('')).toBe('Edited caption');
     handle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
     expect(editor.state.doc.child(0).attrs.width).toBe('310px');
+    const height = figure!.querySelector<HTMLElement>('[aria-label="Resize image height"]')!;
+    const key = (key: string) => height.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    key('Home');
+    key('ArrowDown');
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ width: '310px', height: '17px' });
+    key('End');
+    expect(height.getAttribute('aria-valuenow')).toBe('4000');
+    key('Enter');
+    expect(height.getAttribute('aria-valuetext')).toBe('Automatic height');
+    expect(editor.state.doc.child(0).attrs).toMatchObject({ width: '310px', height: 'auto' });
     const image = figure?.querySelector('img');
     image?.dispatchEvent(new Event('error'));
     expect(image?.hasAttribute('srcset')).toBe(false);
@@ -380,6 +390,9 @@ describe('production image editing', () => {
     const readonlyView = new EditorView(readonlyMount, readonly);
     expect(readonlyView.dom.querySelector<HTMLTextAreaElement>('[aria-label="Image caption"]')?.hidden).toBe(true);
     expect(readonlyView.dom.querySelector<HTMLElement>('.fountain-image__resize-controls')?.hidden).toBe(true);
+    readonlyView.dom.querySelector('[aria-label="Resize image height"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+    expect(readonly.state.doc.child(0).attrs.height).toBe('auto');
     expect(readonlyView.dom.textContent).toContain('Read only');
     readonlyView.destroy();
   });

@@ -760,15 +760,6 @@ button:disabled,
   padding: 3px;
   border: 1px solid var(--pine);
 }
-.studio-app .book-object-handles .book-image-height {
-  width: 52px;
-  height: 14px;
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--fountain-accent);
-  border-radius: 12px;
-  touch-action: none;
-  cursor: ns-resize;
-}
 .sheet table[data-fountain-selected-node="true"] { outline: 3px solid var(--pine); outline-offset: 2px; }
 .sheet .fountain-toolbar {
   background: transparent;
