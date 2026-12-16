@@ -962,6 +962,26 @@ This case measures a repeated destination. The plain-text opening gap
 against Tiptap remains open. The change affects model creation and leaves
 Yjs snapshot application unchanged.
 
+## Structural selections in a long document
+
+After indexing the end of 5,000 four-character paragraphs, select an image
+followed by one final paragraph. Place the caret before the image with both
+associations, select the image as a range, select the preceding paragraph
+backwards and select the whole document. The regression in
+[`document-range-selection.test.ts`](../tests/document-range-selection.test.ts)
+counts model operations across these six selections.
+
+| Operation | 8f89ed36 | Directional lookup |
+| --- | ---: | ---: |
+| Child lookups | 25,045 | 50 |
+| Descendant visits | 10,005 | 0 |
+| Node size reads | 100,081 | 212 |
+
+The lookup starts near the requested position and walks toward the next
+eligible text. A sequence of blocks without text can still require a scan.
+These counts exclude building position checkpoints, painting the selection,
+and loading a collaboration snapshot.
+
 ## Opening and editing 5,000 shared paragraphs — 2026-12-14
 
 After building the library, use the separate Tiptap 2.27.3 fixture described in

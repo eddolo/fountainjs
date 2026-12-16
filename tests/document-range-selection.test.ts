@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { CoreSchemaSpec, GapSelection, RangeSelection, Schema, Selection, StarterKit, StepMap, createEditor,
+import { AllSelection, CoreSchemaSpec, GapSelection, NodeSelection, RangeSelection, Schema, Selection, StarterKit, StepMap, createEditor,
   createHistoryPlugin, mapSelection, redo, resolveDocumentPoint, selectionAtPosition, setMark, undo } from '../src';
 
 const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -69,6 +69,39 @@ it('uses warmed position checkpoints for both ends of a late backward range', ()
   } finally {
     child.mockRestore();
   }
+});
+
+it('keeps structural selections local around an image deep in a large document', () => {
+  const content = Array.from({ length: 5000 }, () => p('abcd'));
+  const book = schema.nodeFromJSON({ type: 'doc', content: [...content, image, p('after')] });
+  const at = 5000 * 6;
+  resolveDocumentPoint(book, at + 3);
+  new NodeSelection(book, [5000]);
+  const child = vi.spyOn(Object.getPrototypeOf(book), 'child');
+  const descendants = vi.spyOn(Object.getPrototypeOf(book), 'descendants');
+  const sizes = vi.spyOn(Object.getPrototypeOf(book), 'nodeSize', 'get');
+  try {
+    expect(new NodeSelection(book, [5000])).toMatchObject({ path: [5001, 0], structuralFrom: at });
+    expect(new GapSelection(book, at, -1)).toMatchObject({ path: [4999, 0], from: 4 });
+    expect(new GapSelection(book, at)).toMatchObject({ path: [5001, 0], from: 0 });
+    expect(new RangeSelection(book, at, at + 2)).toMatchObject({ path: [5001, 0], textSelection: null });
+    expect(new RangeSelection(book, at, at - 6).textSelection).toMatchObject({ path: [4999, 0], from: 0, to: 4 });
+    expect(new AllSelection(book)).toMatchObject({ path: [0, 0], endPath: [5001, 0], to: 5 });
+    expect(child.mock.calls.length + descendants.mock.calls.length + sizes.mock.calls.length).toBeLessThan(500);
+  } finally {
+    sizes.mockRestore();
+    child.mockRestore();
+    descendants.mockRestore();
+  }
+});
+
+it('distinguishes an empty paragraph inside a range from an empty run on its boundary', () => {
+  const book = schema.nodeFromJSON({ type: 'doc', content: [image, p(''), image, p('end')] });
+  expect(new GapSelection(book, 4, -1)).toMatchObject({ path: [1, 0], from: 0 });
+  expect(new GapSelection(book, 4)).toMatchObject({ path: [3, 0], from: 0 });
+  expect(new RangeSelection(book, 6, 0).textSelection?.eq(Selection.cursor([1, 0], 0))).toBe(true);
+  expect(new RangeSelection(book, 3, 6).textSelection).toBeNull();
+  expect(new RangeSelection(book, 0, 3).textSelection).toBeNull();
 });
 
 it('keeps mixed range direction independently of its ordered text projection', () => {

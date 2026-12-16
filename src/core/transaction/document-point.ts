@@ -21,6 +21,37 @@ export type DocumentPoint = DocumentTextPoint | DocumentBoundaryPoint;
 const stride = 64;
 const offsets = new WeakMap<Node, number[]>();
 
+/** First child ending at or beyond the target, including equal-offset runs. */
+export function childNear(parent: Node, contentStart: number, position: number) {
+  let before = contentStart;
+  let start = 0;
+  let checkpoints: number[] | undefined;
+  if (parent.childCount > stride && position > contentStart) {
+    checkpoints = offsets.get(parent);
+    if (!checkpoints) {
+      checkpoints = [0];
+      offsets.set(parent, checkpoints);
+    }
+    // Start strictly before the target. At equal offsets, the preceding
+    // child and empty text runs determine which side owns the endpoint.
+    let low = 0, high = checkpoints.length;
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+      if (checkpoints[mid] < position - contentStart) low = mid;
+      else high = mid;
+    }
+    start = low * stride;
+    before += checkpoints[low];
+  }
+  for (let index = start; index < parent.childCount; index += 1) {
+    if (checkpoints && index === checkpoints.length * stride) checkpoints.push(before - contentStart);
+    const after = before + parent.content[index].nodeSize;
+    if (after >= position) return { index, before };
+    before = after;
+  }
+  return { index: parent.childCount, before };
+}
+
 /** Resolve a structural position without projecting an atom/gap onto nearby text.
  * Non-root nodes own opening/closing units. Opaque/leaf node interiors are not
  * editable endpoints; their before/after boundaries are valid. */
@@ -39,28 +70,8 @@ export function resolveDocumentPoint(doc: Node, position: number, association: -
       const last = parent.content.at(-1);
       return last?.isText ? text([...path, parent.childCount - 1], last.nodeSize) : boundary(path, parent.childCount);
     }
-    let before = contentStart;
-    let start = 0;
-    let checkpoints: number[] | undefined;
-    if (parent.childCount > stride && position > contentStart) {
-      checkpoints = offsets.get(parent);
-      if (!checkpoints) {
-        checkpoints = [0];
-        offsets.set(parent, checkpoints);
-      }
-      // Start strictly before the target. At equal offsets, the preceding
-      // child and empty text runs determine which side owns the endpoint.
-      let low = 0, high = checkpoints.length;
-      while (low + 1 < high) {
-        const mid = (low + high) >>> 1;
-        if (checkpoints[mid] < position - contentStart) low = mid;
-        else high = mid;
-      }
-      start = low * stride;
-      before += checkpoints[low];
-    }
-    for (let index = start; index < parent.childCount; index += 1) {
-      if (checkpoints && index === checkpoints.length * stride) checkpoints.push(before - contentStart);
+    let { index, before } = childNear(parent, contentStart, position);
+    for (; index < parent.childCount; index++) {
       const child = parent.child(index), after = before + child.nodeSize;
       if (position === before) {
         const previous = parent.content[index - 1];

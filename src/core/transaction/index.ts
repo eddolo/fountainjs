@@ -1,6 +1,6 @@
 export * from './step';
 export * from './mapping';
-export * from './document-point';
+export { resolveDocumentPoint, type DocumentPoint, type DocumentTextPoint, type DocumentBoundaryPoint } from './document-point';
 export { ReplaceStep } from './replace-step';
 export * from './replace-document-step';
 export * from './replace-node-step';

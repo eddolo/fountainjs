@@ -1,7 +1,8 @@
 import type { Node } from './schema';
 import { TableMap } from './table-map';
-import { comparePaths, getNodeAtPath, getTextLeaves } from './transaction/path';
-import { resolveDocumentPoint } from './transaction/document-point';
+import { comparePaths, getNodeAtPath } from './transaction/path';
+import { childOffset } from './schema/child-offset';
+import { childNear, resolveDocumentPoint } from './transaction/document-point';
 
 export type SelectionKind = 'text' | 'node' | 'gap' | 'all' | 'cell' | 'range';
 export type SelectionAssociation = -1 | 1;
@@ -9,11 +10,6 @@ export type SelectionAssociation = -1 | 1;
 interface TextPoint {
   readonly path: readonly number[];
   readonly offset: number;
-}
-
-interface PositionedTextPoint extends TextPoint {
-  readonly from: number;
-  readonly to: number;
 }
 
 function validatePath(path: readonly number[]): void {
@@ -26,39 +22,44 @@ function validateOffset(offset: number): void {
   if (!Number.isInteger(offset) || offset < 0) throw new RangeError('Invalid selection range.');
 }
 
-function textLeafPositions(doc: Node): readonly PositionedTextPoint[] {
-  const leaves: PositionedTextPoint[] = [];
-  const visit = (node: Node, path: readonly number[], before: number, root = false): void => {
-    if (node.isText) {
-      leaves.push({
-        path: Object.freeze([...path]),
-        offset: 0,
-        from: before,
-        to: before + (node.text?.length ?? 0),
-      });
-      return;
+// Seek from the requested position. A bounded search projects only text
+// strictly intersecting the range. Carets also admit empty text leaves.
+function seekText(node: Node, path: readonly number[], before: number, target: number,
+  reverse: boolean, limit?: number): TextPoint | null {
+  if (limit !== undefined && node.type.spec.atom) return null;
+  if (node.isText) {
+    const end = before + node.nodeSize;
+    if (limit !== undefined) {
+      if (reverse ? before >= target || end <= limit : end <= target || before >= limit) return null;
+    } else if (node.nodeSize ? (reverse ? before >= target : end <= target)
+                             : (reverse ? before > target : end < target)) return null;
+    return { path, offset: Math.max(0, Math.min(node.nodeSize, target - before)) };
+  }
+  // For a backward caret, seek past all empty runs at the same offset.
+  let { index, before: at } = reverse && target >= before + node.nodeSize - 1
+    ? { index: node.childCount, before: before + node.nodeSize - 1 }
+    : childNear(node, before + 1, reverse ? target + 1 : target);
+  if (reverse && index === node.childCount && index) at -= node.child(--index).nodeSize;
+  while (index >= 0 && index < node.childCount) {
+    const child = node.child(index);
+    if (limit !== undefined && (reverse ? at + child.nodeSize <= limit : at >= limit)) break;
+    const found = seekText(child, [...path, index], at, target, reverse, limit);
+    if (found) return found;
+    if (reverse) {
+      if (--index >= 0) at -= node.child(index).nodeSize;
+    } else {
+      at += child.nodeSize;
+      index++;
     }
-    let position = before + (root ? 0 : 1);
-    node.content.forEach((child, index) => {
-      visit(child, [...path, index], position);
-      position += child.nodeSize;
-    });
-  };
-  visit(doc, [], 0, true);
-  return leaves;
+  }
+  return null;
 }
 
 function nearestTextPoint(doc: Node, position: number, association: SelectionAssociation = 1): TextPoint {
-  const leaves = textLeafPositions(doc);
-  if (!leaves.length) return { path: Object.freeze([]), offset: 0 };
-  const inside = leaves.find((leaf) => position > leaf.from && position < leaf.to);
-  if (inside) return { path: inside.path, offset: position - inside.from };
-  if (association < 0) {
-    const previous = [...leaves].reverse().find((leaf) => leaf.to <= position) ?? leaves[0] as PositionedTextPoint;
-    return { path: previous.path, offset: Math.max(0, Math.min(position - previous.from, previous.to - previous.from)) };
-  }
-  const next = leaves.find((leaf) => leaf.from >= position) ?? leaves.at(-1) as PositionedTextPoint;
-  return { path: next.path, offset: Math.max(0, Math.min(position - next.from, next.to - next.from)) };
+  const reverse = association < 0;
+  return seekText(doc, [], -1, position, reverse)
+    ?? seekText(doc, [], -1, reverse ? -Infinity : Infinity, !reverse)
+    ?? { path: [], offset: 0 };
 }
 
 function structuralRangeAtPath(doc: Node, path: readonly number[]): { from: number; to: number } {
@@ -68,7 +69,7 @@ function structuralRangeAtPath(doc: Node, path: readonly number[]): { from: numb
   let position = 0;
   for (let depth = 0; depth < path.length; depth += 1) {
     const index = path[depth] as number;
-    for (let sibling = 0; sibling < index; sibling += 1) position += node.child(sibling).nodeSize;
+    position += childOffset(node, index);
     node = node.child(index);
     if (depth < path.length - 1) position += 1;
   }
@@ -76,40 +77,18 @@ function structuralRangeAtPath(doc: Node, path: readonly number[]): { from: numb
 }
 
 function structuralGapAtPosition(doc: Node, target: number): { parentPath: readonly number[]; index: number } | null {
-  let found: { parentPath: readonly number[]; index: number } | null = null;
-  const record = (node: Node, path: readonly number[], index: number): void => {
-    const before = node.content[index - 1];
-    const after = node.content[index];
-    if ((!before && !after) || before?.type.isInline || after?.type.isInline) return;
-    found = { parentPath: Object.freeze([...path]), index };
-  };
-  const visit = (node: Node, path: readonly number[], before: number, root = false): void => {
-    if (node.isText) return;
-    let position = before + (root ? 0 : 1);
-    node.content.forEach((child, index) => {
-      if (position === target) record(node, path, index);
-      visit(child, [...path, index], position);
-      position += child.nodeSize;
-    });
-    if (position === target) record(node, path, node.childCount);
-  };
-  visit(doc, [], 0, true);
-  return found;
+  const point = resolveDocumentPoint(doc, target);
+  if (point.kind !== 'boundary') return null;
+  const parent = getNodeAtPath(doc, point.parentPath);
+  const before = parent.content[point.index - 1], after = parent.content[point.index];
+  return (!before && !after) || before?.type.isInline || after?.type.isInline ? null : point;
 }
 
 function projectionForNode(doc: Node, nodePath: readonly number[]): { start: TextPoint; end: TextPoint } {
   const node = getNodeAtPath(doc, nodePath);
-  const leaves = getTextLeaves(node);
-  if (leaves.length) {
-    const first = leaves[0] as (typeof leaves)[number];
-    const last = leaves.at(-1) as (typeof leaves)[number];
-    return {
-      start: { path: Object.freeze([...nodePath, ...first.path]), offset: 0 },
-      end: { path: Object.freeze([...nodePath, ...last.path]), offset: last.node.text?.length ?? 0 },
-    };
-  }
-  const range = structuralRangeAtPath(doc, nodePath);
-  const point = nearestTextPoint(doc, range.from, 1);
+  const start = seekText(node, nodePath, -1, -Infinity, false);
+  if (start) return { start, end: seekText(node, nodePath, -1, Infinity, true)! };
+  const point = nearestTextPoint(doc, structuralRangeAtPath(doc, nodePath).from);
   return { start: point, end: point };
 }
 
@@ -187,32 +166,14 @@ export class RangeSelection extends BaseSelection {
 
   constructor(doc: Node, public readonly anchor: number, public readonly head: number) {
     const from = Math.min(anchor, head), to = Math.max(anchor, head);
-    const edge = (node: Node, path: readonly number[], before: number, reverse: boolean): TextPoint | null => {
-      if (node.type.spec.atom) return null;
-      if (node.isText) {
-        return before < to && before + node.nodeSize > from
-          ? { path, offset: reverse ? Math.min(node.nodeSize, to - before) : Math.max(0, from - before) } : null;
-      }
-      let position = reverse ? before + node.nodeSize - 1 : before + 1;
-      for (let index = reverse ? node.childCount - 1 : 0; reverse ? index >= 0 : index < node.childCount; index += reverse ? -1 : 1) {
-        const child = node.child(index), at = reverse ? position - child.nodeSize : position;
-        if (at < to && at + child.nodeSize > from) {
-          const found = edge(child, [...path, index], at, reverse);
-          if (found) return found;
-        }
-        position = reverse ? at : at + child.nodeSize;
-      }
-      return null;
-    };
     const endpoint = (position: number, reverse: boolean): TextPoint | null => {
       const point = resolveDocumentPoint(doc, position, reverse ? -1 : 1);
       if (from === to) return point.kind === 'text' ? point : null;
-      // Only structural boundaries and non-overlapping runs need a tree search.
       if (point.kind === 'text' && !doc.type.spec.atom) {
-        const direct = edge(getNodeAtPath(doc, point.path), point.path, position - point.offset, reverse);
-        if (direct) return direct;
+        const leaf = getNodeAtPath(doc, point.path);
+        if (!leaf.type.spec.atom && (reverse ? point.offset > 0 : point.offset < leaf.nodeSize)) return point;
       }
-      return edge(doc, [], -1, reverse);
+      return seekText(doc, [], -1, position, reverse, reverse ? from : to);
     };
     const first = endpoint(from, false), last = from === to ? first : endpoint(to, true);
     const projection = first && last ? Selection.range(first.path, first.offset, last.path, last.offset) : null;
@@ -299,11 +260,7 @@ export class AllSelection extends BaseSelection {
   readonly kind = 'all' as const;
 
   constructor(doc: Node) {
-    const leaves = getTextLeaves(doc);
-    const first = leaves[0];
-    const last = leaves.at(-1);
-    const start = first ? { path: first.path, offset: 0 } : nearestTextPoint(doc, 0);
-    const end = last ? { path: last.path, offset: last.node.text?.length ?? 0 } : start;
+    const { start, end } = projectionForNode(doc, []);
     super(start.path, start.offset, end.offset, end.path);
   }
 
