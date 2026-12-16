@@ -24,6 +24,7 @@ export class ImageNodeView implements NodeViewLike {
   readonly #captionInput = document.createElement('textarea');
   readonly #captionText = document.createElement('span');
   readonly #error = document.createElement('div');
+  readonly #errorMessage = document.createTextNode('');
   readonly #retry = document.createElement('button');
   readonly #controls = document.createElement('div');
   readonly #handles = (['left', 'right', 'bottom'] as const).map(side => this.#createHandle(side));
@@ -63,7 +64,8 @@ export class ImageNodeView implements NodeViewLike {
     this.#error.setAttribute('role', 'status');
     this.#retry.type = 'button';
     this.#retry.addEventListener('click', this.#retryImage);
-    this.#error.append(' ', this.#retry);
+    this.#error.hidden = true;
+    this.#error.append(this.#errorMessage, this.#retry);
 
     this.#controls.className = 'fountain-image__resize-controls';
     this.#controls.contentEditable = 'false';
@@ -87,8 +89,7 @@ export class ImageNodeView implements NodeViewLike {
     const labels = this.#labels;
     this.#captionInput.setAttribute('aria-label', labels?.caption ?? 'Image caption');
     this.#captionInput.placeholder = labels?.placeholder ?? 'Add a caption';
-    this.#error.firstChild!.textContent = (labels?.error ?? 'Image could not be loaded.') + ' ';
-    this.#retry.textContent = labels?.retry ?? 'Retry';
+    if (!this.#error.hidden) this.#setErrorText();
     for (const update of this.#handles) update('labels');
   }
 
@@ -323,9 +324,17 @@ export class ImageNodeView implements NodeViewLike {
     }
   };
 
+  #setErrorText(): void {
+    this.#errorMessage.data = (this.#labels?.error ?? 'Image could not be loaded.') + ' ';
+    this.#retry.textContent = this.#labels?.retry ?? 'Retry';
+  }
+
   #clearError = (): void => {
     delete this.dom.dataset.fountainImageError;
     this.#error.hidden = true;
+    // DOM ranges include hidden text even when native Select All ends at the caption.
+    if (this.#errorMessage.data) this.#errorMessage.data = '';
+    if (this.#retry.textContent) this.#retry.textContent = '';
   };
 
   #onError = (): void => {
@@ -338,6 +347,7 @@ export class ImageNodeView implements NodeViewLike {
       return;
     }
     this.dom.dataset.fountainImageError = 'true';
+    this.#setErrorText();
     this.#error.hidden = false;
   };
 

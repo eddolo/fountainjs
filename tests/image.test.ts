@@ -333,6 +333,7 @@ describe('production image editing', () => {
       const state = editor.state;
       const bottom = view.dom.querySelector<HTMLElement>('.is-bottom')!;
       const error = view.dom.querySelector<HTMLElement>('.fountain-image__error')!;
+      expect(error.textContent).toBe('');
       view.dom.querySelector('img')!.dispatchEvent(new Event('error'));
       expect(error.hidden).toBe(false);
       expect(error.textContent).toBe('Bild fehlt. Erneut laden');
@@ -343,6 +344,9 @@ describe('production image editing', () => {
       expect(bottom.getAttribute('aria-label')).toBe('Resize image height');
       expect(error.textContent).toBe('Image could not be loaded. Retry');
       expect(error.hidden).toBe(false);
+      view.dom.querySelector('img')!.dispatchEvent(new Event('load'));
+      expect(error.hidden).toBe(true);
+      expect(error.textContent).toBe('');
       expect(editor.state).toBe(state);
     } finally { view.destroy(); editor.destroy(); }
   });
