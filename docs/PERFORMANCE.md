@@ -330,6 +330,34 @@ Build `a87708fc` and `c6078648` separately with `pnpm build` and run
 The snapshots matched across builds. The edit improved while opening took longer
 in the second run. This fixture excludes lists, images and custom validators.
 
+## Matched collaboration opening on 0d9c9f20
+
+[Raw runs and build fingerprints](yjs-matched-0d9c9f20.json) cover the same
+5,000 plain paragraphs in fully mounted editors on Chromium 151.0.7922.34
+with Yjs 13.6.32. Values are local medians in milliseconds over ten runs
+after two warmups per adapter. They exclude network, admission and paint.
+
+| Adapter | Snapshot replay | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: |
+| FountainJS stock V1 | 122.00 | 213.00 | 15.15 |
+| FountainJS trusted V1 | 67.30 | 162.25 | 14.35 |
+| Tiptap 2.27.3 | 18.65 | 75.50 | 10.55 |
+
+Snapshot replay accounts for most of the opening gap. FountainJS replayed
+90,010 structs in 3,618,345 bytes and Tiptap replayed 15,000 in 260,589 bytes.
+Use trusted V1 only for snapshots verified by the host. This comparison
+excludes public `openYjsRoom` admission checks and does not measure sustained typing.
+
+Use a clean checkout of `0d9c9f20984e8eb85a251b6f877183c9c965714b` and
+the [separate pinned Tiptap fixture](#matched-collaboration-opening-on-2e6b339a).
+Run `pnpm install --frozen-lockfile`, then `pnpm exec playwright install chromium`.
+The following command builds the library and records the commit, runtime
+fingerprint and harness hash alongside the timings.
+
+```sh
+node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture
+```
+
 ## Matched collaboration opening on c9df5fbb
 
 [Raw timings, versions, snapshot hashes and source commit](yjs-matched-c9df5fbb.json)

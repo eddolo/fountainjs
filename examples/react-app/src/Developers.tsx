@@ -5,10 +5,10 @@ import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
-import roomReport from '../../../docs/yjs-matched-c9df5fbb.json';
+import roomReport from '../../../docs/yjs-matched-0d9c9f20.json';
 import publishedStarter from '../../starters/published-version.json';
 
-const reportURL = new URL('../../../docs/yjs-matched-c9df5fbb.json', import.meta.url).href;
+const reportURL = new URL('../../../docs/yjs-matched-0d9c9f20.json', import.meta.url).href;
 const composeExample = `import {
   CoreExtension,
   HistoryExtension,
@@ -1006,17 +1006,16 @@ const editor = createEditor({
                 <RoomBreakdown />
                 <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
                 <p>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code> in Chromium {roomReport.chromium}.</p>
-                <a href={reportURL} download="yjs-matched-c9df5fbb.json">Download benchmark data (JSON)</a>
+                <a href={reportURL} download="yjs-matched-0d9c9f20.json">Download benchmark data (JSON)</a>
                 <details>
                   <summary>Reproduce the comparison</summary>
-                  <p>Use the FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and build the library.</p>
+                  <p>Use a clean FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and Chromium.</p>
                   <pre><code>{`pnpm install --frozen-lockfile
-pnpm build
 pnpm exec playwright install chromium`}</code></pre>
                   <p>In a separate empty directory, install the pinned comparison packages.</p>
                   <pre><code>npm install @tiptap/core@2.27.3 @tiptap/pm@2.27.3 @tiptap/starter-kit@2.27.3 @tiptap/extension-collaboration@2.27.3 yjs@13.6.32</code></pre>
                   <p>Return to the FountainJS root. Replace <code>path/to/fixture</code> with that directory. The script drops two warmups per editor and reports ten timed runs.</p>
-                  <pre><code>node scripts/compare-yjs-formats.mjs dist --trusted-v1 --layout --tiptap=path/to/fixture</code></pre>
+                  <pre><code>node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture</code></pre>
                 </details>
               </section>
             </details>

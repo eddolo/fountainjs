@@ -6254,7 +6254,9 @@ test('checks an edited large room against both V1 loaders without replacing the 
     expect(Math.abs(total - replay - setup)).toBeLessThan(0.16);
   }
   const comparison = page.getByRole('region', { name: 'Opening a fully mounted document' });
-  const report = JSON.parse(await readFile('docs/yjs-matched-c9df5fbb.json', 'utf8'));
+  const report = JSON.parse(await readFile('docs/yjs-matched-0d9c9f20.json', 'utf8'));
+  expect(report.fountainCommit).toMatch(/^0d9c9f20[a-f0-9]{32}$/);
+  for (const digest of [report.fountainRuntime, report.harness]) expect(digest).toMatch(/^[a-f0-9]{64}$/);
   const { results } = report;
   await expect(comparison).toContainText(report.fountainCommit.slice(0, 8));
   const downloaded = page.waitForEvent('download');
