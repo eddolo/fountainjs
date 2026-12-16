@@ -217,7 +217,7 @@ it('copies model dependencies without editing the original document', () => {
   } finally { cleanup(); }
 });
 
-it.each(['copy', 'cut'] as const)('refuses stale %s when a plugin rejects the new visible selection', type => {
+it.each(['copy', 'cut', 'paste', 'keydown', 'beforeinput', 'composition'] as const)('refuses stale %s when a plugin rejects the new visible selection', type => {
   const { editor, view, cleanup } = mount([new Plugin({
     filterTransaction: tr => !tr.getMeta('fountain$selectionFromDOM'),
   })]);
@@ -227,11 +227,35 @@ it.each(['copy', 'cut'] as const)('refuses stale %s when a plugin rejects the ne
     expect(document.getSelection()!.toString()).toBe('Ori');
     const text = view.dom.querySelector('[data-fountain-text-path]')!.firstChild!;
     document.getSelection()!.setBaseAndExtent(text, 4, text, 8);
-    const before = editor.state.doc, transfer = clipboard(type);
-    view.dom.dispatchEvent(transfer.event);
-    expect(transfer.event.defaultPrevented).toBe(true);
+    const before = editor.state.doc;
+    const options = { bubbles: true, cancelable: true };
+    if (type === 'composition') {
+      view.dom.dispatchEvent(new CompositionEvent('compositionstart', options));
+      view.dom.dispatchEvent(new CompositionEvent('compositionend', { ...options, data: '東京' }));
+    } else {
+      const event = type === 'keydown' ? new KeyboardEvent(type, { ...options, key: 'Backspace' })
+        : type === 'beforeinput' ? new InputEvent(type, { ...options, inputType: 'insertText', data: 'x' })
+        : clipboard(type, type === 'paste' ? { 'text/plain': 'X', 'text/html': '<b>X</b>' } : {}).event;
+      view.dom.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      if (type === 'copy' || type === 'cut') expect((event as ClipboardEvent).clipboardData!.getData('text/plain')).toBe('');
+    }
     expect(editor.state.doc).toBe(before);
-    expect(transfer.data.size).toBe(0);
+  } finally { cleanup(); }
+});
+
+it('does not paste over old text when the new empty paragraph selection is refused', () => {
+  const { editor, view, cleanup } = mount([new Plugin({
+    filterTransaction: tr => !tr.getMeta('fountain$selectionFromDOM'),
+  })], {}, { type: 'doc', content: [p('Keep me'), { type: 'paragraph' }] });
+  try {
+    editor.dispatch(editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 0], 4)));
+    view.focus();
+    document.getSelection()!.collapse(view.dom.querySelector('[data-fountain-empty-text-block]')!, 0);
+    const before = editor.state.doc, paste = clipboard('paste', { 'text/plain': 'New' });
+    view.dom.dispatchEvent(paste.event);
+    expect(paste.event.defaultPrevented).toBe(true);
+    expect(editor.state.doc).toBe(before);
   } finally { cleanup(); }
 });
 

@@ -30,6 +30,19 @@ beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
 afterEach(() => { resources.splice(0).forEach(dispose => dispose()); vi.useRealTimers(); });
 
 describe('native rich clipboard event handoff', () => {
+  it.each(['beforeinput', 'timer'])('drops a deferred paste at %s when a new visible target is rejected', phase => {
+    const { editor, view, event } = setup([new Plugin({ filterTransaction: tr => !tr.getMeta('fountain$selectionFromDOM') })]);
+    editor.dispatch(editor.createTransaction().setSelection(Selection.cursor([0, 0], 1)));
+    view.focus();
+    const before = editor.state.doc;
+    expect(event('paste').defaultPrevented).toBe(false);
+    const text = view.dom.querySelector('[data-fountain-text-path]')!.firstChild!;
+    document.getSelection()!.collapse(text, 4);
+    if (phase === 'beforeinput') expect(event('beforeinput', rich).defaultPrevented).toBe(true);
+    vi.runOnlyPendingTimers();
+    expect(editor.state.doc).toBe(before);
+  });
+
   it('waits for announced HTML at beforeinput and imports it once with exact undo/redo', () => {
     const { editor, reports, event } = setup(); const before = editor.getJSON();
     const paste = event('paste');

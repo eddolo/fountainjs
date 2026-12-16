@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Copy and cut use the visible text selection even when the browser has yet to fire `selectionchange`. If a plugin refuses the new selection, the editor cancels the command. Pasting a phrase selected in either direction keeps its inline marks without adding extra paragraphs.
+- Copy and cut use the visible text selection even when the browser has yet to fire `selectionchange`. If a plugin rejects that selection, the editor prevents clipboard commands, typing, deletion and composition from acting on the old range. This also covers delayed rich paste. Pasting a phrase selected in either direction keeps its inline marks without adding extra paragraphs.
 
 - Speed up retained Yjs history comparisons when two authors reconnect after offline edits. [Paired measurements](docs/PERFORMANCE.md#paired-reconnects-with-identical-drafts) found no consistent change for local-only Node drafts.
 

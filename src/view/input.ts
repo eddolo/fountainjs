@@ -215,6 +215,13 @@ export class InputManager {
     this.pendingNativeRichPaste = undefined;
   }
 
+  // A plugin may refuse or redirect the DOM selection transaction. Never
+  // apply the user's input to a different range in that case.
+  private captureTarget(): boolean {
+    const visible = this.selections.capture();
+    return !visible || visible.eq(this.editor.state.selection);
+  }
+
   private pendingPasteIsCurrent(pending: PendingNativeRichPaste): boolean {
     return !this.editor.isDestroyed && this.editor.editable && this.editor.state.doc === pending.document
       && this.editor.state.selection.eq(pending.selection);
@@ -227,8 +234,7 @@ export class InputManager {
         if (this.pendingNativeRichPaste !== pending) return;
         this.pendingNativeRichPaste = undefined;
         if (this.editor.isDestroyed) return;
-        this.selections.capture();
-        if (this.pendingPasteIsCurrent(pending)) this.insertRichClipboard(undefined, pending.text, '', '', null, true);
+        if (this.captureTarget() && this.pendingPasteIsCurrent(pending)) this.insertRichClipboard(undefined, pending.text, '', '', null, true);
       }, 0),
     };
     this.pendingNativeRichPaste = pending;
@@ -294,7 +300,10 @@ export class InputManager {
       } else return;
     }
     this.selections.requestDOMSync();
-    this.selections.capture();
+    if (!this.captureTarget()) {
+      if (['Backspace', 'Delete', 'Enter'].includes(event.key)) event.preventDefault();
+      return;
+    }
     for (const plugin of pluginsChecked ? [] : this.editor.state.plugins) {
       if (plugin.spec.props?.handleKeyDown?.(this.editor, event)) {
         event.preventDefault();
@@ -392,7 +401,7 @@ export class InputManager {
       return;
     }
     if (event.isComposing) return;
-    this.selections.capture();
+    if (!this.captureTarget()) return event.preventDefault();
     const { state } = this.editor;
     const selection = state.selection;
     const replacement = event.inputType === 'insertReplacementText';
@@ -507,7 +516,7 @@ export class InputManager {
     if (!this.editor.editable) return;
     const codeRegion = this.focusedCodeRegion(event);
     if (codeRegion) this.enterCodeRegion(codeRegion);
-    this.selections.capture();
+    if (!this.captureTarget()) return event.preventDefault();
     const text = event.clipboardData?.getData('text/plain');
     if (!event.clipboardData?.files?.length && this.pasteCodeSource(event, text)) return;
     const fountain = event.clipboardData?.getData(FOUNTAIN_CLIPBOARD_MIME) ?? '';
@@ -838,10 +847,8 @@ export class InputManager {
     // A clipboard command can precede the browser's queued selectionchange.
     // Leave model-owned node, cell and whole-document selections intact.
     try {
-      if ((selection instanceof Selection || selection instanceof RangeSelection) && this.selections.ownsDOMSelection()) {
-        const visible = this.selections.capture();
-        if (visible && !visible.eq(this.editor.state.selection)) return event.preventDefault();
-      }
+      if ((selection instanceof Selection || selection instanceof RangeSelection) && this.selections.ownsDOMSelection()
+        && !this.captureTarget()) return event.preventDefault();
       forgetClipboardCut(this.editor);
       for (const plugin of this.editor.state.plugins) {
         if (plugin.spec.props?.[cut ? 'handleCut' : 'handleCopy']?.(this.editor, event)) {
@@ -865,8 +872,7 @@ export class InputManager {
     this.shiftEnterPending = false;
     if (!this.editor.editable || this.options.shouldStopEvent?.(event)) return;
     this.compositionHandled = false;
-    this.selections.capture();
-    this.compositionSelection = this.editor.state.selection;
+    this.compositionSelection = this.captureTarget() ? this.editor.state.selection : undefined;
     this.composingValue = true;
   };
 
@@ -1074,8 +1080,7 @@ export class InputManager {
     if (!files.length) return;
     event.preventDefault();
     this.placeCaret(event.clientX, event.clientY);
-    this.selections.capture();
-    void this.insertFiles(files, 'drop');
+    if (this.captureTarget()) void this.insertFiles(files, 'drop');
   };
 
   private placeCaret(x: number, y: number): void {
