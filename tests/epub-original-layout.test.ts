@@ -1694,6 +1694,7 @@ it('packages an added illustration between source paragraphs without rewriting e
     schema.text(' estimate', [schema.mark('strike')]),
     schema.text(' H'), schema.text('2', [schema.mark('subscript')]), schema.text('O, m'),
     schema.text('3', [schema.mark('superscript')]),
+    schema.text(' Site', [schema.mark('link', { href: 'https://example.org/creek?day=1&year=2025' })]),
   ]).toJSON();
   blocks.splice(blocks.findIndex(node => node.content?.[0].text === 'Field notes.'), 0, figure);
   book.sections[0].body = { ...book.sections[0].body, content: blocks };
@@ -1707,6 +1708,7 @@ it('packages an added illustration between source paragraphs without rewriting e
   const inserted = chapter.match(/<figure[^>]*><img [^>]*alt="Gauge &amp; ruler"[^>]*\/>[\s\S]*?<\/figure>/u)?.[0];
   expect(inserted).toContain('<strong>Reading &lt; 20 cm</strong><br/>');
   expect(inserted).toContain('Creek &amp; river');
+  expect(inserted).toContain('href="https://example.org/creek?day=1&amp;year=2025"');
   expect(chapter.replace(inserted!, '')).toEqual(strFromU8(before[firstChapter]));
   for (const path of Object.keys(before)) {
     if (path !== firstChapter && path !== packagePath) expect(after[path]).toEqual(before[path]);
@@ -1967,6 +1969,19 @@ it('formats a previously plain caption while retaining its id and unchanged XML 
   const bytes = await exportOriginalLayoutEPUB(book);
   expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<figcaption id="plot-label">Creek &#38; river across <strong>six</strong> readings.</figcaption>');
   expect((await project(bytes)).sections[0].body).toEqual(book.sections[0].body);
+});
+
+it('links an imported caption to a source without accepting unsafe destinations', async () => {
+  const book = await project(makeEPUB());
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, caption: '' };
+  const link = { type: 'link', attrs: { href: 'https://example.org/data?a=1&b=2', title: 'Study "A"', target: '_blank' } };
+  image.content = [{ type: 'text', text: 'Creek discharge', marks: [link] }, { type: 'text', text: ' across five readings.' }];
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<figcaption><a href="https://example.org/data?a=1&amp;b=2" title="Study &quot;A&quot;" target="_blank" rel="noopener noreferrer">Creek discharge</a>');
+  expect((await project(bytes)).sections[0].body).toEqual(book.sections[0].body);
+  link.attrs.href = 'javascript:alert(1)';
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow();
 });
 
 it('adds a multiline caption to a figure without treating the author’s text as XHTML', async () => {

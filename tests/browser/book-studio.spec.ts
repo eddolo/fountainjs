@@ -5606,6 +5606,14 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
   const edited = sheet.locator('[data-fountain-image-caption-content]');
   await expect(edited).toHaveText('Wet & dry readings');
   await boldCaptionStart(page, edited, 'Wet');
+  const url = 'https://example.org/data?year=2025&day=1';
+  await page.keyboard.press('End');
+  for (let i = 0; i < 'readings'.length; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('readings');
+  await page.getByRole('button', { name: 'Add or edit link', exact: true }).click();
+  await page.getByLabel('Link URL').fill(url);
+  await page.getByRole('button', { name: 'Apply link', exact: true }).click();
+  await expect(edited.locator('a')).toHaveAttribute('href', url);
   await expect(image).toHaveCSS('width', '240px');
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
@@ -5614,6 +5622,7 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
   await expect(preview).toHaveCSS('height', '90px');
   await expect(frame.locator('figcaption')).toHaveText('Wet & dry readings');
   await expect(frame.locator('figcaption strong')).toHaveText('Wet');
+  await expect(frame.locator('figcaption a')).toHaveText('readings');
   expect(await frame.locator('figure').evaluate(figure =>
     Math.abs(figure.parentElement!.getBoundingClientRect().right - figure.getBoundingClientRect().right))).toBeLessThan(1);
   await page.locator('iframe[title="Original-layout EPUB preview"]').screenshot({ path: info.outputPath('figure.png') });
@@ -5626,6 +5635,7 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(edited).toHaveText('Wet & dry readings');
   await expect(edited.locator('strong')).toHaveText('Wet');
+  await expect(edited.locator('a')).toHaveAttribute('href', url);
   await expect(image).toHaveCSS('width', '240px');
   await expect(image).toHaveCSS('height', '90px');
   await expect(sheet.locator('figure')).toHaveAttribute('data-align', 'right');

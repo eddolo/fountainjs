@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Book Studio can format a plain caption on an existing EPUB figure and add a local illustration with a formatted caption between uniquely identifiable paragraphs in an imported EPUB 3 book while retaining the original chapter markup and artwork.
+- Book Studio can format and link a plain caption on an existing EPUB figure and add a local illustration with a formatted caption between uniquely identifiable paragraphs in an imported EPUB 3 book while retaining the original chapter markup and artwork.
 
 - Table and image handles now ignore small finger movements before a touch drag starts. Selected images have larger touch targets, and tapping the caption in Chrome places focus in the text field.
 

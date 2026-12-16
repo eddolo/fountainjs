@@ -1960,7 +1960,7 @@ function illustrationHref(path: string, resource: string) {
 // Never interpret a replacement or a repeated source as a new illustration.
 function basicCaptionRun(child: NodeJSON) {
   return (child.type === 'text' || child.type === 'hard_break')
-    && !child.marks?.some(mark => mark.attrs !== undefined || !Object.hasOwn(inlineFormatTags, mark.type));
+    && !child.marks?.some(mark => !editableFormat(mark));
 }
 
 function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAddition[], resources: Map<string, string>) {
@@ -2071,7 +2071,7 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
   return result;
 }
 
-function captionMarkup(xml: string, runs?: readonly NodeJSON[]) {
+function captionMarkup(xml: string, targetAllowed: boolean, runs?: readonly NodeJSON[]) {
   if (!runs || (runs.length === 1 && runs[0].type === 'text' && !runs[0].marks?.length)) return xml;
   // Resolve mark boundaries after the text edit so unchanged entities keep their original spelling.
   const { offsets } = sourceText(xml, false);
@@ -2082,12 +2082,12 @@ function captionMarkup(xml: string, runs?: readonly NodeJSON[]) {
     position += run.text!.length;
     const to = offsets[position];
     if (from === undefined || to === undefined) throw Error('Use Export EPUB for this caption formatting.');
-    return wrapInlineFormats(xml.slice(from, to), (run.marks ?? []).map(mark => mark.type as InlineFormat), false);
+    return wrapInlineFormats(xml.slice(from, to), (run.marks ?? []).map(mark => editableFormat(mark)!), targetAllowed);
   }).join('');
 }
 
 function captionPatch(
-  path: string, source: string, image: HTML.Element, { before, after, runs }: NonNullable<IllustrationEdit['caption']>,
+  path: string, source: string, image: HTML.Element, { before, after, runs }: NonNullable<IllustrationEdit['caption']>, targetAllowed: boolean,
 ): Patch {
   const figure = image.parentNode;
   const unsupported = () => Error('Use Export EPUB for a caption without a single editable XHTML figure.');
@@ -2095,7 +2095,7 @@ function captionPatch(
   const captions = figure.childNodes.filter((child): child is HTML.Element => 'tagName' in child && child.tagName === 'figcaption');
   if (!captions.length && !before) {
     const end = figure.sourceCodeLocation.endTag.startOffset;
-    return { path, from: end, to: end, insert: '<figcaption>' + captionMarkup(escapeText(after), runs) + '</figcaption>' };
+    return { path, from: end, to: end, insert: '<figcaption>' + captionMarkup(escapeText(after), targetAllowed, runs) + '</figcaption>' };
   }
   const caption = captions[0];
   const tag = caption?.sourceCodeLocation;
@@ -2112,12 +2112,12 @@ function captionPatch(
   const insert = escapeText(after.slice(from, updatedTo));
   if (!runs) return { path, from: start + left, to: start + right, insert };
   const xml = source.slice(start, start + left) + insert + source.slice(start + right, tag.endTag.startOffset);
-  return { path, from: start, to: tag.endTag.startOffset, insert: captionMarkup(xml, runs) };
+  return { path, from: start, to: tag.endTag.startOffset, insert: captionMarkup(xml, targetAllowed, runs) };
 }
 
 function illustrationPatches(
   path: string, source: string, elements: HTML.Element[], plan: IllustrationPlan,
-  resources: Map<string, string>, archive: Record<string, Uint8Array>,
+  resources: Map<string, string>, archive: Record<string, Uint8Array>, targetAllowed: boolean,
 ): Patch[] {
   const mismatch = () => Error('An illustration could not be matched safely to the original XHTML. Use Export EPUB.');
   if (elements.length !== plan.count) throw mismatch();
@@ -2189,7 +2189,7 @@ function illustrationPatches(
       const end = start.endOffset - (source[start.endOffset - 2] === '/' ? 2 : 1);
       patches.push({ path, from: end, to: end, insert });
     }
-    if (edit.caption) patches.push(captionPatch(path, source, element, edit.caption));
+    if (edit.caption) patches.push(captionPatch(path, source, element, edit.caption, targetAllowed));
   }
   return patches;
 }
@@ -2469,7 +2469,7 @@ function findPatches(
     throw Error('Too many edits lack matching source paragraphs. Use Export EPUB instead.');
   }
   if (fallback.length) for (const entry of textNodes) matchText(entry, fallback, true);
-  const imageChanges = plan.edits.size ? illustrationPatches(path, source, images, plan, resources, archive) : [];
+  const imageChanges = plan.edits.size ? illustrationPatches(path, source, images, plan, resources, archive, targetAllowed) : [];
   const spanLinks: Patch[] = [], sourceLinks: ExternalLink[] = [];
   const located = found.flatMap(({ patches, count }, index) => {
     const edit = edits[index];
@@ -2954,7 +2954,9 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const writesLinks = edits.some(edit => {
     const formats = 'format' in edit ? [edit.format] : 'runs' in edit ? edit.runs.map(run => run.format) : [];
     return formats.some(format => format.link || format.add.some(addition => typeof addition !== 'string'));
-  }) || additions.some(addition => addition.markup.includes('<a '));
+  }) || additions.some(addition => addition.markup.includes('<a '))
+    || [...illustrations.values()].some(plan => [...plan.edits.values()].some(edit =>
+      edit.caption?.runs?.some(run => run.marks?.some(mark => mark.type === 'link'))));
   let targetAllowed = true;
   const stylesheets = styles.some(edit => edit.style.includes('padding-'))
     ? (await import('./epub-package-metadata')).packageStylesheets(decoder.decode(archive[packagePath]), packagePath)
