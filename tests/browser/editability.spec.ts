@@ -54,6 +54,37 @@ test('changes interaction mode without replacing the editor or consuming documen
   expect(errors).toEqual([]);
 });
 
+test('keeps image recovery available across resizing and switching editor mode', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/mode-figure.png', route => ++requests === 1 ? route.abort() :
+    route.fulfill({ contentType: 'image/png', path: 'tests/fixtures/cross-container-figure.png' }));
+  await page.goto('/browser-tests.html?fixture=image-mode');
+  const figure = page.locator('.fountain-image');
+  const image = figure.locator('img');
+  const retry = figure.getByRole('button', { name: 'Retry' });
+  const status = figure.getByRole('status');
+  const right = figure.getByRole('slider', { name: 'Resize image from right' });
+  await expect(retry).toBeVisible();
+  await image.evaluate(element => element.dataset.original = 'yes');
+  await right.press('ArrowRight');
+  await expect(right).toHaveAttribute('aria-valuetext', '250px');
+  await expect(retry).toBeVisible();
+  await page.getByRole('button', { name: 'Switch to read-only' }).click();
+  await expect(status).toContainText('Image could not be loaded');
+  await expect(retry).toBeHidden();
+  await expect(right).toBeHidden();
+  await expect(figure.locator('figcaption')).toContainText('First draft');
+  await page.getByRole('button', { name: 'Switch to editing' }).click();
+  await expect(image).toHaveAttribute('data-original', 'yes');
+  await expect(figure.getByLabel('Image caption')).toHaveValue('First draft');
+  await expect(retry).toBeVisible();
+  expect(requests).toBe(1);
+  await retry.click();
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(status).toBeHidden();
+  expect(requests).toBe(2);
+});
+
 test('keeps the native media playhead and error status when changing editor mode', async ({ page, browserName }, info) => {
   const clip = await readFile(new URL('../fixtures/directus-motion.webm', import.meta.url));
   await page.route('**/mode-clip.webm', route => {

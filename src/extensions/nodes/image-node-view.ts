@@ -69,15 +69,21 @@ export class ImageNodeView implements NodeViewLike {
     this.#mediaFrame.append(this.#image, this.#controls);
     this.dom.append(this.#mediaFrame, this.#caption, this.#error);
     this.refreshImageLabels();
-    this.#render();
-    if (this.#editable && typeof ResizeObserver !== 'undefined') {
-      this.#observer = new ResizeObserver(([entry]) => {
+    this.updateEditable(this.#editable);
+  }
+
+  updateEditable(editable: boolean): boolean {
+    this.#cancelResize?.();
+    this.#render(editable);
+    if (editable && typeof ResizeObserver !== 'undefined') {
+      this.#observer ??= new ResizeObserver(([entry]) => {
         if (!entry) return;
         this.#measured = entry.contentRect;
         for (const update of this.#handles) update();
       });
       this.#observer.observe(this.#image);
-    }
+    } else this.#observer?.disconnect();
+    return true;
   }
 
   get #labels() { return (this.view as ImageEditorView | undefined)?.imageLabels; }
@@ -138,7 +144,7 @@ export class ImageNodeView implements NodeViewLike {
 
   get #editable(): boolean { return this.#editor?.editable === true; }
 
-  #render(): void {
+  #render(editable = this.#editable): void {
     const attrs = this.#current.attrs;
     this.dom.dataset.align = String(attrs.align);
     this.#setWidth(String(attrs.width));
@@ -160,8 +166,9 @@ export class ImageNodeView implements NodeViewLike {
     if (sourceKey !== this.#sourceKey) {
       this.#sourceKey = sourceKey;
       this.#usingFallbackSource = false;
+      this.#clearError();
+      this.#applySource();
     }
-    this.#applySource();
     const richCaption = this.#current.childCount > 0;
     const captionAppearance = imageCaptionDOMAttributes(attrs);
     this.#caption.style.cssText = String(captionAppearance.style);
@@ -175,12 +182,11 @@ export class ImageNodeView implements NodeViewLike {
     this.#captionText.textContent = value;
     this.contentDOM.hidden = !richCaption;
     this.contentDOM.style.display = richCaption ? 'block' : 'none';
-    this.#captionInput.hidden = !this.#editable || richCaption;
-    this.#captionText.hidden = this.#editable || richCaption || !value;
-    this.#caption.hidden = richCaption ? false : !this.#editable && !value;
-    this.#controls.hidden = !this.#editable;
-    this.#retry.hidden = !this.#editable;
-    this.#clearError();
+    this.#captionInput.hidden = !editable || richCaption;
+    this.#captionText.hidden = editable || richCaption || !value;
+    this.#caption.hidden = richCaption ? false : !editable && !value;
+    this.#controls.hidden = !editable;
+    this.#retry.hidden = !editable;
     for (const update of this.#handles) update();
   }
 

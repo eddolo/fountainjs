@@ -413,10 +413,19 @@ describe('production image editing', () => {
     image?.dispatchEvent(new Event('error'));
     expect(figure?.dataset.fountainImageError).toBe('true');
     expect(figure?.querySelector('[role="status"]')?.hasAttribute('hidden')).toBe(false);
+    expect(setImageAttributes(editor, { align: 'right' }, [0])).toBe(true);
+    expect(figure?.dataset.fountainImageError).toBe('true');
+    expect(image?.hasAttribute('srcset')).toBe(false);
     figure?.querySelector<HTMLButtonElement>('button')?.click();
     expect(image?.getAttribute('srcset')).toBe('https://cdn.example.com/view-small.png 480w');
     expect(image?.getAttribute('sizes')).toBe('300px');
     expect(figure?.dataset.fountainImageError).toBeUndefined();
+    image?.dispatchEvent(new Event('error'));
+    image?.dispatchEvent(new Event('error'));
+    expect(figure?.dataset.fountainImageError).toBe('true');
+    expect(setImageAttributes(editor, { src: 'https://cdn.example.com/replacement.png' }, [0])).toBe(true);
+    expect(figure?.dataset.fountainImageError).toBeUndefined();
+    expect(image?.getAttribute('src')).toBe('https://cdn.example.com/replacement.png');
     view.destroy();
 
     const readonly = createEditor({

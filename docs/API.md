@@ -2149,8 +2149,10 @@ Keyboard resizing starts from the displayed edge. The numeric slider value
 tracks the observed size within the resize limits, including changes to
 automatic height during a width drag. A resize
 commits pixels only for the changed dimension. Undo restores the original units.
-Read-only views hide the controls and keep populated
-captions visible.
+Read-only views hide the controls and keep populated captions visible.
+Switching modes preserves the image element and any load error. Resizing or
+aligning a failed image keeps Retry available in editing mode. A successful
+load, an explicit retry or changing the image source clears the error.
 
 Pass `imageLabels` to `EditorView`, `FountainEditor` or `FountainComposer` to
 translate the built-in block image controls. Each omitted label falls back

@@ -438,6 +438,9 @@ const editor = createEditor({
       { type: 'browser_counter', attrs: { count: 0 } },
       ...(browserFixture === 'editability' ? [{ type: 'task_list', content: [{ type: 'task_item', attrs: { checked: false },
         content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Mode test task' }] }] }] }] : []),
+      ...(browserFixture === 'image-mode' ? [
+        { type: 'image_super', attrs: { src: '/mode-figure.png', alt: 'Draft illustration', width: '240px', caption: 'First draft' } },
+      ] : []),
       ...(browserFixture === 'media-mode' ? [
         { type: 'video', attrs: { src: '/mode-clip.webm', title: 'Motion test', width: '420px', muted: true } },
         { type: 'audio', attrs: { src: '/unavailable-audio.mp3', title: 'Unavailable audio' } },
@@ -492,7 +495,7 @@ if (browserFixture === 'shared-editor-views') {
   close.onclick = () => { peer.destroy(); close.disabled = true; };
   holder.append(readDirection, result, close);
 }
-if (browserFixture === 'editability' || browserFixture === 'media-mode' || disclosurePolicy) {
+if (browserFixture === 'editability' || browserFixture === 'media-mode' || browserFixture === 'image-mode' || disclosurePolicy) {
   const controls = document.createElement('div');
   controls.setAttribute('aria-label', 'Interaction mode controls');
   const mode = document.createElement('button');
