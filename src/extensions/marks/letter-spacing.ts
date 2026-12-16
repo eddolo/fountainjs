@@ -1,3 +1,4 @@
+import { styleValidator } from './style-validator';
 import type { MarkSpec } from '../../core';
 import { normalizeLetterSpacing } from '../../text-style/values';
 
@@ -10,7 +11,7 @@ const styleRule = {
 };
 
 export const letterSpacing: MarkSpec = {
-  attrs: { spacing: { default: '0pt', validate: value => normalizeLetterSpacing(value) === value } },
+  attrs: { spacing: { default: '0pt', validate: styleValidator(normalizeLetterSpacing) } },
   parseHTML: [styleRule], parseDOM: [styleRule],
   toDOM: mark => ['span', { style: `letter-spacing:${String(mark.attrs.spacing)}` }, 0],
 };

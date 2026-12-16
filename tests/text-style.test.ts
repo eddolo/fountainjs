@@ -47,6 +47,20 @@ function markValues(document: ReturnType<Schema['nodeFromJSON']>): Record<string
 }
 
 describe('complete text style suite', () => {
+  it.each([
+    ['font_family', 'family', 'Georgia'], ['font_size', 'size', '12pt'],
+    ['line_height', 'lineHeight', '1.5'], ['letter_spacing', 'spacing', '0pt'],
+    ['text_color', 'color', '#113355'], ['highlight', 'color', '#fff3a3'],
+  ])('rejects null and noncanonical %s values before and after valid repeats', (type, field, value) => {
+    const schema = new Schema(kit().schema);
+    const mark = (input: unknown) => schema.markFromJSON({ type, attrs: { [field]: input } });
+    for (const invalid of [null, ' ' + value, null]) {
+      expect(() => mark(invalid)).toThrow('Invalid value for attribute: ' + field);
+      expect(mark(value).attrs[field]).toBe(value);
+      expect(mark(value).attrs[field]).toBe(value);
+    }
+  });
+
   it.each([[' -0.500pt ', '-0.5pt'], ['0pt', '0pt'], [1.25, '1.25pt'], ['.25em', '0.25em'], ['-12px', '-12px']])('normalizes character spacing %s', (input, expected) => {
     expect(normalizeLetterSpacing(input)).toBe(expected);
   });

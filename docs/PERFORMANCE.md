@@ -30,6 +30,30 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Opening a shared manuscript with repeated text styles
+
+Each built-in style validator remembers its last accepted string. This
+avoids repeated parsing of identical font families, sizes, line heights,
+letter spacing, foreground colors and highlights. Every input still goes
+through the validator. A literal JSON `null` used to compare equal to the
+normalizer's failure result. The six marks now reject it. Omit the field
+to request the schema default.
+
+The stock V1 manuscript comparison below used baseline `9bea9016` and
+the same 2,089-block EPUB in Chromium 151.0.7922.34. Both builds verified
+the full model before and after editing on a second peer.
+
+| Median over ten pairs (ms) | 9bea9016 | With repeated style validation |
+| --- | ---: | ---: |
+| Construct editor model | 176.10 | 158.75 |
+| Open through layout | 635.70 | 603.60 |
+| First edit through layout | 109.35 | 108.80 |
+
+Model construction was faster in nine pairs and opening through layout
+in seven. First edits were faster in only four. This comparison covers a
+style-heavy manuscript after import. It does not measure the plain-text
+room comparison against Tiptap.
+
 ## Editing a shared manuscript with repeated text styles
 
 The retained adapter can check unchanged built-in font family, font size,

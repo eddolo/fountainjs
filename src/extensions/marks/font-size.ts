@@ -1,3 +1,4 @@
+import { styleValidator } from './style-validator';
 import type { MarkSpec } from '../../core';
 import { stableAttribute } from '../../core/schema/attributes';
 import { normalizeFontSize } from '../../text-style/values';
@@ -14,7 +15,7 @@ export const fontSize: MarkSpec = {
   attrs: {
     size: stableAttribute({
       default: '16px',
-      validate: (value: unknown) => normalizeFontSize(value) === value,
+      validate: styleValidator(normalizeFontSize),
     }),
   },
   parseHTML: [styleRule],

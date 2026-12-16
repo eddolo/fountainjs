@@ -853,6 +853,25 @@ it('checks repeated encoded marks independently and rejects a changed invalid va
   } finally { pair.destroy(); }
 });
 
+it('keeps leaf identities, changed order and extra text attributes across repeated formats', () => {
+  const strong = { type: 'strong' }, em = { type: 'em' };
+  const runs = [
+    { type: 'text', text: 'A', marks: [em, strong] },
+    { type: 'text', text: 'B', marks: [em, strong] },
+    { type: 'text', text: 'C', marks: [strong, em] },
+    { type: 'text', text: 'D', marks: [strong, em], attrs: { tag: 'keep' } },
+    { type: 'text', text: 'E', marks: [strong, em] },
+  ];
+  const pair = fixture({ type: 'doc', content: [{ type: 'paragraph', content: runs }] });
+  try {
+    const projected = pair.store.read(false);
+    expect(projected.child(0).toJSON().content).toEqual(runs);
+    const field = pair.store.nodes.project().root.content[0].content[0].id;
+    pair.store.text.format(field, 1, 2, { fountain_marks: '[42]' });
+    expect(() => pair.store.read(false)).toThrow('Invalid retained mark order.');
+  } finally { pair.destroy(); }
+});
+
 it('snapshots text defaults before a later mark validator changes a mutable default source', () => {
   const value = { version: 1 }; let calls = 0;
   const kit = composeExtensions([CoreExtension]), schema = new Schema({ ...kit.schema, nodes: { ...kit.schema.nodes,

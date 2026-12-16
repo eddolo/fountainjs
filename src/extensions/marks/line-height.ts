@@ -1,3 +1,4 @@
+import { styleValidator } from './style-validator';
 import type { MarkSpec } from '../../core';
 import { stableAttribute } from '../../core/schema/attributes';
 import { normalizeLineHeight } from '../../text-style/values';
@@ -14,7 +15,7 @@ export const lineHeight: MarkSpec = {
   attrs: {
     lineHeight: stableAttribute({
       default: '1.5',
-      validate: (value: unknown) => normalizeLineHeight(value) === value,
+      validate: styleValidator(normalizeLineHeight),
     }),
   },
   parseHTML: [styleRule],
