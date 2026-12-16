@@ -255,9 +255,12 @@ function WordChoices({ saved, current, selected, change }: {
   saved: NodeJSON; current: NodeJSON; selected?: ReadonlySet<number>; change: (words: Set<number>) => void;
 }) {
   const edits = useMemo(() => wordEdits(saved, current), [saved, current]);
+  // Reopen existing choices when Show edits mounts the list. After that,
+  // leave disclosure to the reader, including when clearing the last choice.
+  const initiallyOpen = useRef(Boolean(selected?.size));
   if (edits.length < 2) return null;
   return <>
-    <details className="word-choices" open={selected?.size ? true : undefined}>
+    <details className="word-choices" open={initiallyOpen.current}>
       <summary>Choose wording ({edits.length} changes)</summary>
       <p>Select the changes to take from the saved text. The rest stays as written in your draft.</p>
       {edits.map(({ saved, current }, index) => <label key={index} className="recover-selection">
