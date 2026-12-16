@@ -1,20 +1,7 @@
 import type { Editor } from './editor';
+import { characterRange, textRun } from './grapheme';
 import { Selection } from './selection';
 import { getNodeAtPath } from './transaction/path';
-
-let segmenter: Intl.Segmenter | undefined;
-
-/** Inspect an index in UTF-16 coordinates. Older runtimes still delete whole code points. */
-function characterRange(text: string, index: number): [number, number] {
-  if (typeof Intl.Segmenter === 'function') {
-    segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    const { index: start, segment } = segmenter.segment(text).containing(index)!;
-    return [start, start + segment.length];
-  }
-  const low = text.charCodeAt(index), high = text.charCodeAt(index - 1);
-  const start = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff ? index - 1 : index;
-  return [start, start + (text.codePointAt(start)! > 0xffff ? 2 : 1)];
-}
 
 export function deleteTextGrapheme(editor: Editor, path: readonly number[], offset: number, backward: boolean): boolean | undefined {
   const parentPath = path.slice(0, -1);
@@ -27,13 +14,7 @@ export function deleteTextGrapheme(editor: Editor, path: readonly number[], offs
   if (probe > 0 && probe + 1 < current.length && /^[ -~]{3}$/.test(current.slice(probe - 1, probe + 2))) {
     return editor.dispatch(editor.createTransaction().replaceText(path, probe, probe + 1, '').setSelection(Selection.cursor(path, probe)));
   }
-  // Formatting can split one visible character into several model text runs.
-  let first = leaf, last = leaf;
-  while (siblings[first - 1]?.isText) first--;
-  while (siblings[last + 1]?.isText) last++;
-  let cursor = offset;
-  for (let i = first; i < leaf; i++) cursor += siblings[i].text!.length;
-  const text = siblings.slice(first, last + 1).map(node => node.text).join('');
+  const { first, last, text, cursor } = textRun(siblings, leaf, offset);
   const index = backward ? cursor - 1 : cursor;
   if (index < 0 || index >= text.length) return;
   const [from, to] = characterRange(text, index);

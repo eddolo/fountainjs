@@ -1,4 +1,5 @@
 import type { Editor } from './editor';
+import { isGraphemeBoundary } from './grapheme';
 import { deleteTextGrapheme } from './delete-grapheme';
 import { textReplacementSelection } from './text-replacement-selection';
 import {
@@ -410,7 +411,7 @@ export function insertPlainText(editor: Editor, text: string): boolean {
       if (!insertText(editor, first)) return false;
     } else if (!editor.state.selection.isCollapsed && !deleteSelection(editor)) return false;
     for (const line of rest) {
-      if (!splitBlock(editor) || (line && !insertText(editor, line))) return false;
+      if (!splitAtSelection(editor) || (line && !insertText(editor, line))) return false;
     }
     return true;
   });
@@ -1022,6 +1023,18 @@ export function insertHardBreak(editor: Editor): boolean {
   return editor.dispatch(transaction.setStoredMarks(state.storedMarks).setSelection(Selection.cursor(landing, 0)));
 }
 
+const presentation = ['emphasis', 'layout', 'dir', 'directionGroup', 'align', 'alignExplicit'];
+
+function presentationAttrs(block: Node, type: Node['type']): Attributes {
+  return Object.fromEntries(presentation.filter(key => {
+    if (!type.spec.attrs?.[key]) return false;
+    const value = block.attrs[key];
+    if (key === 'emphasis') return value === 'explicit';
+    if (key === 'alignExplicit') return value === true;
+    return value !== undefined;
+  }).map(key => [key, block.attrs[key]]));
+}
+
 export function setBlockType(editor: Editor, typeName: string, attrs: Attributes = {}): boolean {
   if (!editor.editable) return false;
   const { state } = editor;
@@ -1045,17 +1058,9 @@ export function setBlockType(editor: Editor, typeName: string, attrs: Attributes
     for (const blockPath of blockPaths) {
       const block = getNodeAtPath(transaction.doc, blockPath);
       if (!TEXT_BLOCKS.includes(block.type.name)) return false;
-      const emphasis = block.attrs.emphasis === 'explicit' && type.spec.attrs?.emphasis ? { emphasis: 'explicit' } : {};
-      const layout = block.attrs.layout !== undefined && type.spec.attrs?.layout ? { layout: block.attrs.layout } : {};
-      const direction = block.attrs.dir !== undefined && type.spec.attrs?.dir ? { dir: block.attrs.dir } : {};
-      const sharedDirection = block.attrs.directionGroup !== undefined && type.spec.attrs?.directionGroup ? { directionGroup: block.attrs.directionGroup } : {};
-      const alignment = block.attrs.align !== undefined && type.spec.attrs?.align ? { align: block.attrs.align } : {};
-      const explicitAlignment = block.attrs.alignExplicit === true && type.spec.attrs?.alignExplicit ? { alignExplicit: true } : {};
-      const presentation = ['emphasis', 'layout', 'dir', 'directionGroup', 'align', 'alignExplicit'];
       const metadata = Object.fromEntries(Object.entries(block.attrs).filter(([name]) => !presentation.includes(name)
         && (!Object.hasOwn(block.type.spec.attrs ?? {}, name) || Object.hasOwn(type.spec.attrs ?? {}, name))));
-      transaction.step(new SetBlockTypeStep(blockPath, type.create({ ...metadata, ...emphasis, ...layout, ...direction,
-        ...sharedDirection, ...alignment, ...explicitAlignment, ...attrs }, block.content, undefined, block.marks)));
+      transaction.step(new SetBlockTypeStep(blockPath, type.create({ ...metadata, ...presentationAttrs(block, type), ...attrs }, block.content, undefined, block.marks)));
     }
     state.schema.validate(transaction.doc);
     if (selection instanceof NodeSelection) transaction.setSelection(new NodeSelection(transaction.doc, selection.nodePath));
@@ -1284,10 +1289,23 @@ function enclosingBlockPath(doc: Node, path: readonly number[]): number[] {
 }
 
 export function splitBlock(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  const text = selection instanceof RangeSelection ? selection.textSelection : selection;
+  if (text?.kind === 'text') {
+    const valid = (path: readonly number[], offset: number) =>
+      isGraphemeBoundary(getNodeAtPath(doc, path.slice(0, -1)).content, path.at(-1)!, offset);
+    if (!valid(text.path, text.from) || (!text.isCollapsed && !valid(text.endPath, text.to))) return false;
+  }
+  return splitAtSelection(editor);
+}
+
+// Explicit pasted line breaks and the join after deleting a validated range
+// may temporarily put the caret inside a newly formed character.
+function splitAtSelection(editor: Editor): boolean {
   if (!editor.editable) return false;
   if (editor.state.selection instanceof RangeSelection) return editor.runCommandBatch(() => {
     if (!editor.state.selection.isCollapsed && !deleteSelection(editor)) return false;
-    return prepareRangeCaret(editor) && splitBlock(editor);
+    return prepareRangeCaret(editor) && splitAtSelection(editor);
   });
   const { state } = editor;
   if (state.selection instanceof GapSelection) return insertTextAtGap(editor, state.selection, '');
@@ -1313,7 +1331,7 @@ export function splitBlock(editor: Editor): boolean {
   }
   if (state.selection.kind !== 'text') return false;
   if (!state.selection.isCollapsed) {
-    return editor.runCommandBatch(() => deleteSelection(editor) && splitBlock(editor));
+    return editor.runCommandBatch(() => deleteSelection(editor) && splitAtSelection(editor));
   }
   const { path, from, to } = state.selection;
   if (path.length < 2 || !state.selection.isSingleText) return false;
@@ -1342,14 +1360,7 @@ export function splitBlock(editor: Editor): boolean {
   const nextType = ['heading', 'html_flow', 'html_source_empty_body'].includes(block.type.name) ? state.schema.nodes.paragraph : block.type;
   const nextAttrs = block.type === nextType ? Object.fromEntries(Object.entries(block.attrs)
     .filter(([key]) => nextType.spec.attrs?.[key]?.keepOnSplit !== false))
-    : {
-        ...(block.attrs.emphasis === 'explicit' && nextType.spec.attrs?.emphasis ? { emphasis: 'explicit' } : {}),
-        ...(block.attrs.layout !== undefined && nextType.spec.attrs?.layout ? { layout: block.attrs.layout } : {}),
-        ...(block.attrs.dir !== undefined && nextType.spec.attrs?.dir ? { dir: block.attrs.dir } : {}),
-        ...(block.attrs.directionGroup !== undefined && nextType.spec.attrs?.directionGroup ? { directionGroup: block.attrs.directionGroup } : {}),
-        ...(block.attrs.align !== undefined && nextType.spec.attrs?.align ? { align: block.attrs.align } : {}),
-        ...(block.attrs.alignExplicit === true && nextType.spec.attrs?.alignExplicit ? { alignExplicit: true } : {}),
-      };
+    : presentationAttrs(block, nextType);
   const shapes: Node[] = [];
   let parent = block, atBlockEnd = rightText.length === 0;
   for (const index of splitPath) {

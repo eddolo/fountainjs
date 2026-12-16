@@ -1,3 +1,4 @@
+import { isGraphemeBoundary } from '../../../../src/core/grapheme';
 import type { Editor, NodeJSON } from 'fountainjs-editor';
 import type { WritingPlace } from './library';
 import { schema, section, type BookSection } from './project';
@@ -21,7 +22,7 @@ export function splitChapter(source: BookSection, state: Editor['state'], fallba
   // styled run. Leave the imported JSON intact so Undo split can restore it.
   const offset = mode === 'title' ? 0 : selection.from;
   const text = leaf.text ?? '';
-  if (/[\uD800-\uDBFF]/u.test(text[offset - 1] ?? '') && /[\uDC00-\uDFFF]/u.test(text[offset] ?? '')) {
+  if (mode === 'cursor' && !isGraphemeBoundary(block.content, run, offset)) {
     throw Error('Move the cursor to the edge of the character.');
   }
   const atStart = !offset && block.content.slice(0, run).every(n => n.type.name === 'html_anchor' || (n.isText && !n.text));

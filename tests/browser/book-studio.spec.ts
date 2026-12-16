@@ -6930,6 +6930,33 @@ test('resumes the same passage across chapter splits, merges, undo and reload', 
   await expect(editor.locator('p')).toHaveText(['Forest', 'Riverbank at dusk']);
 });
 
+test('keeps accented letters and joined emoji intact when splitting a chapter by keyboard position', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'draft', title: 'Journey', author: 'Ada', language: 'en', description: '',
+    sections: [{ id: 'one', kind: 'chapter', title: 'Island', body: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Cafe\u0301👩‍💻' }] },
+    ] } }],
+  };
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'journey.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await editor.getByText('Cafe\u0301👩‍💻').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => editor.evaluate(() => getSelection()?.focusOffset)).toBe(5);
+  await page.getByRole('button', { name: 'Split chapter at cursor' }).click();
+  await expect(editor).toHaveText('👩‍💻');
+  await page.getByRole('button', { name: 'Undo split' }).click();
+  await expect(editor).toHaveText('Cafe\u0301👩‍💻');
+  await editor.getByText('Cafe\u0301👩‍💻').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Delete');
+  await expect(editor).toHaveText('Cafe\u0301');
+});
+
 test('splits a formatted chapter at the caret, restores it, and keeps both halves after reload', async ({ page }, info) => {
   await page.goto('book-studio.html');
   const book: Book = {

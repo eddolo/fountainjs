@@ -4,6 +4,22 @@ import { createEditor, Selection } from 'fountainjs-editor';
 import { bookKit, section } from '../examples/react-app/src/book-studio/project';
 import { splitChapter } from '../examples/react-app/src/book-studio/split-chapter';
 
+it('rejects a chapter break inside a character even when formatting changes there', () => {
+  const source = section('chapter', 'Source');
+  source.body = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'Cafe' }, { type: 'text', text: '\u0301 noir', marks: [{ type: 'em' }] },
+  ] }] };
+  const editor = createEditor({ schema: bookKit.schema, content: source.body });
+  try {
+    editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([0, 0], 4)));
+    expect(() => splitChapter(source, editor.state, 'Next')).toThrow(/edge of the character/);
+    editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([0, 1], 1)));
+    const { first, next } = splitChapter(source, editor.state, 'Next');
+    expect(first.body.content![0].content![1].text).toBe('\u0301');
+    expect(next.body.content![0].content![0].text).toBe(' noir');
+  } finally { editor.destroy(); }
+});
+
 function draft(selection: Selection) {
   const source = section('chapter', 'Source');
   source.direction = 'rtl';

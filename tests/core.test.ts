@@ -430,6 +430,31 @@ describe('document model and transactions', () => {
     expect(results[0]).toEqual(results[1]);
   });
 
+  it('keeps visible characters intact at either endpoint of a block split across formatting', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec, content: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Cafe' }, { type: 'text', text: '\u0301👩‍💻!', marks: [{ type: 'em' }] },
+    ] }] } });
+    const original = editor.state.doc;
+    for (const selection of [Selection.cursor([0, 0], 4), Selection.cursor([0, 1], 0),
+      Selection.cursor([0, 1], 2), Selection.cursor([0, 1], 4), Selection.range([0, 0], 2, [0, 1], 3),
+      Selection.range([0, 1], 2, [0, 1], 6)]) {
+      editor.dispatch(editor.state.createTransaction().setSelection(selection));
+      expect(splitBlock(editor)).toBe(false);
+      expect(editor.state.doc).toBe(original);
+    }
+    editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([0, 1], 1)));
+    expect(splitBlock(editor)).toBe(true);
+    expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['Cafe\u0301', '👩‍💻!']);
+  });
+
+  it('honors explicit newlines even if pasted text transiently joins a following character', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertText(editor, '💻');
+    editor.dispatch(editor.state.createTransaction().setSelection(Selection.cursor([0, 0], 0)));
+    expect(insertPlainText(editor, '👩‍\nnew')).toBe(true);
+    expect(editor.state.doc.content.map(node => node.textContent)).toEqual(['👩‍', 'new💻']);
+  });
+
   it('splits a block at the current selection', () => {
     const editor = createEditor({ schema: CoreSchemaSpec });
     insertText(editor, 'Hello world');
