@@ -16574,6 +16574,9 @@ test('navigates the quick guide on desktop and mobile without changing the draft
   const dialog = page.getByRole('dialog', { name: 'Using Book Studio' });
   await guide.click();
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  const controls = dialog.getByText('Tables, images and side panels', { exact: true });
+  await controls.press('Enter');
+  await expect(dialog.getByText('Center table', { exact: true })).toBeVisible();
   await dialog.screenshot({ path: info.outputPath('studio-guide.png') });
   await page.keyboard.press('Escape');
   await expect(guide).toBeFocused();
@@ -16590,6 +16593,8 @@ test('navigates the quick guide on desktop and mobile without changing the draft
   await page.getByText('Book details', { exact: true }).click();
   await guide.click();
   await expect(dialog).toBeInViewport();
+  await controls.click();
+  await expect(dialog.getByText('Resize an image.', { exact: true })).toBeVisible();
   await expect.poll(() => dialog.evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true);
   await dialog.screenshot({ path: info.outputPath('studio-guide-mobile.png') });
   await dialog.getByRole('button', { name: 'Book details' }).click();

@@ -8,7 +8,7 @@ FountainJS is an MIT-licensed TypeScript alternative to ProseMirror and Tiptap. 
 
 **[Try the live editor](https://eddolo.github.io/fountainjs/#playground) · [Quick start](https://eddolo.github.io/fountainjs/developers.html#starters) · [Compare with ProseMirror and Tiptap](https://eddolo.github.io/fountainjs/prosemirror-alternative.html) · [See all three integrations](https://eddolo.github.io/fountainjs/workflows.html)**
 
-**Writing a book?** [Book Studio](docs/BOOK_STUDIO.md) is a browser application in this source tree. Organize chapters, preview printed pages and export EPUB or Word files. Drafts stay in your browser. The [application source](examples/react-app/src/book-studio) shows how the React editor and publishing adapters work together.
+**Writing a book?** [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) to organize chapters, preview printed pages and export EPUB or Word files. Drafts stay in your browser. See the [Book Studio guide](docs/BOOK_STUDIO.md) or the [application source](examples/react-app/src/book-studio) for how the React editor and publishing adapters work together.
 
 ## Install
 

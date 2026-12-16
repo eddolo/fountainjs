@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep fitted tables inside narrow editors when a resize starts. In Book Studio, the Quick guide explains table alignment, image sizing and side panels. [Word export](docs/BOOK_STUDIO.md) now measures illustrated tables against the print margins and reports scaling of oversized fixed grids.
+
+- Keep hidden image error messages out of manuscript selections. On narrow screens, embedded menus and PDF Studio controls fit the viewport.
+
 - Add optional `tableLabels` for table and column resize tooltips, accessible names and width announcements. The developer guide demonstrates switching languages without resetting the grid or undo history.
 
 - Distinguish table edges from column dividers with hover labels and cursors. Table and image resize handles now ignore movement, release and cancellation from other pointers. If the window loses focus during a table drag, the original widths are restored.

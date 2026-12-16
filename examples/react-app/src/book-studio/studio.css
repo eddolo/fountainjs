@@ -183,6 +183,8 @@ button:disabled,
 .chapter-import dialog h2, .paragraph-spacing-dialog h2, .paper-settings-dialog h2 { font: 24px/1.25 Georgia, serif; margin: 0 0 12px; }
 .studio-guide .row { justify-content: space-between; align-items: center; }
 .studio-guide .row h2 { margin: 0; }
+.studio-guide details { margin-bottom: 14px; }
+.studio-guide summary { cursor: pointer; color: var(--pine); font-weight: 600; padding-block: 8px; }
 .studio-guide section { border-top: 1px solid var(--line); padding-top: 12px; }
 .studio-guide section p { color: var(--muted); margin: 5px 0 14px; }
 .studio-guide section:last-child p { margin-bottom: 0; }

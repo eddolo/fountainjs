@@ -23,6 +23,13 @@ export function StudioGuide({ details, library, layout, publish }: Record<'detai
       </div>
       <p>Start typing in Write, or drop a manuscript into Studio to open a separate copy. Your original file stays unchanged. In Markdown, use <strong># Chapter title</strong> to start a chapter and <strong>## Subheading</strong> within it.</p>
       <p>Select a phrase in Write and choose <strong>Inspect text</strong> to reveal hidden characters and preview any cleanup.</p>
+      <details>
+        <summary>Tables, images and side panels</summary>
+        <p><strong>Center a table.</strong> Click a cell, choose <strong>Select table</strong>, then choose <strong>Center table</strong> under <strong>Align table</strong>. This keeps the table width and text alignment. If the table fills the page, try <strong>75%</strong> under <strong>Table width</strong> to see it move.</p>
+        <p><strong>Adjust spacing.</strong> Drag an inside divider to redistribute column widths or the outside edge to resize the whole table. <strong>Compact rows</strong> clears fixed row heights and reduces cell padding.</p>
+        <p><strong>Resize an image.</strong> Select the image and drag a side handle for width or the bottom handle for height. Double-click the bottom handle or focus it and press Enter to restore automatic height.</p>
+        <p><strong>Make room to write.</strong> On desktop, use the arrows beside the outline and book settings to hide or reopen either panel. Drag a divider to resize it. Double-click to reset its width.</p>
+      </details>
       {actions.map(([label, description, go]) => <section key={label}>
         <button type="button" onClick={event => {
           event.currentTarget.closest('dialog')?.close('navigate');
