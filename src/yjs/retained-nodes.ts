@@ -122,8 +122,6 @@ export class RetainedNodeStore {
   private readonly identities: Y.Map<unknown>;
   private readonly root: Y.Map<unknown>;
   private readonly rootChildren: Y.Array<unknown>;
-  // A hint for choosing the recovery path, never a cached validation result.
-  private lastDeleted?: string;
 
   constructor(readonly document: Y.Doc, name: string, private readonly createId: () => string, private readonly origin?: unknown) {
     if (!(document instanceof Y.Doc) || !id(name) || typeof createId !== 'function') throw new TypeError('Invalid retained node namespace.');
@@ -561,12 +559,11 @@ export class RetainedNodeStore {
     // Record the projecting parent once per node. A repeat under that
     // parent is a duplicate reference, while a second owner must fail.
     const visited = new Map<string, string | undefined>();
-    const needsRecovery = Symbol();
-    const visit = (nodeId: string, depth = 0, owner?: string): RetainedNodeProjection => {
+    const visit = (nodeId: string, depth = 0, owner?: string): RetainedNodeProjection | undefined => {
       // Child references and lifted IDs have already passed identity validation.
       const record = nodeId === ROOT ? this.root : this.nodes.get(nodeId);
       if (!(record instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
-      if (!recovered && nodeId !== ROOT && record.get('deleted') === true) throw needsRecovery;
+      if (nodeId !== ROOT && record.get('deleted') === true) return;
       if (depth > 100 || visited.has(nodeId)) invalidRetainedNode('Invalid retained node depth or duplicate ownership.');
       visited.set(nodeId, owner);
       const array = nodeId === ROOT ? this.rootChildren : record.get('children');
@@ -584,39 +581,38 @@ export class RetainedNodeStore {
         const reference = this.readReference(values ? values[i] : array.get(0));
         const child = reference.id, placement = recovered?.get(child) ?? this.storedPlacement(child, nodeId, reference.token);
         const parent = recovered ? parents.get(child) : placement?.parent;
-        if (parent !== undefined && parent !== nodeId && this.nodes.has(child)) displacedChild = true;
-        // Only recovery can encounter deletions or skip a claimed child whose record
-        // is missing. On the clean path visit reads and validates each child below.
+        if (parent !== undefined && parent !== nodeId) {
+          const moved = this.nodes.get(child);
+          if (moved instanceof Y.Map && moved.get('deleted') !== true) displacedChild = true;
+        }
         if (placement?.parent !== nodeId || placement.token !== reference.token
           || (recovered && this.readRecord(child).get('deleted') === true) || parent !== nodeId) continue;
         if (array.length > 1 && visited.get(child) === nodeId) issues.push({ kind: 'duplicate-reference', id: child });
-        else content.push(visit(child, depth + 1, nodeId));
+        else {
+          const visible = visit(child, depth + 1, nodeId);
+          if (visible) content.push(visible);
+        }
       }
-      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (visited.get(child) !== ROOT) content.push(visit(child, depth + 1, ROOT));
+      if (nodeId === ROOT) for (const child of [...lifted].sort()) if (visited.get(child) !== ROOT) content.push(visit(child, depth + 1, ROOT)!);
       return displacedChild ? { ...projection, displacedChild: true } : projection;
     };
     // Every non-root visit validates a unique child ID and reads a live
     // record from the pool. Matching its physical upper bound proves there
     // are no hidden records, tombstones or disconnected cycles.
-    const prior = this.lastDeleted && this.nodes.get(this.lastDeleted);
-    if (!(prior instanceof Y.Map && prior.get('deleted') === true)) {
-      this.lastDeleted = undefined;
-      try {
-        const root = visit(ROOT);
-        if (visited.size === this.nodes._map.size + 1) return { root, issues };
-      } catch (error) {
-        if (error !== needsRecovery) throw error;
-      }
-      visited.clear();
-      issues.length = 0;
-    }
+    const direct = visit(ROOT)!;
+    if (visited.size === this.nodes._map.size + 1) return { root: direct, issues };
     const alive: string[] = [];
     this.nodes.forEach((record, nodeId) => {
       if (!id(nodeId) || nodeId === ROOT) invalidRetainedNode('Invalid retained node identity.');
       if (!(record instanceof Y.Map)) invalidRetainedNode('Unknown retained node.');
-      if (record.get('deleted') === true) this.lastDeleted = nodeId;
-      else alive.push(nodeId);
+      if (record.get('deleted') !== true) alive.push(nodeId);
     });
+    // Deleted records stay in the pool for undo. If every live ID was
+    // reached, none needs placement recovery or a cycle search. A live
+    // descendant under a deleted ancestor still requires the proof below.
+    if (alive.length + 1 === visited.size) return { root: direct, issues };
+    visited.clear();
+    issues.length = 0;
     const missing = new Set<string>();
     for (const nodeId of alive) {
       const placement = this.storedPlacement(nodeId);
@@ -640,7 +636,7 @@ export class RetainedNodeStore {
       }
       path.forEach(entry => completed.add(entry));
     }
-    const root = visit(ROOT);
+    const root = visit(ROOT)!;
     // A peer can create a child while another author deletes its ancestor.
     // That child remains owned by the deleted subtree, not an orphan. Keep its
     // native record and placement intact so undo can reveal the peer's work.

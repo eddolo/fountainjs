@@ -9,6 +9,8 @@ const stock = process.argv.includes('--stock');
 if (compareReplay && stock) throw Error('Choose --stock or --compare-replay.');
 const reopen = compareReplay || stock || process.argv.includes('--reopen');
 const blank = process.argv.includes('--blank');
+const deleted = process.argv.includes('--deleted');
+if (deleted && !reopen) throw Error('Use --deleted with a snapshot replay mode.');
 const layout = process.argv.includes('--layout');
 const highlights = process.argv.includes('--highlights');
 const heap = process.argv.includes('--heap');
@@ -66,7 +68,8 @@ try {
   if (reopen) {
     const source = await browser.newPage();
     await source.addScriptTag({ content: code.base });
-    const encoded = await source.evaluate(([enabled, empty]) => window.probe(enabled, 'seed', false, false, false, empty), [structured, blank]);
+    const encoded = await source.evaluate(([enabled, empty, remove]) =>
+      window.probe(enabled, 'seed', false, false, false, empty, false, remove), [structured, blank, deleted]);
     snapshot = Buffer.from(encoded, 'base64');
     await source.close();
   }
@@ -106,7 +109,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, replay, heap, edits, layout, blank, highlights, snapshot: snapshot && sha(snapshot),
+    revision, structured, reopen, replay, heap, edits, layout, blank, highlights, deleted, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     afterEdit,

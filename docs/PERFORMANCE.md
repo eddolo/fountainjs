@@ -1,5 +1,24 @@
 # Performance and memory contract
 
+## Reopening a room after deleting a paragraph
+
+Run `node scripts/compare-yjs-seed.mjs ecce13a5 --reopen --deleted --edits --layout`.
+The baseline creates 5,001 paragraphs and deletes the middle draft with an
+editor transaction. Both builds reopen the same trusted snapshot with 5,000
+visible paragraphs. The probe checks that opening leaves the bytes unchanged
+and compares the model, rendered DOM and shared data after two edits.
+
+Deleted records remain available for undo. When the tree traversal reaches
+every live record, the reader can skip rebuilding the parent map and searching
+for cycles. Unreachable live records still require recovery, including remote
+edits hidden under a deleted ancestor.
+
+In Chromium 151.0.7922.34 the median model time fell from 65.45 to 54.35 ms
+and opening through layout from 193.40 to 177.10 ms. The latter improved in
+6 of 10 alternating pairs after two warmups. The first edit through layout
+took 16.30 versus 17.15 ms. The change targets tree reconstruction and leaves
+the Yjs decoder unchanged.
+
 ## Creating a collaborative room from 5,000 paragraphs
 
 The retained text store now encodes each initial style once. Capacity checks

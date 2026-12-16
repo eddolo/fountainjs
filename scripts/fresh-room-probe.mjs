@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { Decoration, Plugin, EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false) => {
+window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false, deleted = false) => {
   const paragraph = i => blank && i === 2500 ? '' : 'Paragraph ' + i;
   const bytes = mode === 'trusted' || mode === 'stock'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
@@ -13,6 +13,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
       content: [{ type: 'text', text: paragraph(i) }],
     })),
   };
+  if (deleted) content.content.splice(2500, 0, { type: 'paragraph', content: [{ type: 'text', text: 'Remove this draft' }] });
   crypto.randomUUID = () => '11111111-1111-4111-8111-111111111111';
   const root = document.getElementById('root');
   const fresh = bytes ? undefined : new Y.Doc();
@@ -46,6 +47,11 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const editor = createEditor({ schema: kit.schema, plugins, content });
   const model = performance.now();
   if (mode === 'seed') {
+    if (deleted) {
+      editor.dispatch(editor.createTransaction().replaceNode([2500]));
+      if (editor.state.doc.childCount !== 5000 || getCollaborationState(editor).status !== 'connected')
+        throw Error('Seed deletion failed');
+    }
     const update = Y.encodeStateAsUpdate(doc);
     let binary = '';
     for (let i = 0; i < update.length; i += 32768)

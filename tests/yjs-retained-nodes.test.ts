@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { retainedIdentityAllocator, retainedSeedAllocator, RetainedNodeStore, type RetainedNodeProjection, type RetainedNodeSeed } from '../src/yjs/retained-nodes';
 
@@ -595,6 +595,29 @@ it.each(['parent', 'token', 'extra'] as const)('refuses a newly malformed %s pla
       expect(pair.left.project()).toEqual(valid);
     });
   } finally { pair.destroy(); }
+});
+
+it('reads each placement once after a complete deletion and restores moved children on undo', () => {
+  const pair = peers();
+  const undo = new Y.UndoManager([...pair.left.scope], { trackedOrigins: new Set([pair.leftOrigin]), captureTimeout: 0 });
+  try {
+    pair.left.move(pair.paragraph, pair.a, 0);
+    const before = pair.left.project();
+    pair.left.remove(pair.paragraph);
+    pair.sync();
+    const placements = pair.rightDoc.getMap('candidate-nodes:placements');
+    const get = vi.spyOn(placements, 'get');
+    const result = pair.right.project();
+    // Two current parents, the original root reference and its moved copy.
+    expect(get).toHaveBeenCalledTimes(4);
+    get.mockRestore();
+    expect(result.issues).toEqual([]);
+    expect(result.root.displacedChild).toBeUndefined();
+    expect(flatten(result.root).map(node => node.id)).toEqual(['root', pair.a, pair.b]);
+    expect(undo.undo()).toBeTruthy();
+    pair.sync();
+    expect(pair.right.project()).toEqual(before);
+  } finally { undo.destroy(); pair.destroy(); }
 });
 
 it('still validates a deleted node placement referenced by the visible parent', () => {
