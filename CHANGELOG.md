@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduce repeated parsing when opening shared documents with alternating marks such as bold and italic. Existing retained Yjs snapshots use the same format.
+
 - Translate the React text integrity inspector with optional `lang`, `dir` and `translate` props. Changing language preserves pending cleanup reviews. Text and selection inspections return a `TextIntegrityInspection` with full `invisibleCount` and `warningCount` totals even when the findings list is capped. Select All works for a document containing a single text-only block.
 
 - Save large Book Studio drafts in a background worker when available and count words in shorter batches to keep the editor responsive.

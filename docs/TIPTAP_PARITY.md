@@ -1,5 +1,11 @@
 # FountainJS → ProseMirror + Tiptap capability programme
 
+The retained Yjs reader now reuses two validated mark definitions when
+opening [alternating bold and italic paragraphs](PERFORMANCE.md#opening-paragraphs-with-alternating-bold-and-italic-marks).
+On a 5,000-paragraph snapshot, model setup fell by about 14% in both
+Chromium run orders versus `e9638f1a`. The broader opening gap with Tiptap
+remains open.
+
 The development React toolbar accepts host translations for command and group
 names, configuration panels, upload feedback and clipboard history. The optional
 `fountainjs-editor/locales/he` entry supplies the Hebrew catalog and right-to-left

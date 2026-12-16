@@ -119,6 +119,32 @@ it.each(['{}', JSON.stringify({ href: '/guide', title: 'A "quote" in 日本語' 
   } finally { store.destroy(); doc.destroy(); }
 });
 
+it('validates each alternating mark once without sharing leaf IDs or trusting changed styles', () => {
+  const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'alternating');
+  const entries = Array.from({ length: 50 }, (_, i) => {
+    const key = i % 2 ? 'm_0065006d_0' : 'm_007300740072006f006e0067_0';
+    return { stream: 's' + i, id: 'p' + i, runs: [{ text: 'Line ' + i, attributes: {
+      [LEAF]: 'leaf' + i, [ORDER]: JSON.stringify([key]), [key]: '{}',
+    } }] };
+  });
+  try {
+    store.seed(entries);
+    const styles = doc.getMap<string>('alternating:styles');
+    const definitions = new Set(styles.values());
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const projected = store.projectMany(entries.map(entry => entry.id));
+      expect(parse.mock.calls.filter(([encoded]) => definitions.has(encoded))).toHaveLength(2);
+      for (const entry of entries) expect(projected.get(entry.id)?.runs).toEqual(entry.runs);
+    } finally { parse.mockRestore(); }
+    const first = [...styles.keys()][0], original = styles.get(first)!;
+    styles.set(first, original.replace('leaf0', 'broken"leaf'));
+    expect(() => store.project('p0')).toThrow();
+    styles.set(first, original);
+    expect(store.project('p0').runs).toEqual(entries[0].runs);
+  } finally { store.destroy(); doc.destroy(); }
+});
+
 it('retains decoded styles for distinct destinations across full reads', () => {
   const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'links');
   const key = 'm_006c0069006e006b_0';

@@ -907,10 +907,41 @@ delivery orders. The fragment tests compare the actual update bytes
 with general reconciliation and keep ambiguous cross-partition edits on
 that path. Browser timing, network and room opening are outside this measurement.
 
+### Opening paragraphs with alternating bold and italic marks
+
+The retained reader keeps two validated formatting suffixes. A single slot
+forced a fresh JSON parse for every paragraph when two styles alternated.
+Each match still checks the complete suffix and leaf identity and creates
+fresh frozen fields. The wire format is unchanged.
+
+Build the library at `e9638f1a` and save its output as `artifacts/previous`.
+Build the current library in `dist`, then run both orders.
+
+```sh
+node scripts/compare-yjs-opening.mjs dist --baseline=artifacts/previous --alternating --mount
+node scripts/compare-yjs-opening.mjs artifacts/previous --baseline=dist --alternating --mount
+```
+
+[Chromium measurements and bundle hashes](yjs-alternating-marks.json)
+cover the same 3,878,345-byte V1 snapshot of 5,000 paragraphs. The second
+command labels the candidate as `baseline`. Each run alternated build order
+in fresh pages and discarded two warmup pairs. Times are medians in ms.
+
+| First build | Model before → after | Open through layout before → after | First edit before → after |
+| --- | ---: | ---: | ---: |
+| Previous | 62.15 → 53.45 | 249.40 → 237.85 | 13.40 → 14.50 |
+| Candidate | 58.15 → 49.95 | 231.90 → 224.50 | 14.00 → 13.60 |
+
+Model setup improved in 19 of 20 pairs and opening through synchronous
+layout improved in 17. Each sample checked re-encoded bytes and formatting in
+the model and DOM before and after editing. The first pair also checked peer
+convergence and author undo. First-edit results varied. This compares two
+FountainJS builds on alternating styles and excludes network and paint.
+
 ### Reading repeated marks from the same saved room
 
 The reader recognizes the exact suffix of a validated single mark with
-empty attributes. It retains one such suffix in the text store. Each leaf
+empty attributes. The original optimization retained one such suffix. Each leaf
 keeps its own identity and receives a fresh frozen field object. The model
 still calls the mark factory for each run.
 

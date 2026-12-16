@@ -177,7 +177,7 @@ export class RetainedTextStore {
   private readonly owners: Y.Map<unknown>;
   private readonly styles: Y.Map<unknown>;
   private localStyles = new Map<string, number>();
-  private singleMark?: { suffix: string; name: string; order: string; payload: string };
+  private readonly singleMarks: { suffix: string; name: string; order: string; payload: string }[] = [];
   private decodedStyles = new Map<string, { encoded: string; value: Readonly<Record<string, string>> }>();
   private destroyed = false;
 
@@ -224,8 +224,7 @@ export class RetainedTextStore {
       }
       // Reuse only the exact canonical suffix of a validated mark.
       // Every paragraph still gets its own wire identity and frozen fields.
-      const mark = this.singleMark;
-      if (mark && encoded.endsWith(mark.suffix)) {
+      for (const mark of this.singleMarks) if (encoded.endsWith(mark.suffix)) {
         const leaf = encoded.slice(plainPrefix.length, -mark.suffix.length);
         if (validId(leaf)) return Object.freeze({ [LEAF]: leaf, [ORDER]: mark.order, [mark.name]: mark.payload });
       }
@@ -242,8 +241,11 @@ export class RetainedTextStore {
       const suffix = `","${ORDER}":${JSON.stringify(order)},"${name}":${JSON.stringify(payload)}}`;
       // Keep the per-clock cache for changing destinations. A document
       // full of distinct links should not reparse all of them on every read.
-      const changed = this.singleMark && this.singleMark.suffix !== suffix;
-      this.singleMark = { suffix, name, order, payload };
+      // Bold and italic runs often alternate. Bound reuse to two validated
+      // suffixes without retaining every distinct leaf in the style cache.
+      const changed = this.singleMarks.length && this.singleMarks[0].suffix !== suffix;
+      this.singleMarks.unshift({ suffix, name, order, payload });
+      if (this.singleMarks.length > 2) this.singleMarks.pop();
       if (!changed || payload === '{}') return result;
     }
     this.decodedStyles.set(key, { encoded, value: result }); return result;
@@ -726,6 +728,6 @@ export class RetainedTextStore {
 
   destroy(): void {
     if (this.destroyed) return;
-    this.singleMark = undefined; this.localStyles.clear(); this.decodedStyles.clear(); this.destroyed = true;
+    this.singleMarks.length = 0; this.localStyles.clear(); this.decodedStyles.clear(); this.destroyed = true;
   }
 }

@@ -14,7 +14,8 @@ if (supplied && !baseline) throw Error('Use --supplied with --verified and --bas
 const verified = process.argv.includes('--verified');
 const formatted = process.argv.includes('--formatted');
 const linked = process.argv.includes('--linked');
-if (formatted && linked) throw Error('Choose either --linked or --formatted.');
+const alternating = process.argv.includes('--alternating');
+if ([formatted, linked, alternating].filter(Boolean).length > 1) throw Error('Choose one formatting mode.');
 const mount = process.argv.includes('--mount');
 const cache = process.argv.includes('--string-cache');
 const trusted = process.argv.includes('--trusted-v1');
@@ -25,7 +26,7 @@ const decoderBaseline = cache && process.env.FOUNTAIN_DECODER_BASELINE;
 const stockPair = baseline && !verified;
 if (stockPair && (trusted || cache)) throw Error('Use --baseline with default V1 or --verified only.');
 if (verified && cache) throw Error('Choose either checkpoint verification or V1 decoder comparison.');
-const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--linked', '--formatted', '--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
+const dist = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--baseline=') && !['--alternating', '--linked', '--formatted', '--supplied', '--verified', '--mount', '--string-cache', '--trusted-v1', '--apply-phases'].includes(arg)) ?? 'dist');
 const size = 5000;
 const load = file => import(pathToFileURL(resolve(dist, file)).href);
 const core = await load('index.js');
@@ -38,7 +39,7 @@ const author = seedOpeningRoom(source, () => {
     type: 'doc', content: Array.from({ length: size }, (_, i) => ({
       type: 'paragraph', content: [{ type: 'text', text: 'Paragraph ' + i, ...(linked
         ? { marks: [{ type: 'link', attrs: { href: '/guide', title: 'Source' } }] }
-        : formatted && { marks: [{ type: 'strong' }] }) }],
+        : (formatted || alternating) && { marks: [{ type: alternating && i % 2 ? 'em' : 'strong' }] }) }],
     })),
   } });
 });
@@ -110,7 +111,7 @@ try {
     });
     await page.goto('https://room.invalid/');
     await page.addScriptTag({ content: format === 'baseline' ? previous : code });
-    runs[format].push(await page.evaluate(async ({ format, size, formatted, linked, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
+    runs[format].push(await page.evaluate(async ({ format, size, formatted, linked, alternating, mount, phases, useBound, compareBytes, checkPeer, manifest, schemaVersion }) => {
       const { Y, core, extension } = window.probe;
       const open = (document, id, custom) => {
         const kit = core.composeExtensions([...core.StarterKit.extensions.filter(e => e.name !== 'history'),
@@ -201,12 +202,13 @@ try {
         throw Error('Incomplete document');
       }
       function checkMarks() {
-        if (!formatted && !linked) return;
+        if (!formatted && !linked && !alternating) return;
         const blocks = mount && document.querySelectorAll('main p');
         editor.state.doc.content.forEach((block, i) => {
           const marks = block.child(0).marks;
-          const rendered = blocks && blocks[i]?.querySelector(linked ? 'a' : 'strong,b');
-          if (block.childCount !== 1 || marks.length !== 1 || marks[0].type.name !== (linked ? 'link' : 'strong')
+          const italic = alternating && i % 2;
+          const rendered = blocks && blocks[i]?.querySelector(linked ? 'a' : italic ? 'em,i' : 'strong,b');
+          if (block.childCount !== 1 || marks.length !== 1 || marks[0].type.name !== (linked ? 'link' : italic ? 'em' : 'strong')
             || (linked && (marks[0].attrs.href !== '/guide' || marks[0].attrs.title !== 'Source'))
             || (blocks && (rendered?.textContent !== block.textContent
               || (linked && (rendered.getAttribute('href') !== '/guide' || rendered.title !== 'Source')))))
@@ -250,7 +252,7 @@ try {
       editor.destroy();
       doc.destroy();
       return timings;
-    }, { format, size, formatted, linked, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
+    }, { format, size, formatted, linked, alternating, mount, phases, useBound: format === 'bound' || (format === 'baseline' && !supplied), compareBytes: !verified || Boolean(baseline), checkPeer: i === 0, manifest: checkpoint?.manifest, schemaVersion }));
     await page.close();
   }
   const median = samples => {
@@ -262,5 +264,5 @@ try {
     summary[format] = { bytes: snapshots[format].length, sha256: hash(snapshots[format]), encodeNodeMs: stockPair || verified || cache || trusted ? undefined : median(encoding[format]) };
     for (const key of Object.keys(runs[format][0])) summary[format][key + 'Ms'] = median(runs[format].map(run => run[key]));
   }
-  console.log(JSON.stringify({ size, formatted, linked, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
+  console.log(JSON.stringify({ size, formatted, linked, alternating, ...(phases && { instrumentedApply: true }), ...(decoderBaseline && { v1Decoder: hash(readFileSync(decoderBaseline)) }), chromium: browser.version(), node: process.version, bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), baselineBundle: previous && hash(previous), summary, encoding: stockPair || verified || cache || trusted ? undefined : encoding, runs }, null, 2));
 } finally { await browser.close(); }
