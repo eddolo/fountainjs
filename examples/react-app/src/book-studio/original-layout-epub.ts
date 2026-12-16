@@ -755,18 +755,21 @@ function paragraphStyle(before: NodeJSON, after: NodeJSON, neighbors: { previous
   };
 }
 
+function inlineXHTML(html: string) {
+  return html.replaceAll('<br>', '<br/>')
+    .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
+}
+
 function paragraphAddition(nodes: NodeJSON[], previous: NodeJSON | undefined, next: NodeJSON | undefined) {
   const left = modelParagraphKey(previous), right = modelParagraphKey(next);
   if ((!left && !right) || (previous && !left) || (next && !right)) return;
   if (nodes.some(node => node.type !== 'page_break' && (node.type !== 'paragraph' && node.type !== 'heading'
     || node.content?.some(child => child.type !== 'text' && child.type !== 'hard_break')))) return;
   // Use the same formatting as a normal export, and keep the fragment XML-compatible.
-  const markup = HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false })
-    .trim().replaceAll('<br>', '<br/>')
+  const markup = inlineXHTML(HTMLExporter.export(schema.nodeFromJSON({ type: 'doc', content: nodes }), { document: false }).trim())
     // Only page breaks can emit an hr in the allowed blocks above. Match
     // the EPUB exporter's invisible rule and support older reading engines.
-    .replace(/<hr\b[^>]*>/gu, pageBreakMarkup)
-    .replace(/<(\/?)(u|s)>/gu, (_, slash: string, tag: 'u' | 's') => inlineTag(tag, Boolean(slash)));
+    .replace(/<hr\b[^>]*>/gu, pageBreakMarkup);
   if (invalidXMLText.test(markup)) throw Error('An added block cannot be written to the original XHTML.');
   return { previous: left, next: right, markup };
 }
@@ -1970,8 +1973,9 @@ function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAdd
     }
     const previous = modelParagraphKey(blocks[position - 1]), next = modelParagraphKey(blocks[position + 1]);
     if (!previous || !next || additions.length >= 64 || !isBookIllustration(src) || figure.attrs?.srcset || figure.attrs?.sizes
-      || figure.content?.some(child => child.type !== 'text' || child.marks?.length)) {
-      throw Error('Use Export EPUB or insert a local illustration with a plain caption between two paragraphs.');
+      || figure.content?.some(child => child.type !== 'text' && child.type !== 'hard_break'
+        || child.marks?.some(mark => mark.attrs !== undefined || !Object.hasOwn(inlineFormatTags, mark.type)))) {
+      throw Error('Use Export EPUB or insert a local illustration with basic caption formatting between two paragraphs.');
     }
     resources.set(src, '');
     additions.push({ previous, next, markup: '', figure });
@@ -1983,7 +1987,7 @@ function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAdd
 
 function figureMarkup(figure: NodeJSON, src: string) {
   const node = schema.nodeFromJSON({ ...figure, attrs: { ...figure.attrs, src } });
-  const html = HTMLExporter.export(schema.node('doc', {}, [node]), { document: false }).trim()
+  const html = inlineXHTML(HTMLExporter.export(schema.node('doc', {}, [node]), { document: false }).trim())
     .replace(/<img\b[^>]*>/u, tag => tag.replace(/ (?:loading|decoding)="[^"]*"/gu, '').slice(0, -1) + '/>');
   if (invalidXMLText.test(html)) throw Error('An illustration cannot be written to the original XHTML.');
   return html;

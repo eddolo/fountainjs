@@ -5555,9 +5555,20 @@ test('adds an illustration between EPUB paragraphs and reopens the original layo
   await form.getByRole('button', { name: 'Save image' }).click();
   const picture = sheet.getByRole('img', { name: 'Survey plate' });
   await expect(picture).toBeVisible();
+  const caption = picture.locator('xpath=ancestor::figure[1]').getByRole('textbox', { name: 'Image caption' });
+  await caption.fill('Gauge readings');
+  await caption.press('Tab');
+  const edited = picture.locator('xpath=ancestor::figure[1]').locator('[data-fountain-image-caption-content]');
+  await edited.click();
+  await page.keyboard.press('Home');
+  for (const letter of 'Gauge') await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Gauge');
+  await page.keyboard.press('Control+b');
+  await expect(edited.locator('strong')).toHaveText('Gauge');
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
   const preview = frame.getByRole('img', { name: 'Survey plate' });
+  await expect(frame.locator('figcaption strong')).toHaveText('Gauge');
   await expect(preview).toHaveCSS('width', '180px');
   await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await page.locator('iframe[title="Original-layout EPUB preview"]').screenshot({ path: info.outputPath('added.png') });
@@ -5569,6 +5580,7 @@ test('adds an illustration between EPUB paragraphs and reopens the original layo
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(picture).toHaveCSS('width', '180px');
+  await expect(edited.locator('strong')).toHaveText('Gauge');
   await expect(sheet.getByRole('img', { name: chartAlt })).toBeVisible();
 });
 

@@ -1687,7 +1687,14 @@ it('packages an added illustration between source paragraphs without rewriting e
   const blocks = [...book.sections[0].body.content!];
   const figure = schema.node('image_super', {
     src: replacementCover, alt: 'Gauge & ruler', width: '45%', align: 'right',
-  }, [schema.text('Reading < 20 cm')]).toJSON();
+  }, [
+    schema.text('Reading < 20 cm', [schema.mark('strong')]),
+    schema.node('hard_break'),
+    schema.text('Creek & river', [schema.mark('em'), schema.mark('underline')]),
+    schema.text(' estimate', [schema.mark('strike')]),
+    schema.text(' H'), schema.text('2', [schema.mark('subscript')]), schema.text('O, m'),
+    schema.text('3', [schema.mark('superscript')]),
+  ]).toJSON();
   blocks.splice(blocks.findIndex(node => node.content?.[0].text === 'Field notes.'), 0, figure);
   book.sections[0].body = { ...book.sections[0].body, content: blocks };
   const bytes = await exportOriginalLayoutEPUB(book);
@@ -1698,7 +1705,8 @@ it('packages an added illustration between source paragraphs without rewriting e
   expect(strFromU8(after[packagePath])).toContain(added[0].slice('OEBPS/'.length));
   const chapter = strFromU8(after[firstChapter]);
   const inserted = chapter.match(/<figure[^>]*><img [^>]*alt="Gauge &amp; ruler"[^>]*\/>[\s\S]*?<\/figure>/u)?.[0];
-  expect(inserted).toContain('Reading &lt; 20 cm');
+  expect(inserted).toContain('<strong>Reading &lt; 20 cm</strong><br/>');
+  expect(inserted).toContain('Creek &amp; river');
   expect(chapter.replace(inserted!, '')).toEqual(strFromU8(before[firstChapter]));
   for (const path of Object.keys(before)) {
     if (path !== firstChapter && path !== packagePath) expect(after[path]).toEqual(before[path]);
