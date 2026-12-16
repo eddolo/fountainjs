@@ -1,3 +1,5 @@
+import { DraftConflict, persist } from './draft-store';
+export { DraftConflict } from './draft-store';
 import type { NodeJSON } from 'fountainjs-editor';
 import { recoverImportedTitles } from './import-manuscript';
 import { inReadingOrder, readBook, readStoredBook, type BlockCount, type Book, type BookSection } from './project';
@@ -50,13 +52,6 @@ export interface Draft {
   deleted?: DeletedSection;
   revision: number;
   updated: number;
-}
-export class DraftConflict extends Error {
-  constructor(readonly missing: boolean) {
-    super(missing
-      ? 'This manuscript is missing from the local library. Save as a local copy or download a project file before leaving.'
-      : 'A newer draft exists in another tab. Save your edits as a local copy or download a project file.');
-  }
 }
 export class UnreadableDraft extends Error {}
 export interface DraftListing {
@@ -149,25 +144,64 @@ export async function readDraft(db: IDBDatabase, id: string, progress?: (count: 
     throw new UnreadableDraft('This saved manuscript could not be read. It is still in the Library.', { cause: error });
   }
 }
-function persist(db: IDBDatabase, book: Book, revision: number, origin: Pick<Draft, 'copyKind' | 'recoverySourceId' | 'importedFrom'>, deleted?: DeletedSection, lastEdit?: WritingPlace): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('books', 'readwrite');
-    const store = tx.objectStore('books');
-    const previous = store.get(book.id);
-    let conflict: DraftConflict | undefined;
-    previous.onsuccess = () => {
-      if ((previous.result?.revision ?? 0) !== revision) {
-        conflict = new DraftConflict(previous.result === undefined);
-        tx.abort();
-      } else store.put({ book, deleted, lastEdit, importedFrom: origin.importedFrom, copyKind: origin.copyKind, recoverySourceId: origin.recoverySourceId, revision: revision + 1, updated: Date.now() } satisfies Draft);
-    };
-    tx.oncomplete = () => resolve();
-    tx.onabort = () =>
-      reject(
-        conflict ?? Error('Browser storage could not save your edits. Save a project file to keep a copy.')
-      );
-  });
+// Send bounded slices, yielding between them on slower devices. The worker
+// owns the expensive IndexedDB clone of the old and new revisions.
+async function saveInBackground(db: IDBDatabase, draft: Draft): Promise<boolean> {
+  // A disconnected session must take the same recovery route as a small draft.
+  db.transaction('books', 'readonly');
+  let worker: Worker;
+  try {
+    const { default: Writer } = await import('./draft-writer.worker.ts?worker&inline');
+    worker = new Writer();
+  } catch { return false; }
+  let committing = false;
+  let stopped = false;
+  let startup: number | undefined;
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      startup = window.setTimeout(() => resolve(false), 10000);
+      const fail = () => committing ? reject(Error('Could not confirm the local save. Check the Library before retrying.')) : resolve(false);
+      worker.onerror = fail;
+      worker.onmessageerror = fail;
+      const { book } = draft;
+      const sections = book.sections.map(({ body, ...section }) => ({ ...section, body: { ...body, content: body.content ? [] : undefined } }));
+      const lengths = book.sections.map(section => section.body.content?.length ?? 0);
+      async function send() {
+        worker.postMessage({ draft: { ...draft, book: { ...book, sections } }, lengths });
+        let deadline = performance.now() + 8;
+        for (const [index, section] of book.sections.entries()) {
+          const content = section.body.content;
+          if (!content) continue;
+          for (let start = 0; start < content.length; start += 128) {
+            worker.postMessage({ index, start, blocks: content.slice(start, start + 128) });
+            if (performance.now() >= deadline) {
+              await new Promise(resolve => setTimeout(resolve, 0));
+              if (stopped) return;
+              deadline = performance.now() + 8;
+            }
+          }
+        }
+        committing = true;
+        worker.postMessage('commit');
+      }
+      worker.onmessage = ({ data }) => {
+        window.clearTimeout(startup);
+        if (data === 'ready') void send().catch(fail);
+        else if (data === 'saved') resolve(true);
+        else if (data === 'missing' || data === 'conflict') reject(new DraftConflict(data === 'missing'));
+        else if (data === 'unavailable' && !committing) resolve(false);
+        else reject(Error('Browser storage could not save your edits. Save a project file to keep a copy.'));
+      };
+      try { worker.postMessage({ name: db.name, version: db.version }); }
+      catch { fail(); }
+    });
+  } finally {
+    stopped = true;
+    window.clearTimeout(startup);
+    worker.terminate();
+  }
 }
+
 // Coalesce edits made during a write. A transaction checks the revision so a
 // second tab cannot overwrite a newer manuscript.
 export class DraftWriter {
@@ -201,7 +235,10 @@ export class DraftWriter {
       while (this.next) {
         const { book, deleted, lastEdit } = this.next;
         this.next = undefined;
-        await persist(db, book, this.revision, this.origin, deleted, lastEdit);
+        const draft: Draft = { book, deleted, lastEdit, revision: this.revision, updated: 0,
+          importedFrom: this.origin.importedFrom, copyKind: this.origin.copyKind, recoverySourceId: this.origin.recoverySourceId };
+        const large = book.sections.reduce((n, section) => n + (section.body.content?.length ?? 0), 0) >= 1000;
+        if (!large || typeof Worker === 'undefined' || !await saveInBackground(db, draft)) await persist(db, draft);
         this.revision++;
       }
     } finally {

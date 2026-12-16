@@ -10,7 +10,8 @@ const blockWords = new WeakMap<Node, { language: string; words: number }>();
 
 // A formatting boundary can fall inside a word. Separate blocks and hard
 // breaks, while reading adjacent text runs as a single passage.
-function countBody(body: NodeJSON | Node | Node[], language: string, range?: Selection, details = false) {
+type CountRoot = { content?: readonly (NodeJSON | Node)[] };
+function countBody(body: CountRoot | Node[], language: string, range?: Selection, details = false) {
   let segmenter: Intl.Segmenter | undefined;
   if (typeof Intl.Segmenter === 'function') {
     try { segmenter = new Intl.Segmenter(language || undefined, { granularity: 'word' }); }
@@ -41,7 +42,7 @@ function countBody(body: NodeJSON | Node | Node[], language: string, range?: Sel
     } else total += text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu)?.length ?? 0;
     text = '';
   }
-  function visit(node: NodeJSON | Node, depth = 0, start = !!range, end = !!range) {
+  function visit(node: CountRoot, depth = 0, start = !!range, end = !!range) {
     // Follow only the selected branches. Offsets apply at the two edge leaves.
     const children = node.content ?? [];
     const first = start ? range!.path[depth] : 0;
@@ -129,7 +130,9 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
     [state, language]);
   const [result, setResult] = useState<{ section: number; total: number }>();
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      let deadline = performance.now() + 8;
       let total = 0, section = 0;
       for (const item of book.sections) {
         const language = item.language || book.language;
@@ -138,7 +141,19 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
           // The active editor shares unchanged blocks across transactions.
           // Inactive sections only need their saved JSON and section total.
           const body = item === active && state ? state.doc : item.body;
-          cached = { language, words: countBody(body, language).words };
+          // Yield only between whole blocks. Inline runs and bookmarks can
+          // divide a single word and must reach the tokenizer together.
+          const blocks = body.content ?? [];
+          let words = 0;
+          for (let start = 0; start < blocks.length; start += 128) {
+            words += countBody({ content: blocks.slice(start, start + 128) }, language).words;
+            if (performance.now() >= deadline) {
+              await new Promise(resolve => window.setTimeout(resolve, 0));
+              if (cancelled) return;
+              deadline = performance.now() + 8;
+            }
+          }
+          cached = { language, words };
           counts.set(item.body, cached);
         }
         total += cached.words;
@@ -146,7 +161,7 @@ export function ManuscriptCount({ book, active, editor, openSection }: {
       }
       setResult({ section, total });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [active, book.sections, book.language, state?.doc]);
   return <>
     <button type="button" className="manuscript-count" aria-haspopup="dialog" title="View manuscript statistics"

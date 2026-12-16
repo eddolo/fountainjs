@@ -10857,6 +10857,54 @@ test('keeps formatted blocks and authored blanks through successive chapter auto
   expect(reopened.sections).toEqual(saved.sections);
 });
 
+test('saves large manuscripts off the UI thread and rejects stale background edits', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'books' && args[0]?.book?.sections?.[1]?.body?.content?.length > 1000)
+        document.body.dataset.largeMainWrite = 'true';
+      return Reflect.apply(put, this, args);
+    };
+  });
+  const book = coastalNotesWithBrokenLinks();
+  book.sections[1].body.content = Array.from({ length: 1031 }, (_, index) => ({
+    type: 'paragraph', content: [{ type: 'text', text: 'Station ' + index, marks: index % 2 ? [{ type: 'strong' }] : [] }],
+  }));
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Stations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const title = (tab: Page) => tab.getByLabel('Book title', { exact: true });
+  const saved = (tab: Page) => expect(tab.locator('.save-state')).toHaveText('Saved locally');
+  await expect(title(page)).toHaveValue(book.title);
+  await saved(page);
+  const stale = await context.newPage();
+  await stale.goto('book-studio.html');
+  await expect(title(stale)).toHaveValue(book.title);
+  await title(page).fill('First update');
+  await title(page).fill('Latest update');
+  await saved(page);
+  await expect(page.locator('body')).not.toHaveAttribute('data-large-main-write', 'true');
+  await title(stale).fill('Stale update');
+  await expect(stale.locator('.save-state')).toHaveText('Draft conflict');
+  await page.reload();
+  await expect(title(page)).toHaveValue('Latest update');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save project file' }).click()]);
+  const restored: Book = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(restored.sections).toEqual(book.sections);
+  // A browser policy can prevent worker startup even when the API exists.
+  await page.evaluate(() => {
+    window.Worker = new Proxy(Worker, {
+      construct() { throw new DOMException('Worker blocked', 'SecurityError'); },
+    });
+  });
+  await title(page).fill('Fallback update');
+  await expect(page.locator('body')).toHaveAttribute('data-large-main-write', 'true');
+  await saved(page);
+  await page.reload();
+  await expect(title(page)).toHaveValue('Fallback update');
+});
+
 test('recounts only changed blocks after typing in a long chapter', async ({ page }) => {
   await page.addInitScript(() => {
     const segment = Intl.Segmenter.prototype.segment;
