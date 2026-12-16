@@ -45,6 +45,37 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('keeps reviewed Unicode cleanup intact across inspector language changes', async ({ page }) => {
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  const inspector = example.locator('#localized-integrity');
+  await inspector.locator('summary').click();
+  await editor.click();
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText('A\u200bB');
+  await editor.press('ControlOrMeta+a');
+  await inspector.getByRole('checkbox', { name: /Remove zero-width spaces/ }).check();
+  await inspector.getByRole('button', { name: 'Preview cleanup' }).click();
+  await expect(inspector).toContainText('1 explicit change ready to review.');
+  await language.selectOption('he');
+  const panel = inspector.getByRole('region', { name: 'תקינות הטקסט' });
+  await expect(panel).toHaveAttribute('lang', 'he');
+  await expect(panel).toHaveCSS('direction', 'rtl');
+  await expect(panel).toContainText('אזהרה אחת');
+  await expect(panel).toContainText('שינוי אחד מוכן לבדיקה.');
+  await expect(panel.getByRole('checkbox', { name: /U\+200B/ })).toBeChecked();
+  await expect(panel.locator('.fountain-integrity__summary code').first()).toHaveCSS('direction', 'ltr');
+  await expect.poll(() => editor.textContent()).toBe('A\u200bB');
+  await panel.getByRole('button', { name: 'החלת השינויים שנבדקו' }).click();
+  await expect.poll(() => editor.textContent()).toBe('AB');
+  await language.selectOption('en');
+  await expect(inspector).toContainText('Reviewed cleanup applied.');
+  await editor.press('ControlOrMeta+z');
+  await expect.poll(() => editor.textContent()).toBe('A\u200bB');
+});
+
 test('localizes live counts and navigates English headings in the Hebrew outline', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('./developers.html#localized-toolbar');

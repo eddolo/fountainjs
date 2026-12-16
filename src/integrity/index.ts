@@ -78,6 +78,12 @@ export interface UnicodeNormalizationInspection {
   readonly differsFrom: readonly UnicodeNormalizationForm[];
 }
 
+/** Full scan totals, independent of the retained findings limit. */
+export interface TextIntegrityInspection extends TextIntegrityReport {
+  readonly invisibleCount: number;
+  readonly warningCount: number;
+}
+
 export interface TextIntegrityReport {
   readonly text: string;
   readonly utf8: readonly number[];
@@ -317,7 +323,7 @@ function summary(count: number, warnings: number, endings: LineEndingInspection,
 }
 
 /** Returns code points, UTF-8 bytes, invisibles, line endings, and normalization facts. */
-export function inspectTextIntegrity(text: string, options: InvisibleScanOptions = {}): TextIntegrityReport {
+export function inspectTextIntegrity(text: string, options: InvisibleScanOptions = {}): TextIntegrityInspection {
   const { findings, count, warnings, maximumFindings, endings } = scan(text, options, true);
   const maximumCodePoints = Math.min(MAXIMUM_CODE_POINTS, maximumFindings);
   const points: UnicodeCodePointInspection[] = [];
@@ -355,6 +361,7 @@ export function inspectTextIntegrity(text: string, options: InvisibleScanOptions
     normalization: normal,
     // The code point limit never exceeds the findings limit.
     truncated: totalPoints > maximumCodePoints,
+    invisibleCount: count, warningCount: warnings,
     accessibleSummary: summary(count, warnings, endings, normal),
   });
 }
@@ -460,7 +467,12 @@ export function sanitizeText(text: string, policy: TextSanitizationPolicy): Text
 // Only inspect adjacent text siblings. Walking the selected parent avoids a
 // full document traversal and never silently skips an atom or a hard break.
 function selectedRuns({ state: { selection, doc } }: Editor) {
-  if (selection.kind !== 'text') return;
+  // Select All projects to the outermost text leaves, skipping edge atoms.
+  // Accept that projection only when it covers the entire block.
+  if (selection.kind === 'all') {
+    if (doc.content.length !== 1 || selection.path.length !== 2 || selection.path[1] !== 0
+      || selection.endPath[1] !== doc.child(0).content.length - 1) return;
+  } else if (selection.kind !== 'text') return;
   const { path, endPath, from, to } = selection;
   const parent = path.slice(0, -1);
   if (comparePaths(parent, endPath.slice(0, -1))) return;
@@ -477,7 +489,7 @@ function selectedRuns({ state: { selection, doc } }: Editor) {
   return runs;
 }
 
-export function inspectSelectionIntegrity(editor: Editor): TextIntegrityReport | null {
+export function inspectSelectionIntegrity(editor: Editor): TextIntegrityInspection | null {
   const runs = selectedRuns(editor);
   return runs ? inspectTextIntegrity(runs.map(run => run.text).join('')) : null;
 }

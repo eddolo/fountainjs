@@ -117,7 +117,17 @@ function compactBundleLiterals(code, privateChunk, esm, isolated = false, target
   const bindings = [];
   let prefix = '__fountainLiteral$';
   while (code.includes(prefix)) prefix += '$';
+  const classGroups = new Map();
   for (const [value, uses] of literals) {
+    // Distinct component classes often share a long, stable BEM prefix.
+    // Only factor whole literal expressions, never imports or property keys.
+    const base = !esm && uses.length === 1 && !uses[0].member
+      && /^fountain-[a-z-]+__(?=[a-z-]+$)/u.exec(value)?.[0];
+    if (base) {
+      const group = classGroups.get(base) ?? [];
+      group.push(uses[0]);
+      classGroups.set(base, group);
+    }
     if (uses.length < 2) continue;
     const encoded = JSON.stringify(value);
     const savings = uses.reduce((sum, use) => sum + use.end - use.start - (use.member ? 4 : 2), 0) - encoded.length;
@@ -125,6 +135,13 @@ function compactBundleLiterals(code, privateChunk, esm, isolated = false, target
     const name = prefix + bindings.length;
     bindings.push(`${name}=${encoded}`);
     for (const use of uses) edited.overwrite(use.start, use.end, use.member ? `[${name}]` : ` ${name} `);
+  }
+  for (const [base, uses] of classGroups) {
+    if (uses.length < 4) continue;
+    const name = prefix + bindings.length;
+    bindings.push(`${name}=${JSON.stringify(base)}`);
+    for (const use of uses) edited.overwrite(use.start, use.end,
+      `(${name}+${JSON.stringify(use.value.slice(base.length))})`);
   }
   if (!bindings.length && getters.size < 3) return;
   // Preserve any leading directives, including strict mode.

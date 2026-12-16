@@ -124,6 +124,24 @@ facts, controls view/verbatim state, offers category checkboxes, and requires a
 separate preview and apply action. Hosts can also render the same state and
 commands with their own components.
 
+In the development build, **Select All** works when the entire document is
+one block containing only text runs. For multiple blocks or embedded objects,
+select a continuous text passage within one block. Cleanup never skips a
+leading or trailing object to make a selection fit.
+
+Pass `lang`, `dir` and `translate(source, values)` to localize the inspector.
+Return a string with placeholders such as `{count}` or `undefined` for the
+English fallback. A custom `title` takes precedence. Switching languages keeps
+the checked operations and preview intact. Code points and bytes stay in
+left-to-right order. Try the [developer guide example](https://eddolo.github.io/fountainjs/developers.html#localized-toolbar)
+in a build containing these changes. Its [Hebrew messages](../examples/react-app/src/hebrew-inspector.ts)
+belong to the example application.
+
+For a custom summary, use `invisibleCount` and `warningCount` from
+`inspectTextIntegrity` or a non-null `inspectSelectionIntegrity` result.
+Both counts reflect the full scan with the selected filters, even if
+`maxFindings` limits the displayed list.
+
 In the development build, readers can inspect selected text and show
 invisibles while editing is locked. The inspector hides cleanup and verbatim
 input controls in this mode. Locking the editor, switching editors, changing

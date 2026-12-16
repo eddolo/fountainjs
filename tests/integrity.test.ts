@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { visibleText } from '../src/react/integrity-preview';
-import { Selection, createEditor } from '../src/core';
+import { AllSelection, Selection, createEditor } from '../src/core';
 import { CoreExtension, composeExtensions } from '../src/extensions';
 import { TypographyExtension } from '../src/extensions/typography';
 import {
@@ -26,6 +26,8 @@ describe('text integrity inspection', () => {
     expect(report.invisibleCharacters).toEqual(scanInvisibleCharacters(text, { maxFindings: 2 }));
     expect(report.invisibleCharacters.map(item => item.index)).toEqual([0, 1]);
     expect(report.accessibleSummary).toBe('7 invisible characters found; 3 warnings.');
+    expect(report.invisibleCount).toBe(7);
+    expect(report.warningCount).toBe(3);
     expect(report.truncated).toBe(true);
     expect(scanInvisibleCharacters(text, { warningsOnly: true, maxFindings: 2 }).map(item => item.index)).toEqual([3, 4]);
     expect(scanInvisibleCharacters(' \t\r\n\r\u202e', { warningsOnly: true, bidiControls: false }).map(item => item.kind))
@@ -114,6 +116,24 @@ describe('text integrity inspection', () => {
     ]);
     expect(inspectSelectionIntegrity(editor)?.text).toBe(preview.result);
     editor.destroy();
+  });
+
+  it('does not skip edge atoms or empty paragraphs during Select All cleanup', () => {
+    const kit = composeExtensions([CoreExtension]);
+    const text = { type: 'text', text: 'A\u200bB' }, br = { type: 'hard_break' };
+    const paragraph = { type: 'paragraph', content: [text] };
+    for (const content of [
+      [paragraph, { type: 'paragraph' }],
+      [{ type: 'paragraph', content: [br, text] }],
+      [{ type: 'paragraph', content: [text, br] }],
+      [{ type: 'paragraph', content: [text, br, text] }],
+    ]) {
+      const editor = createEditor({ schema: kit.schema, content: { type: 'doc', content } });
+      editor.dispatch(editor.createTransaction().setSelection(new AllSelection(editor.state.doc)));
+      expect(inspectSelectionIntegrity(editor)).toBeNull();
+      expect(previewSelectionSanitization(editor, { zeroWidthSpace: 'remove' })).toBeNull();
+      editor.destroy();
+    }
   });
 
   it('refuses cross-style composition and skips no embedded content', () => {

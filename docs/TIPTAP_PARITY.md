@@ -15,6 +15,9 @@ Changing locale preserves heading targets, navigation, and editor history.
 
 The development EPUB adapter and Book Studio retain [page progression](EPUB.md) separately from section language and paragraph direction. The browser tests inspect exported package data. Chromium, Firefox and WebKit at 390 CSS pixels verify that the preview’s arrow keys follow the selected edition and that focus stays on an available button at each end. Actual page-turn gestures in device readers remain unverified.
 
+The development [text integrity inspector](TEXT_INTEGRITY.md) accepts host
+translations. The developer guide exercises Select All, in-progress cleanup
+review, switching to Hebrew, applying the change and undoing it in English.
 Additional catalogs and localization of other supplied panels remain
 open under PROD-04.
 [Localized toolbar and review panels](TOOLBAR.md#translate-the-supplied-toolbar).

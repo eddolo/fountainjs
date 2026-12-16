@@ -2,6 +2,9 @@ import { ClipboardHistoryExtension, StarterKit, composeExtensions } from 'founta
 import { InMemoryCommentsStore, createCommentsExtension } from 'fountainjs-editor/comments';
 import { createCharacterCountExtension, createSlashCommandExtension, defaultSlashCommandItems, SlashCommandRegistry, type CharacterCountService, type SlashCommandService } from 'fountainjs-editor/document-utilities';
 import { hebrewToolbar } from 'fountainjs-editor/locales/he';
+import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
+import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
+import { hebrewInspector } from './hebrew-inspector';
 import { hebrewReview } from 'fountainjs-editor/locales/he/review';
 import { StableNodeIdsExtension } from 'fountainjs-editor/node-ids';
 import { FountainCharacterCount, FountainComposer, FountainSlashCommandMenu, Navigator, useFountain, type FountainEditorHandle } from 'fountainjs-editor/react';
@@ -32,6 +35,7 @@ export function LocalizedToolbarExample() {
     return composeExtensions([
       ...StarterKit.extensions,
       ClipboardHistoryExtension,
+      InvisibleCharacterExtension,
       StableNodeIdsExtension,
       TableOfContentsExtension,
       createCharacterCountExtension(),
@@ -79,6 +83,11 @@ export function LocalizedToolbarExample() {
       <FountainSlashCommandMenu editor={editor} service={slash} anchorElement={anchor} {...toolbarLocale} />
       <FountainCharacterCount editor={editor} service={count} {...toolbarLocale} />
       <Navigator editor={editor} {...toolbarLocale} />
+      <details id="localized-integrity" className="localized-panel-demo">
+        <summary lang={lang} dir={toolbarLocale.dir}>{lang === 'he' ? 'בדיקת תווים נסתרים' : 'Inspect invisible characters'}</summary>
+        <FountainIntegrityInspector editor={editor} lang={lang} dir={toolbarLocale.dir}
+          translate={lang === 'he' ? hebrewInspector : undefined} />
+      </details>
       <details id="localized-review" className="localized-panel-demo">
         <summary>Review this document</summary>
         <div className="localized-review-panels">

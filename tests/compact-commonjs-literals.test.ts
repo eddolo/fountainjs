@@ -8,6 +8,20 @@ import { expect, it } from 'vitest';
 // @ts-expect-error The internal build script has no declaration file.
 import { compactCommonJsLiterals, compactEsmLiterals } from '../scripts/compact-commonjs-literals.mjs';
 
+it('shares component class prefixes without changing literal keys, imports or expression grouping', () => {
+  const original = `"use strict";
+    const dep = require("fountain-panel__dependency");
+    const value = { "fountain-panel__key": dep };
+    [value, "fountain-panel__title", "fountain-panel__body", "fountain-panel__icon",
+      2 * "fountain-panel__row", "fountain-panel__label" + " extra"]`;
+  const compacted = compactCommonJsLiterals(original);
+  expect(compacted.code).toContain('require("fountain-panel__dependency")');
+  expect(compacted.code).toContain('"fountain-panel__key":');
+  expect(compacted.code).not.toContain('fountain-panel__title');
+  const context = () => ({ require: (name: string) => name });
+  expect(runInNewContext(compacted.code, context())).toEqual(runInNewContext(original, context()));
+});
+
 it('shares literal values while preserving directives, property names and module references', () => {
   const value = 'a long repeated string with Unicode 😀\uD800';
   const literal = JSON.stringify(value);

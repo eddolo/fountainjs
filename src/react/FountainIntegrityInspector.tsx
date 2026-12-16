@@ -14,12 +14,16 @@ import {
   setShowInvisibles,
   setVerbatimMode,
 } from '../integrity/dom';
+import { formatMessages, type FountainTranslate } from './messages';
 import { visibleText } from './integrity-preview';
 import { useFountainState } from './useFountain';
 
 export interface FountainIntegrityInspectorProps {
   readonly editor: Editor | null;
   readonly className?: string;
+  readonly lang?: string;
+  readonly dir?: 'ltr' | 'rtl';
+  readonly translate?: FountainTranslate;
   readonly title?: string;
   readonly maximumListedFindings?: number;
 }
@@ -40,7 +44,7 @@ const operations: readonly [string, TextSanitizationPolicy, string?][] = [
   ['Normalize to NFC', { normalization: 'NFC' }],
 ];
 
-function PreviewText({ label, report }: { label: string; report: TextIntegrityReport }) {
+function PreviewText({ label, report, t }: { label: string; report: TextIntegrityReport; t: ReturnType<typeof formatMessages> }) {
   const text = useMemo(() => visibleText(report), [report]);
   const points = report.codePoints;
   const codes = useMemo(() => points.map(point => point.codePoint).join(' '), [points]);
@@ -49,9 +53,9 @@ function PreviewText({ label, report }: { label: string; report: TextIntegrityRe
     <span>{label}</span>
     <pre dir="auto">{text}</pre>
     <details>
-      <summary>Unicode code points</summary>
+      <summary>{t('Unicode code points')}</summary>
       <pre dir="ltr">{codes || '∅'}</pre>
-      {last && last.index + last.length < report.text.length && <p>Showing the first {points.length} code points.</p>}
+      {last && last.index + last.length < report.text.length && <p>{t('Showing the first {count} code points.', { count: points.length })}</p>}
     </details>
   </div>;
 }
@@ -63,9 +67,11 @@ function PreviewText({ label, report }: { label: string; report: TextIntegrityRe
 export function FountainIntegrityInspector({
   editor,
   className,
-  title = 'Text integrity',
+  title: customTitle, lang, dir, translate,
   maximumListedFindings = 50,
 }: FountainIntegrityInspectorProps) {
+  const t = formatMessages(translate);
+  const title = customTitle ?? t('Text integrity');
   const state = useFountainState(editor);
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<SelectionSanitizationPreview | null>(null);
@@ -106,7 +112,9 @@ export function FountainIntegrityInspector({
     for (const [label, action] of available) if (choices[label]) Object.assign(policy, action);
     const next = previewSelectionSanitization(editor, policy);
     setPreview(next);
-    setMessage(next ? (next.changed ? `${next.edits.length} explicit change${next.edits.length === 1 ? '' : 's'} ready to review.` : 'No changes for this selection.') : 'Cleanup crosses a formatting boundary. Select a smaller range or change your cleanup choices.');
+    if (!next) setMessage('Cleanup crosses a formatting boundary. Select a smaller range or change your cleanup choices.');
+    else if (!next.changed) setMessage('No changes for this selection.');
+    else setMessage(next.edits.length === 1 ? '{count} explicit change ready to review.' : '{count} explicit changes ready to review.');
   };
   const applyPreview = () => {
     if (!preview) return;
@@ -119,60 +127,65 @@ export function FountainIntegrityInspector({
   };
 
   const findings = warnings.length ? warnings : report?.invisibleCharacters.slice(0, limit) ?? [];
-  return <section className={['fountain-integrity', className].filter(Boolean).join(' ')} aria-label={title}>
+  return <section className={['fountain-integrity', className].filter(Boolean).join(' ')} aria-label={title} lang={lang} dir={dir}>
     <header className="fountain-integrity__header">
-      <div><span>VERBATIM &amp; UNICODE</span><h2>{title}</h2></div>
+      <div><span>{t('VERBATIM & UNICODE')}</span><h2>{title}</h2></div>
       <div className="fountain-integrity__display">
         <button ref={displayButton} type="button" aria-pressed={display.showInvisibles} onClick={() => setShowInvisibles(editor, !display.showInvisibles)}>
-          {display.showInvisibles ? 'Hide invisibles' : 'Show invisibles'}
+          {t(display.showInvisibles ? 'Hide invisibles' : 'Show invisibles')}
         </button>
         {editor.editable && <button type="button" aria-pressed={display.verbatimRequested} onClick={() => setVerbatimMode(editor, !display.verbatimRequested)}>
-          Verbatim input: {display.verbatimRequested ? 'on' : 'off'}
+          {t(display.verbatimRequested ? 'Verbatim input: on' : 'Verbatim input: off')}
         </button>}
       </div>
     </header>
 
     {editor.editable && <p className="fountain-integrity__verbatim" data-active={display.verbatimActive || undefined}>
-      {display.verbatimRequested
+      {t(display.verbatimRequested
         ? display.verbatimActive ? 'Literal input is active in this code/verbatim block.' : 'Move the caret into a code or verbatim block to activate literal input.'
-        : 'Verbatim input is off. Extensions may transform typed text.'}
+        : 'Verbatim input is off. Extensions may transform typed text.')}
     </p>}
 
     {!selected || !report
-      ? <p className="fountain-integrity__empty">Select continuous text in one paragraph to inspect Unicode and UTF-8.</p>
+      ? <p className="fountain-integrity__empty">{t('Select continuous text in one paragraph to inspect Unicode and UTF-8.')}</p>
       : <>
         <div className="fountain-integrity__summary" aria-live="polite">
-          <strong>{report.accessibleSummary}</strong>
-          <span>UTF-8: <code>{report.utf8Hex || 'empty'}</code></span>
-          <span>Normalization: <code>{report.normalization.currentForms.join(', ') || 'none'}</code></span>
-          <span>Line endings: LF {report.lineEndings.lf} · CRLF {report.lineEndings.crlf} · CR {report.lineEndings.cr}</span>
+          <strong>{translate ? [
+            t(report.invisibleCount === 1 ? '{count} invisible character found' : '{count} invisible characters found', { count: report.invisibleCount }),
+            t(report.warningCount === 1 ? '{count} warning' : '{count} warnings', { count: report.warningCount }),
+            ...(report.lineEndings.mixed ? [t('mixed line endings')] : []),
+            ...(report.normalization.supported && !report.normalization.currentForms.includes('NFC') ? [t('text is not NFC-normalized')] : []),
+          ].join('; ') + '.' : report.accessibleSummary}</strong>
+          <span>UTF-8: <code dir="ltr">{report.utf8Hex || t('empty')}</code></span>
+          <span>{t('Normalization')}: <code dir="ltr">{report.normalization.currentForms.join(', ') || t('none')}</code></span>
+          <span>{t('Line endings')}: <bdi dir="ltr">LF {report.lineEndings.lf} · CRLF {report.lineEndings.crlf} · CR {report.lineEndings.cr}</bdi></span>
         </div>
 
         <div className="fountain-integrity__findings">
-          <h3>Invisible and integrity-sensitive characters</h3>
+          <h3>{t('Invisible and integrity-sensitive characters')}</h3>
           {findings.length
             ? <ol>{findings.map((finding, index) => <li key={`${finding.index}-${finding.kind}-${index}`}>
-              <code>{finding.marker}</code><span><b>{finding.name}</b><small>{finding.codePoints.join(' + ')} · UTF-16 offset {finding.index}</small></span>
+              <code dir="ltr">{finding.marker}</code><span><b>{t(finding.name)}</b><small><bdi dir="ltr">{finding.codePoints.join(' + ')}</bdi> · {t('UTF-16 offset {offset}', { offset: finding.index })}</small></span>
             </li>)}</ol>
-            : <p>No invisible characters were found in this selection.</p>}
-          {limited && <p>{warnings.length ? 'Warnings only' : 'Findings'} · Showing up to {limit}</p>}
+            : <p>{t('No invisible characters were found in this selection.')}</p>}
+          {limited && <p>{t(warnings.length ? 'Warnings only' : 'Findings')} · {t('Showing up to {count}', { count: limit })}</p>}
         </div>
 
         {editor.editable && <fieldset className="fountain-integrity__cleanup">
-          <legend>Choose cleanup operations</legend>
-          <p>Preview changes before applying. Removing joiners can change words and emoji.</p>
+          <legend>{t('Choose cleanup operations')}</legend>
+          <p>{t('Preview changes before applying. Removing joiners can change words and emoji.')}</p>
           {available.map(([label]) => <label key={label}>
-            <input type="checkbox" checked={!!choices[label]} onChange={event => updateChoice(label, event.currentTarget.checked)} /> {label}
+            <input type="checkbox" checked={!!choices[label]} onChange={event => updateChoice(label, event.currentTarget.checked)} /> {t(label)}
           </label>)}
-          <button ref={previewButton} type="button" onClick={buildPreview}>Preview cleanup</button>
+          <button ref={previewButton} type="button" onClick={buildPreview}>{t('Preview cleanup')}</button>
         </fieldset>}
 
-        {preview && <section ref={review} className="fountain-integrity__preview" aria-label="Cleanup preview">
-          <PreviewText label="Before" report={preview.before} />
-          <PreviewText label="After" report={preview.after} />
-          <button type="button" disabled={!preview.changed} onClick={applyPreview}>Apply reviewed cleanup</button>
+        {preview && <section ref={review} className="fountain-integrity__preview" aria-label={t('Cleanup preview')}>
+          <PreviewText t={t} label={t('Before')} report={preview.before} />
+          <PreviewText t={t} label={t('After')} report={preview.after} />
+          <button type="button" disabled={!preview.changed} onClick={applyPreview}>{t('Apply reviewed cleanup')}</button>
         </section>}
       </>}
-    {message && <p className="fountain-integrity__message" aria-live="polite">{message}</p>}
+    {message && <p className="fountain-integrity__message" aria-live="polite">{t(message, { count: preview?.edits.length ?? 0 })}</p>}
   </section>;
 }
