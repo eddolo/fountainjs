@@ -40,6 +40,8 @@ the exported book in your target reader, especially for wide tables.
 
 Applications can use the optional `fountainjs-editor/epub` entry in Node.js or in the browser. Pass your editor's schema so the imported document uses the same node and mark rules as the rest of your application.
 
+For Kindle, supply the actual publication language, for example `exportEPUB(document, { language: 'en' })` for English. The adapter uses `und` (undetermined) when the language is omitted. A test EPUB with `und` passed EPUBCheck 5.4.0 but Kindle Previewer rejected it with E23006. Check **Book details → Language** in Book Studio before exporting.
+
 When manuscript text contains a character forbidden in XML, including NUL, `exportEPUB` writes U+FFFD at that position and reports `epub-xml-character-replaced` with zero-based `chapterIndexes`. The original document remains unchanged. Check the issues before offering the file for download.
 
 ```ts
