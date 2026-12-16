@@ -51,7 +51,7 @@ for (const mode of ['base', 'candidate']) {
 if (code.base === code.candidate) throw Error('same bundle');
 const browser = await chromium.launch({ headless: true });
 const results = { base: [], candidate: [] };
-let html, snapshot;
+let html, snapshot, afterEdit;
 try {
   if (reopen) {
     const source = await browser.newPage();
@@ -71,7 +71,7 @@ try {
       await page.goto('https://fixture.local/');
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
-      const { html: markup, ...timing } = await page.evaluate(
+      const { html: markup, afterEdit: edited, ...timing } = await page.evaluate(
         ([enabled, load, retain, typeTwice, measureLayout, empty, marked]) =>
           window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout, empty, marked),
         [structured, reopen, heap, edits, layout, blank, highlights],
@@ -87,6 +87,11 @@ try {
       }
       if (html && html !== sha(markup)) throw Error('Room bytes or DOM changed');
       html = sha(markup);
+      afterEdit ??= edited;
+      for (const field of ['wire', 'model', 'dom']) {
+        if (!edited[field] || edited[field] !== afterEdit[field])
+          throw Error(`Post-edit ${field} changed in ${key} trial ${i + 1}`);
+      }
       if (i >= 2) results[key].push(timing);
       await page.close();
     }
@@ -94,6 +99,7 @@ try {
     revision, structured, reopen, heap, edits, layout, blank, highlights, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
+    afterEdit,
     base: sha(code.base),
     candidate: sha(code.candidate),
     results,

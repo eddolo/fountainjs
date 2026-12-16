@@ -25,6 +25,15 @@ mounting the decorated DOM. Snapshot loading stayed near 75 ms. This
 comparison measures FountainJS against its own previous build. The separate
 plain-text comparison with Tiptap remains open.
 
+The [post-edit verification run](yjs-highlights-post-edit-354ff534.json)
+uses the same command with editor sources at `354ff534`. The isolated probe
+assigns the reopening writer a deterministic client ID distinct from the
+seed writer. After the final timed edit it compares SHA-256 hashes of the
+full Yjs V1 update, model JSON and editor HTML across both builds and every
+trial. These hashes appear under `afterEdit`. Earlier reports checked text
+after editing and recorded the wire and HTML digest only for opening.
+The fixed IDs are for isolated fixtures only. Live peers need unique IDs.
+
 Each decoration set stores one running maximum end position per range.
 Lookup skips ranges ending before the query and stops once sorted starts
 pass it. A long enclosing range can still force a linear scan. The view

@@ -20,6 +20,9 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const start = performance.now();
   const doc = bytes ? openTrustedYjsSnapshotV1(bytes) : fresh;
   const loaded = bytes ? performance.now() : start;
+  // Isolated benchmark only. Give the reopening writer a stable identity
+  // distinct from the seed so equivalent edits have comparable Yjs bytes.
+  if (bytes) doc.clientID = 987654321;
   const kit = composeExtensions([
     ...StarterKit.extensions.filter((e) => e.name !== 'history'),
     createYjsCollaborationExtension({
@@ -98,5 +101,15 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
         return node.textContent !== expected || editor.state.doc.child(i).textContent !== expected;
       })) throw Error('edit failed');
   if (retain) window.retainedProbe = { editor, view, doc };
-  return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, ...(edits && { firstEdit, secondEdit }), ...timings, html };
+  // Hash after all timed edits. Text equality alone misses style, identity
+  // and retained history differences, even with identical rendered paragraphs.
+  const hash = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  const encoder = new TextEncoder();
+  const afterEdit = {
+    wire: await hash(Y.encodeStateAsUpdate(doc)),
+    model: await hash(encoder.encode(JSON.stringify(editor.state.doc.toJSON()))),
+    dom: await hash(encoder.encode(view.dom.innerHTML)),
+  };
+  return { ...(bytes && { load: loaded - start }), model: model - loaded, mount: mounted - model, total: mounted - start, ...(edits && { firstEdit, secondEdit }), ...timings, html, afterEdit };
 };
