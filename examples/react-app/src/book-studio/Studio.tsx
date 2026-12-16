@@ -29,6 +29,7 @@ import {
   newBook,
   PublicationFieldError,
   copyrightPage,
+  hasVisibleText,
   PublicationTextError,
   PublicationImageError,
   PublicationSectionError,
@@ -78,7 +79,7 @@ const writingKit = composeExtensions([core, InvisibleCharacterExtension, ...othe
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const BookPageLayout = lazy(() => import('./BookPageLayout').then(module => ({ default: module.BookPageLayout })));
 const OriginalEPUBPreview = lazy(() => import('./OriginalEPUBPreview').then(module => ({ default: module.OriginalEPUBPreview })));
-type SessionData = { wordReview?: WordReview; db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
+type SessionData = { wordReview?: WordReview; wordCreator?: string; db: IDBDatabase | null; draft: Draft; error?: string; versionNotice?: string };
 type ManuscriptTab = { key: string; id: string; session?: SessionData; title: string; importedFrom?: string; copyKind?: Draft['copyKind'] };
 type TabActivation = { reviewSave?: boolean; trigger?: HTMLButtonElement; canActivate?: () => boolean };
 type RememberedWorkspace = { active: string; tabs: Pick<ManuscriptTab, 'id' | 'title' | 'copyKind' | 'importedFrom'>[] };
@@ -566,7 +567,10 @@ export function Studio() {
           const book = await importManuscript(manuscript, signal, pictures, selectedWord);
           if (verifyCover) await verifyCover(book.coverImage);
           signal.throwIfAborted();
-          const id = stage({ db, draft: { ...fresh(book), importedFrom: importName(file.name) }, wordReview });
+          // Keep the Word account out of saved projects until the author accepts it.
+          const creator = selectedWord?.properties?.creator;
+          const wordCreator = !book.author && creator && creator !== 'FountainJS' && hasVisibleText(creator) ? creator : undefined;
+          const id = stage({ db, draft: { ...fresh(book), importedFrom: importName(file.name) }, wordReview, wordCreator });
           firstImported ??= id;
         } catch (error) {
           if (!signal.aborted) report(file.name, errorText(error));
@@ -2330,6 +2334,10 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               <input {...invalidField('author')} dir="auto" value={book.author} onChange={(e) => field('author', e.target.value)} />
             </label>
             {fieldMessage('author')}
+            {!book.author && session.wordCreator && <div>
+              <p className="settings-help">Word lists <bdi>{session.wordCreator}</bdi> as the file creator. This may be an account name.</p>
+              <button type="button" onClick={() => field('author', session.wordCreator!)}>Use as author</button>
+            </div>}
             <label>
               Additional authors
               <textarea rows={2} placeholder="One name per line" {...invalidField('additionalAuthors')} dir="auto"

@@ -1,7 +1,7 @@
 import { epubSizeError, maxReadingFileBytes, studioEPUB } from './epub-limits';
 import { slug, simpleTitle } from './markdown-headings';
 import { composeExtensions, MarkdownImporter, Schema, type Node, type NodeJSON } from 'fountainjs-editor';
-import { bookByline, bookExtensions, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
+import { bookByline, bookExtensions, hasVisibleText, isBookCover, isSectionDirection, isSectionLanguage, isWordPaperSettings, inReadingOrder, maxEPUBBytes, newBook, originalEPUBBytes, recordImport, retainOriginalEPUB, schema, section, type Book } from './project';
 import { embedMarkdownImages } from './markdown-images';
 import { chapterDestinations } from './chapter-links';
 import { chaptersByHeading } from './chapters-by-heading';
@@ -425,14 +425,29 @@ export async function importManuscript(file: File, signal: AbortSignal, illustra
     if (result.byHeading.length >= 3 || (result.firstChapter && result.firstChapter > 0)) {
       const { restoreWordFrontMatter } = await import('./word-front-matter');
       restoreWordFrontMatter(book, result.firstChapter, notes);
-      if (book.sections[0]?.titlePage && result.source) {
+      if (book.sections[0]?.titlePage) {
         if (!book.coverImage) {
           const { restoreInlineCover } = await import('./word-cover');
           await restoreInlineCover(book, book.sections[0], notes);
         }
-        const { restoreWordDetails } = await import('./word-details');
-        restoreWordDetails(book, result.source, notes);
       }
+    }
+    if (result.properties) {
+      const { title, creator, description } = result.properties;
+      if (book.sections[0]?.titlePage) {
+        if ((hasVisibleText(title) && book.title !== title) || (hasVisibleText(creator) && book.author !== creator)) {
+          notes.push('Word properties differ from the title page. Check the publishing title and author in Book details before exporting.');
+        }
+        if (hasVisibleText(creator)) book.author = creator;
+      }
+      if (hasVisibleText(title)) {
+        book.title = title;
+        // A single untitled body needs a navigation label, not a new printed heading.
+        if (!result.byHeading.length && !result.chapter.titleFromHeading) {
+          book.sections = [{ ...result.chapter, title, omitTitle: true }];
+        }
+      }
+      book.description = description;
     }
     // A regenerated contents list can mix languages without any chapter doing so.
     notes.unshift(...wordImportNotes(result, result.byHeading.length > 0));

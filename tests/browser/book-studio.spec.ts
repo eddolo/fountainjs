@@ -294,6 +294,40 @@ test('published EPUB tables fit a phone and retain their Word grid when reopened
   expect(grid.child(1).attrs).toMatchObject({ keepTogether: false, repeatHeader: false });
 });
 
+test('reads Word book details and asks before using the file creator as author', async ({ page }, info) => {
+  const doc = bookStudioSchema.node('doc', {}, [
+    bookStudioSchema.node('paragraph', {}, [bookStudioSchema.text('An illustrated field guide.')]),
+  ]);
+  const properties = { title: 'Coastal birds', creator: 'Morgan & Lee', description: 'Notes from the estuary' };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'revision-42.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, properties).bytes),
+  });
+  await expect(page.getByLabel('Book title', { exact: true })).toHaveValue(properties.title);
+  await expect(page.getByLabel('Section title', { exact: true })).toHaveValue(properties.title);
+  const author = page.getByLabel('Author', { exact: true });
+  await expect(author).toHaveValue('');
+  const useCreator = page.getByRole('button', { name: 'Use as author' });
+  await expect(useCreator).toBeVisible();
+  await page.screenshot({ path: info.outputPath('word-properties.png') });
+  const save = async () => {
+    const next = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save project file' }).click();
+    return readFile(await (await next).path(), 'utf8');
+  };
+  expect(await save()).not.toContain(properties.creator);
+  await useCreator.click();
+  await expect(author).toHaveValue(properties.creator);
+  await expect(useCreator).toBeHidden();
+  expect(await save()).toContain(properties.creator);
+  await page.getByRole('button', { name: 'Book preview', exact: true }).click();
+  const reader = page.frameLocator('iframe');
+  await expect(reader.getByText('An illustrated field guide.')).toBeVisible();
+  await expect(reader.getByRole('heading', { name: properties.title })).toHaveCount(1);
+  await expect(reader.locator('body')).not.toContainText('revision-42');
+});
+
 test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
   await page.setViewportSize({ width: 970, height: 650 });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

@@ -13,6 +13,25 @@ const schema = new Schema(StarterKit.schema);
 const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const ONE_PIXEL_DATA_URL = `data:image/png;base64,${ONE_PIXEL_PNG}`;
 
+it('reads only opted-in, internal Word properties and keeps them separate from the manuscript', () => {
+  const properties = { title: 'Sea & sky', creator: 'Office account', description: 'Part 1\n<Notes>' };
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('First page')])]);
+  const { bytes } = exportDOCX(doc, properties);
+  expect(importDOCX(bytes, schema).coreProperties).toBeUndefined();
+  const read = (data: Uint8Array) => importDOCX(data, schema, { includeCoreProperties: true });
+  const result = read(bytes);
+  expect(result.coreProperties).toEqual(properties);
+  expect(JSON.stringify(result.document.toJSON())).not.toContain(properties.creator);
+  const parts = unzipSync(bytes);
+  const rels = strFromU8(parts['_rels/.rels']!);
+  for (const target of ['TargetMode="External" Target="docProps/core.xml"', 'Target="../docProps/core.xml"']) {
+    const bad = read(zipSync({ ...parts, '_rels/.rels': strToU8(rels.replace('Target="docProps/core.xml"', target)) }));
+    expect(bad.coreProperties).toBeUndefined();
+    expect(bad.report.issues.some(issue => issue.code === 'invalid-core-properties')).toBe(true);
+    expect(bad.document.toJSON()).toEqual(result.document.toJSON());
+  }
+});
+
 it('rejects illegal XML in Word text, metadata and drawing descriptions without changing valid Unicode', () => {
   const doc = (text: string) => schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text(text)])]);
   for (const character of ['\u0000', '\u000b', '\u001f', '\ud83d', '\udfff', '\ufffe', '\uffff']) {

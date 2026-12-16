@@ -57,7 +57,7 @@ export interface WordChapter extends WordReview {
     rows: { index: number; deleted: boolean; children: number[]; matching: number[] }[];
     select: (rejected: ReadonlySet<number>) => WordChapter;
   };
-  source?: Uint8Array;
+  properties?: DOCXImportResult['coreProperties'];
   firstChapter?: number;
   defaultLanguage?: string;
   mixedChapter: boolean;
@@ -170,7 +170,7 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
   const issues = helper?.chartWorkbookWarnings(source, result.chartWorkbooks, reviews) ?? [];
   const workbookNotes = issues.map(issue => issue.sourcePart + ' - ' + issue.message);
   const locations: ChartLocations = new Map();
-  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined, workbookNotes, reviews.length ? locations : undefined);
+  let current = prepareChapter(file, result, wholeManuscript, workbookNotes, reviews.length ? locations : undefined);
   // Only reparse chapters with native review data. Ordinary books don't need
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
@@ -280,7 +280,7 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
           if (languages.length !== resolved.childCount) throw Error('Word chapter boundaries changed.');
           const document = schema.nodeFromJSON(resolved.toJSON());
           return prepareChapter(file, { ...tracked, document, romanFrontMatterBlocks: restart,
-            blockProofingLanguages: tracked.blockProofingLanguages && languages }, wholeManuscript, current.source, workbookNotes);
+            blockProofingLanguages: tracked.blockProofingLanguages && languages }, wholeManuscript, workbookNotes);
         };
         // Plain DOCX import retains both paragraphs of a proposed join.
         // Apply the review decisions explicitly even for the default version.
@@ -325,7 +325,7 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
   return current;
 }
 
-function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source: Uint8Array | undefined, workbookNotes: string[], locations?: ChartLocations): WordChapter {
+function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, workbookNotes: string[], locations?: ChartLocations): WordChapter {
   const changes = new Set([...workbookNotes, ...result.report.issues.map((issue) => issue.message)]);
   if (result.comments.length) {
     changes.add(
@@ -380,8 +380,13 @@ function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: b
   // Resolve proofing and numbering by source block identity before copying.
   restoreDirection(chapter);
   byHeading.forEach(restoreDirection);
+  let properties = wholeManuscript ? result.coreProperties : undefined;
+  if (properties && (properties.title.length > 512 || /[\r\n]/.test(properties.title + properties.creator))) {
+    changes.add('Word document properties could not be read safely. Check the title, author and description in Book details.');
+    properties = undefined;
+  }
   return {
-    source,
+    properties,
     firstChapter,
     defaultLanguage: isSectionLanguage(result.proofingLanguage) ? result.proofingLanguage : undefined,
     mixedChapter,

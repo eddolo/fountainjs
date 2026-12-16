@@ -927,6 +927,18 @@ it('retains Word title styling and custom headers when applying revised book det
   expect(titlePageUpdate(book)).toBeUndefined();
 });
 
+it('takes the manuscript title from Word without promoting the file creator or renaming an inserted chapter', async () => {
+  const doc = schema.node('doc', {}, [schema.node('paragraph', {}, [schema.text('A shoreline')])]);
+  const properties = { title: 'Sea & sky', creator: 'Office account', description: 'Travel notes' };
+  const file = new File([Uint8Array.from(exportDOCX(doc, properties).bytes)], 'draft-3.docx');
+  const book = await importManuscript(file, new AbortController().signal);
+  expect(book).toMatchObject({ title: properties.title, author: '', description: properties.description });
+  expect(JSON.stringify(book)).not.toContain(properties.creator);
+  const chapter = await readChapter(file);
+  expect(chapter.properties).toBeUndefined();
+  expect(chapter.chapter.title).toBe('draft-3');
+});
+
 it('keeps separate Word publishing details through reopening without rewriting the printed page', async () => {
   const bytes = new Uint8Array(readFileSync('tests/fixtures/native-docx/writer-field-guide.docx'));
   const open = (blob: Blob) => importManuscript(new File([blob], 'guide.docx'), new AbortController().signal);

@@ -26,6 +26,23 @@ chapter and its contents link in Studio's reader at 390 CSS pixels wide.
 EPUBCheck 5.4.0 reported no warnings or errors on this file. Native Microsoft
 Word rendering remains unverified.
 
+## Word document properties
+
+Use `importDOCX(bytes, schema, { includeCoreProperties: true })` to read
+`result.coreProperties` separately from the visible document. It contains
+`title`, `creator` and `description` strings, with empty strings for missing
+fields. The default import leaves the properties unread.
+
+The reader checks the package relationship to `docProps/core.xml`. It accepts
+only an internal target, with a 1 MiB limit per part and bounded XML parsing.
+Missing properties leave the result undefined. Invalid properties produce an
+`invalid-core-properties` warning and leave the manuscript available.
+
+Book Studio uses the title and description when opening a new Word manuscript.
+For ordinary documents, **Use as author** lets you confirm a creator that may
+be a Word account name. Recognized book title pages retain their existing
+publishing details workflow. Importing a chapter keeps the current book details.
+
 ## Review comments
 
 `importDOCX(bytes, schema)` returns `comments` separately from the document.

@@ -3,6 +3,7 @@
 export const wordArchiveMiB = 64;
 export const wordMediaBytes = 64 * 1024 * 1024;
 export const wordImportLimits = {
+  includeCoreProperties: true,
   maxArchiveBytes: wordArchiveMiB * 1024 * 1024,
   maxMediaBytes: wordMediaBytes,
 };

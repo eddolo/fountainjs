@@ -79,6 +79,8 @@ export interface DOCXChartWorkbook {
 }
 
 export interface DOCXImportResult {
+  /** Opt-in package properties. The creator can be an Office account name. */
+  readonly coreProperties?: Readonly<{ title: string; creator: string; description: string }>;
   /** Number of imported body blocks before a compatible Roman-to-decimal restart. */
   readonly romanFrontMatterBlocks?: number;
   /** Uniform document default, when declared. */
@@ -129,6 +131,8 @@ export interface DOCXExportImage {
 }
 
 export interface DOCXImportOptions extends DOCXLimits {
+  /** Read title, creator and description separately from the visible document. */
+  readonly includeCoreProperties?: boolean;
   /** Collect local chart workbooks as opaque source files, separately from the editable document. */
   readonly includeChartWorkbooks?: boolean;
   /** Associate imported native charts with their package part without persisting file paths in document JSON. */
@@ -193,6 +197,14 @@ function localName(name: string): string {
   return name.includes(':') ? name.slice(name.lastIndexOf(':') + 1) : name;
 }
 
+
+function isRelationship(item: XMLElement): boolean {
+  return expandedName(item) === REL_NS + '|Relationship';
+}
+
+function officeRelationship(kind: string): string {
+  return OFFICE_REL_NS + '/' + kind;
+}
 
 function elements(element: XMLElement, name?: string): XMLElement[] {
   return element.children.filter((child): child is XMLElement => typeof child !== 'string' && (!name || localName(child.name) === name));
@@ -1624,8 +1636,8 @@ function relationshipMap(root: XMLElement | undefined): ReadonlyMap<string, Impo
     const id = attr(relationship, 'Id');
     const target = attr(relationship, 'Target');
     const type = attr(relationship, 'Type') ?? '';
-    if (type === OFFICE_REL_NS + '/chart' && packageRelationships.has(relationship) &&
-      expandedName(relationship) === REL_NS + '|Relationship' && id && target &&
+    if (type === officeRelationship('chart') && packageRelationships.has(relationship) &&
+      isRelationship(relationship) && id && target &&
       relationship.attrs.Id === id && relationship.attrs.Target === target && relationship.attrs.Type === type &&
       [undefined, 'Internal'].includes(relationship.attrs.TargetMode)) {
       if (map.has(id)) throw new Error('Ambiguous DOCX chart relationship.');
@@ -1637,8 +1649,8 @@ function relationshipMap(root: XMLElement | undefined): ReadonlyMap<string, Impo
       const external = attr(relationship, 'TargetMode') === 'External';
       const mode = relationship.attrs.TargetMode;
       // Only explicit OPC image relationships may look outside Word's usual media folder.
-      const packageImage = type === `${OFFICE_REL_NS}/image` && (mode === undefined || mode === 'Internal')
-        && packageRelationships.has(relationship) && expandedName(relationship) === `${REL_NS}|Relationship`;
+      const packageImage = type === officeRelationship('image') && (mode === undefined || mode === 'Internal')
+        && packageRelationships.has(relationship) && isRelationship(relationship);
       if (map.get(id)?.type === 'chart') throw new Error('Ambiguous DOCX chart relationship.');
       map.set(id, { target, type: kind, external, packageImage });
     }
@@ -1705,8 +1717,8 @@ function restoreMathSources(document: XMLElement, metadata: XMLElement | undefin
   if (!metadata) return restored;
   try {
     const relationship = (relationships ? descendants(relationships, 'Relationship') : []).filter(item =>
-      expandedName(item) === 'http://schemas.openxmlformats.org/package/2006/relationships|Relationship'
-      && item.attrs.Type === 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml'
+      isRelationship(item)
+      && item.attrs.Type === officeRelationship('customXml')
       && item.attrs.Target === '../customXml/fountainMath.xml'
       && (!item.attrs.TargetMode || item.attrs.TargetMode === 'Internal'));
     if (relationship.length !== 1) throw new Error('Missing or ambiguous internal math-source relationship.');
@@ -1860,7 +1872,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   // or network locations. Read them through the same expansion/XML limits.
   const definitionPart = (kind: 'theme' | 'settings' | 'styles'): { xml?: XMLElement; unavailable?: boolean } => {
     const matches = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item =>
-      expandedName(item) === `${REL_NS}|Relationship` && item.attrs.Type === `${OFFICE_REL_NS}/${kind}`);
+      isRelationship(item) && item.attrs.Type === officeRelationship(kind));
     if (matches.length > 1) throw new Error(`DOCX has ambiguous ${kind} relationships.`);
     const relationship = matches[0];
     if (!relationship) return {};
@@ -1889,7 +1901,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   const styles = stylePart.xml ? readWordStyleSheet(stylePart.xml, {}, resolveThemeColor) : undefined;
   let paragraphBridge: ReturnType<typeof readParagraphBridge> | undefined;
   const bridgeRelationships = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item =>
-    expandedName(item) === `${REL_NS}|Relationship` && item.attrs.Type === `${OFFICE_REL_NS}/customXml`
+    isRelationship(item) && item.attrs.Type === officeRelationship('customXml')
     && packagePartPath('word/document.xml', item.attrs.Target ?? '') === PARAGRAPH_BRIDGE_PART);
   if (bridgeRelationships.length) {
     const relationship = bridgeRelationships[0]!;
@@ -1911,7 +1923,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   let footnotes: Map<string, XMLElement> | undefined;
   if (schema.nodes.footnote_reference && schema.nodes.footnote_definition) {
     const noteRelationships = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item =>
-      expandedName(item) === `${REL_NS}|Relationship` && item.attrs.Type === `${OFFICE_REL_NS}/footnotes`);
+      isRelationship(item) && item.attrs.Type === officeRelationship('footnotes'));
     if (noteRelationships.length > 1) throw new Error('DOCX has ambiguous footnotes relationships.');
     const relationship = noteRelationships[0];
     if (relationship && attr(relationship, 'TargetMode') !== 'External') {
@@ -1977,7 +1989,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
       readExtraParts(['_rels/.rels']);
       const root = optionalXMLRoot('_rels/.rels', 'Relationships');
       const relations = root && expandedName(root) === REL_NS + '|Relationships'
-        ? elements(root, 'Relationship').filter(item => expandedName(item) === REL_NS + '|Relationship' && item.attrs.Type === CHART_PROPS_REL) : [];
+        ? elements(root, 'Relationship').filter(item => isRelationship(item) && item.attrs.Type === CHART_PROPS_REL) : [];
       const relationship = relations.length === 1 ? relations[0] : undefined;
       if (relationship && [undefined, 'Internal'].includes(relationship.attrs.TargetMode)
         && packagePartPath('', relationship.attrs.Target ?? '') === CHART_PROPS_PART) {
@@ -2008,9 +2020,9 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     readExtraParts([relPart]);
     const relRoot = optionalXMLRoot(relPart, 'Relationships');
     const matches = id && relRoot && expandedName(relRoot) === REL_NS + '|Relationships'
-      ? elements(relRoot).filter(item => expandedName(item) === REL_NS + '|Relationship' && item.attrs.Id === id) : [];
+      ? elements(relRoot).filter(item => isRelationship(item) && item.attrs.Id === id) : [];
     const rel = matches.length === 1 && matches[0]!.attrs;
-    const target = rel && rel.Type === OFFICE_REL_NS + '/package' && [undefined, 'Internal'].includes(rel.TargetMode)
+    const target = rel && rel.Type === officeRelationship('package') && [undefined, 'Internal'].includes(rel.TargetMode)
       && packagePartPath(chartPart, rel.Target ?? '');
     if (target && /\.xlsx$/i.test(target) && entrySizes.has(target)) {
       readExtraParts(['[Content_Types].xml']);
@@ -2072,8 +2084,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     }
     return chart;
   };
-  const storyRels = relationshipXML ? descendants(relationshipXML, 'Relationship').filter(item => expandedName(item) === `${REL_NS}|Relationship`) : [];
-  const commentRels = storyRels.filter(item => item.attrs.Type === `${OFFICE_REL_NS}/comments`);
+  const storyRels = relationshipXML ? descendants(relationshipXML, 'Relationship').filter(isRelationship) : [];
+  const commentRels = storyRels.filter(item => item.attrs.Type === officeRelationship('comments'));
   let comments: ReturnType<typeof readWordComments> | undefined;
   let commentPart: string | undefined;
   if (commentRels.length) {
@@ -2173,7 +2185,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
       const id = qualifiedAttribute(ref, 'id', OFFICE_REL_NS);
       const matches = id && relationshipXML ? descendants(relationshipXML, 'Relationship').filter(r => r.attrs.Id === id) : undefined;
       const rel = matches?.length === 1 && matches[0];
-      if (!rel || expandedName(rel) !== REL_NS + '|Relationship' || rel.attrs.TargetMode || rel.attrs.Type !== OFFICE_REL_NS + '/footer' || !/^footer\d+\.xml$/.test(rel.attrs.Target ?? '')) return;
+      if (!rel || !isRelationship(rel) || rel.attrs.TargetMode || rel.attrs.Type !== officeRelationship('footer') || !/^footer\d+\.xml$/.test(rel.attrs.Target ?? '')) return;
       const path = 'word/' + rel.attrs.Target;
       if ((entrySizes.get(path) ?? Infinity) > 65536 || entrySizes.has('word/_rels/' + rel.attrs.Target + '.rels')) return;
       comparedFooters.add(path);
@@ -2255,8 +2267,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
             continue;
           }
           const ids = Object.entries(reference.attrs).filter(([key]) => !key.startsWith('xmlns') && expandedName(reference, key, true) === `${OFFICE_REL_NS}|id`);
-          const matches = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item => expandedName(item) === `${REL_NS}|Relationship` && item.attrs.Id === ids[0]?.[1]);
-          if (ids.length !== 1 || matches.length !== 1 || matches[0]!.attrs.Type !== `${OFFICE_REL_NS}/${kind}`) throw new Error('DOCX header/footer reference has a missing or invalid relationship.');
+          const matches = (relationshipXML ? descendants(relationshipXML, 'Relationship') : []).filter(item => isRelationship(item) && item.attrs.Id === ids[0]?.[1]);
+          if (ids.length !== 1 || matches.length !== 1 || matches[0]!.attrs.Type !== officeRelationship(kind)) throw new Error('DOCX header/footer reference has a missing or invalid relationship.');
           const relationship = matches[0]!;
           if (relationship.attrs.TargetMode === 'External') {
             issues.push({ code: 'external-page-template-not-imported', severity: 'warning', message: 'External header/footer content was not fetched.', sourcePart: 'word/_rels/document.xml.rels' });
@@ -2302,7 +2314,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
   // names also expose orphaned parts. Never fetch external relationships.
   const omittedStories = new Set<string>();
   for (const relationship of relationshipXML ? descendants(relationshipXML, 'Relationship') : []) {
-    if (expandedName(relationship) !== 'http://schemas.openxmlformats.org/package/2006/relationships|Relationship') continue;
+    if (!isRelationship(relationship)) continue;
     const kind = (attr(relationship, 'Type') ?? '').match(/\/relationships\/(header|footer|footnotes|endnotes|comments)$/)?.[1];
     if (!kind) continue;
     const target = attr(relationship, 'Target') ?? '';
@@ -2325,6 +2337,40 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     if (part !== footnotePart && part !== commentPart && !importedStories.has(part) && /^word\/(?:header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/i.test(part)) omittedStories.add(part);
   }
   for (const part of omittedStories) issues.push({ code: 'unrepresented-story-part', severity: 'warning', message: 'This packaged header, footer, note or comment part was not imported. Its text, assets, references and behaviour remain only in the original file.', sourcePart: part });
+  let coreProperties: DOCXImportResult['coreProperties'];
+  const corePart = 'docProps/core.xml';
+  if (options.includeCoreProperties && entrySizes.has(corePart)) {
+    try {
+      const links = '_rels/.rels';
+      for (const path of [links, corePart]) {
+        if ((entrySizes.get(path) ?? Infinity) > 1048576) throw Error();
+      }
+      readExtraParts([links, corePart]);
+      const fields = (path: string, name: string) => {
+        const roots = elements(parseXML(strFromU8(archive[path]!), {
+          maxXmlNodes: Math.min(limits.maxXmlNodes, 4096), maxXmlDepth: Math.min(limits.maxXmlDepth, 16),
+        }));
+        if (roots.length !== 1 || expandedName(roots[0]!) !== name) throw Error();
+        return elements(roots[0]!);
+      };
+      const refs = fields(links, REL_NS + '|Relationships').filter(item =>
+        isRelationship(item) &&
+        [REL_NS, OFFICE_REL_NS.toLowerCase()].some(ns => item.attrs.Type === ns + '/metadata/core-properties'));
+      const attrs = refs[0]?.attrs;
+      if (refs.length !== 1 || !attrs || ![undefined, 'Internal'].includes(attrs.TargetMode)
+          || ![corePart, '/' + corePart].includes(attrs.Target)) throw Error();
+      const properties = fields(corePart, 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties|coreProperties');
+      const read = (key: string) => {
+        const matches = properties.filter(item => expandedName(item) === 'http://purl.org/dc/elements/1.1/|' + key);
+        if (matches.length > 1 || (matches[0] && elements(matches[0]).length)) throw Error();
+        return matches[0]?.children.join('') ?? '';
+      };
+      coreProperties = Object.freeze({ title: read('title'), creator: read('creator'), description: read('description') });
+    } catch {
+      issues.push({ code: 'invalid-core-properties', severity: 'warning', sourcePart: corePart,
+        message: 'Word document properties could not be read safely. Check the title, author and description.' });
+    }
+  }
   const packageParts = Object.freeze(entries.map(([path, declaredBytes]): DOCXPackagePart => {
     const handling = workbookParts.has(path) ? 'adapter-input' : importedParts.has(path) ? 'imported-image' : mediaParts.has(path) ? 'unrepresented-media' : selectedParts.has(path) ? 'adapter-input' : 'not-interpreted';
     if (handling === 'unrepresented-media') issues.push({ code: 'unrepresented-media-part', severity: 'warning', message: 'This media file has no imported image. It may be unused, unsupported or part of omitted content.', sourcePart: path });
@@ -2353,7 +2399,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     });
     return value;
   });
-  return Object.freeze({ document, ...(proofingLanguage && { proofingLanguage }),
+  return Object.freeze({ document, ...(coreProperties && { coreProperties }), ...(proofingLanguage && { proofingLanguage }),
     ...(romanFrontMatterBlocks && { romanFrontMatterBlocks }),
     ...(languages.some(tag => tag !== undefined) && { blockProofingLanguages: Object.freeze(languages) }), comments: reviewThreads, report: report(issues), packageParts, ...(options.includeChartWorkbooks ? { chartWorkbooks: Object.freeze(chartWorkbooks) } : {}) });
 }
@@ -3255,7 +3301,7 @@ function contentTypes(media: readonly ExportedMedia[], overrides: readonly strin
 
 
 const rootRelationships = (chartProperties: boolean) => XML_DECLARATION + relationshipsXML(
-  relationshipXML('rId1', `${OFFICE_REL_NS}/officeDocument`, 'word/document.xml')
+  relationshipXML('rId1', officeRelationship('officeDocument'), 'word/document.xml')
   + relationshipXML('rId2', `${REL_NS}/metadata/core-properties`, 'docProps/core.xml')
   + relationshipXML('rId3', `${OFFICE_REL_NS}/extended-properties`, 'docProps/app.xml')
   + (chartProperties ? relationshipXML('rIdChartProperties', CHART_PROPS_REL, CHART_PROPS_PART) : ''),
@@ -3408,13 +3454,13 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const paragraphNamespaces = context.paragraphBridge.roles.length ? ` xmlns:w14="${WORD_PARAGRAPH_ID_NS}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"` : '';
   const storyNamespaces = `xmlns:w="${WORD_NS}" xmlns:r="${OFFICE_REL_NS}" xmlns:wp="${WORD_DRAWING_NS}" xmlns:a="${DRAWING_NS}" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"${paragraphNamespaces}`;
   const documentXML = `${XML_DECLARATION}<w:document ${storyNamespaces}><w:body>${body}${section}</w:body></w:document>`;
-  const resourceRels = [...context.hyperlinks].map(([id, target]) => relationshipXML(id, `${OFFICE_REL_NS}/hyperlink`, target, true)).join('')
-    + context.media.map(item => relationshipXML(item.relationshipId, `${OFFICE_REL_NS}/image`, `media/${item.fileName}`)).join('');
+  const resourceRels = [...context.hyperlinks].map(([id, target]) => relationshipXML(id, officeRelationship('hyperlink'), target, true)).join('')
+    + context.media.map(item => relationshipXML(item.relationshipId, officeRelationship('image'), `media/${item.fileName}`)).join('');
   const chartRels = (story: string) => context.charts.map((chart, i) => chart.story === story
-    ? relationshipXML('rIdChart' + (i + 1), OFFICE_REL_NS + '/chart', `charts/chart${i + 1}.xml`) : '').join('');
+    ? relationshipXML('rIdChart' + (i + 1), officeRelationship('chart'), `charts/chart${i + 1}.xml`) : '').join('');
   const documentRels = [
-    relationshipXML('rIdStyles', `${OFFICE_REL_NS}/styles`, 'styles.xml'),
-    relationshipXML('rIdNumbering', `${OFFICE_REL_NS}/numbering`, 'numbering.xml'),
+    relationshipXML('rIdStyles', officeRelationship('styles'), 'styles.xml'),
+    relationshipXML('rIdNumbering', officeRelationship('numbering'), 'numbering.xml'),
     resourceRels + chartRels('word/document.xml'),
   ];
   const overrides: string[] = [];
@@ -3425,7 +3471,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const parts: Record<string, Uint8Array> = {};
   if (commentParts) {
     overrides.push(wordPartType('comments.xml', 'comments'));
-    documentRels.push(relationshipXML('rIdComments', `${OFFICE_REL_NS}/comments`, 'comments.xml'));
+    documentRels.push(relationshipXML('rIdComments', officeRelationship('comments'), 'comments.xml'));
     parts['word/comments.xml'] = strToU8(XML_DECLARATION + commentParts.comments);
     if (commentParts.relationships) parts['word/_rels/comments.xml.rels'] = strToU8(XML_DECLARATION + commentParts.relationships);
     if (commentParts.extended) {
@@ -3438,7 +3484,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     const file = 'chart' + (i + 1);
     const workbook = `embeddings/${file}.xlsx`;
     parts[`word/charts/${file}.xml`] = strToU8(chart.xml);
-    parts[`word/charts/_rels/${file}.xml.rels`] = strToU8(relationshipsXML(relationshipXML('rIdData', OFFICE_REL_NS + '/package', '../' + workbook)));
+    parts[`word/charts/_rels/${file}.xml.rels`] = strToU8(relationshipsXML(relationshipXML('rIdData', officeRelationship('package'), '../' + workbook)));
     parts['word/' + workbook] = chart.workbook;
     overrides.push(`<Override PartName="/word/charts/${file}.xml" ContentType="${CHART_TYPE}"/>`,
       `<Override PartName="/word/${workbook}" ContentType="${WORKBOOK_TYPE}"/>`);
@@ -3452,7 +3498,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     // Bookmarks bind each source to one projection, independent of model path.
     // Import must validate both the binding and complete equation before reuse.
     parts[MATH_SOURCE_PART] = strToU8(`<f:mathSources xmlns:f="${MATH_SOURCE_NS}">${xmlEscape(JSON.stringify(context.mathSources))}</f:mathSources>`);
-    documentRels.push(relationshipXML('rIdFountainMathSources', `${OFFICE_REL_NS}/customXml`, `../${MATH_SOURCE_PART}`));
+    documentRels.push(relationshipXML('rIdFountainMathSources', officeRelationship('customXml'), `../${MATH_SOURCE_PART}`));
   }
   if (context.paragraphBridge.groups.size || context.paragraphBridge.roles.length) {
     const groups = [...context.paragraphBridge.groups].map(([group, style]) => [style, group]);
@@ -3460,11 +3506,11 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     const metadata = strToU8(`<f:paragraphs xmlns:f="${PARAGRAPH_BRIDGE_NS}" version="1">${xmlEscape(JSON.stringify({ groups, roles: context.paragraphBridge.roles }))}</f:paragraphs>`);
     if (metadata.length > 8_000_000) throw new RangeError('DOCX paragraph metadata exceeds its expanded byte limit.');
     parts[PARAGRAPH_BRIDGE_PART] = metadata;
-    documentRels.push(relationshipXML('rIdFountainParagraphs', `${OFFICE_REL_NS}/customXml`, `../${PARAGRAPH_BRIDGE_PART}`));
+    documentRels.push(relationshipXML('rIdFountainParagraphs', officeRelationship('customXml'), `../${PARAGRAPH_BRIDGE_PART}`));
   }
   if (footnotes.size) {
     overrides.push(wordPartType('footnotes.xml', 'footnotes'));
-    documentRels.push(relationshipXML('rIdFootnotes', `${OFFICE_REL_NS}/footnotes`, 'footnotes.xml'));
+    documentRels.push(relationshipXML('rIdFootnotes', officeRelationship('footnotes'), 'footnotes.xml'));
     parts['word/footnotes.xml'] = strToU8(`<w:footnotes ${storyNamespaces}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${noteXML}</w:footnotes>`);
     parts['word/_rels/footnotes.xml.rels'] = strToU8(relationshipsXML(resourceRels + chartRels('word/footnotes.xml')));
     styles.push('<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>');
@@ -3474,7 +3520,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
     parts[`word/${template.name}`] = strToU8(`<w:${tag} ${storyNamespaces}>${template.xml}</w:${tag}>`);
     parts[`word/_rels/${template.name}.rels`] = strToU8(relationshipsXML(resourceRels + chartRels('word/' + template.name)));
     overrides.push(wordPartType(template.name, template.kind));
-    documentRels.push(relationshipXML(template.id, `${OFFICE_REL_NS}/${template.kind}`, template.name));
+    documentRels.push(relationshipXML(template.id, officeRelationship(template.kind), template.name));
   }
   // Emit settings even without page variants: native consumers initialize
   // Word defaults while reading this part. In particular, LibreOffice otherwise
@@ -3484,7 +3530,7 @@ export function exportDOCX(node: FountainNode, options: DOCXExportOptions = {}):
   const mirror = pageSettings?.mirrorMargins === undefined ? '' : pageSettings.mirrorMargins ? '<w:mirrorMargins/>' : '<w:mirrorMargins w:val="0"/>';
   parts['word/settings.xml'] = strToU8(`<w:settings xmlns:w="${WORD_NS}">${mirror}${evenPages ? '<w:evenAndOddHeaders/>' : ''}${threadCompatibility}</w:settings>`);
   overrides.push(wordPartType('settings.xml', 'settings'));
-  documentRels.push(relationshipXML('rIdSettings', `${OFFICE_REL_NS}/settings`, 'settings.xml'));
+  documentRels.push(relationshipXML('rIdSettings', officeRelationship('settings'), 'settings.xml'));
   for (const item of context.media) parts[`word/media/${item.fileName}`] = item.bytes;
   const bytes = zipSync({
     '[Content_Types].xml': strToU8(contentTypes(context.media, overrides)),
