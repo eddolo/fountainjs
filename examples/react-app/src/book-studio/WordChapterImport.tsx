@@ -88,15 +88,63 @@ function restoreDirection(part: BookSection) {
   part.direction = dir;
   // Leave the section setting editable. Split and unsplit import choices
   // share source nodes, so never clear paragraph overrides in place.
-  function inherit(node: NodeJSON): NodeJSON {
-    if (isRunningTemplate(node) || isFootnoteDefinition(node)) return node;
-    if (node.type === 'heading' || node.type === 'paragraph') {
-      const { dir: _dir, ...attrs } = node.attrs ?? {};
-      return { ...node, attrs };
-    }
-    return node.content ? { ...node, content: node.content.map(inherit) } : node;
+  part.body = inheritDirection(part.body);
+}
+
+function inheritDirection(node: NodeJSON): NodeJSON {
+  if (isRunningTemplate(node) || isFootnoteDefinition(node)) return node;
+  if (node.type === 'heading' || node.type === 'paragraph') {
+    const { dir: _dir, ...attrs } = node.attrs ?? {};
+    return { ...node, attrs };
   }
-  part.body = inherit(part.body);
+  return node.content ? { ...node, content: node.content.map(inheritDirection) } : node;
+}
+
+type ChartLocations = Map<number, { section: number; block: number }>;
+
+function worksheetChoices(original: WordChapter, targets: Map<string, WorksheetTarget>, locations: ChartLocations, noteParts: Map<string, string>,
+  apply: typeof import('../chart-workbook-review').applyWorksheetEdits): WordChapter['worksheets'] {
+  // Validate each chart in isolation once. Never serialize the entire book
+  // or regenerate section identities when the author changes a checkbox.
+  const cache = new Map<string, NodeJSON>();
+  return { targets, select(parts) {
+    if (!parts.size) return original;
+    const copies = new Map<BookSection, NodeJSON[]>();
+    const replace = (section: BookSection, index: number, chart: NodeJSON) => {
+      let content = copies.get(section);
+      if (!content) {
+        content = section.body.content!.slice();
+        copies.set(section, content);
+      }
+      content[index] = section.direction ? inheritDirection(chart) : chart;
+    };
+    for (const part of parts) {
+      const target = targets.get(part)!;
+      let chart = cache.get(part);
+      if (!chart) {
+        const tr = new Transform(schema.node('doc', {}, [target.node]));
+        apply(tr, { ...target, index: 0 });
+        chart = tr.doc.child(0).toJSON();
+        cache.set(part, chart);
+      }
+      replace(original.chapter, target.index, chart);
+      const split = locations.get(target.index);
+      if (split) replace(original.byHeading[split.section]!, split.block, chart);
+    }
+    const update = (section: BookSection) => {
+      const content = copies.get(section);
+      return content ? { ...section, body: { ...section.body, content } } : section;
+    };
+    const byHeading = original.byHeading.map(update);
+    const mixedSections = new Set(byHeading.filter((_, i) => original.mixedSections.has(original.byHeading[i]!)));
+    const changes = original.changes.map(note => {
+      const part = noteParts.get(note);
+      return part && parts.has(part)
+        ? targets.get(part)!.label + ' - Used reviewed worksheet values. The original Word file is unchanged.'
+        : note;
+    });
+    return { ...original, chapter: update(original.chapter), byHeading, mixedSections, changes };
+  } };
 }
 
 export function WordReadProgress({ percent, arranging }: { percent: WordProgress; arranging?: boolean }) {
@@ -121,7 +169,8 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
   const reviews: WorksheetReview[] = [];
   const issues = helper?.chartWorkbookWarnings(source, result.chartWorkbooks, reviews) ?? [];
   const workbookNotes = issues.map(issue => issue.sourcePart + ' - ' + issue.message);
-  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined, workbookNotes);
+  const locations: ChartLocations = new Map();
+  let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined, workbookNotes, reviews.length ? locations : undefined);
   // Only reparse chapters with native review data. Ordinary books don't need
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
@@ -137,18 +186,10 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
         const target = helper.worksheetTarget(result.document, sources, review);
         if (target) targets.set(review.chartPart, target);
       }
-      if (targets.size) current.worksheets = { targets, select(parts) {
-        if (!parts.size) return current;
-        const tr = new Transform(result.document);
-        for (const part of parts) helper.applyWorksheetEdits(tr, targets.get(part)!);
-        const notes = issues.map(({ sourcePart, message }) => {
-          const target = targets.get(sourcePart);
-          return (target?.label ?? sourcePart) + ' - ' + (target && parts.has(sourcePart)
-            ? 'Used reviewed worksheet values. The original Word file is unchanged.'
-            : message);
-        });
-        return prepareChapter(file, { ...result, document: tr.doc }, wholeManuscript, current.source, notes);
-      } };
+      if (targets.size) {
+        const noteParts = new Map(issues.map((issue, i) => [workbookNotes[i]!, issue.sourcePart]));
+        current.worksheets = worksheetChoices(current, targets, locations, noteParts, helper.applyWorksheetEdits);
+      }
     }
     return current;
   }
@@ -284,7 +325,7 @@ export async function readChapter(file: File, wholeManuscript = false, signal = 
   return current;
 }
 
-function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source: Uint8Array | undefined, workbookNotes: string[]): WordChapter {
+function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: boolean, source: Uint8Array | undefined, workbookNotes: string[], locations?: ChartLocations): WordChapter {
   const changes = new Set([...workbookNotes, ...result.report.issues.map((issue) => issue.message)]);
   if (result.comments.length) {
     changes.add(
@@ -307,6 +348,16 @@ function prepareChapter(file: File, result: DOCXImportResult, wholeManuscript: b
   }
   const byHeading = chaptersByHeading(result.document, body, title, 'Word', changes, wholeManuscript);
   const blocks = body.content ?? [];
+  if (locations && byHeading.length) {
+    // A split can move footnotes. Bind by source identity before direction
+    // inheritance copies the blocks, never by accumulated chapter lengths.
+    const charts = new Map<NodeJSON, number>();
+    blocks.forEach((node, index) => { if (node.type === 'bar_chart') charts.set(node, index); });
+    byHeading.forEach((part, section) => part.body.content?.forEach((node, block) => {
+      const index = charts.get(node);
+      if (index !== undefined) locations.set(index, { section, block });
+    }));
+  }
   const firstChapter = result.romanFrontMatterBlocks === undefined ? undefined :
     byHeading.findIndex(part => part.body.content?.[0] === blocks[result.romanFrontMatterBlocks!]);
   if (firstChapter !== undefined && firstChapter < 1) {
