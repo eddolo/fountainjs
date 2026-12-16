@@ -702,6 +702,11 @@ transaction when the initiating pointer is released. Escape, window blur or
 cancellation of that pointer restores the original widths without an undo
 step. Read-only tables omit the resize handles.
 
+Table and image handles start a touch drag after the initiating finger moves
+at least 4 CSS pixels along the resize axis. Smaller movements leave the
+document unchanged. Once dragging, you can adjust by a single pixel or return
+to the starting size. Mouse and pen drags respond immediately.
+
 ### Trailing editable block
 
 `TrailingEditableBlockExtension`, included by `StarterKit`, maintains one small

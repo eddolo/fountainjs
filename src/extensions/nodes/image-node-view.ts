@@ -266,7 +266,7 @@ export class ImageNodeView implements NodeViewLike {
         delete this.dom.dataset.fountainImageResizing;
         if (!commit || initial === size || !this.#commitAttrs({ [axis]: size + 'px' })) this.#render();
       };
-      this.#cancelResize = trackResize(event, move, finish);
+      this.#cancelResize = trackResize(event, move, finish, coordinate);
       this.#dragAxis = axis;
       this.dom.dataset.fountainImageResizing = 'true';
     };

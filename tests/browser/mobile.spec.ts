@@ -693,6 +693,54 @@ test('protects touch authoring from embedded provider focus requests while allow
   await embedFocusJourney(page, info);
 });
 
+test('touch table grips distinguish taps, slight finger movement and deliberate column drags', async ({ page, browserName }) => {
+  await page.goto('/browser-tests.html');
+  await page.evaluate(() => {
+    const { editor } = (globalThis as any).fountainBrowserTest;
+    const { schema } = editor.state;
+    const row = schema.node('table_row', {}, ['Term', 'Meaning'].map(text =>
+      schema.node('table_cell', { colwidth: [120] }, [schema.node('paragraph', {}, [schema.text(text)])])));
+    const table = schema.node('table', { layout: 'fixed', preferredWidth: { unit: 'percent', value: 90 } }, [row]);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+  });
+  const table = page.locator('table[data-fountain-path="0"]');
+  const first = table.locator('td').first();
+  const divider = first.locator('.fountain-table-cell__resize-handle');
+  const snapshot = () => page.evaluate(() => (globalThis as any).fountainBrowserTest.editor.state.doc.toJSON());
+  const original = await snapshot();
+  await first.locator('p').tap();
+  await expect(first).not.toHaveAttribute('data-fountain-resizing', 'true');
+  await divider.tap();
+  await expect(first).not.toHaveAttribute('data-fountain-resizing', 'true');
+  expect(await snapshot()).toEqual(original);
+  const before = (await first.boundingBox())!.width;
+  const width = (await table.boundingBox())!.width;
+  const session = browserName === 'chromium' ? await page.context().newCDPSession(page) : undefined;
+  const drag = async (delta: number) => {
+    const box = (await divider.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    if (session) {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + delta, y }] });
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      // WebKit automation supports taps, but has no native touch-drag command.
+      const point = { pointerType: 'touch', pointerId: 12, clientX: x, clientY: y, button: 0 };
+      await divider.dispatchEvent('pointerdown', point);
+      await divider.dispatchEvent('pointermove', { ...point, clientX: x + delta });
+      await divider.dispatchEvent('pointerup', { ...point, clientX: x + delta });
+    }
+    await expect(first).not.toHaveAttribute('data-fountain-resizing', 'true');
+  };
+  await drag(-2);
+  expect(await snapshot()).toEqual(original);
+  await drag(-24);
+  expect((await first.boundingBox())!.width).toBeCloseTo(before - 24, 0);
+  expect((await table.boundingBox())!.width).toBeCloseTo(width, 0);
+  await divider.press('ControlOrMeta+z');
+  expect(await snapshot()).toEqual(original);
+});
+
 test('touch resize grips extend into the selected image without covering its caption', async ({ page }, info) => {
   await page.goto('/browser-tests.html');
   expect(await page.evaluate(() => (globalThis as any).fountainBrowserTest.commands.commands.insertImage({

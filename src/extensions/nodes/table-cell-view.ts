@@ -133,15 +133,16 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
 
     #renderAttributes(): void {
       const editor = this.editor;
+      const cell = this.dom;
       const attrs = tableCellDOMAttributes(this.#current, editor ? { document: editor.state.doc, path: this.getPath() } : undefined);
-      this.dom.colSpan = Number(attrs.colspan) || 1;
-      this.dom.rowSpan = Number(attrs.rowspan) || 1;
+      cell.colSpan = Number(attrs.colspan) || 1;
+      cell.rowSpan = Number(attrs.rowspan) || 1;
       for (const name of ['dir', 'data-colwidth', 'data-fountain-table-appearance', 'data-fountain-cell-appearance']) {
-        if (attrs[name]) this.dom.setAttribute(name, String(attrs[name]));
-        else this.dom.removeAttribute(name);
+        if (attrs[name]) cell.setAttribute(name, String(attrs[name]));
+        else cell.removeAttribute(name);
       }
       const direction = this.columnDirection;
-      this.dom.dataset.fountainColumnDirection = direction === -1 ? 'rtl' : 'ltr';
+      cell.dataset.fountainColumnDirection = direction === -1 ? 'rtl' : 'ltr';
       // Column geometry belongs to the table, not a cell's text override.
       // A table pinned to its reading end must expose the opposite outer
       // edge. Switch every cell together so each divider has one owner.
@@ -152,10 +153,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const left = direction * this.#step < 0;
       this.#handle.style.left = left ? '-4px' : 'auto';
       this.#handle.style.right = left ? 'auto' : '-4px';
-      if (tagName === 'th') this.dom.setAttribute('scope', String(this.#current.attrs.scope ?? 'col'));
-      const previewWidth = this.dom.style.width;
-      this.dom.style.cssText = String(attrs.style ?? '');
-      if (this.#cancelResize) this.dom.style.width = previewWidth;
+      if (tagName === 'th') cell.setAttribute('scope', String(this.#current.attrs.scope ?? 'col'));
+      const previewWidth = cell.style.width;
+      cell.style.cssText = String(attrs.style ?? '');
+      if (this.#cancelResize) cell.style.width = previewWidth;
       this.contentDOM.style.padding = attrs['data-fountain-cell-appearance'] ? '0' : '';
       this.#updateResizeValue();
     }
