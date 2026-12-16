@@ -483,8 +483,11 @@ it('refuses empty snapshots and unresolved V1 inserts and deletes', () => {
 });
 
 it('replays colliding short strings, Unicode and multibyte lengths exactly as stock V1', () => {
-  // Same length, first, middle, penultimate and last bytes. These deliberately share a slot.
+  // Each pair deliberately shares a slot. Swapping first and middle
+  // bytes preserves their XOR, and the long IDs differ only near the end.
   const strings = ['abcde', 'axcde', 'axcde', 'abcde', '日本語', '日本語', '🌊', 'e\u0301',
+    'a000b0000', 'b000a0000', 'b000a0000', 'a000b0000',
+    'fountain-partition-100', 'fountain-partition-200', 'fountain-partition-100',
     'a'.repeat(127), 'a'.repeat(128), 'a'.repeat(256),
     'a'.repeat(14) + 'é', 'a'.repeat(12) + '🌊', 'a'.repeat(15) + '\0', 'a'.repeat(17),
     'a'.repeat(24), 'a'.repeat(25), 'a'.repeat(20) + '🌊',
@@ -495,9 +498,11 @@ it('replays colliding short strings, Unicode and multibyte lengths exactly as st
     ...Array.from({ length: 16 }, (_, i) => String.fromCharCode(...Array.from({ length: 8 }, (_, j) => i * 8 + j)))];
   const writer = new Y.Doc(), restored = new Y.Doc();
   try {
+    writer.getArray('adjacent').insert(0, strings);
     strings.forEach((value, index) => writer.getText('text-' + index).insert(0, value));
     const update = wire(writer);
     Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
+    expect(restored.getArray('adjacent').toArray()).toEqual(strings);
     expect(strings.map((_, i) => restored.getText('text-' + i).toString())).toEqual(strings);
     expect(wire(restored)).toEqual(update);
     const broken = update.slice(0, -10);

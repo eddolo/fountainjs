@@ -110,9 +110,11 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
       ^ bytes[start + length - 1] * 31 ^ bytes[offset + (length >> 1)]) & 255;
     const previous = this.slots[slot];
     if (previous?.length === length) {
-      let i = 0;
-      while (i < length && bytes[offset + i] === bytes[previous.offset + i]) i++;
-      if (i === length) {
+      // Retained IDs and partition markers have long common prefixes.
+      // Compare from the changing end, still checking every byte on a hit.
+      let i = length - 1;
+      while (i >= 0 && bytes[offset + i] === bytes[previous.offset + i]) i--;
+      if (i < 0) {
         decoder.pos = offset + length;
         return previous.value;
       }
