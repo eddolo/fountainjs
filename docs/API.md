@@ -631,6 +631,23 @@ this behavior for automatic tables too. The first resize then stores a
 fixed grid with a percentage width. The headless `resizeTableColumn`
 command still sets one logical column width.
 
+Use `tableLabels` on `EditorView`, `FountainEditor` or `FountainComposer` to
+translate the resize tooltips, accessible names and spoken widths. Each
+omitted label falls back to English. Assign a new object to switch languages
+on the mounted view, or assign `undefined` to restore all defaults.
+
+```ts
+view.tableLabels = {
+  resizeColumn: 'Modifier la largeur de la colonne',
+  resizeTable: 'Modifier la largeur du tableau',
+  pixels: width => `${width} pixels`,
+}
+```
+
+The [React example](../examples/react-app/src/LocalizedToolbarExample.tsx)
+switches both table and image controls while keeping the manuscript in
+its original language and reading direction.
+
 When you copy or cut part of a heading or paragraph, including one inside a quote, list item
 or table cell, the editor carries the selected inline content and marks.
 Pasting inside a sentence keeps the destination paragraph intact. Plain

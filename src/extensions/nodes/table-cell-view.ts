@@ -54,7 +54,10 @@ export function tableCellDOMAttributes(node: Node, context?: NodeDOMContext): At
   };
 }
 
-interface TableEditorView { readonly editor: Editor }
+interface TableEditorView {
+  readonly editor: Editor;
+  readonly tableLabels?: import('../../view/view').EditorViewOptions['tableLabels'];
+}
 
 export function createTableCellNodeView(tagName: 'td' | 'th'): new (
   node: Node,
@@ -75,6 +78,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     #cancelResize?: () => void;
     #dragDirection = 1;
     #step = 1;
+    #outer = false;
 
     constructor(node: Node, private readonly view: unknown, private readonly getPath: () => number[]) {
       this.#current = node;
@@ -160,11 +164,22 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.#updateResizeValue();
     }
 
+    // Switching language must not measure every cell or change an active drag.
+    refreshTableLabels(): void {
+      const labels = (this.view as TableEditorView | undefined)?.tableLabels;
+      const handle = this.#handle;
+      const width = Number(handle.getAttribute('aria-valuenow'));
+      handle.title = this.#outer ? labels?.resizeTable ?? 'Resize table width'
+        : labels?.resizeColumn ?? 'Resize table column';
+      handle.setAttribute('aria-label', handle.title);
+      handle.setAttribute('aria-valuetext', labels?.pixels?.(width) ?? `${width} pixels`);
+    }
+
     #updateResizeValue(): void {
       const width = this.#cancelResize && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
       if (width === undefined) return;
       this.#handle.setAttribute('aria-valuenow', String(width));
-      this.#handle.setAttribute('aria-valuetext', `${width} pixels`);
+      this.refreshTableLabels();
     }
 
     private get columnDirection(): number {
@@ -190,9 +205,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         if (!cell) return null;
         const { column, outside } = this.#edge(cell, projection.map.width);
         const fitted = this.#fittedTable();
-        this.#handle.title = fitted && outside ? 'Resize table width' : 'Resize table column';
-        this.#handle.style.cursor = fitted && outside ? 'ew-resize' : '';
-        this.#handle.setAttribute('aria-label', this.#handle.title);
+        this.#outer = !!fitted && outside;
+        this.#handle.style.cursor = this.#outer ? 'ew-resize' : '';
         // Stored widths in fitted grids are ratios, not rendered pixels.
         // WebKit can give <col> zero width even when the cell is visible.
         const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);

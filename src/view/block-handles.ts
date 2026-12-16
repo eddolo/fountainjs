@@ -148,24 +148,31 @@ export class BlockHandleManager {
     this.mount.dataset.fountainBlockHandles = '';
     this.dom.dataset.fountainBlockHandlesEnabled = '';
     this.mount.append(this.controls, this.dropIndicator);
-    this.dom.addEventListener('pointermove', this.onPointerMove);
-    this.dom.addEventListener('focusin', this.onFocusIn);
-    this.dom.addEventListener('pointerdown', this.onPointerDown);
-    this.controls.addEventListener('click', this.onControlClick);
-    this.controls.addEventListener('keydown', this.onControlKeyDown);
-    this.controls.addEventListener('pointerenter', this.onControlsPointerEnter);
-    this.controls.addEventListener('pointerleave', this.onControlsPointerLeave);
-    this.controls.addEventListener('focusin', this.onControlsFocusIn);
-    this.controls.addEventListener('focusout', this.onControlsFocusOut);
-    this.dragButton.addEventListener('dragstart', this.onDragStart);
-    this.dragButton.addEventListener('dragend', this.onDragEnd);
-    globalThis.addEventListener?.('resize', this.position);
-    globalThis.addEventListener?.('scroll', this.position, true);
+    this.bindEvents('addEventListener');
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(this.position);
       this.resizeObserver.observe(this.mount);
       this.resizeObserver.observe(this.dom);
     }
+  }
+
+  private bindEvents(action: 'addEventListener' | 'removeEventListener'): void {
+    const dom: HTMLElement['removeEventListener'] = this.dom[action].bind(this.dom);
+    const controls: HTMLElement['removeEventListener'] = this.controls[action].bind(this.controls);
+    const dragButton: HTMLElement['removeEventListener'] = this.dragButton[action].bind(this.dragButton);
+    dom('pointermove', this.onPointerMove);
+    dom('focusin', this.onFocusIn);
+    dom('pointerdown', this.onPointerDown);
+    controls('click', this.onControlClick);
+    controls('keydown', this.onControlKeyDown);
+    controls('pointerenter', this.onControlsPointerEnter);
+    controls('pointerleave', this.onControlsPointerLeave);
+    controls('focusin', this.onControlsFocusIn);
+    controls('focusout', this.onControlsFocusOut);
+    dragButton('dragstart', this.onDragStart);
+    dragButton('dragend', this.onDragEnd);
+    globalThis[action]?.('resize', this.position);
+    globalThis[action]?.('scroll', this.position, true);
   }
 
   get draggedPath(): readonly number[] | undefined {
@@ -245,19 +252,7 @@ export class BlockHandleManager {
     this.resizeObserver?.disconnect();
     if (this.focusResetTimer !== undefined) clearTimeout(this.focusResetTimer);
     if (this.keyboardFocusFrame !== undefined) cancelAnimationFrame(this.keyboardFocusFrame);
-    this.dom.removeEventListener('pointermove', this.onPointerMove);
-    this.dom.removeEventListener('focusin', this.onFocusIn);
-    this.dom.removeEventListener('pointerdown', this.onPointerDown);
-    this.controls.removeEventListener('click', this.onControlClick);
-    this.controls.removeEventListener('keydown', this.onControlKeyDown);
-    this.controls.removeEventListener('pointerenter', this.onControlsPointerEnter);
-    this.controls.removeEventListener('pointerleave', this.onControlsPointerLeave);
-    this.controls.removeEventListener('focusin', this.onControlsFocusIn);
-    this.controls.removeEventListener('focusout', this.onControlsFocusOut);
-    this.dragButton.removeEventListener('dragstart', this.onDragStart);
-    this.dragButton.removeEventListener('dragend', this.onDragEnd);
-    globalThis.removeEventListener?.('resize', this.position);
-    globalThis.removeEventListener?.('scroll', this.position, true);
+    this.bindEvents('removeEventListener');
     this.dom.querySelectorAll<HTMLElement>('[data-fountain-block-reorderable], [data-fountain-block-active], [data-fountain-block-handle-active], [data-fountain-block-grabbed], [data-fountain-drop-position], [data-fountain-dragging]')
       .forEach((element) => {
         delete element.dataset.fountainBlockReorderable;

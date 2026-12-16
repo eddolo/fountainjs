@@ -18,7 +18,11 @@ import { InMemoryVersionProvider, VersionController } from 'fountainjs-editor/ve
 import { useEffect, useRef, useState } from 'react';
 import 'fountainjs-editor/styles.css';
 
-const documentAttributes = { dir: 'ltr', lang: 'en' };
+const documentAttributes = { dir: 'ltr', lang: 'en', 'data-fountain-fit-tables': '' };
+const hebrewTables: EditorViewOptions['tableLabels'] = {
+  resizeColumn: 'שינוי רוחב העמודה', resizeTable: 'שינוי רוחב הטבלה',
+  pixels: width => `${width} פיקסלים`,
+};
 const reviewer = { id: 'ada', name: 'Ada' };
 const hebrewImages: EditorViewOptions['imageLabels'] = {
   caption: 'כיתוב לתמונה', placeholder: 'הוספת כיתוב', error: 'טעינת התמונה נכשלה.', retry: 'ניסיון נוסף',
@@ -86,6 +90,7 @@ export function LocalizedToolbarExample() {
       </select></label>
       <FountainComposer ref={composer} editor={editor} ariaLabel="Localization example document"
         imageLabels={lang === 'he' ? hebrewImages : undefined}
+        tableLabels={lang === 'he' ? hebrewTables : undefined}
         attributes={documentAttributes}
         toolbarProps={toolbarLocale} />
       <FountainSlashCommandMenu editor={editor} service={slash} anchorElement={anchor} {...toolbarLocale} />

@@ -63,6 +63,12 @@ export interface EditorViewVirtualizationOptions extends VirtualBlockLayoutOptio
 }
 
 export interface EditorViewOptions {
+  /** Per-view labels for the built-in table resize handles. */
+  tableLabels?: {
+    resizeColumn?: string;
+    resizeTable?: string;
+    pixels?: (width: number) => string;
+  };
   /** Presentation only. Assign view.imageLabels to switch languages in place. */
   imageLabels?: {
     caption?: string;
@@ -149,6 +155,15 @@ function contentSet(doc: Node, set: DecorationSet): DecorationSet {
 }
 
 export class EditorView {
+  #tableLabels: EditorViewOptions['tableLabels'];
+  get tableLabels() { return this.#tableLabels; }
+  set tableLabels(labels: EditorViewOptions['tableLabels']) {
+    if (labels === this.#tableLabels) return;
+    this.#tableLabels = labels;
+    for (const { nodeView } of this.nodeViews) {
+      (nodeView as { refreshTableLabels?(): void }).refreshTableLabels?.();
+    }
+  }
   #imageLabels: EditorViewOptions['imageLabels'];
   get imageLabels() { return this.#imageLabels; }
   set imageLabels(labels: EditorViewOptions['imageLabels']) {
@@ -196,6 +211,7 @@ export class EditorView {
   private readonly virtualHostPointers = new Set<number>();
 
   constructor(public readonly mount: HTMLElement, public readonly editor: Editor, options: EditorViewOptions = {}) {
+    this.#tableLabels = options.tableLabels;
     this.#imageLabels = options.imageLabels;
     this.onError = options.onError ?? ((error) => console.error(error));
     this.editableValue = editor.editable;

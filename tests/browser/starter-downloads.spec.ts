@@ -45,6 +45,40 @@ test('switches the toolbar language without replacing the document or its histor
   await expect(editor).toHaveText(original);
 });
 
+test('switches table and column resize labels without losing the grid or its history', async ({ page }) => {
+  await page.goto('./developers.html#localized-toolbar');
+  const example = page.locator('#localized-toolbar');
+  const editor = example.getByRole('textbox', { name: 'Localization example document' });
+  const language = example.getByRole('combobox', { name: 'Editor controls language' });
+  await editor.click();
+  await example.getByRole('button', { name: 'Insert table', exact: true }).click();
+  await example.getByRole('button', { name: 'Insert', exact: true }).click();
+  const table = editor.locator('table');
+  const mounted = await table.elementHandle();
+  const cell = table.locator('th').first();
+  const width = async () => (await cell.boundingBox())!.width;
+  const original = await width();
+  const grid = (await table.boundingBox())!.width;
+  await language.selectOption('he');
+  expect(await mounted!.evaluate(el => el.isConnected)).toBe(true);
+  const column = cell.getByRole('separator', { name: 'שינוי רוחב העמודה' });
+  const edge = table.getByRole('separator', { name: 'שינוי רוחב הטבלה' }).first();
+  await expect(edge).toHaveAttribute('title', 'שינוי רוחב הטבלה');
+  await expect(edge).toHaveAttribute('aria-valuetext', Math.round(grid) + ' פיקסלים');
+  await column.press('Shift+ArrowLeft');
+  expect(await width()).toBeLessThan(original - 20);
+  expect((await table.boundingBox())!.width).toBeCloseTo(grid, 0);
+  await expect(column).toHaveAttribute('aria-valuetext', Math.round(await width()) + ' פיקסלים');
+  const resized = await width();
+  const afterResize = await table.elementHandle();
+  await language.selectOption('en');
+  expect(await afterResize!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(cell.getByRole('separator', { name: 'Resize table column' }))
+    .toHaveAttribute('aria-valuetext', Math.round(resized) + ' pixels');
+  await example.getByRole('button', { name: 'Undo', exact: true }).click();
+  expect(await width()).toBeCloseTo(original, 0);
+});
+
 test('switches mounted image controls between English and Hebrew without losing edits', async ({ page }) => {
   await page.route('**/diagram-for-language-test.gif', route => route.fulfill({
     contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional `tableLabels` for table and column resize tooltips, accessible names and width announcements. The developer guide demonstrates switching languages without resetting the grid or undo history.
+
 - Distinguish table edges from column dividers with hover labels and cursors. Table and image resize handles now ignore movement, release and cancellation from other pointers. If the window loses focus during a table drag, the original widths are restored.
 
 - Add optional `imageLabels` to `EditorView`, `FountainEditor` and `FountainComposer`. Switch built-in image captions, resize labels and load recovery messages in place. The [API guide](docs/API.md) includes a translation example.

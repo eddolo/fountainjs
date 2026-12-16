@@ -200,6 +200,30 @@ describe('production table editing', () => {
     } finally { creates.mockRestore(); view.destroy(); editor.destroy(); mount.remove(); }
   });
 
+  it('localizes mounted table handles without measuring the grid again or editing the document', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: documentWith(table([[cell('A'), cell('B')]])) });
+    const view = new EditorView(document.createElement('div'), editor, {
+      attributes: { 'data-fountain-fit-tables': '' }, tableLabels: { resizeTable: 'Tabellenbreite' },
+    });
+    const [column, edge] = view.dom.querySelectorAll<HTMLElement>('.fountain-table-cell__resize-handle');
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    try {
+      const before = editor.state;
+      expect(edge!.title).toBe('Tabellenbreite');
+      expect(column!.title).toBe('Resize table column');
+      view.tableLabels = { resizeColumn: 'Spaltenbreite', pixels: value => `${value} Pixel` };
+      expect(column!.getAttribute('aria-label')).toBe('Spaltenbreite');
+      expect(edge!.title).toBe('Resize table width');
+      expect(edge!.getAttribute('aria-valuetext')).toBe('120 Pixel');
+      view.tableLabels = undefined;
+      expect(column!.title).toBe('Resize table column');
+      expect(edge!.getAttribute('aria-valuetext')).toBe('120 pixels');
+      expect(editor.state).toBe(before);
+      expect(measure).not.toHaveBeenCalled();
+    } finally { measure.mockRestore(); view.destroy(); editor.destroy(); }
+  });
+
   it('announces column widths before interaction and tracks resize, cancellation and history', async () => {
     const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
       content: documentWith(table([[cell('A'), cell('B')], [cell('C'), cell('D')]])) });
