@@ -250,6 +250,41 @@ test('centers a whole table without resizing it or aligning cell text', async ({
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'left');
 });
 
+test('copies a whole merged table from toolbar to native text and Fountain editors', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit' && process.platform === 'win32', 'Windows Playwright WebKit drops event-authored clipboard payloads.');
+  await page.goto('/conversion-lab.html');
+  const source = '<table style="width:60%;margin:auto"><tr><td rowspan="2">Term</td><td>Stock</td></tr><tr><td>Tare</td></tr></table>';
+  await page.getByLabel('Choose documents').setInputFiles([
+    { name: 'terms.html', mimeType: 'text/html', buffer: Buffer.from(source) },
+    { name: 'copy.html', mimeType: 'text/html', buffer: Buffer.from('<p>Replace me</p>') },
+  ]);
+  const files = page.getByRole('navigation', { name: 'Imported files' });
+  await files.getByRole('button', { name: 'terms.html', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Imported document editor', exact: true });
+  await editor.locator('td').first().click();
+  await page.getByRole('button', { name: 'Table options', exact: true }).click();
+  await page.getByRole('button', { name: 'Select whole table', exact: true }).press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(editor.locator('table')).toHaveAttribute('data-fountain-selected-node', 'true');
+  await page.keyboard.press('ControlOrMeta+c');
+  const external = await page.context().newPage();
+  try {
+    await external.setContent('<textarea></textarea>');
+    await external.locator('textarea').focus();
+    await external.keyboard.press('ControlOrMeta+v');
+    await expect(external.locator('textarea')).toHaveValue('Term\tStock\n\tTare');
+  } finally { await external.close(); }
+  await page.bringToFront();
+  await files.getByRole('button', { name: 'copy.html', exact: true }).click();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(editor.locator('table')).toHaveAttribute('data-fountain-table-placement', 'center');
+  await expect(editor.locator('table')).toHaveAttribute('style', /width:\s*60%/);
+  await expect(editor.locator('td[rowspan="2"]')).toHaveText('Term');
+  await expect(editor.locator('td')).toHaveText(['Term', 'Stock', 'Tare']);
+});
+
 for (const sample of tableColumnSideCases) {
   test(`inserts table columns on the physical left and right: ${sample.name}`, async ({ page }, info) => {
     await tableColumnSideJourney(page, info, sample);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { CellSelection, EditorView, HTMLExporter, Selection, StarterKit, TableMap,
-  composeExtensions, createEditor, undo, redo } from '../src';
+  composeExtensions, createEditor, selectNode, undo, redo } from '../src';
 import { createPagesExtension, inspectFootnotes } from '../src/pages';
 
 const mime = 'application/x-fountainjs+json';
@@ -28,6 +28,17 @@ function setup(merged = false) {
   const mount = document.createElement('div'); document.body.append(mount); const view = new EditorView(mount, editor);
   return { editor, view, table, definition, cleanup: () => { view.destroy(); editor.destroy(); mount.remove(); } };
 }
+
+it('reserves plain-text columns under and beside a merged cell on whole-table copy', () => {
+  const { editor, view, cleanup } = setup(true);
+  try {
+    expect(selectNode(editor, [0])).toBe(true);
+    const copied = clipboard('copy');
+    view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toContain('Source[^source-note]\t\tRight\n\t\tBelow right');
+    expect(copied.data.get('text/html')).toContain('Owned note body.');
+  } finally { cleanup(); }
+});
 
 it.each([false, true])('copies a complete cell-selection graph, including merged geometry: %s', merged => {
   const { editor, view, cleanup } = setup(merged);

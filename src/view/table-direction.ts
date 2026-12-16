@@ -13,6 +13,10 @@ const releaseIfEmpty = (editor: Editor, entry: Roots): void => {
   if (!entry.roots.size && !entry.listeners.size) mountedRoots.delete(editor);
 };
 
+export function lastFocusedRoot(editor: Editor): HTMLElement | undefined {
+  return mountedRoots.get(editor)?.lastFocused;
+}
+
 /** A shared editor has one native selection even when several views render its document. */
 export function ownsViewSelection(editor: Editor, root: HTMLElement): boolean {
   const entry = mountedRoots.get(editor);

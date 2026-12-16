@@ -2232,6 +2232,11 @@ fragment is schema-valid:
 - `text/plain`: readable text with list markers, quote markers, tab-separated
   table cells, line-separated rows, and each node's `toText` projection.
 
+When copying a whole table or a cell selection, plain text places a merged
+cell's value in its top-left position and leaves the other covered positions
+empty. Tabs and line breaks inside cell values become spaces so subsequent
+values stay in their original columns. Rich clipboard formats keep the merge.
+
 The exact representation preserves document nodes, marks, attributes, nested
 blocks, spans, media tracks, and extension-defined atoms. It is still untrusted
 input: the receiving schema recreates and validates the document. If that schema
@@ -2850,6 +2855,8 @@ In either table control mode, use **Select whole table** (`select-table`)
 then **Align left**, **Align center** or **Align right** to place the table
 without changing column widths or cell text alignment. Placement clears a
 previous leading indent. A full-width table has no spare space to move.
+Selecting the table returns keyboard focus to the last focused editor view
+so you can copy it immediately with Ctrl+C or Command+C.
 Inside a cell the same controls align text. HTML import accepts positive
 table widths up to 100% from inline CSS or the HTML width attribute, with
 Fountain's explicit preferred width taking precedence.

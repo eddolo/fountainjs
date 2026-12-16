@@ -146,6 +146,9 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
     composer.current?.focus();
     composer.current?.view?.scrollSelectionIntoView();
   };
+  const selectTable = (path: readonly number[]) => {
+    if (selectNode(editor, path)) composer.current?.view?.dom.focus({ preventScroll: true });
+  };
 
   const editNote = (id: string, index = 0) => {
     if (!selectFootnoteDefinition(editor, id)) {
@@ -233,7 +236,7 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
           <span className="book-table-slot" aria-hidden="true" />
           <FountainToolbarGroup label="Table layout" className="book-table-tools">
             <FountainToolbarButton label="Select table" disabled={!table} active={wholeTable}
-              onAction={() => { if (table) selectNode(editor, table.tablePath); }} />
+              onAction={() => { if (table) selectTable(table.tablePath); }} />
             <FountainToolbarButton label="Select all cells" disabled={!table} onAction={() => {
               if (!table) return;
               const first = table.map.cellAt(0, 0);
@@ -301,7 +304,7 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
       </div>
       <FountainEditor ref={composer} editor={editor} imageUpload={readIllustration}
         ariaLabel="Manuscript text" placeholder="Start writing…" />
-      <BookObjectHandles editor={editor} activeTable={table?.tablePath.join('.')} />
+      <BookObjectHandles editor={editor} activeTable={table?.tablePath.join('.')} selectTable={selectTable} />
     </section>
     {inspecting && createPortal(<dialog className="book-integrity" aria-label="Inspect manuscript text"
       ref={node => { if (node && !node.open) node.showModal(); }}

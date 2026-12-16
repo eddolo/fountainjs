@@ -767,8 +767,9 @@ export class InputManager {
     if (!fragmentDocument) return false;
     let selected: Node = fragmentDocument;
     let inheritedSnapshots = 0;
-    if (this.editor.state.selection instanceof NodeSelection) {
-      const snapshot = snapshotInheritedNodeDirection(selected, this.editor.state.doc, this.editor.state.selection.nodePath);
+    const selection = this.editor.state.selection;
+    if (selection instanceof NodeSelection) {
+      const snapshot = snapshotInheritedNodeDirection(selected, this.editor.state.doc, selection.nodePath);
       if (!snapshot) return false;
       selected = snapshot.document;
       inheritedSnapshots = snapshot.detached;
@@ -793,12 +794,11 @@ export class InputManager {
         const text = plugin.spec.props?.serializeCopiedNode?.(this.editor, node, serialize);
         if (text !== undefined) return text;
       }
-      if (this.editor.state.selection instanceof CellSelection && node === document.child(0) && node.type.name === 'table') {
+      if ((selection instanceof CellSelection || selection instanceof NodeSelection) && node === document.child(0) && node.type.name === 'table') {
         return tableClipboardText(TableMap.create(node), serialize);
       }
       return undefined;
     });
-    const selection = this.editor.state.selection;
     if (!plainText && selection instanceof NodeSelection
       && !getNodeAtPath(this.editor.state.doc, selection.nodePath).type.spec.toText) {
       const visual = Array.from(this.dom.querySelectorAll<HTMLElement>('[data-fountain-path]'))

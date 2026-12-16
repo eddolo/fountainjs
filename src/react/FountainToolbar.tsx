@@ -96,7 +96,7 @@ import {
 import { useFountainState } from './useFountain';
 import { tableRowRepeats } from '../core/table-layout';
 import { getNodeAtPath } from '../core/transaction/path';
-import { addTableColumnOnSide, getRenderedTableDirection, observeTableDirectionRoots } from '../view/table-direction';
+import { addTableColumnOnSide, getRenderedTableDirection, lastFocusedRoot, observeTableDirectionRoots } from '../view/table-direction';
 import { ClipboardHistoryMenu } from './ClipboardHistoryMenu';
 import type { ToolbarMessage } from '../locales/he';
 import { toolbarMessages, type FountainToolbarTranslate } from './toolbar-messages';
@@ -334,10 +334,14 @@ export function FountainToolbar({
       { ...activeRow.attrs, repeatHeader: !rowRepeats }));
   };
   const selection = editor.state.selection;
+  const mergeDisabled = !(selection instanceof CellSelection) || selection.cellPaths.length < 2;
+  const splitDisabled = !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1);
   const wholeTable = selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : null;
   const tableSelected = Boolean(activeTable || wholeTable);
   const selectWholeTable = () => {
-    if (activeTable && selectNode(editor, activeTable.tablePath) && panel === 'table') closePanel();
+    if (!activeTable || !selectNode(editor, activeTable.tablePath)) return;
+    if (panel === 'table') closePanel();
+    lastFocusedRoot(editor)?.focus({ preventScroll: true });
   };
   const alignment = wholeTable ? getNodeAtPath(editor.state.doc, wholeTable).attrs.placement : activeImage?.node.attrs.align;
   const clipboardHistory = getClipboardHistoryState(editor);
@@ -758,8 +762,8 @@ export function FountainToolbar({
         tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor), outsideTable),
         tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), outsideTable),
         tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tableSelected),
-        tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2),
-        tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1)),
+        tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), mergeDisabled),
+        tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), splitDisabled),
         tableEntry('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor)),
         action('toggle-row-repeat-header', 'Repeat row on pages', toggleRowRepetition, { disabled: !activeRow?.type.spec.attrs?.repeatHeader, active: rowRepeats }),
         tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
@@ -798,7 +802,7 @@ export function FountainToolbar({
       {panel === 'link' && <form {...panelProps('link')} className="fountain-toolbar__popover is-link" onSubmit={submitLink}>
         <strong>{t(activeLink ? 'Edit link' : 'Add link')}</strong>
         <input aria-label={t('Link URL')} required inputMode="url" placeholder={t('https://example.com, /page, or mail@example.com')} value={url} onChange={(event) => setURL(event.target.value)} />
-        {!activeLink && editor.state.selection.isCollapsed && <input aria-label={t('Link text')} required placeholder={t('Visible link text')} value={linkText} onChange={(event) => setLinkText(event.target.value)} />}
+        {!activeLink && selection.isCollapsed && <input aria-label={t('Link text')} required placeholder={t('Visible link text')} value={linkText} onChange={(event) => setLinkText(event.target.value)} />}
         <input aria-label={t('Link title')} placeholder={t('Title (optional)')} value={linkTitle} onChange={(event) => setLinkTitle(event.target.value)} />
         <select aria-label={t('Link destination')} value={linkTarget} onChange={(event) => setLinkTarget(event.target.value as '_blank' | '_self')}>
           <option value="_blank">{t('Open in a new tab')}</option>
@@ -1056,8 +1060,8 @@ export function FountainToolbar({
           {menuTool('select-table', 'Select whole table', selectWholeTable, { disabled: !activeTable })}
           {menuTool('select-row', 'Select row', () => selectTableRow(editor), { disabled: !activeTable })}
           {menuTool('select-column', 'Select column', () => selectTableColumn(editor), { disabled: !activeTable })}
-          {menuTool('merge-cells', 'Merge selected cells', () => mergeTableCells(editor), { disabled: !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2 })}
-          {menuTool('split-cell', 'Split merged cell', () => splitTableCell(editor), { disabled: !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1) })}
+          {menuTool('merge-cells', 'Merge selected cells', () => mergeTableCells(editor), { disabled: mergeDisabled })}
+          {menuTool('split-cell', 'Split merged cell', () => splitTableCell(editor), { disabled: splitDisabled })}
         </fieldset>
         <fieldset><legend>{t('Rows')}</legend>
           {menuTool('add-table-row-above', 'Add row above', () => addTableRow(editor, 'before'), { disabled: !activeTable })}

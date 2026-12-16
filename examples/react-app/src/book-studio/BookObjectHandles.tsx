@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { selectNode, type Editor } from 'fountainjs-editor';
+import type { Editor } from 'fountainjs-editor';
 
 // Keep controls outside contenteditable so they never enter the manuscript
 // selection, clipboard, imported markup or export.
-export function BookObjectHandles({ editor, activeTable }: { editor: Editor; activeTable?: string }) {
+export function BookObjectHandles({ editor, activeTable, selectTable }: {
+  editor: Editor; activeTable?: string; selectTable: (path: readonly number[]) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState<HTMLTableElement>();
   const { doc } = editor.state;
@@ -50,7 +52,7 @@ export function BookObjectHandles({ editor, activeTable }: { editor: Editor; act
       onMouseDown={event => event.preventDefault()}
       onClick={event => {
         const path = event.currentTarget.dataset.path;
-        if (path && editor.state.doc === doc) selectNode(editor, path.split('.').map(Number));
+        if (path && editor.state.doc === doc) selectTable(path.split('.').map(Number));
       }}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
         <rect x="1" y="2" width="14" height="12" rx="1"/><path d="M1 6h14M1 10h14M6 6v8M11 6v8"/>

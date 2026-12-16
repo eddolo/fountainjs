@@ -264,7 +264,9 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
   await drag(handles.last(), 60, 0);
   expect(await term()).toBeGreaterThan(narrow + 5);
   expect((await table.boundingBox())!.width).toBeGreaterThan(before.width + 50);
-  await button('Select table').click();
+  await button('Select table').press('Enter');
+  await expect(table.locator('xpath=ancestor::*[@contenteditable="true"][1]')).toBeFocused();
+  await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
   await page.getByLabel('Table alignment', { exact: true }).selectOption('center');
   const share = (await term()) / (await table.boundingBox())!.width;
   await drag(handles.last(), -110, 0);
@@ -412,6 +414,7 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   expect(Math.abs(centered.gap - centered.end)).toBeLessThan(2);
   await table.hover();
   await button('Select whole table').click();
+  await expect(table.locator('xpath=ancestor::*[@contenteditable="true"][1]')).toBeFocused();
   await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
   await page.getByLabel('Table alignment', { exact: true }).selectOption('left');
   expect((await geometry()).gap).toBeLessThan(2);
