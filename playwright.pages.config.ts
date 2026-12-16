@@ -18,7 +18,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'python -m http.server 4206 --bind 127.0.0.1',
+    // Reuse loopback connections across the offline cache's module requests.
+    // HTTP/1.0 creates a new socket for every asset on Windows.
+    command: 'python -m http.server 4206 --bind 127.0.0.1 --protocol HTTP/1.1',
     cwd: root,
     url: origin + '/fountainjs/build-info.json',
     reuseExistingServer: false,
