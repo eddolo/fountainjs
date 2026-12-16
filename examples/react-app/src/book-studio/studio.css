@@ -666,10 +666,32 @@ button:disabled,
 }
 .section-kind {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 12px;
   color: #566954;
+}
+.section-heading-switch {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 6px;
+  font: 400 13px/1.4 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.section-heading-switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--pine); }
+.chapter-title[data-label-only] {
+  font: 500 18px/1.4 system-ui, sans-serif;
+  letter-spacing: normal;
+  margin-bottom: 0;
+}
+.section-label-note {
+  font: 400 13px/1.45 system-ui, sans-serif;
+  color: var(--muted);
+  margin: 2px 0 16px;
 }
 .manuscript-count {
   min-height: 26px;

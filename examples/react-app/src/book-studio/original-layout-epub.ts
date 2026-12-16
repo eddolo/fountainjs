@@ -146,6 +146,9 @@ function snapshot(book: Book, sourceLinks?: readonly ExternalLink[]) {
       // Hidden labels are draft settings saved only in the project file.
       // Compare the public contents, leaving the manuscript itself intact.
       if (props.omitFromContents) delete props.contentsLabel;
+      // Earlier projects projected a heading in rebuilt books without recording
+      // any choice. Their original XHTML should still export unchanged.
+      if (!props.titlePage && !props.titleFromHeading) props.omitTitle ??= true;
       return { ...props, body: canonical(body, sourceLinks) };
     }),
   };
@@ -2803,6 +2806,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       const { contentsLabel, omitFromContents, ...rest } = section;
       const { contentsLabel: nextLabel, omitFromContents: nextOmit, ...next } = props;
       if (section.kind !== props.kind) throw Error('Use Export EPUB to change which sections are front matter, chapters or back matter.');
+      if (section.omitTitle !== props.omitTitle) throw Error('Use Export EPUB to show or hide a section title above its text.');
       if (contentsLabel !== nextLabel || omitFromContents !== nextOmit) {
         if (!book.contents && nextLabel?.trim() && !hasVisibleText(nextLabel))
           throw new PublicationFieldError('contentsLabel', 'Enter a visible contents label or clear it to use the section title.', originalSections[index].id);

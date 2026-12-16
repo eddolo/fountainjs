@@ -5,7 +5,7 @@ export function StudioGuide({ details, library, layout, publish }: Record<'detai
   const title = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const actions = [
-    ['Book details', 'Set the title, author, language and cover. Add sections in the outline to build the table of contents. While writing, press Alt+Shift+O to focus the outline. Use Up and Down to browse, Enter to write or Escape to return.', details],
+    ['Book details', 'Set the title, author, language and cover. Use Show title as heading to print a section label above its text or keep it just for navigation. Edit headings already in the manuscript directly. Press Alt+Shift+O to focus the outline. Use Up and Down to browse, Enter to write or Escape to return.', details],
     ['Library and backups', 'Drafts stay in this browser. Use Save project file or back up named versions before clearing site data.', library],
     ['Page layout', 'Press Ctrl+Enter or Command+Enter in a paragraph to start a new page at the cursor. Check margins and page breaks before printing. Use Book preview for reflowable text.', layout],
     ['Publishing tools', 'Check links and images and review any empty chapters. In EPUB preview, choose the edition and follow its contents links. Check the download in Kindle Previewer before submitting to KDP.', publish],

@@ -153,6 +153,20 @@ it('rejects malformed contributor data before opening a project', () => {
   }
 });
 
+it('keeps EPUB labels separate from headings and preserves original export for older projects', async () => {
+  const bytes = makeEPUB();
+  const book = await project(bytes);
+  // The source title is Observations, while the visible heading has a longer name.
+  const section = book.sections[0];
+  expect(section.omitTitle).toBe(true);
+  expect(section.body.content?.[0].type).toBe('heading');
+  delete section.omitTitle;
+  expect((await prepareOriginalLayoutEPUB(book)).bytes).toEqual(bytes);
+  section.omitTitle = false;
+  const saved = readBook(JSON.parse(JSON.stringify(book)));
+  await expect(prepareOriginalLayoutEPUB(saved)).rejects.toThrow('Use Export EPUB to show or hide');
+});
+
 it('recognizes a chapter title split across styled runs with adjoining spaces', async () => {
   const { mimetype, ...files } = unzipSync(makeEPUB());
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!)

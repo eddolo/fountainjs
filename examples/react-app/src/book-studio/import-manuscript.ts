@@ -253,13 +253,6 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     readingFiles.set(item.id, result.chapters[i]);
     if (book.contents && label.length <= 512) item.importedTitle = label;
     if (titlePage) item.titlePage = true;
-    if (front?.retained && i >= start && i < mainText && heading?.type.name !== 'heading') item.omitTitle = true;
-    // Word can keep a volume label with the following heading. Studio's
-    // exported chapter already includes both, in that order.
-    if (front && heading?.type.name === 'paragraph' && body[1]?.type.name === 'heading'
-      && body[1].textContent.replace(/\s+/gu, ' ').trim() === label.replace(/\s+/gu, ' ').trim()) {
-      item.omitTitle = true;
-    }
     item.body = { type: 'doc', content: body.map(block => block.toJSON()) };
     if (isSectionLanguage(node.attrs.language)) item.language = node.attrs.language;
     if (isSectionDirection(node.attrs.direction)) item.direction = node.attrs.direction;
@@ -277,6 +270,8 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
         if (book.contents) item.importedTitle = visible;
       }
     }
+    // XHTML titles and navigation labels are not additional visible headings.
+    if (!item.titleFromHeading && !item.titlePage) item.omitTitle = true;
     return item;
   };
   book.sections = chapters.flatMap((node, index) => {
@@ -298,6 +293,7 @@ export async function readEPUB(file: File, book: Book, retainOriginal = true) {
     const titlePage = makeSection(first, 0, [], original.title);
     titlePage.kind = 'front';
     titlePage.titlePage = true;
+    delete titlePage.omitTitle;
     titlePage.titleFromHeading = original.body[0]?.type === 'heading';
     titlePage.body = { type: 'doc', content: original.body };
     const manuscript = first.content.slice(original.boundary + 1);

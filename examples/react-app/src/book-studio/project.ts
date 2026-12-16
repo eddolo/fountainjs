@@ -175,8 +175,8 @@ export interface BookSection {
   leadsIntoHeading?: boolean;
   /** A source title page that precedes the book's contents. */
   titlePage?: true;
-  /** This section has an outline label and no extra heading in reader output. */
-  omitTitle?: true;
+  /** Suppress the extra heading. Explicit false requests one on a source EPUB section. */
+  omitTitle?: boolean;
   /** Overrides apply only to the generated table of contents. */
   contentsLabel?: string;
   listHeadings?: true;
@@ -581,7 +581,7 @@ function readBookStructure(input: unknown): Book {
       (item.contentsLabel !== undefined && (typeof item.contentsLabel !== 'string' || item.contentsLabel.length > 512
         || /[\r\n]/u.test(item.contentsLabel) || item.titlePage || book.contents)) ||
       (item.omitFromContents !== undefined && (item.omitFromContents !== true || item.kind === 'chapter' || item.titlePage || book.contents)) ||
-      (item.omitTitle !== undefined && item.omitTitle !== true) ||
+      (item.omitTitle !== undefined && typeof item.omitTitle !== 'boolean') ||
       typeof item.id !== 'string' ||
       !item.id ||
       ids.has(item.id) ||

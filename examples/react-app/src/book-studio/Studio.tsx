@@ -1544,6 +1544,15 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   };
   const field = (key: 'title' | 'author' | 'additionalAuthors' | 'description' | 'language', value: string) =>
     change({ ...current.current, [key]: value });
+  const showSectionTitle = (show: boolean) => {
+    const latest = current.current;
+    change({ ...latest, sections: latest.sections.map(section => {
+      if (section.id !== active.id || section.titlePage || usesBodyHeading(section)) return section;
+      const { omitTitle: _omit, ...rest } = section;
+      if (show && !latest.originalEPUB) return rest;
+      return { ...rest, omitTitle: !show };
+    }) });
+  };
   const changePaper = (printSize?: BookPrintSize, customPaper: CustomBookPaper | undefined = current.current.customPaper) =>
     change({ ...current.current, printSize, customPaper });
   const updateContents = (label: string, omit: boolean) => {
@@ -2241,6 +2250,11 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               }} aria-label={active.title} lang={active.language || book.language || undefined} dir={active.direction}>
                 <div className="section-kind" lang="en" dir="ltr">
                   {active.titlePage ? 'Title page' : active.kind === 'chapter' ? 'Chapter ' + (numbered ?? peers.indexOf(active) + 1) : active.kind === 'back' ? 'Back matter' : 'Front matter'}
+                  {!active.titlePage && !usesBodyHeading(active) && <label className="section-heading-switch">
+                    <input type="checkbox" checked={!active.omitTitle}
+                      onChange={event => showSectionTitle(event.target.checked)} />
+                    Show title as heading
+                  </label>}
                   <ManuscriptCount editor={editor} key={active.id} book={book} active={active} openSection={section => {
                     go(section, true);
                     setJump({ section, boundary: 0 });
@@ -2249,21 +2263,24 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
                 {fieldMessage('section')}
                 {!usesBodyHeading(active) && (
                   <input
-                    className="chapter-title" spellCheck={spellcheck}
+                    className="chapter-title" data-label-only={active.omitTitle || active.titlePage || undefined} spellCheck={spellcheck}
                     aria-label="Section title" dir={active.direction ?? "auto"}
+                    aria-description={active.omitTitle || active.titlePage ? 'Outline label. No extra heading appears above the section text.' : undefined}
                     {...invalidField('section')}
                     value={active.title}
                     maxLength={512}
                     onChange={(e) =>
                       change({
-                        ...book,
-                        sections: book.sections.map((s) =>
+                        ...current.current,
+                        sections: current.current.sections.map((s) =>
                           s.id === active.id ? { ...s, title: e.target.value } : s
                         ),
                       })
                     }
                   />
                 )}
+                {!usesBodyHeading(active) && (active.omitTitle || active.titlePage) &&
+                  <p className="section-label-note">Outline label · No extra heading above the text</p>}
                 {editor && <BookWritingSurface key={active.id} spellcheck={spellcheck} book={book} deleted={deleted.current?.section} activeId={active.id} editor={editor} composer={composer} chapterNotes={{
                   labels: footnoteLabels,
                   open: openOtherFootnote,

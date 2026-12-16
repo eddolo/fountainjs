@@ -328,6 +328,82 @@ test('reads Word book details and asks before using the file creator as author',
   await expect(reader.locator('body')).not.toContainText('revision-42');
 });
 
+test('keeps a Word outline label independent of the published section heading', async ({ page }, info) => {
+  const doc = bookStudioSchema.node('doc', {}, [
+    bookStudioSchema.node('paragraph', {}, [bookStudioSchema.text('The first survey began at dawn.')]),
+  ]);
+  await page.goto('book-studio.html');
+  const open = page.getByLabel('Open book project file');
+  await open.setInputFiles({
+    name: 'draft.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, { title: 'Field notes' }).bytes),
+  });
+  const title = page.getByLabel('Section title', { exact: true });
+  const toggle = page.getByRole('checkbox', { name: 'Show title as heading' });
+  await expect(title).toHaveValue('Field notes');
+  await expect(toggle).not.toBeChecked();
+  await title.fill('Tidal pools');
+  await page.getByLabel('Author', { exact: true }).fill('Coast team');
+  await page.screenshot({ path: info.outputPath('outline-only.png') });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  for (const visible of [false, true]) {
+    if (visible) {
+      await toggle.focus();
+      await toggle.press('Space');
+      await expect(toggle).toBeChecked();
+      await page.screenshot({ path: info.outputPath('with-heading.png') });
+    }
+    await button('Book preview').click();
+    const reader = page.frameLocator('iframe');
+    await expect(reader.getByText('The first survey began at dawn.')).toBeVisible();
+    await expect(reader.getByRole('link', { name: 'Tidal pools' })).toBeVisible();
+    await expect(reader.getByRole('heading', { name: 'Tidal pools' })).toHaveCount(visible ? 1 : 0);
+    await button('Page layout').click();
+    const printed = page.frameLocator('iframe[title="Manuscript page layout"]')
+      .locator('[data-fountain-page] .fountain-page-preview__body').filter({ hasText: 'The first survey began at dawn.' });
+    await expect(printed).toBeVisible();
+    await expect(printed.getByText('Tidal pools', { exact: true })).toHaveCount(visible ? 1 : 0);
+    await printed.screenshot({ path: info.outputPath(visible ? 'printed-heading.png' : 'printed-label-only.png') });
+    await button('Write').click();
+    for (const format of ['Word', 'EPUB']) {
+      const download = page.waitForEvent('download');
+      await button(format === 'Word' ? 'Export Word document' : 'Export EPUB ↓').click();
+      const confirm = button('Download with these changes');
+      if (await Promise.race([download.then(() => false), confirm.waitFor().then(() => true)])) await confirm.click();
+      const bytes = await readFile(await (await download).path());
+      const reopened = (format === 'Word' ? importDOCX : importEPUB)(bytes, bookStudioSchema).document;
+      const headings: string[] = [];
+      reopened.descendants(node => { if (node.type.name === 'heading') headings.push(node.textContent); });
+      expect(headings.filter(text => text === 'Tidal pools'), format).toHaveLength(visible ? 1 : 0);
+      expect(reopened.textContent, format).toContain('The first survey began at dawn.');
+      const fresh = await page.context().browser()!.newPage();
+      try {
+        await fresh.goto(page.url());
+        await fresh.getByLabel('Open book project file').setInputFiles({
+          name: format === 'Word' ? 'returned.docx' : 'returned.epub',
+          mimeType: format === 'Word' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/epub+zip',
+          buffer: bytes,
+        });
+        await expect(fresh.getByLabel('Book title', { exact: true })).toHaveValue('Field notes');
+        await fresh.getByRole('button', { name: 'Book preview', exact: true }).click();
+        const preview = fresh.frameLocator('iframe');
+        await expect(preview.getByText('The first survey began at dawn.')).toBeVisible();
+        await expect(preview.getByRole('link', { name: 'Tidal pools' })).toBeVisible();
+        await expect(preview.getByRole('heading', { name: 'Tidal pools' }), format).toHaveCount(visible ? 1 : 0);
+      } finally {
+        await fresh.close();
+      }
+    }
+  }
+  await toggle.uncheck();
+  const saved = page.waitForEvent('download');
+  await button('Save project file').click();
+  await title.fill('Unsaved change');
+  await open.setInputFiles({ name: 'restored.fbook', mimeType: 'application/json', buffer: await readFile(await (await saved).path()) });
+  await expect(title).toHaveValue('Tidal pools');
+  await expect(toggle).not.toBeChecked();
+});
+
 test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
   await page.setViewportSize({ width: 970, height: 650 });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

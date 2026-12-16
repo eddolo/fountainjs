@@ -42,6 +42,18 @@ In a rebuilt EPUB, an uncaptioned opening image selected as the book cover scale
 
 [Open Book Studio](https://eddolo.github.io/fountainjs/book-studio.html) from the website's primary navigation. The first visit opens a blank manuscript. Return to the same address in the same browser profile to resume it.
 
+In **Write**, use **Show title as heading** to decide whether a section label
+also appears above the text. Clearing it keeps the label in the outline and
+leaves the table of contents settings alone. For example, a dedication can
+stay easy to find while the printed page starts with the dedication itself.
+When the heading is part of the manuscript, edit it directly instead.
+
+Book Studio keeps imported EPUB navigation labels separate from the visible
+text. To add a heading to an imported reading file, select the checkbox and
+use **Export EPUB**. Original-layout export preserves the source heading
+structure and flags this change. Save the project file to keep the checkbox
+editable. Reopening a published heading can turn it into regular manuscript text.
+
 Choose **Quick guide** in the top bar to jump to book details, the Library, page layout or publishing tools. Press **Escape** to close it. **Saved locally** means the draft lives in the current browser profile. Download a project file before clearing site data or changing devices.
 
 For large manuscripts, Book Studio saves in the background and updates the word count in batches. If the browser blocks worker startup, Studio saves in the main window instead. Both paths check for edits from another tab before writing. Wait for **Saved locally** before closing the tab.
