@@ -50,7 +50,8 @@ const markedReplace = process.argv.includes('--marked-replace');
 const prefixPaste = process.argv.includes('--prefix-paste');
 const suffixPaste = process.argv.includes('--suffix-paste');
 const edgePaste = prefixPaste || suffixPaste;
-const pasteCheck = multi || edgePaste || process.argv.includes('--paste');
+const phrasePaste = process.argv.includes('--phrase-paste');
+const pasteCheck = phrasePaste || multi || edgePaste || process.argv.includes('--paste');
 const captionCheck = process.argv.includes('--captions');
 const entry = resolve(process.argv[2] ?? 'dist', 'sparse-keys.mjs');
 const paragraphExample = resolve('examples/react-app/src/shared-paragraphs.ts');
@@ -106,7 +107,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
+      ({ duplicate, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, phrasePaste, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -181,6 +182,11 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                           },
                           ...destination(),
                         ]
+                      : phrasePaste
+                      ? ['Soup-chicken stock and soy', 'Tare is the concentrated seasoning'].map(text => ({
+                          type: 'paragraph', attrs: { align: 'center' },
+                          content: [{ type: 'text', text, marks: [{ type: 'strong' }] }],
+                        }))
                       : pasteCheck
                       ? [
                           {
@@ -238,7 +244,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
+      { duplicate: retainedMove, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, phrasePaste, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -1335,9 +1341,16 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       continue;
     }
     if (pasteCheck) {
-      await caret('a', 0, 0);
-      if (multi) await page.keyboard.press('Shift+ArrowDown');
-      await page.keyboard.press('Shift+End');
+      const phrase = '-chicken stock', prefix = 'Tare is the concentrated';
+      if (phrasePaste) {
+        await caret('a', 0, 'Soup'.length + phrase.length);
+        for (const _ of phrase) await page.keyboard.press('Shift+ArrowLeft');
+        assert.equal(await page.evaluate(() => window.getSelection().toString()), phrase);
+      } else {
+        await caret('a', 0, 0);
+        if (multi) await page.keyboard.press('Shift+ArrowDown');
+        await page.keyboard.press('Shift+End');
+      }
       // Windows Playwright WebKit drops event-authored clipboard payloads
       // even for a plain textarea. Exercise the actual handlers separately.
       // Keep the boundary comparison on the same event transport in all engines.
@@ -1355,7 +1368,24 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           if (!window.clip.getData('text/html')) throw Error('Missing copied HTML');
         });
       else await page.keyboard.press('Control+c');
-      await caret('b', multi ? 2 : 1, emptyPaste ? 0 : 2);
+      if (phrasePaste) {
+        if (bridge) {
+          assert.equal(await page.evaluate(() => window.clip.getData('text/plain')), phrase);
+        } else {
+          // A native textarea will reveal leading or trailing newlines even
+          // when the editor prefers the rich HTML representation.
+          await page.evaluate(() => {
+            const field = document.body.appendChild(document.createElement('textarea'));
+            field.id = 'external-copy';
+            field.focus();
+          });
+          await page.keyboard.press('Control+v');
+          const field = page.locator('#external-copy');
+          assert.equal(await field.inputValue(), phrase);
+          await field.evaluate(element => element.remove());
+        }
+      }
+      await caret('b', multi ? 2 : 1, phrasePaste ? prefix.length : emptyPaste ? 0 : 2);
       if (cellPaste || listPaste || leaveQuote) {
         const selected = await page.evaluate(() => {
           const paragraphs = document.querySelectorAll('#b p');
@@ -1393,6 +1423,39 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           document.activeElement.dispatchEvent(event);
         });
       else await page.keyboard.press('Control+v');
+      if (phrasePaste) {
+        await page.waitForFunction(expected => window.rooms.b.editor.state.doc.child(1).textContent === expected,
+          prefix + phrase + ' seasoning', { timeout: 3000 });
+        await page.keyboard.type('s');
+        assert.equal(await page.locator('#b p').nth(1).textContent(), prefix + phrase + 's seasoning');
+        await history('b');
+        assert.equal(await page.locator('#b p').nth(1).textContent(), prefix + phrase + ' seasoning');
+        await caret('a', 1, 0);
+        await page.keyboard.press('End');
+        await page.keyboard.type('!');
+        const check = async (pasted, typed) => {
+          const text = prefix + (pasted ? phrase : '') + ' seasoning' + (typed ? '!' : '');
+          await sync(['Soup-chicken stock and soy', text]);
+          for (const id of ['a', 'b']) {
+            const paragraph = page.locator('#' + id + ' p').nth(1);
+            assert.equal((await paragraph.locator('strong').allTextContents()).join(''), text);
+            assert.equal(await paragraph.evaluate(p => getComputedStyle(p).textAlign), 'center');
+          }
+        };
+        await check(true, true);
+        await history('b');
+        await check(false, true);
+        await history('b', true);
+        await check(true, true);
+        await history('a');
+        await check(true, false);
+        await history('a', true);
+        await check(true, true);
+        assert.deepEqual(errors, []);
+        console.log(engine.name(), browser.version(), bridge ? 'transferred events' : 'native clipboard',
+          'passed backward phrase copy, inline paste, peer typing and independent history');
+        continue;
+      }
       if (multi) {
         await page.waitForFunction(({ quotePaste, emptyPaste, cellPaste, listPaste }) => {
           const doc = window.rooms.b.editor.state.doc;

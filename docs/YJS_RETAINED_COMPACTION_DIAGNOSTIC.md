@@ -2084,6 +2084,29 @@ and verified both views through undo and redo. Run
 `--retained-paste` to include concurrent suffix edits, both delivery orders
 and reopening. The cases include leading, middle and trailing blank lines.
 
+### Copying a formatted phrase between writers
+
+Run the same interaction on both adapters with a local library build.
+
+```sh
+node scripts/check-sparse-keys.mjs dist --phrase-paste
+node scripts/check-sparse-keys.mjs dist --phrase-paste --sparse
+```
+
+Select `-chicken stock` backward inside bold, centered prose. Copy it from
+writer A and paste after `concentrated` in writer B. The check requires
+`Tare is the concentrated-chicken stock seasoning` in a single paragraph.
+Typing immediately after the paste must put the character before the space.
+After undoing that character, the other writer adds punctuation offline.
+Both documents must agree on the text, emphasis and alignment through
+independent undo and redo of the paste and punctuation.
+
+Chromium 151 and Firefox 153 also pasted the native clipboard into a
+standalone textarea and verified the exact phrase with no extra line
+breaks. Windows WebKit 26.5 used transferred clipboard events and checked
+the plain-text payload directly. This does not verify the native WebKit
+clipboard or a separate desktop application.
+
 ### Multiline plain-text paste across a quote boundary
 
 The public adapter stayed connected when pasting from a quote into the
