@@ -112,6 +112,64 @@ test('cancels Word validation after the reader finishes without replacing the op
   }
 });
 
+async function manuscriptClipboard(page: Page, browserName: string, writer: Locator) {
+  // Windows Playwright WebKit advertises text/html but returns empty event-authored data.
+  // Exercise the actual copy and paste handlers there without claiming native OS coverage.
+  const transfer = browserName === 'webkit' && process.platform === 'win32'
+    ? await page.evaluateHandle(() => new DataTransfer()) : undefined;
+  if (transfer) test.info().annotations.push({ type: 'clipboard', description: 'In-page DataTransfer on Windows WebKit' });
+  const clipboard = async (key: string) => {
+    if (!transfer) return page.keyboard.press(key);
+    const type = key === 'Control+c' ? 'copy' : key === 'Control+x' ? 'cut' : 'paste';
+    await writer.evaluate((element, { type, data }) => {
+      if (type !== 'paste') data.clearData();
+      element.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
+    }, { type, data: transfer });
+  };
+  return clipboard;
+}
+
+test('pasting part of a formatted Word paragraph stays inline in the manuscript', async ({ page, browserName }) => {
+  const prefix = 'Tare is the concentrated';
+  const suffix = ' seasoning that brings a stock to serving strength.';
+  const fragment = '-chicken stock';
+  const attrs = { layout: { unit: 'pt', keepWithNext: true } };
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Sauces' }] },
+    { type: 'paragraph', attrs: { align: 'center', layout: { unit: 'pt', keepWithNext: true } },
+      content: [{ type: 'text', marks: [{ type: 'strong' }], text: 'Soup' + fragment + ' and soy' }] },
+    { type: 'paragraph', attrs, content: [{ type: 'text', text: prefix + suffix }] },
+    { type: 'paragraph', attrs, content: [{ type: 'text', text: 'Add' + fragment + ' here' }] },
+  ] });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'soup.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, { title: 'Sauces', creator: 'Team' }).bytes) });
+  const paragraphs = page.locator('.sheet .fountain-editor p');
+  const clipboard = await manuscriptClipboard(page, browserName, page.locator('.sheet .fountain-editor'));
+  const source = paragraphs.filter({ hasText: 'Soup' });
+  const destination = paragraphs.filter({ hasText: prefix });
+  await selectRun(source, 'Soup', fragment, ' and soy');
+  await clipboard('Control+c');
+  await selectRun(destination, prefix, '', suffix);
+  await clipboard('Control+v');
+  await expect(destination).toHaveText(prefix + fragment + suffix);
+  await expect(destination.locator('strong')).toHaveText(fragment);
+  await expect(paragraphs).toHaveCount(3);
+  await page.keyboard.press('Control+z');
+  await expect(destination).toHaveText(prefix + suffix);
+  await selectRun(paragraphs.filter({ hasText: 'Add' }), 'Add', fragment, ' here');
+  await clipboard('Control+c');
+  await selectRun(destination, prefix, '', suffix);
+  await clipboard('Control+v');
+  await expect(destination).toHaveText(prefix + fragment + suffix);
+  await expect(destination.locator('strong')).toHaveCount(0);
+  await expect(paragraphs).toHaveCount(3);
+  await page.keyboard.press('Control+z');
+  await expect(destination).toHaveText(prefix + suffix);
+  await expect(source).toHaveText('Soup' + fragment + ' and soy');
+});
+
 test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
   await page.setViewportSize({ width: 970, height: 650 });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
@@ -15868,7 +15926,7 @@ test('repairs duplicate ' + location + ' bookmarks in an older project without g
   }, { exported, container, id })).toContain('Central readings');
 });
 
-test('keeps copied heading links independent in the same manuscript', async ({ page, browserName }, info) => {
+test('keeps copied heading links independent in the same manuscript', async ({ page, browserName }) => {
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles({
     name: 'Atlas.md', mimeType: 'text/markdown',
@@ -15878,19 +15936,7 @@ test('keeps copied heading links independent in the same manuscript', async ({ p
   const links = writer.locator('a[href]');
   const anchors = writer.locator('h2 a[id]');
   const original = await anchors.first().getAttribute('id');
-  // Windows Playwright WebKit advertises text/html but returns empty event-authored data.
-  // Exercise the actual copy and paste handlers there without claiming native OS coverage.
-  const transfer = browserName === 'webkit' && process.platform === 'win32'
-    ? await page.evaluateHandle(() => new DataTransfer()) : undefined;
-  if (transfer) info.annotations.push({ type: 'clipboard', description: 'In-page DataTransfer on Windows WebKit' });
-  const clipboard = async (key: string) => {
-    if (!transfer) return page.keyboard.press(key);
-    const type = key === 'Control+c' ? 'copy' : key === 'Control+x' ? 'cut' : 'paste';
-    await writer.evaluate((element, { type, data }) => {
-      if (type !== 'paste') data.clearData();
-      element.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true }));
-    }, { type, data: transfer });
-  };
+  const clipboard = await manuscriptClipboard(page, browserName, writer);
   await writer.locator('p').last().click();
   await page.keyboard.press('Control+a');
   await clipboard('Control+c');

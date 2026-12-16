@@ -20,6 +20,32 @@ function mount(plugins: NonNullable<Parameters<typeof createEditor>[0]['plugins'
   return { editor, view, cleanup: () => { view.destroy(); editor.destroy(); target.remove(); } };
 }
 
+it.each(['fountain', 'html'] as const)('pastes a partial styled paragraph inline but keeps the full block via %s', source => {
+  const original = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', attrs: { align: 'center' }, content: [
+    { type: 'text', text: 'Soup-chicken' }, { type: 'text', text: ' stock and soy', marks: [{ type: 'strong' }] },
+  ] }] });
+  const target = mount([createHistoryPlugin()], {}, { type: 'doc', content: [p('Tare seasoning')] });
+  try {
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 0], 4, [0, 1], 6)));
+    const copied = clipboard('copy');
+    original.view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toBe('-chicken stock');
+    target.editor.dispatch(target.editor.createTransaction().setSelection(Selection.cursor([0, 0], 4)));
+    const paste = clipboard('paste', source === 'fountain' ? { [mime]: copied.data.get(mime)! }
+      : { 'text/html': copied.data.get('text/html')! });
+    target.view.dom.dispatchEvent(paste.event);
+    expect(target.editor.state.doc.childCount).toBe(1);
+    expect(target.editor.getText()).toBe('Tare-chicken stock seasoning');
+    expect(target.view.dom.querySelector('strong')?.textContent).toBe(' stock');
+    expect(undo(target.editor)).toBe(true);
+    expect(target.editor.getText()).toBe('Tare seasoning');
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 0], 0, [0, 1], 14)));
+    const whole = clipboard('copy');
+    original.view.dom.dispatchEvent(whole.event);
+    expect(JSON.parse(whole.data.get(mime)!).document.content[0].attrs.align).toBe('center');
+  } finally { original.cleanup(); target.cleanup(); }
+});
+
 it.each(['fountain', 'html'] as const)('pastes clipped isolated text inline via %s without copying its RTL paragraph', source => {
   const original = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', attrs: { dir: 'rtl' }, content: [
     { type: 'text', text: 'פרטי ' },

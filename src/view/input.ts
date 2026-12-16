@@ -93,10 +93,12 @@ interface PendingNativeRichPaste {
 function selectedTextDocument(document: Node, selection: Selection): Node | null {
   if (selection.isCollapsed) return null;
   const visit = (node: Node, path: readonly number[]): Node | null => {
+    const start = comparePaths(path, selection.path);
+    const end = comparePaths(path, selection.endPath);
     if (node.isText) {
-      if (comparePaths(path, selection.path) < 0 || comparePaths(path, selection.endPath) > 0) return null;
-      const from = comparePaths(path, selection.path) === 0 ? selection.from : 0;
-      const to = comparePaths(path, selection.endPath) === 0 ? selection.to : node.text?.length ?? 0;
+      if (start < 0 || end > 0) return null;
+      const from = start === 0 ? selection.from : 0;
+      const to = end === 0 ? selection.to : node.text?.length ?? 0;
       if (to < from || (to === from && selection.isSingleText)) return null;
       return node.withText((node.text ?? '').slice(from, to));
     }
@@ -105,15 +107,9 @@ function selectedTextDocument(document: Node, selection: Selection): Node | null
       return selected ? [selected] : [];
     });
     if (content.length) return node.copy(content);
-    const afterStart = comparePaths(path, selection.path) > 0;
-    const beforeEnd = comparePaths(path, selection.endPath) < 0;
-    return node.childCount === 0 && afterStart && beforeEnd ? node : null;
+    return node.childCount === 0 && start > 0 && end < 0 ? node : null;
   };
-  const content = document.content.flatMap((child, index) => {
-    const selected = visit(child, [index]);
-    return selected ? [selected] : [];
-  });
-  return content.length ? document.copy(content) : null;
+  return visit(document, []);
 }
 
 function sameMarks(left: readonly import('../core').Mark[], right: readonly import('../core').Mark[]): boolean {
@@ -747,14 +743,17 @@ export class InputManager {
       } else document = schema.topNodeType.create({}, [selected]);
     }
     if (!document) return null;
-    // Text inside an isolate owns its direction. Carry the inline fragment
-    // without the source paragraph's layout, which would force a block paste.
-    if (schema.nodes.paragraph && getActiveInlineDirection(this.editor)) {
+    // A clipped paragraph carries inline marks, not the source block layout.
+    // Keep whole paragraphs and structural selections as authored.
+    const paragraph = schema.nodes.paragraph;
+    const clipped = selection instanceof Selection && document.childCount === 1
+      && document.child(0).type === paragraph && document.child(0).nodeSize < doc.child(selection.path[0]).nodeSize;
+    if (paragraph && (clipped || getActiveInlineDirection(this.editor))) {
       let scope = document;
       while (scope.childCount === 1 && !scope.child(0).type.isInline) scope = scope.child(0);
       if (scope.childCount && scope.content.every(node => node.type.isInline)) {
         try {
-          const inline = document.copy([schema.nodes.paragraph.create({}, scope.content)]);
+          const inline = document.copy([paragraph.create({}, scope.content)]);
           schema.validate(inline);
           document = inline;
         } catch { /* A custom schema can require the original carrier. */ }
