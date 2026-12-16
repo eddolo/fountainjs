@@ -8,6 +8,7 @@
 // Synthetic rooms only. The XML control can lose concurrent edits.
 // --sparse --layout --manuscript=local.epub compares the imported spine bodies.
 // --baseline=earlier/dist --layout --manuscript=local.epub compares two retained builds.
+// Add --trusted-v1 to use each build's trusted loader on identical V1 bytes.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -43,7 +44,7 @@ if (fixture && (!(sparse || trusted) || chapters))
   throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain or bold paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
-if (baseline && (sparse || trusted || v2 || !process.argv.some(arg => arg.startsWith('--manuscript='))))
+if (baseline && (sparse || fixture || v2 || !process.argv.some(arg => arg.startsWith('--manuscript='))))
   throw Error('Use --baseline only for a V1 manuscript comparison.');
 const control = baseline ? 'baseline' : trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
 const formats = {
@@ -266,7 +267,7 @@ try {
       await page.addScriptTag({ content: name === 'baseline' ? previous : code });
       if (manuscript) await page.addStyleTag({ path: resolve(dist, 'styles.css') });
       const timing = await page.evaluate(
-        async ({ name, size, formatted, chapters, v2, layout, proof, checkSync }) => {
+        async ({ name, size, formatted, chapters, v2, layout, proof, checkSync, trustedOpen }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
@@ -281,7 +282,7 @@ try {
           };
           const start = performance.now();
           let doc;
-          if (name === 'trusted') doc = adapter.openTrustedYjsSnapshotV1(data);
+          if (trustedOpen) doc = adapter.openTrustedYjsSnapshotV1(data);
           else {
             doc = new Y.Doc();
             const applySnapshot = v2 ? Y.applyUpdateV2 : Y.applyUpdate;
@@ -325,13 +326,18 @@ try {
           const view = new core.EditorView(host, editor);
           const end = performance.now();
           measureLayout(start, end, 'open');
+          if (trustedOpen) {
+            const encoded = Y.encodeStateAsUpdate(doc);
+            if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
+              throw Error('Trusted open changed snapshot contents');
+          }
           if (proof) {
             const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest(
               'SHA-256', new TextEncoder().encode(value)
             )), n => n.toString(16).padStart(2, '0')).join('');
-            const verify = async expected => {
-              if (core.getCollaborationState(editor).status !== 'connected' ||
-                  await digest(window.probe.canonical(editor.getJSON())) !== expected)
+            const verify = async (expected, reader = editor) => {
+              if (core.getCollaborationState(reader).status !== 'connected' ||
+                  await digest(window.probe.canonical(reader.getJSON())) !== expected)
                 throw Error('Manuscript model mismatch or disconnected editor');
             };
             await verify(proof.before);
@@ -344,11 +350,26 @@ try {
             await verify(proof.after);
             if (host.textContent.length !== text.length + 1) throw Error('Manuscript edit missing from view');
             const rendered = await digest(host.textContent);
+            let peerVerified = false;
+            if (checkSync) {
+              // Outside the timings, check a stock peer with the original
+              // snapshot and only the missing structs from the edited book.
+              const remote = new Y.Doc();
+              if (v2) Y.applyUpdateV2(remote, data);
+              else Y.applyUpdate(remote, data);
+              const peer = open(adapter, remote, 'peer', undefined, window.probe.extra);
+              await verify(proof.before, peer);
+              Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(remote)));
+              await verify(proof.after, peer);
+              peerVerified = true;
+              peer.destroy();
+              remote.destroy();
+            }
             view.destroy();
             editor.destroy();
             doc.destroy();
             return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start,
-              firstEdit: edited - editStart, ...rendering, rendered };
+              firstEdit: edited - editStart, ...rendering, rendered, peerVerified };
           }
           const check = (suffix) => {
             const list = host.querySelectorAll('p,h2');
@@ -379,11 +400,6 @@ try {
             }
           };
           check('');
-          if (name === 'trusted') {
-            const encoded = Y.encodeStateAsUpdate(doc);
-            if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
-              throw Error('Trusted open changed snapshot contents');
-          }
           const editStart = performance.now();
           editor.dispatch(
             editor.createTransaction().insertText([size - 1, 0], ('Paragraph ' + (size - 1)).length, '!')
@@ -468,9 +484,15 @@ try {
           doc.destroy();
           return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start, firstEdit, ...rendering };
         },
-        { name, size, formatted, chapters, v2, layout, proof, checkSync: (sparse || trusted) && pair === 0 }
+        { name, size, formatted, chapters, v2, layout, proof, checkSync: (sparse || trusted || !!baseline) && pair === 0,
+          trustedOpen: name === 'trusted' || (!!baseline && trusted) }
       );
       if (proof) {
+        if (pair === 0) {
+          assert.equal(timing.peerVerified, true, name + ' skipped manuscript sync');
+          results[name].manuscriptPeerVerified = timing.peerVerified;
+        }
+        delete timing.peerVerified;
         results.retained.rendered ??= timing.rendered;
         assert.equal(timing.rendered, results.retained.rendered);
         delete timing.rendered;
@@ -492,7 +514,9 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), baselineBundle: previous && hash(previous), harness: hash(readFileSync(new URL(import.meta.url))), results },
+      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1',
+        ...(proof && { trustedOpen: trusted }),
+        chromium: browser.version(), bundle: hash(code), baselineBundle: previous && hash(previous), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2
     )

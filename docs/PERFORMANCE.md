@@ -50,6 +50,30 @@ The first edit was faster in nine of ten measured pairs. Both builds
 produced matching document and rendered text checks. This measures the
 collaborative editor after import and excludes Book Studio's file loading.
 
+### Checking the same edit on another peer
+
+The manuscript comparison now opens a second editor during the first
+warmup for each build, outside the timing window. Stock Yjs loads the
+original snapshot on that peer. The benchmark verifies its entire model,
+applies the writer's incremental update and checks the edited model again.
+Each successful row records `manuscriptPeerVerified`. Both editors in a
+pair use the same build. This checks local sync, without a network provider.
+
+Run the command below with `8e61baf7` as the earlier build and `9bea9016`
+as the candidate. Repeat with `--trusted-v1` only for complete verified
+snapshots. With that flag both writers must reproduce the original bytes
+before editing, and the second editor still uses stock Yjs.
+
+| Replay | Open through layout (earlier → candidate, ms) | First edit through layout (earlier → candidate, ms) |
+| --- | ---: | ---: |
+| Stock V1 | 802.00 → 825.95 | 157.70 → 131.65 |
+| Trusted V1 | 657.70 → 733.50 | 143.05 → 121.35 |
+
+These separate Chromium runs used the same 2,089-block book and ten
+measured pairs per row. Both peers passed in each comparison. The edit
+improved in nine stock pairs and all ten trusted pairs. Opening medians
+increased in both runs, so the evidence supports an edit improvement only.
+
 ## Editing prose beside bookmarks and formatted breaks
 
 The retained adapter now checks formatting on inline nodes using the same
