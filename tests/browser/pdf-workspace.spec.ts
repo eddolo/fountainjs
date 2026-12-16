@@ -116,6 +116,32 @@ test('add a drawn signature and fill a native field without replacing the origin
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
 });
 
+test('canceling PDF unlock returns keyboard focus to the file chooser trigger', async ({ page }) => {
+  await page.goto('pdf-workspace.html');
+  const password = page.getByLabel('Password', { exact: true });
+  for (const name of ['Choose a PDF', 'Open PDF']) {
+    const trigger = page.getByRole('button', { name, exact: true });
+    await trigger.focus();
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (await chooser).setFiles('tests/fixtures/pdf-workspace-password.pdf');
+    await expect(password).toBeFocused();
+    if (name === 'Choose a PDF') await page.keyboard.press('Escape');
+    else {
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(trigger).toBeEnabled();
+    await expect(trigger).toBeFocused();
+  }
+  const retry = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await retry).setFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('bad') });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open PDF', exact: true })).toBeFocused();
+});
+
 test('unlock a password-protected PDF, sign and reopen the encrypted copy', async ({ page }, info) => {
   const inputFile = 'tests/fixtures/pdf-workspace-password.pdf';
   const source = await readFile(inputFile);

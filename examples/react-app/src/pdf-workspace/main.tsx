@@ -48,6 +48,8 @@ function Workspace() {
   const input = useRef<HTMLInputElement>(null);
   const scan = useRef<HTMLInputElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
+  const pickerTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const passwordDialog = useRef<HTMLDialogElement>(null);
   const passwordRequest = useRef<(password: string | null) => void>(null);
   const controller = useRef<{ viewer: PDFViewer; events: EventBus; signal: AbortSignal; annotations?: AnnotationEditorUIManager }>(null);
@@ -209,8 +211,16 @@ function Workspace() {
     openButton.current?.focus();
   }
 
-  async function open(source?: File | Promise<File>) {
+  useEffect(() => {
+    // The trigger stays disabled while PDF.js tears down a canceled load.
+    if (fileBusy || !returnFocus.current) return;
+    if (document.activeElement === document.body) returnFocus.current.focus();
+    returnFocus.current = null;
+  }, [fileBusy, error]);
+
+  async function open(source?: File | Promise<File>, trigger?: HTMLButtonElement | null) {
     if (!source || !canLeave('open')) return;
+    returnFocus.current = null;
     loading.current = true;
     setError('');
     setNotice('');
@@ -261,6 +271,7 @@ function Workspace() {
       setOpened({ file, pdf, access, accessMessage });
     } catch (failure) {
       await task?.destroy();
+      if (cancelled || trigger) returnFocus.current = trigger ?? openButton.current;
       if (!cancelled) setError(errorText(failure));
     } finally {
       loading.current = false;
@@ -281,10 +292,16 @@ function Workspace() {
     void open(receivePDFHandoff());
   }, []);
 
+  function pickPDF(event: React.MouseEvent<HTMLButtonElement>) {
+    pickerTrigger.current = event.currentTarget;
+    input.current?.click();
+  }
+
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
-    void open(file);
+    void open(file, pickerTrigger.current);
+    pickerTrigger.current = null;
   }
 
   function drop(event: DragEvent) {
@@ -411,7 +428,7 @@ function Workspace() {
     <header className="workspace-heading">
       <StudioTrail pdf />
       <StudioSwitch to="book" />
-      <button ref={openButton} type="button" disabled={fileBusy || saving} onClick={() => input.current?.click()}>Open PDF</button>
+      <button ref={openButton} type="button" disabled={fileBusy || saving} onClick={pickPDF}>Open PDF</button>
       <input ref={input} type="file" accept="application/pdf,.pdf" aria-label="Choose PDF file" hidden onChange={choose} />
       <span className="pdf-name">{opened?.file.name}</span>
       {opened && <button type="button" className="download-pdf" disabled={unavailable} onClick={() => void download()}>
@@ -470,7 +487,7 @@ function Workspace() {
       {!opened && <div className="pdf-empty">
         <h2>Drop a PDF here</h2>
         <p>Fill form fields, add text or highlights, or place a signature on the original pages. Files stay on this device.</p>
-        <button type="button" disabled={fileBusy} onClick={() => input.current?.click()}>Choose a PDF</button>
+        <button type="button" disabled={fileBusy} onClick={pickPDF}>Choose a PDF</button>
       </div>}
       <div className="pdf-scroll" onInputCapture={() => { if (notice) setNotice(''); }} ref={container} hidden={!opened} aria-label="PDF pages" tabIndex={0} inert={saving || fileBusy}>
         <div className="pdfViewer" />

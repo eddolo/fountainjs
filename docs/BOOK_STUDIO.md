@@ -717,6 +717,8 @@ When a newer offline copy finishes downloading, it takes over after you close al
 
 **PDF Studio ↗** opens a separate app in a new browser tab. Choose **Open PDF** there to pick a file. Switch back to your original Book Studio tab to continue with the same manuscript and undo history.
 
+If you cancel the password prompt with **Escape** or **Cancel**, keyboard focus returns to **Choose a PDF** or **Open PDF**, whichever you used. You can press **Enter** to choose another file. A failed file open also lets you retry from the same button.
+
 You can also drop a PDF on Book Studio or choose it with the file picker. Select **Open in PDF Studio** to send that file to the new tab.
 
 Use **Draw signature**, **Add text**, or **Highlight** on the original pages. **Add image** places a scanned signature or stamp. Drag the image to position it and use its handles to resize it. Full-color stamps require browser support for canvas in a web worker. When this is unavailable, **Trace signature** converts a cropped PNG or JPEG of dark ink on white or transparent paper to black vector outlines. Choose a file up to 8 MiB. Review the result before downloading because faint strokes, colors and background details can change. You can drag, resize or undo the signature. Fill existing AcroForm fields in **Read** mode. **Download PDF** saves a new copy with those annotations and field values. The original page text and graphics stay in place. PDF Studio handles files locally.
