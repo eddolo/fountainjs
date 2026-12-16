@@ -11484,19 +11484,29 @@ test('chooses wording from two tabs in a single bold paragraph', async ({ page, 
   const dialog = other.getByRole('dialog', { name: 'Compare manuscript' });
   await dialog.getByText('Choose wording (2 changes)').click();
   const wording = dialog.getByRole('checkbox', { name: 'Replace cold with saved warm' });
+  const paragraph = dialog.getByRole('checkbox', { name: 'Use saved paragraph 1' });
+  const section = dialog.getByRole('checkbox', { name: 'Restore saved section Chapter 1' });
   await wording.focus();
   await other.keyboard.press('Space');
   await expect(wording).toBeChecked();
+  await expect(paragraph).toBeChecked({ indeterminate: true });
+  await expect(section).toBeChecked({ indeterminate: true });
   await other.keyboard.press('Space');
   await expect(dialog.locator('.word-choices')).toHaveJSProperty('open', true);
   await expect(wording).toBeFocused();
   await expect(wording).not.toBeChecked();
+  for (const parent of [paragraph, section]) {
+    await expect(parent).toHaveJSProperty('indeterminate', false);
+    await expect(parent).not.toBeChecked();
+  }
   await other.keyboard.press('Space');
   await expect(wording).toBeChecked();
   await button('Hide edits').click();
   await button('Show edits').click();
   await expect(wording).toBeVisible();
   await expect(wording).toBeChecked();
+  await expect(paragraph).toBeChecked({ indeterminate: true });
+  await expect(section).toBeChecked({ indeterminate: true });
   await expect(dialog.locator('.block-result')).toHaveText('In the copy The warm wind reached the shore at dusk.');
   await dialog.locator('.block-result').scrollIntoViewIfNeeded();
   await dialog.screenshot({ path: info.outputPath('words.png') });
@@ -11544,7 +11554,9 @@ test('combines formatted paragraphs from both tabs within one chapter', async ({
   await second.uncheck();
   await first.check();
   const whole = dialog.getByRole('checkbox', { name: 'Restore saved section Chapter 1' });
+  await expect(whole).toBeChecked({ indeterminate: true });
   await whole.check();
+  await expect(whole).toHaveJSProperty('indeterminate', false);
   await expect(dialog.locator('.block-result')).toHaveCount(0);
   await whole.uncheck();
   await expect(first).not.toBeChecked();

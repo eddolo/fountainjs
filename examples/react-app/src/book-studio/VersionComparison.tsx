@@ -309,7 +309,9 @@ function ChapterEdits({ saved, current, choice, choose }: {
       };
       return <li key={index}>
         {choose && <label className="recover-selection">
-          <input type="checkbox" checked={!!whole} onChange={event => pick(event.target.checked)} />
+          <input type="checkbox" checked={!!whole}
+            ref={input => { if (input) input.indeterminate = !!wording?.size; }}
+            onChange={event => pick(event.target.checked)} />
           {before === undefined ? 'Remove current ' + name + ' ' + (after! + 1) + ' in the copy'
             : (after === undefined ? 'Bring back saved ' : 'Use saved ') + name + ' ' + (before + 1)}
         </label>}
@@ -478,7 +480,8 @@ export function VersionComparison({ saved, current, label, close, open, recovery
         </label>}
       </div>}
       {open && recoverable && old && <label className="recover-selection">
-        <input type="checkbox" checked={selected.has(id)} onChange={event => {
+        <input ref={input => { if (input) input.indeterminate = blocks.has(id); }}
+          type="checkbox" checked={selected.has(id)} onChange={event => {
           const next = new Set(selected);
           for (const section of group?.earlier ?? [old]) {
             if (event.target.checked) next.add(section.id);

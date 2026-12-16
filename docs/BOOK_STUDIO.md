@@ -775,6 +775,8 @@ In a new manuscript, **Replace empty Chapter 1** uses the starter chapter’s pl
 
 To combine changes from two tabs, choose **Save as local copy** in the tab with the conflict and wait for **Saved locally**. From that recovery copy, choose **Library → Combine with original**. The comparison reads the original as saved when you open the dialog.
 
+A dash in a checkbox means you selected individual changes within that paragraph or section. A check mark means you selected the entire item.
+
 Choose **Restore saved section** to take a whole section from the original. To keep edits from both drafts within a chapter, open **Show edits** and select individual paragraphs or other blocks. **In the copy** shows the selected text or removal. Each selected block includes all its formatting and nested content. A list or table is one block.
 
 When a paragraph or heading contains several separate text changes, expand **Choose wording**. Press Space on a focused checkbox to select or clear a phrase. Clearing the last phrase keeps the choices open. **Hide edits** followed by **Show edits** brings back any selected phrases. Select the saved phrases you want and review **In the copy** before opening the result. The rest keeps the current wording. Choosing the whole block replaces individual wording choices. If the formatting boundaries, links or inline objects differ, the comparison is too large, or the browser lacks word segmentation, choose the whole block instead.
