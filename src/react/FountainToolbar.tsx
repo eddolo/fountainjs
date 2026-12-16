@@ -31,6 +31,7 @@ import {
   deleteImage,
   mergeTableCells,
   resizeTableColumn,
+  selectNode,
   selectTableColumn,
   selectTableRow,
   splitTableCell,
@@ -332,8 +333,13 @@ export function FountainToolbar({
     editor.dispatch(editor.state.createTransaction().setNodeAttrs([...activeTable.tablePath, activeTable.cell.row],
       { ...activeRow.attrs, repeatHeader: !rowRepeats }));
   };
-  const tableSelected = Boolean(activeTable)
-    || (editor.state.selection instanceof NodeSelection && editor.state.selection.nodeType === 'table');
+  const selection = editor.state.selection;
+  const wholeTable = selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : null;
+  const tableSelected = Boolean(activeTable || wholeTable);
+  const selectWholeTable = () => {
+    if (activeTable && selectNode(editor, activeTable.tablePath) && panel === 'table') closePanel();
+  };
+  const alignment = wholeTable ? getNodeAtPath(editor.state.doc, wholeTable).attrs.placement : activeImage?.node.attrs.align;
   const clipboardHistory = getClipboardHistoryState(editor);
   const activeTextStyle = getActiveTextStyle(editor);
 
@@ -652,6 +658,8 @@ export function FountainToolbar({
   };
   type ToolbarEntry = readonly [FountainToolbarActionId, ReactNode];
   const entry = (actionId: FountainToolbarActionId, control: ReactNode): ToolbarEntry => [actionId, control];
+  const tableEntry = (id: FountainToolbarActionId, label: ToolbarMessage, action: () => void, disabled = !activeTable) =>
+    entry(id, tool(id, label, action, { disabled }));
   const toolbarGroup = (groupId: FountainToolbarGroupId, entries: readonly ToolbarEntry[]) => {
     const requested = actionOrder[groupId] ?? [];
     const byId = new Map(entries);
@@ -699,10 +707,14 @@ export function FountainToolbar({
       })),
     ]),
     alignment: () => toolbarGroup('alignment', [
-      entry('align-left', tool('align-left', 'Align left', () => activeImage ? setImageAlignment(editor, 'left') : setTextAlignment(editor, 'left'), { active: activeImage?.node.attrs.align === 'left' })),
-      entry('align-center', tool('align-center', 'Align center', () => activeImage ? setImageAlignment(editor, 'center') : setTextAlignment(editor, 'center'), { active: activeImage?.node.attrs.align === 'center' })),
-      entry('align-right', tool('align-right', 'Align right', () => activeImage ? setImageAlignment(editor, 'right') : setTextAlignment(editor, 'right'), { active: activeImage?.node.attrs.align === 'right' })),
-      entry('justify', tool('justify', 'Justify', () => setTextAlignment(editor, 'justify'))),
+      ...(['left', 'center', 'right'] as const).map(side => {
+        const id = `align-${side}` as const;
+        return entry(id, tool(id, `Align ${side}`, () => wholeTable
+          ? setNodeAttributes(editor, wholeTable, { placement: side, indentTwips: undefined })
+          : activeImage ? setImageAlignment(editor, side) : setTextAlignment(editor, side),
+        { active: alignment === side }));
+      }),
+      entry('justify', tool('justify', 'Justify', () => setTextAlignment(editor, 'justify'), { disabled: !!wholeTable })),
     ]),
     insert: () => toolbarGroup('insert', [
       entry('definition-list', editor.state.schema.nodes.definition_list && tool('definition-list', 'Insert definition list', () => insertDefinitionList(editor))),
@@ -724,19 +736,20 @@ export function FountainToolbar({
       entry('hard-break', tool('hard-break', 'Line break', () => insertHardBreak(editor))),
     ]),
     table: () => tableControls === 'expanded' ? toolbarGroup('table', [
-      entry('add-table-row', tool('add-table-row', 'Add table row', () => addTableRow(editor), { disabled: !isInsideNode(editor, 'table') })),
-      entry('delete-table-row', tool('delete-table-row', 'Delete table row', () => deleteTableRow(editor), { disabled: !isInsideNode(editor, 'table') })),
-      entry('add-table-column', tool('add-table-column', 'Add table column', () => addTableColumn(editor), { disabled: !isInsideNode(editor, 'table') })),
-      entry('delete-table-column', tool('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), { disabled: !isInsideNode(editor, 'table') })),
-      entry('delete-table', tool('delete-table', 'Delete entire table', () => deleteTable(editor), { disabled: !tableSelected })),
-      entry('merge-cells', tool('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), { disabled: !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2 })),
-      entry('split-cell', tool('split-cell', 'Split merged table cell', () => splitTableCell(editor), { disabled: !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1) })),
-      entry('toggle-header-row', tool('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor), { disabled: !activeTable })),
+      tableEntry('add-table-row', 'Add table row', () => addTableRow(editor), !isInsideNode(editor, 'table')),
+      tableEntry('delete-table-row', 'Delete table row', () => deleteTableRow(editor), !isInsideNode(editor, 'table')),
+      tableEntry('add-table-column', 'Add table column', () => addTableColumn(editor), !isInsideNode(editor, 'table')),
+      tableEntry('delete-table-column', 'Delete table column', () => deleteTableColumn(editor), !isInsideNode(editor, 'table')),
+      tableEntry('delete-table', 'Delete entire table', () => deleteTable(editor), !tableSelected),
+      tableEntry('merge-cells', 'Merge selected table cells', () => mergeTableCells(editor), !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2),
+      tableEntry('split-cell', 'Split merged table cell', () => splitTableCell(editor), !activeTable || (activeTable.cell.colspan === 1 && activeTable.cell.rowspan === 1)),
+      tableEntry('toggle-header-row', 'Toggle header row', () => toggleTableHeaderRow(editor)),
       entry('toggle-row-repeat-header', tool('toggle-row-repeat-header', 'Repeat row on pages', toggleRowRepetition, { disabled: !activeRow?.type.spec.attrs?.repeatHeader, active: rowRepeats })),
-      entry('toggle-header-column', tool('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor), { disabled: !activeTable })),
-      entry('toggle-header-cell', tool('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor), { disabled: !activeTable })),
-      entry('select-row', tool('select-row', 'Select table row', () => selectTableRow(editor), { disabled: !activeTable })),
-      entry('select-column', tool('select-column', 'Select table column', () => selectTableColumn(editor), { disabled: !activeTable })),
+      tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
+      tableEntry('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor)),
+      tableEntry('select-table', 'Select whole table', selectWholeTable),
+      tableEntry('select-row', 'Select table row', () => selectTableRow(editor)),
+      tableEntry('select-column', 'Select table column', () => selectTableColumn(editor)),
       entry('column-width', tool('column-width', 'Set table column width', () => {
         const width = activeTable?.map.columnWidth(activeTable.cell.column) ?? 120;
         setTableWidth(String(width));
@@ -1028,6 +1041,7 @@ export function FountainToolbar({
           <p className="fountain-toolbar__hint">{t('Changes column layout and inherited text direction. Explicit cell and paragraph overrides remain unchanged.')}</p>
         </fieldset>}
         <fieldset><legend>{t('Selection')}</legend>
+          {menuTool('select-table', 'Select whole table', selectWholeTable, { disabled: !activeTable })}
           {menuTool('select-row', 'Select row', () => selectTableRow(editor), { disabled: !activeTable })}
           {menuTool('select-column', 'Select column', () => selectTableColumn(editor), { disabled: !activeTable })}
           {menuTool('merge-cells', 'Merge selected cells', () => mergeTableCells(editor), { disabled: !(editor.state.selection instanceof CellSelection) || editor.state.selection.cellPaths.length < 2 })}

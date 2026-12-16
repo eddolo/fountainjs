@@ -210,6 +210,9 @@ describe('supplied React toolbar composition', () => {
     await act(async () => root.render(<FountainToolbar editor={editor} groups={['insert', 'table']} tableControls="expanded" />));
     expect(mount.querySelector('[data-fountain-toolbar-action="add-table-row"]')).not.toBeNull();
     expect(mount.querySelector('[data-fountain-toolbar-action="table-menu"]')).toBeNull();
+    const selectTable = mount.querySelector<HTMLButtonElement>('[data-fountain-toolbar-action="select-table"]')!;
+    await act(async () => selectTable.click());
+    expect(editor.state.selection).toMatchObject({ kind: 'node', nodePath: [1], nodeType: 'table' });
 
     await act(async () => root.render(<FountainToolbar editor={editor} groups={['insert', 'table']} />));
 

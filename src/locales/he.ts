@@ -253,6 +253,7 @@ const messages = {
   'Search clipboard history': 'חיפוש בהיסטוריית הלוח',
   'Search copied text': 'חיפוש בטקסט שהועתק',
   'Select column': 'בחירת עמודה',
+  'Select whole table': 'בחירת הטבלה כולה',
   'Select row': 'בחירת שורה',
   'Select table column': 'בחירת עמודה בטבלה',
   'Select table row': 'בחירת שורה בטבלה',

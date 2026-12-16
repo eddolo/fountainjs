@@ -111,6 +111,18 @@ describe('HTML fallback wrapper structure', () => {
     expect(HTMLImporter.parse(HTMLExporter.export(browser, { document: false }), schema).toJSON()).toEqual(browser.toJSON());
   });
 
+  it('retains percentage table widths with native metadata taking precedence', () => {
+    for (const importer of [HTMLImporter, ServerHTMLImporter]) {
+      const width = (attrs: string) => importer.parse(
+        `<table ${attrs}><tr><td>Term</td></tr></table>`, schema).child(0).attrs.preferredWidth;
+      expect(width('width="65%"')).toEqual({ unit: 'percent', value: 65 });
+      expect(width('width="65%" style="width:42.5%"')).toEqual({ unit: 'percent', value: 42.5 });
+      expect(width(`style="width:60%" data-fountain-table-preferred-width='{"unit":"pt","value":180}'`))
+        .toEqual({ unit: 'pt', value: 180 });
+      for (const invalid of ['101%', '-5%', '0%', '10%junk']) expect(width(`width="${invalid}"`)).toBeUndefined();
+    }
+  });
+
   it('does not count nested-table rows in a zero rowspan', () => {
     const source = '<table><tr><td rowspan="0">Outer<table><tr><td rowspan="0">Inner</td><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></table></td><td>A</td></tr><tr><td>B</td></tr></table>';
     for (const importer of [HTMLImporter, ServerHTMLImporter]) {

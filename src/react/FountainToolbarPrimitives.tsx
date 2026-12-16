@@ -38,7 +38,7 @@ export type FountainToolbarActionId =
   | 'add-table-row' | 'delete-table-row' | 'add-table-column' | 'delete-table-column'
   | 'delete-table'
   | 'merge-cells' | 'split-cell' | 'toggle-header-row' | 'toggle-header-column'
-  | 'toggle-header-cell' | 'toggle-row-repeat-header' | 'select-row' | 'select-column' | 'column-width';
+  | 'toggle-header-cell' | 'toggle-row-repeat-header' | 'select-table' | 'select-row' | 'select-column' | 'column-width';
 
 export interface FountainToolbarIconProps extends SVGProps<SVGSVGElement> {
   name: FountainToolbarActionId;

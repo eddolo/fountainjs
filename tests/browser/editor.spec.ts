@@ -224,6 +224,31 @@ for (const sample of listDirectionCases) {
   });
 }
 
+test('centers a whole table without resizing it or aligning cell text', async ({ page }) => {
+  await page.goto('/conversion-lab.html');
+  const source = '<table style="width:60%"><tr><td><p>Term</p></td><td><p>Meaning</p></td></tr></table><p>After</p>';
+  await page.getByLabel('Choose documents').setInputFiles({ name: 'terms.html', mimeType: 'text/html', buffer: Buffer.from(source) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: terms.html' });
+  const table = workspace.getByRole('textbox', { name: 'Imported document editor' }).locator('table');
+  const button = (name: string) => workspace.getByRole('button', { name, exact: true });
+  const term = table.locator('td p').first();
+  await term.click();
+  const width = (await table.boundingBox())!.width;
+  const textAlign = await term.evaluate(p => getComputedStyle(p).textAlign);
+  await button('Table options').click();
+  await button('Select whole table').press('Enter');
+  await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
+  await button('Align center').click();
+  await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
+  const margins = await table.evaluate(t => [getComputedStyle(t).marginLeft, getComputedStyle(t).marginRight].map(parseFloat));
+  expect(margins[0]).toBeGreaterThan(5);
+  expect(Math.abs(margins[0] - margins[1])).toBeLessThan(1);
+  expect((await table.boundingBox())!.width).toBeCloseTo(width, 0);
+  await expect(term).toHaveCSS('text-align', textAlign);
+  await button('Undo').click();
+  await expect(table).not.toHaveAttribute('data-fountain-table-placement', 'center');
+});
+
 for (const sample of tableColumnSideCases) {
   test(`inserts table columns on the physical left and right: ${sample.name}`, async ({ page }, info) => {
     await tableColumnSideJourney(page, info, sample);

@@ -2845,6 +2845,15 @@ const CounterView = createReactNodeView(({ node, selected, updateAttributes }) =
 `renderAction`; choose the default contextual `tableControls: 'menu'` or the
 complete `tableControls: 'expanded'` icon group. `FountainComposer.toolbarProps`
 forwards the same options.
+
+In either table control mode, use **Select whole table** (`select-table`)
+then **Align left**, **Align center** or **Align right** to place the table
+without changing column widths or cell text alignment. Placement clears a
+previous leading indent. A full-width table has no spare space to move.
+Inside a cell the same controls align text. HTML import accepts positive
+table widths up to 100% from inline CSS or the HTML width attribute, with
+Fountain's explicit preferred width taking precedence.
+
 For localization, pass `translate`, `lang` and `dir` to the toolbar or through
 `toolbarProps`. The optional `fountainjs-editor/locales/he` entry supplies
 `hebrewToolbar` for the toolbar and clipboard picker.

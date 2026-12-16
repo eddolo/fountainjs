@@ -83,6 +83,12 @@ export function projectHTMLTable<E extends TableElement>(element: E, schema: Sch
     return source.inheritRowMarks(row, node);
   });
   const placement = schema.nodes.table?.spec.attrs?.placement ? readTablePlacement(element) : {};
-  return schema.node('table', { ...readTableLayout(element, Boolean(schema.nodes.table?.spec.attrs?.blockSpacing)),
+  const layout = readTableLayout(element, Boolean(schema.nodes.table?.spec.attrs?.blockSpacing));
+  if (!layout.preferredWidth && schema.nodes.table?.spec.attrs?.preferredWidth) {
+    const width = element.style.width || element.getAttribute('width') || '';
+    const value = Number(/^([0-9]*\.?[0-9]+)%$/.exec(width.trim())?.[1]);
+    if (value > 0 && value <= 100) layout.preferredWidth = { unit: 'percent', value };
+  }
+  return schema.node('table', { ...layout,
     ...placement, ...(schema.nodes.table?.spec.attrs?.indentTwips ? readTableIndent(element) : {}), ...readTableAppearance(element), ...readContainerDirection(element, schema) }, rows);
 }
