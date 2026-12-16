@@ -90,7 +90,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     private startWidth = 0;
     private startDOMWidth = 0;
     private previewWidth = 0;
-    private dragLimit = MAX_WIDTH;
+    private fit?: (delta: number, finish: boolean) => number;
+    private dragDelta = 0;
     private dragging = false;
     private dragDirection = 1;
 
@@ -198,18 +199,67 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       } catch { return null; /* A detached/stale view cannot resize a different node. */ }
     }
 
-    private columnLimit(): number {
-      if (!this.dom.closest('[data-fountain-fit-tables]')) return MAX_WIDTH;
+    // A fixed table owns the grid. Changing just one cell width would
+    // redistribute every other column when its preferred width is applied.
+    private fittedResize() {
       const table = this.dom.closest('table');
       const parent = table?.parentElement;
-      if (!parent || !table) return MAX_WIDTH;
+      const editor = this.editor;
+      if (!editor || !parent || !table || (table.dataset.fountainTableLayout !== 'fixed' && !table.closest('[data-fountain-fit-tables]'))) return;
+      const active = getActiveTableCell(editor, this.getPath());
+      if (!active?.map.valid) return;
+      const { map, cell, tablePath } = active;
+      const index = cell.column + cell.colspan - 1;
+      const outside = index === map.width - 1;
       const style = getComputedStyle(parent);
-      const available = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const row = this.dom.parentElement;
-      const ratio = table.style.width.endsWith('%') ? Math.min(1, parseFloat(table.style.width) / 100) : 1;
-      const others = row ? Array.from(row.children).reduce((total, cell) =>
-        total + (cell === this.dom ? 0 : cell.getBoundingClientRect().width), 0) : 0;
-      return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(available * ratio - others - 2)));
+      const indent = active.table.attrs.indentTwips;
+      const offset = typeof indent === 'number' && !['center', 'right'].includes(String(active.table.attrs.placement)) ? Math.max(0, indent / 15) : 0;
+      const available = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - offset;
+      const width = table.getBoundingClientRect().width;
+      if (!width || !(available >= MIN_WIDTH)) return;
+      const columns = Array.from(table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col'));
+      const original = Array.from({ length: map.width }, (_, i) => {
+        const measured = columns[i]?.getBoundingClientRect().width;
+        if (measured) return measured;
+        const single = map.cells.find(item => item.column === i && item.colspan === 1);
+        return single && table.querySelector('[data-fountain-path="' + single.path.join('.') + '"]')?.getBoundingClientRect().width
+          || map.columnWidth(i) || width / map.width;
+      });
+      const total = original.reduce((a, b) => a + b, 0);
+      const doc = editor.state.doc;
+      const savedWidth = table.style.width;
+      const savedColumns = columns.map(col => col.style.width);
+      const pair = original[index] + (original[index + 1] ?? 0);
+      const minimum = Math.min(MIN_WIDTH, pair / 2);
+      return (delta: number, finish: boolean) => {
+        const widths = original.slice();
+        let next = width;
+        if (outside) {
+          const factor = active.table.attrs.placement === 'center' ? 2 : 1;
+          next = Math.min(available, Math.max(Math.min(width, MIN_WIDTH * map.width), width + factor * delta));
+        } else {
+          widths[index] = Math.max(minimum, Math.min(pair - minimum, original[index] + delta));
+          widths[index + 1] = pair - widths[index];
+        }
+        table.style.width = finish ? savedWidth : next + 'px';
+        columns.forEach((col, i) => { col.style.width = finish ? savedColumns[i] : widths[i] / total * 100 + '%'; });
+        if (finish && delta && doc === editor.state.doc && editor.editable &&
+          (outside ? Math.abs(next - width) >= .5 : widths[index] !== original[index])) {
+          const tr = editor.createTransaction();
+          const preferredWidth = { unit: 'percent', value: Math.min(100, Math.round(next / (available + offset) * 10000) / 100) };
+          tr.setNodeAttrs(tablePath, { ...active.table.attrs, layout: 'fixed', preferredWidth });
+          // Percentage grids are ratios. Avoid rounding a narrow column up on each resize.
+          const scale = Math.max(1, MIN_WIDTH / Math.min(...widths));
+          const grid = widths.map(w => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w * scale))));
+          for (const item of map.cells) {
+            const colwidth = grid.slice(item.column, item.column + item.colspan);
+            const previous = item.node.attrs.colwidth;
+            if (!Array.isArray(previous) || colwidth.some((value, i) => previous[i] !== value)) tr.setNodeAttrs(item.path, { colwidth });
+          }
+          editor.dispatch(tr.setMeta('table$resize', true));
+        }
+        return Math.round(widths[index] * next / total);
+      };
     }
 
     private commit(width: number): boolean {
@@ -227,7 +277,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.dragging = true;
       this.startX = event.clientX;
       this.dragDirection = this.columnDirection;
-      this.dragLimit = this.columnLimit();
+      this.dragDelta = 0;
+      this.fit = this.fittedResize();
       this.startWidth = active.width;
       this.startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.current.attrs.colspan || 1);
       this.previewWidth = active.width;
@@ -240,8 +291,15 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
 
     private onPointerMove = (event: PointerEvent): void => {
       if (!this.dragging) return;
-      const delta = (event.clientX - this.startX) * this.dragDirection;
-      this.previewWidth = Math.max(MIN_WIDTH, Math.min(this.dragLimit, this.startWidth + Math.round(delta)));
+      // Windows Firefox reports the screen origin outside the window.
+      if (event.clientX === 0 && event.clientY < 0) return;
+      const delta = this.dragDelta = (event.clientX - this.startX) * this.dragDirection;
+      if (this.fit) {
+        this.previewWidth = this.fit(delta, false);
+        this.updateResizeValue();
+        return;
+      }
+      this.previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.startWidth + Math.round(delta)));
       this.dom.style.width = `${Math.max(MIN_WIDTH, this.startDOMWidth + this.previewWidth - this.startWidth)}px`;
       this.updateResizeValue();
     };
@@ -269,7 +327,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       window.removeEventListener('pointerup', this.onPointerUp);
       window.removeEventListener('pointercancel', this.onPointerCancel);
       delete this.dom.dataset.fountainResizing;
-      if (commit && this.previewWidth !== this.startWidth && this.columnDirection === this.dragDirection) this.commit(this.previewWidth);
+      const fit = this.fit;
+      this.fit = undefined;
+      if (fit) fit(commit && this.columnDirection === this.dragDirection ? this.dragDelta : 0, true);
+      else if (commit && this.previewWidth !== this.startWidth && this.columnDirection === this.dragDirection) this.commit(this.previewWidth);
       this.renderAttributes();
     }
 
@@ -279,7 +340,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const active = this.activeColumn();
       if (!active) return;
       event.preventDefault();
-      this.commit(Math.min(this.columnLimit(), active.width + direction * this.columnDirection * (event.shiftKey ? 25 : 5)));
+      const delta = direction * this.columnDirection * (event.shiftKey ? 25 : 5);
+      const fit = this.fittedResize();
+      if (fit) fit(delta, true);
+      else this.commit(active.width + delta);
     };
   };
 }

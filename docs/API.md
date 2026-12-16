@@ -613,6 +613,19 @@ All structural commands operate on logical coordinates and preserve valid spans.
 transaction when an arbitrary host transaction leaves missing or overflowing
 geometry.
 
+In the shared editor view, drag a fixed table’s outside edge to resize the
+table within its container. An inside divider redistributes space between
+adjacent columns. The same handles accept Left and Right, with Shift for a
+larger step. Set `data-fountain-fit-tables` on an editor container to use
+this behavior for automatic tables too. The first resize then stores a
+fixed grid with a percentage width. The headless `resizeTableColumn`
+command still sets one logical column width.
+
+When copying part of a top-level paragraph, the editor carries the selected
+inline content and marks without the source paragraph’s layout. Pasting it
+inside a sentence keeps the destination paragraph intact. Copying the whole
+formatted paragraph preserves its block attributes.
+
 `pasteTableCells(editor, text)` distributes a tab/newline matrix from the
 selection's top-left cell, or repeats a smaller matrix across a larger selected
 rectangle. It rejects out-of-bounds targets and cells that would be split.

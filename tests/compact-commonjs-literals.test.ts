@@ -220,3 +220,15 @@ it('shares strings in hoisted functions only for an isolated entry', () => {
   expect(compacted.code.match(/shared chapter label/g)).toHaveLength(1);
   expect(runInNewContext(compacted.code + '; read()')).toEqual(Array(3).fill('shared chapter label'));
 });
+
+it('shares quoted DOM attributes without changing special object keys', () => {
+  const source = `const rows = [
+    { "data-fountain-column-direction": "rtl", "__proto__": { inherited: true } },
+    { "data-fountain-column-direction": "ltr" }
+  ];
+  [rows[0].inherited, Object.keys(rows[0]), rows[1][Object.keys(rows[1])[0]]];`;
+  const result = compactCommonJsLiterals(source);
+  expect(result.code.match(/data-fountain-column-direction/g)).toHaveLength(1);
+  expect(result.code).toContain('"__proto__":');
+  expect(runInNewContext(result.code)).toEqual(runInNewContext(source));
+});

@@ -5473,6 +5473,35 @@ test('pastes into tab-focused code through Chromium clipboard without changing t
   await expect.poll(() => page.evaluate(() => (globalThis as any).fountainBrowserTest.editor.getJSON())).toEqual(original);
 });
 
+test('fixed table edges resize the whole grid independently of internal dividers', async ({ page }) => {
+  await page.evaluate(() => {
+    const { editor } = (globalThis as any).fountainBrowserTest;
+    const { schema } = editor.state;
+    const row = schema.node('table_row', {}, ['Term', 'Meaning'].map((text, i) =>
+      schema.node('table_cell', { colwidth: [i ? 260 : 180] }, [schema.node('paragraph', {}, [schema.text(text)])])));
+    const table = schema.node('table', { layout: 'fixed', preferredWidth: { unit: 'percent', value: 65 } }, [row]);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+  });
+  const table = page.locator('table[data-fountain-path="0"]');
+  const handles = table.locator('.fountain-table-cell__resize-handle');
+  const width = async () => (await table.boundingBox())!.width;
+  const term = async () => (await table.locator('td').first().boundingBox())!.width;
+  const initial = await width();
+  const original = await term();
+  await handles.first().press('Shift+ArrowLeft');
+  expect(await term()).toBeLessThan(original - 20);
+  expect(await width()).toBeCloseTo(initial, 0);
+  const narrow = await term();
+  await handles.last().hover();
+  const box = (await handles.last().boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(box.x + 54, box.y + 10, { steps: 4 });
+  await page.mouse.up();
+  expect(await width()).toBeGreaterThan(initial + 45);
+  expect(await term()).toBeGreaterThan(narrow);
+  expect((await term()) / await width()).toBeCloseTo(narrow / initial, 2);
+});
+
 test('announces table resize values through real keyboard, pointer and history workflows', async ({ page }, info) => {
   const original = await page.evaluate(() => {
     const { editor } = (globalThis as any).fountainBrowserTest;

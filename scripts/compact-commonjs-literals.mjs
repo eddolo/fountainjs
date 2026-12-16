@@ -49,6 +49,14 @@ function shareableUse(node, parent, moduleBindings, code, esm) {
     const start = node.optional ? node.property.start : node.property.start - 1;
     return { value: node.property.name, start, end: node.property.end, member: true };
   }
+  // Quoted object keys such as repeated data and ARIA attributes can reuse
+  // the same private alias as string values. Leave special keys untouched.
+  if (node.type === 'Property' && parent?.type === 'ObjectExpression' && !node.computed && !node.method) {
+    const key = literalValue(node.key);
+    if (key && /^(?:data|aria)-[a-z0-9-]+$/u.test(key)) {
+      return { value: key, start: node.key.start, end: node.key.end, member: true };
+    }
+  }
   const publicField = node.type === 'PropertyDefinition';
   if ((publicField || (node.type === 'Property' && parent?.type === 'ObjectExpression'))
     && !node.computed && !node.shorthand && node.key.type === 'Identifier'

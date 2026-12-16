@@ -13,7 +13,7 @@ import { breakAtCursor, canBreakAtCursor } from './page-break';
 import { Equation } from './Equation';
 import { ParagraphSpacing } from './ParagraphSpacing';
 import { BookObjectHandles } from './BookObjectHandles';
-import { compactRows, resizeBookTable } from './book-table-layout';
+import { compactRows } from './book-table-layout';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
   checkIllustration(await imageFileToDataURL(file, undefined, signal), signal);
@@ -200,14 +200,12 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
   };
 
   return <div onPointerDownCapture={event => {
-    if (event.button === 0) resizeBookTable(editor, event.nativeEvent);
     if (event.button !== 0 || !referenceMarker(event.target)) return;
     // The editor selects ordinary atoms on pointer down. The link owns this
     // gesture so selecting its atom cannot move the link before it is clicked.
     event.stopPropagation();
     if (event.pointerType !== 'touch') event.preventDefault();
   }} onClick={activateReference} onKeyDownCapture={event => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') resizeBookTable(editor, event.nativeEvent);
     if (event.key === 'Enter') activateReference(event);
   }}>
     <section className="fountain-composer">
