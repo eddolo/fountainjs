@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Book Studio can add a local illustration between uniquely identifiable paragraphs in an imported EPUB 3 book while retaining the original chapter markup and artwork.
+
 - Table and image handles now ignore small finger movements before a touch drag starts. Selected images have larger touch targets, and tapping the caption in Chrome places focus in the text field.
 
 - Book Studio lets phone users hide the outline and publishing panels independently. The writing toolbar keeps the caret and search controls visible. Draft comparison now distinguishes partial selections and keeps wording choices open when you clear the last one.

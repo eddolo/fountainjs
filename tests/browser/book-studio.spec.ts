@@ -5540,6 +5540,38 @@ test('corrects a repeated instruction only in the selected EPUB reading file', a
   await page.locator('.sheet').screenshot({ path: info.outputPath('method.png') });
 });
 
+test('adds an illustration between EPUB paragraphs and reopens the original layout', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'field.epub', makeEPUB({ extraMarkup: '<p>The gauge.</p><p>Field notes.</p>' }));
+  const sheet = page.locator('.sheet');
+  await sheet.getByText('The gauge.', { exact: true }).click();
+  await page.keyboard.press('End');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload image', exact: true }).click();
+  await (await chooser).setFiles('tests/fixtures/cross-container-figure.png');
+  const form = page.locator('form.is-image');
+  await form.getByLabel('Alternative text').fill('Survey plate');
+  await form.getByLabel('Image width').fill('180px');
+  await form.getByRole('button', { name: 'Save image' }).click();
+  const picture = sheet.getByRole('img', { name: 'Survey plate' });
+  await expect(picture).toBeVisible();
+  await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
+  const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
+  const preview = frame.getByRole('img', { name: 'Survey plate' });
+  await expect(preview).toHaveCSS('width', '180px');
+  await expect.poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.locator('iframe[title="Original-layout EPUB preview"]').screenshot({ path: info.outputPath('added.png') });
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download this EPUB', exact: true }).click();
+  const file = info.outputPath('added.epub');
+  await (await pending).saveAs(file);
+  await page.getByLabel('Open book project file').setInputFiles(file);
+  await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
+    .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
+  await expect(picture).toHaveCSS('width', '180px');
+  await expect(sheet.getByRole('img', { name: chartAlt })).toBeVisible();
+});
+
 test('resizes an EPUB figure and reopens its directly edited caption in the original layout', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'sizing.epub', makeEPUB());

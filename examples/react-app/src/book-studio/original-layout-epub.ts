@@ -54,7 +54,7 @@ interface LocatedTextPatch extends TextPatch { path: string; node: HTML.TextNode
 type SourceLinkPatch = Omit<Patch, 'insert'> & { link: ExternalLink };
 interface TextMatch { priority: number; count: number; patches?: LocatedTextPatch[] | SourceLinkPatch }
 interface SourceTextSpan { node: HTML.TextNode; from: number; to: number }
-interface ParagraphAddition { previous?: string; next?: string; markup: string }
+interface ParagraphAddition { previous?: string; next?: string; markup: string; figure?: NodeJSON }
 interface BlankRemoval { previous?: string; next?: string; count: number; remove: readonly number[] }
 interface ParagraphRemoval { previous?: string; next?: string; keys: readonly string[] }
 const pageBreakMarkup = '<hr data-fountain-page-break="true" aria-hidden="true" style="display:block;border:0;height:0;margin:0;page-break-after:always;break-after:page"/>';
@@ -1946,6 +1946,49 @@ interface IllustrationPlan {
 
 // A single reading file can supply several Studio sections. Count every image
 // in file order, including unedited uses of the same underlying resource.
+function illustrationHref(path: string, resource: string) {
+  const base = path.split('/').slice(0, -1), target = resource.split('/');
+  let common = 0;
+  while (common < base.length && base[common] === target[common]) common++;
+  return '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/');
+}
+
+// Match existing figures by source before the positional replacement pass.
+// Never interpret a replacement or a repeated source as a new illustration.
+function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAddition[], resources: Map<string, string>) {
+  const originals = before.content?.filter(node => node.type === 'image_super') ?? [];
+  const blocks = after.content ?? [];
+  if (blocks.filter(node => node.type === 'image_super').length <= originals.length) return after;
+  const sources = new Set(originals.map(node => node.attrs?.src));
+  let index = 0;
+  const content = blocks.filter((figure, position) => {
+    if (figure.type !== 'image_super') return true;
+    const src = figure.attrs?.src;
+    if (sources.has(src)) {
+      if (originals[index++]?.attrs?.src !== src) throw Error('Use Export EPUB for reordered or repeated illustrations.');
+      return true;
+    }
+    const previous = modelParagraphKey(blocks[position - 1]), next = modelParagraphKey(blocks[position + 1]);
+    if (!previous || !next || additions.length >= 64 || !isBookIllustration(src) || figure.attrs?.srcset || figure.attrs?.sizes
+      || figure.content?.some(child => child.type !== 'text' || child.marks?.length)) {
+      throw Error('Use Export EPUB or insert a local illustration with a plain caption between two paragraphs.');
+    }
+    resources.set(src, '');
+    additions.push({ previous, next, markup: '', figure });
+    return false;
+  });
+  if (index !== originals.length) throw Error('Use Export EPUB when replacing and adding illustrations together.');
+  return { ...after, content };
+}
+
+function figureMarkup(figure: NodeJSON, src: string) {
+  const node = schema.nodeFromJSON({ ...figure, attrs: { ...figure.attrs, src } });
+  const html = HTMLExporter.export(schema.node('doc', {}, [node]), { document: false }).trim()
+    .replace(/<img\b[^>]*>/u, tag => tag.replace(/ (?:loading|decoding)="[^"]*"/gu, '').slice(0, -1) + '/>');
+  if (invalidXMLText.test(html)) throw Error('An illustration cannot be written to the original XHTML.');
+  return html;
+}
+
 function planIllustrations(before: NodeJSON, after: NodeJSON, plan: IllustrationPlan, resources: Map<string, string>,
   replacements: Set<NodeJSON>, shared: Set<unknown>) {
   const images: NodeJSON[] = [];
@@ -2089,10 +2132,7 @@ function illustrationPatches(
         (element.parentNode && 'tagName' in element.parentNode && element.parentNode.tagName === 'picture')) {
         throw Error('Use Export EPUB to replace a responsive picture with alternate image sources.');
       }
-      const base = path.split('/').slice(0, -1), target = resources.get(edit.image)!.split('/');
-      let common = 0;
-      while (common < base.length && base[common] === target[common]) common++;
-      write(element, 'src', '../'.repeat(base.length - common) + target.slice(common).map(encodeURIComponent).join('/'));
+      write(element, 'src', illustrationHref(path, resources.get(edit.image)!));
     }
     if (edit.alt !== undefined) write(element, 'alt', edit.alt);
     if (edit.title !== undefined) write(element, 'title', edit.title);
@@ -2416,6 +2456,8 @@ function findPatches(
     spanLinks.push({ path, from, to, insert: wrapInlineFormats(source.slice(from, to), [link], targetAllowed) });
     return [];
   });
+  if (added.some((matches, index) => additions[index].figure && matches.length !== 1))
+    throw Error('An added illustration could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
   if (added.some(matches => matches.length !== 1)) throw Error('An added paragraph, heading or page break could not be placed uniquely in the original XHTML. Use Export EPUB instead.');
   if (blanks.some(matches => matches.length !== 1 || !matches[0])) throw Error('A blank paragraph could not be removed uniquely from the original XHTML.');
   if (removed.some((matches, i) => removals[i].keys[0] === breakKey && (matches.length !== 1 || !matches[0]))) {
@@ -2856,8 +2898,7 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
       }
       const plan = illustrations.get(path) ?? { count: 0, edits: new Map() };
       illustrations.set(path, plan);
-      const { before, after } = layouts.get(index) ?? { before: body, after: updated };
-      const original = planIllustrations(before, after, plan, resources, replacements, sharedPictures);
+      const { before, after: revised } = layouts.get(index) ?? { before: body, after: updated };
       const local = byPath.get(path) ?? chapterEdits();
       const capture = <T>(global: T[], chapter: T[]) => {
         const start = global.length;
@@ -2867,6 +2908,8 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
         capture(edits, local.edits), capture(additions, local.additions), capture(blankRemovals, local.blankRemovals),
         capture(removals, local.removals), capture(styles, local.styles), capture(boundaries, local.boundaries),
       ];
+      const after = addedFigures(before, revised, additions, resources);
+      const original = planIllustrations(before, after, plan, resources, replacements, sharedPictures);
       const groups = equationGroups.get(path) ?? new Map<string, EquationGroup>();
       equationGroups.set(path, groups);
       const corrected = planEquations(original, after, moved ? order.indexOf(index) : index, local.equationEdits, groups);
@@ -2927,6 +2970,13 @@ export async function prepareOriginalLayoutEPUB(book: Book, edition: 'edited' | 
   const sourceLinks: ExternalLink[] = [];
   for (const [path, local] of byPath) {
     const xhtml = decoder.decode(archive[path]);
+    for (const addition of local.additions) {
+      if (!addition.figure) continue;
+      if (!modern) throw Error('Use Export EPUB to add a figure to an EPUB 2 book.');
+      const resource = resources.get(String(addition.figure.attrs?.src));
+      if (!resource) throw Error('Missing illustration resource.');
+      addition.markup = figureMarkup(addition.figure, illustrationHref(path, resource));
+    }
     let result: ReturnType<typeof findPatches>;
     try {
       result = findPatches(path, xhtml, local, targetAllowed, illustrations.get(path)!, resources, archive, stylesheets, legacySpacing,

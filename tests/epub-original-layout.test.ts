@@ -5,7 +5,7 @@ import { strFromU8, strToU8, zipSync, unzipSync } from 'fflate';
 import { importManuscript, readEPUB, recoverImportedTitles } from '../examples/react-app/src/book-studio/import-manuscript';
 import { exportOriginalLayoutEPUB, prepareOriginalLayoutEPUB } from '../examples/react-app/src/book-studio/original-layout-epub';
 import { bookContents } from '../examples/react-app/src/book-studio/book-contents';
-import { newBook, readBook } from '../examples/react-app/src/book-studio/project';
+import { newBook, readBook, schema } from '../examples/react-app/src/book-studio/project';
 import { firstChapter, secondChapter, makeEPUB, makeLegacyEPUB, imagePath, nativeNotes, crossChapterNotes, legacyNCXSource, legacyContentsPath, pairedContents } from './fixtures/epub-fixture';
 
 const line = 'Check the reading.';
@@ -1665,6 +1665,46 @@ it('removes plain optional package metadata and refuses to erase embedded source
 });
 
 const replacementCover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+it('refuses ambiguous or external illustration insertions without changing the manuscript', async () => {
+  const source = makeEPUB({ extraMarkup: '<p>North</p><p>South</p>'.repeat(2) });
+  const book = await project(source);
+  const blocks = [...book.sections[0].body.content!];
+  const figure = schema.node('image_super', { src: replacementCover, alt: 'Survey plate' }).toJSON();
+  blocks.splice(blocks.findIndex(node => node.content?.[0].text === 'South'), 0, figure);
+  book.sections[0].body = { ...book.sections[0].body, content: blocks };
+  const snapshot = JSON.stringify(book);
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/illustration could not be placed uniquely/);
+  expect(JSON.stringify(book)).toBe(snapshot);
+  figure.attrs = { ...figure.attrs, src: 'https://example.org/gauge.png' };
+  await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/local illustration/);
+});
+
+it('packages an added illustration between source paragraphs without rewriting existing artwork or other chapters', async () => {
+  const passage = '<p class="before">The gauge.</p><p id="after">Field notes.</p>';
+  const original = makeEPUB({ extraMarkup: passage });
+  const book = await project(original);
+  const blocks = [...book.sections[0].body.content!];
+  const figure = schema.node('image_super', {
+    src: replacementCover, alt: 'Gauge & ruler', width: '45%', align: 'right',
+  }, [schema.text('Reading < 20 cm')]).toJSON();
+  blocks.splice(blocks.findIndex(node => node.content?.[0].text === 'Field notes.'), 0, figure);
+  book.sections[0].body = { ...book.sections[0].body, content: blocks };
+  const bytes = await exportOriginalLayoutEPUB(book);
+  const before = unzipSync(original), after = unzipSync(bytes);
+  const added = Object.keys(after).filter(path => !(path in before));
+  expect(added).toHaveLength(1);
+  expect(Buffer.from(after[added[0]]).toString('base64')).toBe(replacementCover.split(',')[1]);
+  expect(strFromU8(after[packagePath])).toContain(added[0].slice('OEBPS/'.length));
+  const chapter = strFromU8(after[firstChapter]);
+  const inserted = chapter.match(/<figure[^>]*><img [^>]*alt="Gauge &amp; ruler"[^>]*\/>[\s\S]*?<\/figure>/u)?.[0];
+  expect(inserted).toContain('Reading &lt; 20 cm');
+  expect(chapter.replace(inserted!, '')).toEqual(strFromU8(before[firstChapter]));
+  for (const path of Object.keys(before)) {
+    if (path !== firstChapter && path !== packagePath) expect(after[path]).toEqual(before[path]);
+  }
+  expect((await project(bytes)).sections[0].body.content).toEqual(blocks);
+});
 
 it('keeps EPUB 2 illustrations compatible and checks cover and image formats independently', async () => {
   const book = await project(makeLegacyEPUB());
