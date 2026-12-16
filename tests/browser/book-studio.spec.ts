@@ -339,6 +339,10 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
   const start = await term();
   await drag(handles.first(), -130, 0);
   expect(await term()).toBeLessThan(start - 120);
+  // Retain the narrow-divider regression, then leave enough space for the
+  // glossary labels after the author shrinks the whole table.
+  await drag(handles.first(), 80, 0);
+  expect(Math.abs(await term() - (start - 50))).toBeLessThan(2);
   const narrow = await term();
   await drag(handles.last(), 60, 0);
   expect(await term()).toBeGreaterThan(narrow + 5);
@@ -396,6 +400,43 @@ test('long manuscript controls keep formatting, table and image sizing in reach'
       expect(Math.abs(shape.width - resizedTable.width)).toBeLessThan(.02);
     };
     await checkTable(fresh.locator('.sheet table').first());
+    const grid = fresh.locator('.sheet table').first();
+    const stored = await grid.locator('tr').first().locator('td').evaluateAll(cells =>
+      cells.map(cell => Number(cell.getAttribute('data-colwidth'))));
+    const preferred = JSON.parse((await grid.getAttribute('data-fountain-table-preferred-width'))!);
+    await fresh.getByLabel('Author', { exact: true }).fill('Field team');
+    for (const format of ['Word', 'EPUB']) {
+      const saved = fresh.waitForEvent('download');
+      await fresh.getByRole('button', { name: format === 'Word' ? 'Export Word document' : 'Export EPUB ↓', exact: true }).click();
+      const confirm = fresh.getByRole('button', { name: 'Download with these changes' });
+      if (await Promise.race([saved.then(() => false), confirm.waitFor().then(() => true)])) await confirm.click();
+      const bytes = await readFile(await (await saved).path());
+      const restored = (format === 'Word' ? importDOCX : importEPUB)(bytes, bookStudioSchema).document;
+      const reopened = restored.content.find(node => node.type.name === 'table')!;
+      expect(reopened.attrs.placement, format).toBe('center');
+      expect(reopened.attrs.preferredWidth, format).toMatchObject({ unit: 'percent', value: expect.closeTo(preferred.value, 1) });
+      for (const row of reopened.content) {
+        expect(row.content.map(cell => (cell.attrs.colwidth as number[])[0]), format)
+          .toEqual(stored.map(width => expect.closeTo(width, 1)));
+      }
+      if (format === 'EPUB') {
+        const files = unzipSync(bytes);
+        const chapter = Object.keys(files).find(key => key.endsWith('.xhtml') && strFromU8(files[key]!).includes('A concentrated seasoning'))!;
+        await page.route('https://reader.test/**', route => {
+          const path = new URL(route.request().url()).pathname.slice(1);
+          return route.fulfill({ body: Buffer.from(files[path]!),
+            contentType: path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' : 'application/xhtml+xml' });
+        });
+        await page.goto('https://reader.test/' + chapter);
+        const published = page.locator('table').first();
+        await expect(published).toContainText('A concentrated seasoning');
+        const shape = await dimensions(published);
+        expect(Math.abs(shape.center)).toBeLessThan(2);
+        expect(Math.abs(shape.fraction - resizedTable.fraction)).toBeLessThan(.01);
+        expect(Math.abs(shape.width - resizedTable.width)).toBeLessThan(.02);
+        await published.screenshot({ path: info.outputPath('published-terms.png') });
+      }
+    }
     await fresh.getByRole('button', { name: 'Book preview', exact: true }).click();
     await checkTable(fresh.frameLocator('iframe[title="Manuscript reading preview"]').locator('table').first());
     await fresh.getByRole('button', { name: 'Page layout', exact: true }).click();

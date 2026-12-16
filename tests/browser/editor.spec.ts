@@ -5738,7 +5738,7 @@ test('an internal divider preserves a fitted print width and untouched columns o
   await table.getByRole('separator').first().press('Shift+ArrowRight');
   expect(Math.abs((await first.boundingBox())!.width - before - 25)).toBeLessThan(1);
   expect(await table.locator('td').last().getAttribute('data-colwidth')).toBe('180');
-  await style.evaluate(el => el.remove());
+  await style.evaluate(el => (el as HTMLStyleElement).remove());
   await expect(table).toHaveAttribute('data-fountain-table-preferred-width', JSON.stringify({ unit: 'pt', value: 540 }));
   expect((await table.boundingBox())!.width).toBeCloseTo(720, 0);
 });
