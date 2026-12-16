@@ -1580,6 +1580,34 @@ client delta invalidate the cached positions. Equivalent normalized peer
 lists no longer dispatch another editor transaction. The measured gain
 applies to cursor updates in an open room. Cold opening remains separate.
 
+### Resolving stored peer ranges after editing
+
+The default adapter now verifies a text stream's parent key against the live
+Yjs map entry. This avoids walking unrelated streams for each endpoint.
+Foreign streams with matching keys and replaced streams cannot claim an anchor.
+The stored room format and existing alignment registers are unchanged.
+
+Run `node scripts/check-sparse-keys.mjs dist --awareness=path/to/fixture --peers --ranges`
+with the fixture above. To measure the baseline, supply the build directory
+from `43830571` to the updated script. After the twelve-author check, a
+writer captures 200 three-character ranges spread across 5,000 paragraphs.
+The receiver resolves them after fourteen insertions at the start of the
+document. Each round checks both endpoints against their expected shift.
+
+[Chromium 151 samples](yjs-peer-ranges-43830571.json) show the medians in
+milliseconds over ten rounds per run after four warmups. The runs alternate
+which build goes first.
+
+| Build | Resolve 200 ranges | Deliver 12 selections | Local edit |
+| --- | ---: | ---: | ---: |
+| 43830571 | 25.55 | 38.45 | 20.00 |
+| Direct lookup | 13.55 | 39.50 | 20.20 |
+| Direct lookup | 13.05 | 37.95 | 19.30 |
+| 43830571 | 25.45 | 39.35 | 19.85 |
+
+The improvement applies to resolving batches of saved ranges. Delivery and
+local typing showed no consistent change. This test excludes room opening.
+
 ### Paragraph layout in the private experiment
 
 The compact trial previously rejected paragraphs and headings with layout

@@ -256,6 +256,14 @@ export class RetainedTextStore {
     if (retainedMapExceeds(this.styles, MAX_PARTITIONS)) throw new RangeError('Too many retained style definitions.');
   }
 
+  // A parent key is only a hint. A different pool or a replaced stream
+  // can have the same key, so confirm the current map value by identity.
+  private streamId(type: unknown): string | undefined {
+    if (!(type instanceof Y.Text) || type.parent !== this.texts) return;
+    const id = type._item?.parentSub;
+    if (validId(id) && this.texts.get(id) === type) return id;
+  }
+
   private readValidatedStream(id: string): Y.Text {
     const text = this.texts.get(id);
     if (!(text instanceof Y.Text)) throw new Error('Unknown retained text stream.');
@@ -426,9 +434,8 @@ export class RetainedTextStore {
       // The first edit by a peer can define a style along with the text.
       // New definitions cannot change the meaning of an existing run.
       if (Object.is(type, this.styles) && this.onlyAddsEntries(type, keys, transaction)) continue;
-      if (!(type instanceof Y.Text) || type.parent !== this.texts || keys.size !== 1 || !keys.has(null)) return;
-      const id = type._item?.parentSub;
-      if (!validId(id) || this.texts.get(id) !== type) return;
+      const id = this.streamId(type);
+      if (!id || keys.size !== 1 || !keys.has(null)) return;
       streams.push(id);
     }
     if (!streams.length) return;
@@ -493,9 +500,9 @@ export class RetainedTextStore {
       if (type === this.metadata) return this.projectMany(ids);
       if (type === this.texts || type === this.owners || type === this.styles) {
         if (!this.onlyAddsEntries(changed, keys, transaction)) return this.projectMany(ids);
-      } else if (type instanceof Y.Text && type.parent === this.texts) {
-        const stream = type._item?.parentSub;
-        if (!validId(stream)) return this.projectMany(ids);
+      } else if (type instanceof Y.Text) {
+        const stream = this.streamId(type);
+        if (!stream) return this.projectMany(ids);
         changedStreams.add(stream);
       }
     }
@@ -709,13 +716,12 @@ export class RetainedTextStore {
     try {
       if (!value || typeof value !== 'object') return undefined;
       const point = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(value), this.document);
-      if (!point || !(point.type instanceof Y.Text)) return undefined;
-      for (const [streamId, text] of this.texts) if (text === point.type) {
-        const entry = this.partitions(streamId).find(partition => point.index >= partition.from && point.index <= partition.to);
-        return entry ? { id: entry.id, offset: point.index - entry.from, association: point.assoc < 0 ? -1 : 1 } : undefined;
-      }
+      if (!point) return;
+      const streamId = this.streamId(point.type);
+      if (!streamId) return;
+      const entry = this.scan(streamId).find(partition => point.index >= partition.from && point.index <= partition.to);
+      if (entry) return { id: entry.id, offset: point.index - entry.from, association: point.assoc < 0 ? -1 : 1 };
     } catch { return undefined; }
-    return undefined;
   }
 
   destroy(): void {

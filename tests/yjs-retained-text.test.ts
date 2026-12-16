@@ -5,6 +5,26 @@ import { LEAF, ORDER, RetainedTextStore, type RetainedTextSeed, type RetainedTex
 
 const plain = (store: RetainedTextStore, id: string) => store.project(id).runs.map(run => run.text).join('');
 
+it('resolves a peer cursor by live stream identity without enumerating unrelated text', () => {
+  const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'local'), other = new RetainedTextStore(doc, 'foreign');
+  try {
+    store.seed(Array.from({ length: 500 }, (_, i) => ({
+      stream: 'stream' + i, id: 'part' + i, runs: [{ text: 'Draft' }],
+    })));
+    other.create('stream499', 'part499', [{ text: 'Draft' }]);
+    const anchor = store.relative('part499', 3, -1);
+    const foreign = other.relative('part499', 3, -1);
+    const pool = doc.getMap<Y.Text>('local:texts');
+    const scan = vi.spyOn(pool, Symbol.iterator);
+    expect(store.resolve(anchor)).toEqual({ id: 'part499', offset: 3, association: -1 });
+    expect(store.resolve(foreign)).toBeUndefined();
+    expect(store.resolve(Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(doc.getText('loose'), 0)))).toBeUndefined();
+    pool.set('stream499', new Y.Text('replacement'));
+    expect(store.resolve(anchor)).toBeUndefined();
+    expect(scan).not.toHaveBeenCalled();
+  } finally { store.destroy(); other.destroy(); doc.destroy(); }
+});
+
 it('validates IDs at stream and partition entry points before reusing a checked owner', () => {
   const document = new Y.Doc(), store = new RetainedTextStore(document, 'seed');
   try {

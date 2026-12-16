@@ -14,6 +14,8 @@ const multiline = process.argv.includes('--multiline');
 const breaks = multiline || process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
+const ranges = process.argv.includes('--ranges');
+if (ranges && (!peers || process.argv.includes('--sparse'))) throw Error('--ranges requires --peers with the default adapter');
 const directedTask = process.argv.includes('--directed-task');
 const metadata = process.argv.includes('--metadata');
 const direction = process.argv.includes('--direction');
@@ -726,7 +728,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
       continue;
     }
     if (peers) {
-      const result = await page.evaluate(() => {
+      const result = await page.evaluate(measureRanges => {
         const { a, writers } = window.rooms, { core, protocol } = window.fixture;
         const rows = writers.map((_, i) => 4999 - i * 400);
         const delivery = [], typing = [];
@@ -761,15 +763,38 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
           if (highlights.length !== writers.length || Array.from(highlights).some(el => el.textContent.length !== 3))
             throw Error('Missing painted ranges');
         }
-        return { authors: writers.length, delivery, typing };
-      });
+        const result = { authors: writers.length, delivery, typing };
+        if (measureRanges) {
+          // The writer still has the original snapshot. Each range on the
+          // receiver must have moved by the number of insertions above it.
+          const source = writers[0].editor, doc = source.state.doc;
+          const writer = core.getCollaborationAdapter(source), reader = core.getCollaborationAdapter(a.editor);
+          const anchors = Array.from({ length: 200 }, (_, i) => {
+            const from = core.textPointToPosition(doc, [i * 25 + 24, 0], 2);
+            const value = writer.captureRelativeRange(doc, from, from + 3);
+            if (!value) throw Error('Missing shared range');
+            return { value, expected: from + typing.length };
+          });
+          result.rangeCount = anchors.length;
+          result.ranges = Array.from({ length: 14 }, () => {
+            const start = performance.now();
+            const resolved = anchors.map(({ value }) => reader.resolveRelativeRange(a.editor.state.doc, value));
+            const elapsed = performance.now() - start;
+            if (resolved.some((range, i) => range?.from !== anchors[i].expected || range.to !== anchors[i].expected + 3))
+              throw Error('Incorrect peer range after typing');
+            return elapsed;
+          });
+        }
+        return result;
+      }, ranges);
       assert.deepEqual(errors, []);
       const median = samples => {
         const measured = samples.slice(4).sort((a, b) => a - b);
         return +((measured[4] + measured[5]) / 2).toFixed(2);
       };
       console.log(JSON.stringify({ chromium: browser.version(), ...result,
-        deliveryMs: median(result.delivery), typingMs: median(result.typing) }));
+        deliveryMs: median(result.delivery), typingMs: median(result.typing),
+        ...(ranges && { rangesMs: median(result.ranges) }) }));
       continue;
     }
     if (awarenessEntry) {
