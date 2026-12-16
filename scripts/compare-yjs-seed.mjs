@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 const reopen = process.argv.includes('--reopen');
 const blank = process.argv.includes('--blank');
 const layout = process.argv.includes('--layout');
+const highlights = process.argv.includes('--highlights');
 const heap = process.argv.includes('--heap');
 const edits = process.argv.includes('--edits');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -23,8 +24,11 @@ for (const mode of ['base', 'candidate']) {
       {
         name: 'compare',
         load(id) {
+          const source = id.replaceAll('\\', '/').match(/\/(src\/(?:core\/decoration|view\/(?:dom-renderer|view))\.ts)$/);
+          if (mode === 'base' && highlights && source)
+            return execFileSync('git', ['show', revision + ':' + source[1]], { encoding: 'utf8' });
           if (
-            mode === 'base' &&
+            mode === 'base' && !highlights &&
             /\/src\/yjs\/retained-(document|adapter|text|nodes)\.ts$/.test(id.replaceAll('\\', '/'))
           )
             return execFileSync(
@@ -68,9 +72,9 @@ try {
       page.on('pageerror', (e) => console.error(e.message));
       await page.addScriptTag({ content: code[key] });
       const { html: markup, ...timing } = await page.evaluate(
-        ([enabled, load, retain, typeTwice, measureLayout, empty]) =>
-          window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout, empty),
-        [structured, reopen, heap, edits, layout, blank],
+        ([enabled, load, retain, typeTwice, measureLayout, empty, marked]) =>
+          window.probe(enabled, load ? 'reopen' : 'fresh', retain, typeTwice, measureLayout, empty, marked),
+        [structured, reopen, heap, edits, layout, blank, highlights],
       );
       // Sample after the timed opening and first edit. Use a fresh page
       // per trial and explicitly retain the editor through both collections.
@@ -87,7 +91,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, structured, reopen, heap, edits, layout, blank, snapshot: snapshot && sha(snapshot),
+    revision, structured, reopen, heap, edits, layout, blank, highlights, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     base: sha(code.base),

@@ -168,9 +168,13 @@ function renderWidget(decoration: Decoration): globalThis.Node {
   return dom;
 }
 
+function contentWidget(decoration: Decoration): boolean {
+  return decoration.type === 'widget' && !decoration.spec.overlay;
+}
+
 function widgetsAt(position: number, context: DOMRenderContext): readonly Decoration[] {
   if (context.snapshot) return [];
-  return context.decorations?.find(position, position, (decoration) => decoration.type === 'widget' && !decoration.spec.overlay && decoration.from === position) ?? [];
+  return context.decorations?.find(position, position, contentWidget) ?? [];
 }
 
 function appendWidgets(target: globalThis.Node, position: number, context: DOMRenderContext): void {
@@ -213,10 +217,7 @@ function renderText(node: Node, path: readonly number[], position: number, conte
   const end = position + value.length;
   const inline = context.decorations?.find(position, end, (decoration) => decoration.type === 'inline') ?? [];
   const widgets = ownsWidgets ? context.decorations?.find(position, end, (decoration) => (
-    decoration.type === 'widget'
-      && !decoration.spec.overlay
-      && decoration.from >= position
-      && (value.length === 0 ? decoration.from === position : decoration.from < end)
+    contentWidget(decoration) && (!value.length || decoration.from < end)
   )) ?? [] : [];
   const boundaries = [...new Set([
     0,
@@ -348,9 +349,8 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
     // Empty runs retain their marks but share a position with the next child.
     // Only the final empty run owns an otherwise unclaimed boundary widget.
     const ownsWidgets = child.text !== '' || index === node.childCount - 1;
-    const hasWidget = context.decorations?.find(childPosition, childPosition + child.nodeSize,
-      decoration => decoration.type === 'widget' && !decoration.spec.overlay).length;
-    const link = child.isText && !hasWidget ? child.marks.find(mark => mark.type.name === 'link') : undefined;
+    let link = child.isText ? child.marks.find(mark => mark.type.name === 'link') : undefined;
+    if (link && context.decorations?.find(childPosition, childPosition + child.nodeSize, contentWidget).length) link = undefined;
     const linkSpec = link?.type.spec.toDOM?.(link);
     // Keep one actionable link across adjacent differently marked text runs,
     // while each leaf still owns its original DOM/model path and decorations.

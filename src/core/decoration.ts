@@ -112,9 +112,13 @@ function sortDecorations(left: Decoration, right: Decoration): number {
 export class DecorationSet {
   static readonly empty = new DecorationSet([]);
   readonly decorations: readonly Decoration[];
+  private readonly ends: readonly number[];
 
   private constructor(decorations: readonly Decoration[]) {
     this.decorations = Object.freeze([...decorations].sort(sortDecorations));
+    // Starts are ordered but nested ranges can end before earlier ones.
+    let end = 0;
+    this.ends = this.decorations.map(d => end = Math.max(end, d.to));
   }
 
   static create(doc: Node, decorations: readonly Decoration[]): DecorationSet {
@@ -133,12 +137,20 @@ export class DecorationSet {
     to = Number.MAX_SAFE_INTEGER,
     predicate?: (decoration: Decoration) => boolean,
   ): readonly Decoration[] {
-    return this.decorations.filter((decoration) => {
-      const intersects = decoration.type === 'widget'
-        ? decoration.from >= from && decoration.from <= to
-        : decoration.from < to && decoration.to > from;
-      return intersects && (!predicate || predicate(decoration));
-    });
+    let low = 0, high = this.ends.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (this.ends[mid]! < from) low = mid + 1;
+      else high = mid;
+    }
+    const matches: Decoration[] = [];
+    for (; low < this.decorations.length; low++) {
+      const d = this.decorations[low]!;
+      if (d.from > to) break;
+      if ((d.type === 'widget' ? d.from >= from && d.from <= to : d.from < to && d.to > from)
+        && (!predicate || predicate(d))) matches.push(d);
+    }
+    return matches;
   }
 
   map(mapping: PositionMapping, doc: Node): DecorationSet {

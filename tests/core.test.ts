@@ -328,6 +328,30 @@ describe('document model and transactions', () => {
     expect(bookmark.map(deletion.mapping).resolve(editor.state.doc).eq(Selection.cursor([0, 0], 0))).toBe(true);
   });
 
+  it('finds enclosing ranges and boundary widgets in sorted order after index changes', () => {
+    const editor = createEditor({ schema: CoreSchemaSpec });
+    insertText(editor, 'a'.repeat(300));
+    const items = Array.from({ length: 80 }, (_, i) => Decoration.inline(i * 3 + 1, i * 3 + 3));
+    const enclosing = Decoration.node(70, 299);
+    const widget = () => document.createElement('span');
+    const set = DecorationSet.create(editor.state.doc, items.reverse()).add(editor.state.doc, [
+      enclosing, Decoration.widget(222, widget), Decoration.widget(222, widget, { side: -1 }),
+      Decoration.widget(223, widget), Decoration.inline(195, 242),
+    ]);
+    for (const current of [set, set.remove([enclosing])]) {
+      for (const [from, to] of [[222, 222], [222, 223], [223, 225], [250, 298], [0, 0], [300, 302]]) {
+        const expected = current.decorations.filter(d => d.type === 'widget'
+          ? d.from >= from && d.from <= to : d.from < to && d.to > from);
+        const visited: Decoration[] = [];
+        const result = current.find(from, to, d => { visited.push(d); return d.type !== 'node'; });
+        expect(visited).toEqual(expected);
+        expect(result).toEqual(expected.filter(d => d.type !== 'node'));
+      }
+      expect(current.find()).toEqual(current.decorations);
+    }
+    editor.destroy();
+  });
+
   it('maps immutable inline, node, and widget decorations through transactions', () => {
     const editor = createEditor({ schema: CoreSchemaSpec });
     insertText(editor, 'abcd');

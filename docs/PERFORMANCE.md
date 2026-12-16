@@ -1,5 +1,35 @@
 # Performance and memory contract
 
+## Opening a shared manuscript with 1,000 search highlights
+
+Run `node scripts/compare-yjs-seed.mjs a30f3739 --reopen --highlights --edits --layout`.
+In this mode the baseline substitutes the earlier decoration, DOM renderer
+and view modules. Both builds use the same collaboration code and trusted
+V1 snapshot. The probe highlights “Paragraph” in every fifth paragraph,
+mounts all 5,000 paragraphs and types twice in the last one. It checks
+identical shared bytes and initial HTML, the model and DOM text after
+editing, and all 1,000 highlight locations before and after the edits.
+
+[Chromium 151 timings and bundle hashes](yjs-highlights-a30f3739.json)
+cover ten alternating pairs after two warmup pairs. Each median below
+includes synchronous layout and excludes paint, network and input delivery.
+
+| Median milliseconds | a30f3739 | Indexed ranges |
+| --- | ---: | ---: |
+| Open | 1,124.05 | 203.35 |
+| First edit | 194.05 | 36.85 |
+| Second edit | 189.95 | 27.30 |
+
+All three timings improved in every measured pair. The main gain was in
+mounting the decorated DOM. Snapshot loading stayed near 75 ms. This
+comparison measures FountainJS against its own previous build. The separate
+plain-text comparison with Tiptap remains open.
+
+Each decoration set stores one running maximum end position per range.
+Lookup skips ranges ending before the query and stops once sorted starts
+pass it. A long enclosing range can still force a linear scan. The view
+reuses the index when no overlay widgets need separating.
+
 ## Book Studio draft snapshots
 
 The first edit in an active chapter builds a complete JSON snapshot. Subsequent

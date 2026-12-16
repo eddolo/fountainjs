@@ -125,6 +125,16 @@ function isEditablePageStyleMutation(mutation: MutationRecord): boolean {
     === styleWithoutEditablePageProperties(target.ownerDocument, current);
 }
 
+function isOverlay(d: Decoration) {
+  return d.type === 'widget' && d.spec.overlay;
+}
+
+function contentSet(doc: Node, set: DecorationSet): DecorationSet {
+  return set.decorations.some(isOverlay)
+    ? DecorationSet.create(doc, set.decorations.filter(d => !isOverlay(d)))
+    : set;
+}
+
 export class EditorView {
   readonly dom: HTMLDivElement;
   private readonly selections: SelectionHandler;
@@ -331,10 +341,8 @@ export class EditorView {
     this.input.mapComposition(transaction);
     this.selections.mapTransactionSelection(transaction);
     const decorations = this.collectDecorations(state);
-    const content = decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay));
     const renderContent = this.deferredCompositionSelection || modeChanged || transaction.docChanged || (transaction.selectionSet && Boolean(this.virtualLayout))
-      || content.length !== this.renderedDecorations.decorations.length
-      || content.some((decoration, index) => !decoration.eq(this.renderedDecorations.decorations[index]!));
+      || !contentSet(state.doc, decorations).eq(this.renderedDecorations);
     if (this.input.composing && (renderContent || transaction.selectionSet)) {
       // Selection and presence can redraw marked text even without a document change.
       this.deferredCompositionSelection ??= transaction.originalSelection;
@@ -464,7 +472,7 @@ export class EditorView {
     const stablePositions = viewportOnly && this.renderedDocument === document;
     const snapshot = stablePositions && document !== this.editor.state.doc;
     if (!snapshot) this.syncOverlayWidgets(document, decorations);
-    const contentDecorations = DecorationSet.create(document, decorations.decorations.filter(decoration => !(decoration.type === 'widget' && decoration.spec.overlay)));
+    const contentDecorations = contentSet(document, decorations);
     const wasVirtualized = this.virtualized;
     const previous = this.nodeViews;
     const activeElement = this.dom.ownerDocument.activeElement;
@@ -680,7 +688,7 @@ export class EditorView {
   }
 
   private syncOverlayWidgets(document: Node, decorations: DecorationSet): void {
-    const overlays = decorations.decorations.filter(decoration => decoration.type === 'widget' && decoration.spec.overlay);
+    const overlays = decorations.decorations.filter(isOverlay);
     if (overlays.length) this.overlayWidgets ??= new WidgetOverlayLayer(this.dom);
     this.overlayWidgets?.update(document, overlays);
   }

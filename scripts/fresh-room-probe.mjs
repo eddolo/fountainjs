@@ -1,8 +1,8 @@
 import * as Y from 'yjs';
-import { EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
+import { Decoration, Plugin, EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false) => {
+window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false) => {
   const paragraph = i => blank && i === 2500 ? '' : 'Paragraph ' + i;
   const bytes = mode === 'reopen'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
@@ -29,7 +29,17 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
       } : undefined,
     }),
   ]);
-  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins, content });
+  const plugins = [...kit.plugins];
+  if (highlights) plugins.push(new Plugin({ props: { decorations(state) {
+    let start = 1;
+    const ranges = [];
+    state.doc.content.forEach((node, i) => {
+      if (i % 5 === 4) ranges.push(Decoration.inline(start, start + 9, { class: 'search-match' }));
+      start += node.nodeSize;
+    });
+    return ranges;
+  } } }));
+  const editor = createEditor({ schema: kit.schema, plugins, content });
   const model = performance.now();
   if (mode === 'seed') {
     const update = Y.encodeStateAsUpdate(doc);
@@ -50,6 +60,14 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   };
   flush('open', start);
   const nodes = view.dom.querySelectorAll(':scope > p');
+  const verifyHighlights = () => {
+    if (!highlights) return;
+    const marks = view.dom.querySelectorAll('.search-match');
+    if (marks.length !== 1000 || [...marks].some((mark, i) =>
+      mark.textContent !== 'Paragraph' || mark.closest('p')?.dataset.fountainPath !== String(i * 5 + 4)))
+      throw Error('Incorrect search highlights');
+  };
+  verifyHighlights();
   if (
     getCollaborationState(editor).status !== 'connected' ||
     nodes.length !== 5000 ||
@@ -73,6 +91,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
     flush('secondEdit', secondStart);
   }
   const edited = view.dom.querySelectorAll(':scope > p');
+  verifyHighlights();
   if (editor.state.doc.childCount !== 5000 || edited.length !== 5000 ||
       getCollaborationState(editor).status !== 'connected' || [...edited].some((node, i) => {
         const expected = paragraph(i) + (i === 4999 ? edits ? '!?' : '!' : '');
