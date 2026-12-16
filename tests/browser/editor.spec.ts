@@ -5603,6 +5603,46 @@ test('pastes into tab-focused code through Chromium clipboard without changing t
   await expect.poll(() => page.evaluate(() => (globalThis as any).fountainBrowserTest.editor.getJSON())).toEqual(original);
 });
 
+test('fitted tables pinned at the reading end resize from their free edge', async ({ page }) => {
+  for (const [dir, placement] of [['ltr', 'right'], ['rtl', 'left'], ['rtl', undefined], ['ltr', undefined]] as const) {
+    const rtl = dir === 'rtl';
+    await page.evaluate(({ dir, placement }) => {
+      const { editor } = (globalThis as any).fountainBrowserTest;
+      // With no explicit placement, the containing block pins the table.
+      document.documentElement.dir = !placement && dir === 'ltr' ? 'rtl' : 'ltr';
+      const { schema } = editor.state;
+      const row = schema.node('table_row', {}, ['Term', 'Meaning'].map(text =>
+        schema.node('table_cell', { colwidth: [180] }, [schema.node('paragraph', {}, [schema.text(text)])])));
+      const table = schema.node('table', { dir, placement,
+        layout: 'fixed', preferredWidth: { unit: 'percent', value: 65 } }, [row]);
+      editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+    }, { dir, placement });
+    const table = page.locator('table[data-fountain-path="0"]');
+    const box = async () => (await table.boundingBox())!;
+    const pinned = async () => { const rect = await box(); return rect.x + (rtl ? 0 : rect.width); };
+    const outer = table.getByRole('separator', { name: 'Resize table width' });
+    const inner = table.getByRole('separator', { name: 'Resize table column' });
+    const initial = await box();
+    const anchor = await pinned();
+    const start = (await outer.boundingBox())!;
+    expect(Math.abs(start.x + start.width / 2 - initial.x - (rtl ? initial.width : 0))).toBeLessThan(3);
+    await outer.hover();
+    await page.mouse.down();
+    await page.mouse.move(start.x + start.width / 2 + (rtl ? 40 : -40), start.y + 10, { steps: 4 });
+    await page.mouse.up();
+    expect(Math.abs((await box()).width - initial.width - 40)).toBeLessThan(2);
+    expect(await pinned()).toBeCloseTo(anchor, 0);
+    await outer.press(rtl ? 'Shift+ArrowLeft' : 'Shift+ArrowRight');
+    const resized = (await box()).width;
+    expect(Math.abs(resized - initial.width - 15)).toBeLessThan(2);
+    const divider = (await inner.boundingBox())!.x;
+    await inner.press('Shift+ArrowLeft');
+    expect(Math.abs((await inner.boundingBox())!.x - divider + 25)).toBeLessThan(2);
+    expect((await box()).width).toBeCloseTo(resized, 0);
+    expect(await pinned()).toBeCloseTo(anchor, 0);
+  }
+});
+
 test('fixed table edges resize the whole grid independently of internal dividers', async ({ page }) => {
   await page.evaluate(() => {
     const { editor } = (globalThis as any).fountainBrowserTest;

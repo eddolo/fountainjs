@@ -66,20 +66,21 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     readonly contentDOM = document.createElement('div');
     private readonly handle = document.createElement('span');
     private current: Node;
-    private startX = 0;
-    private startWidth = 0;
-    private startDOMWidth = 0;
-    private previewWidth = 0;
-    private fit?: (delta: number, finish: boolean) => void;
-    private dragDelta = 0;
-    private dragging = false;
-    private dragDirection = 1;
+    #startX = 0;
+    #startWidth = 0;
+    #startDOMWidth = 0;
+    #previewWidth = 0;
+    #fit?: (delta: number, finish: boolean) => void;
+    #dragDelta = 0;
+    #dragging = false;
+    #dragDirection = 1;
+    #step = 1;
 
     constructor(node: Node, private readonly view: unknown, private readonly getPath: () => number[]) {
       this.current = node;
       this.contentDOM.className = 'fountain-table-cell__content';
       this.dom.append(this.contentDOM);
-      this.renderAttributes();
+      this.#renderAttributes();
       if (!this.editor?.editable) return;
       const handle = this.handle;
       handle.className = 'fountain-table-cell__resize-handle';
@@ -89,22 +90,22 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       handle.setAttribute('aria-orientation', 'vertical');
       handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH));
-      handle.addEventListener('pointerdown', this.onPointerDown);
-      handle.addEventListener('keydown', this.onKeyDown);
-      handle.addEventListener('focus', this.onFocus);
+      handle.addEventListener('pointerdown', this.#onPointerDown);
+      handle.addEventListener('keydown', this.#onKeyDown);
+      handle.addEventListener('focus', this.#onFocus);
       this.dom.append(handle);
     }
 
     update(node: Node): boolean {
       if (node.type !== this.current.type) return false;
       this.current = node;
-      this.renderAttributes();
+      this.#renderAttributes();
       return true;
     }
 
     // Parent appearance can change while this cell remains equal. The existing
     // post-reconciliation hook supplies fresh paths without rebuilding views.
-    updateDocument(): void { this.renderAttributes(); }
+    updateDocument(): void { this.#renderAttributes(); }
 
     stopEvent(event: Event): boolean { return event.target === this.handle && ownsResizeEvent(event); }
 
@@ -113,10 +114,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     destroy(): void {
-      this.finishDrag(false);
-      this.handle.removeEventListener('pointerdown', this.onPointerDown);
-      this.handle.removeEventListener('keydown', this.onKeyDown);
-      this.handle.removeEventListener('focus', this.onFocus);
+      this.#finishDrag(false);
+      this.handle.removeEventListener('pointerdown', this.#onPointerDown);
+      this.handle.removeEventListener('keydown', this.#onKeyDown);
+      this.handle.removeEventListener('focus', this.#onFocus);
     }
 
     private get editor(): Editor | null {
@@ -124,7 +125,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       return candidate?.editor ?? null;
     }
 
-    private renderAttributes(): void {
+    #renderAttributes(): void {
       const editor = this.editor;
       const attrs = tableCellDOMAttributes(this.current, editor ? { document: editor.state.doc, path: this.getPath() } : undefined);
       this.dom.colSpan = Number(attrs.colspan) || 1;
@@ -134,26 +135,33 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const direction = this.columnDirection;
       this.dom.dataset.fountainColumnDirection = direction === -1 ? 'rtl' : 'ltr';
       // Column geometry belongs to the table, not a cell's text override.
-      this.handle.style.left = direction === -1 ? '-4px' : 'auto';
-      this.handle.style.right = direction === -1 ? 'auto' : '-4px';
+      // A table pinned to its reading end must expose the opposite outer
+      // edge. Switch every cell together so each divider has one owner.
+      const table = this.#fittedTable();
+      const placement = table && (table.dataset.fountainTablePlacement ??
+        (table.style.marginRight === 'auto' || !table.parentElement || getComputedStyle(table.parentElement).direction !== 'rtl' ? 'left' : 'right'));
+      this.#step = placement === (direction === 1 ? 'right' : 'left') ? -1 : 1;
+      const left = direction * this.#step < 0;
+      this.handle.style.left = left ? '-4px' : 'auto';
+      this.handle.style.right = left ? 'auto' : '-4px';
       if (tagName === 'th') this.dom.setAttribute('scope', String(this.current.attrs.scope ?? 'col'));
       const colwidth = String(attrs['data-colwidth'] ?? '');
       if (colwidth) this.dom.dataset.colwidth = colwidth;
       else delete this.dom.dataset.colwidth;
       const previewWidth = this.dom.style.width;
       this.dom.style.cssText = String(attrs.style ?? '');
-      if (this.dragging) this.dom.style.width = previewWidth;
+      if (this.#dragging) this.dom.style.width = previewWidth;
       const appearance = attrs['data-fountain-table-appearance'];
       if (appearance) this.dom.setAttribute('data-fountain-table-appearance', String(appearance));
       else this.dom.removeAttribute('data-fountain-table-appearance');
       if (attrs['data-fountain-cell-appearance']) this.dom.dataset.fountainCellAppearance = 'true';
       else delete this.dom.dataset.fountainCellAppearance;
       this.contentDOM.style.padding = attrs['data-fountain-cell-appearance'] ? '0' : '';
-      this.updateResizeValue();
+      this.#updateResizeValue();
     }
 
-    private updateResizeValue(): void {
-      const width = this.dragging && !this.fit ? this.previewWidth : this.activeColumn()?.width;
+    #updateResizeValue(): void {
+      const width = this.#dragging && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
       if (width === undefined) return;
       this.handle.setAttribute('aria-valuenow', String(width));
       this.handle.setAttribute('aria-valuetext', `${width} pixels`);
@@ -163,7 +171,13 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       return getComputedStyle(this.dom.closest('table') ?? this.dom).direction === 'rtl' ? -1 : 1;
     }
 
-    private activeColumn(): { column: number; tablePath: readonly number[]; width: number } | null {
+    #edge(cell: { column: number; colspan: number }, width: number) {
+      const column = this.#step < 0 ? cell.column : cell.column + cell.colspan - 1;
+      const neighbor = column + this.#step;
+      return { column, neighbor, outside: neighbor < 0 || neighbor >= width };
+    }
+
+    #activeColumn(): { column: number; tablePath: readonly number[]; width: number } | null {
       const editor = this.editor;
       if (!editor) return null;
       const path = this.getPath();
@@ -174,10 +188,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         const projection = tableProjection(table);
         const cell = projection.map.cellInfo(path.slice(-2));
         if (!cell) return null;
-        const column = cell.column + cell.colspan - 1;
-        const fitted = this.fittedTable();
-        const outside = fitted && column === projection.map.width - 1;
-        this.handle.setAttribute('aria-label', outside ? 'Resize table width' : 'Resize table column');
+        const { column, outside } = this.#edge(cell, projection.map.width);
+        const fitted = this.#fittedTable();
+        this.handle.setAttribute('aria-label', fitted && outside ? 'Resize table width' : 'Resize table column');
         // Stored widths in fitted grids are ratios, not rendered pixels.
         // WebKit can give <col> zero width even when the cell is visible.
         const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);
@@ -190,21 +203,20 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
 
     // A fixed table owns the grid. Changing just one cell width would
     // redistribute every other column when its preferred width is applied.
-    private fittedTable() {
+    #fittedTable() {
       const table = this.dom.closest('table');
       return table && (table.dataset.fountainTableLayout === 'fixed' || table.closest('[data-fountain-fit-tables]')) ? table : null;
     }
 
-    private fittedResize() {
-      const table = this.fittedTable();
+    #fittedResize() {
+      const table = this.#fittedTable();
       const parent = table?.parentElement;
       const editor = this.editor;
       if (!editor || !parent || !table) return;
       const active = getActiveTableCell(editor, this.getPath());
       if (!active?.map.valid) return;
       const { map, cell, tablePath } = active;
-      const index = cell.column + cell.colspan - 1;
-      const outside = index === map.width - 1;
+      const { column: index, neighbor, outside } = this.#edge(cell, map.width);
       const style = getComputedStyle(parent);
       const indent = active.table.attrs.indentTwips;
       const offset = typeof indent === 'number' && !['center', 'right'].includes(String(active.table.attrs.placement)) ? Math.max(0, indent / 15) : 0;
@@ -223,9 +235,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const doc = editor.state.doc;
       const savedWidth = table.style.width;
       const savedColumns = columns.map(col => col.style.width);
-      const pair = original[index] + (original[index + 1] ?? 0);
+      const pair = original[index] + (original[neighbor] ?? 0);
       const minimum = Math.min(MIN_WIDTH, pair / 2);
       return (delta: number, finish: boolean) => {
+        delta *= this.#step;
         const widths = original.slice();
         let next = width;
         if (outside) {
@@ -233,7 +246,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           next = Math.min(available, Math.max(Math.min(width, MIN_WIDTH * map.width), width + factor * delta));
         } else {
           widths[index] = Math.max(minimum, Math.min(pair - minimum, original[index] + delta));
-          widths[index + 1] = pair - widths[index];
+          widths[neighbor] = pair - widths[index];
         }
         table.style.width = finish ? savedWidth : next + 'px';
         columns.forEach((col, i) => { col.style.width = finish ? savedColumns[i] : widths[i] / total * 100 + '%'; });
@@ -255,93 +268,93 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       };
     }
 
-    private commit(width: number): boolean {
+    #commit(width: number): boolean {
       const editor = this.editor;
-      const active = this.activeColumn();
+      const active = this.#activeColumn();
       return Boolean(editor && active && resizeTableColumn(editor, width, active.column, active.tablePath));
     }
 
-    private onPointerDown = (event: PointerEvent): void => {
+    #onPointerDown = (event: PointerEvent): void => {
       if (event.button !== 0) return;
-      const active = this.activeColumn();
+      const active = this.#activeColumn();
       if (!active) return;
       event.preventDefault();
       this.handle.focus({ preventScroll: true });
-      this.dragging = true;
-      this.startX = event.clientX;
-      this.dragDirection = this.columnDirection;
-      this.dragDelta = 0;
-      this.fit = this.fittedResize();
-      this.startWidth = active.width;
-      this.startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.current.attrs.colspan || 1);
-      this.previewWidth = active.width;
-      this.updateResizeValue();
+      this.#dragging = true;
+      this.#startX = event.clientX;
+      this.#dragDirection = this.columnDirection;
+      this.#dragDelta = 0;
+      this.#fit = this.#fittedResize();
+      this.#startWidth = active.width;
+      this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.current.attrs.colspan || 1);
+      this.#previewWidth = active.width;
+      this.#updateResizeValue();
       this.dom.dataset.fountainResizing = 'true';
-      window.addEventListener('pointermove', this.onPointerMove);
-      window.addEventListener('pointerup', this.onPointerUp, { once: true });
-      window.addEventListener('pointercancel', this.onPointerCancel, { once: true });
+      window.addEventListener('pointermove', this.#onPointerMove);
+      window.addEventListener('pointerup', this.#onPointerUp, { once: true });
+      window.addEventListener('pointercancel', this.#onPointerCancel, { once: true });
     };
 
-    private onPointerMove = (event: PointerEvent): void => {
-      if (!this.dragging) return;
+    #onPointerMove = (event: PointerEvent): void => {
+      if (!this.#dragging) return;
       // Windows Firefox reports the screen origin outside the window.
       if (event.clientX === 0 && event.clientY < 0) return;
-      const delta = this.dragDelta = (event.clientX - this.startX) * this.dragDirection;
-      if (this.fit) {
-        this.fit(delta, false);
-        this.updateResizeValue();
+      const delta = this.#dragDelta = (event.clientX - this.#startX) * this.#dragDirection;
+      if (this.#fit) {
+        this.#fit(delta, false);
+        this.#updateResizeValue();
         return;
       }
-      this.previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.startWidth + Math.round(delta)));
-      this.dom.style.width = `${Math.max(MIN_WIDTH, this.startDOMWidth + this.previewWidth - this.startWidth)}px`;
-      this.updateResizeValue();
+      this.#previewWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, this.#startWidth + Math.round(delta)));
+      this.dom.style.width = `${Math.max(MIN_WIDTH, this.#startDOMWidth + this.#previewWidth - this.#startWidth)}px`;
+      this.#updateResizeValue();
     };
 
-    private onPointerUp = (): void => { this.finishDrag(true); };
-    private onPointerCancel = (): void => { this.finishDrag(false); };
+    #onPointerUp = (): void => { this.#finishDrag(true); };
+    #onPointerCancel = (): void => { this.#finishDrag(false); };
 
-    private onFocus = (): void => {
+    #onFocus = (): void => {
       // Auto-sized columns may change without a document transaction.
-      this.updateResizeValue();
+      this.#updateResizeValue();
       const editor = this.editor;
       if (!editor) return;
       const path = this.getPath();
-      const active = getActiveTableCell(editor);
-      if (editor.state.selection instanceof CellSelection && active?.cell.path.join('.') === path.join('.')) return;
+      const selection = editor.state.selection;
+      if (selection instanceof CellSelection && selection.headCellPath.join('.') === path.join('.')) return;
       try {
         editor.dispatch(editor.state.createTransaction().setSelection(new CellSelection(editor.state.doc, path)));
       } catch { /* Ignore a stale handle while the table is being redrawn. */ }
     };
 
-    private finishDrag(commit: boolean): void {
-      if (!this.dragging) return;
-      this.dragging = false;
-      window.removeEventListener('pointermove', this.onPointerMove);
-      window.removeEventListener('pointerup', this.onPointerUp);
-      window.removeEventListener('pointercancel', this.onPointerCancel);
+    #finishDrag(commit: boolean): void {
+      if (!this.#dragging) return;
+      this.#dragging = false;
+      window.removeEventListener('pointermove', this.#onPointerMove);
+      window.removeEventListener('pointerup', this.#onPointerUp);
+      window.removeEventListener('pointercancel', this.#onPointerCancel);
       delete this.dom.dataset.fountainResizing;
-      const fit = this.fit;
-      this.fit = undefined;
-      if (fit) fit(commit && this.columnDirection === this.dragDirection ? this.dragDelta : 0, true);
-      else if (commit && this.previewWidth !== this.startWidth && this.columnDirection === this.dragDirection) this.commit(this.previewWidth);
-      this.renderAttributes();
+      const fit = this.#fit;
+      this.#fit = undefined;
+      if (fit) fit(commit && this.columnDirection === this.#dragDirection ? this.#dragDelta : 0, true);
+      else if (commit && this.#previewWidth !== this.#startWidth && this.columnDirection === this.#dragDirection) this.#commit(this.#previewWidth);
+      this.#renderAttributes();
     }
 
-    private onKeyDown = (event: KeyboardEvent): void => {
-      if (this.dragging && event.key === 'Escape') {
+    #onKeyDown = (event: KeyboardEvent): void => {
+      if (this.#dragging && event.key === 'Escape') {
         event.preventDefault();
-        this.finishDrag(false);
+        this.#finishDrag(false);
         return;
       }
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
       if (!direction) return;
-      const active = this.activeColumn();
+      const active = this.#activeColumn();
       if (!active) return;
       event.preventDefault();
       const delta = direction * this.columnDirection * (event.shiftKey ? 25 : 5);
-      const fit = this.fittedResize();
+      const fit = this.#fittedResize();
       if (fit) fit(delta, true);
-      else this.commit(active.width + delta);
+      else this.#commit(active.width + delta);
     };
   };
 }

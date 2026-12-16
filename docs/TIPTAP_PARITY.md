@@ -98,7 +98,10 @@ checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
 ### Table resize accessibility (2026-12-16)
 
 In the development editor, the outside handle on a fitted table reports
-the width of the whole table. Internal dividers report the displayed column
+the width of the whole table. Right-aligned tables resize from the left
+and left-aligned tables resize from the right. With no explicit placement
+or indent, the containing block determines the pinned edge even when the
+table reads in the opposite direction. Internal dividers report the displayed column
 width in CSS pixels. Stored grid proportions can differ from those measurements.
 The [desktop browser tests](../tests/browser/editor.spec.ts) check accessible
 names and values during keyboard and pointer resizing, cancellation and history.
