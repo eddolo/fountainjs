@@ -338,6 +338,28 @@ describe('reflowable EPUB import', () => {
     check(importEPUB(output.bytes, labSchema).document);
   });
 
+  it('resolves vertical padding shorthand, resets and logical edges in cascade order', () => {
+    const files = unzipSync(makeEPUB({ extraMarkup:
+      '<p class="verse">One</p><p class="verse" style="padding:2pt 4pt 6pt 8pt">Two</p>'
+      + '<p class="verse" style="padding-block:12px 4pt;padding-block-end:5pt!important">Three</p>'
+      + '<p style="margin:8pt;padding:0">Four</p><p style="padding:4pt 0 6pt;padding:-1pt">Five</p>' }));
+    files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+      '<style>.verse{padding:6pt 0;padding-bottom:8pt!important}</style></head>'));
+    const { document } = importEPUB(zipSync(files, { level: 0 }), labSchema);
+    const layouts: unknown[] = [];
+    document.descendants(node => {
+      if (node.type.name === 'paragraph' && /^(One|Two|Three|Four|Five)$/.test(node.textContent)) layouts.push(node.attrs.layout);
+    });
+    expect(layouts).toMatchObject([
+      { spacingBefore: 6, spacingAfter: 8, innerSpacing: 'both' },
+      { spacingBefore: 2, spacingAfter: 8, innerSpacing: 'both' },
+      { spacingBefore: 9, spacingAfter: 5, innerSpacing: 'both' },
+      { spacingBefore: 8, spacingAfter: 8 },
+      { spacingBefore: 4, spacingAfter: 6, innerSpacing: 'both' },
+    ]);
+    expect(layouts[3]).not.toHaveProperty('innerSpacing');
+  });
+
   it('imports publisher margins in cascade order across physical and logical declarations', () => {
     const files = unzipSync(makeEPUB({ extraMarkup:
       '<p class="verse" style="margin-left:1pt;margin-inline-start:16px">Verse</p>'

@@ -19,7 +19,6 @@ const supported: Readonly<Record<string, RegExp>> = {
   'text-decoration': /^(?:none|underline|line-through)(?:\s+(?:underline|line-through))?$/i,
   color, 'background-color': color,
   'line-height': /^(?:[1-9]\d{0,2}(?:\.\d{1,4})?(?:pt|px)?|0\.\d{1,4})$/i,
-  'padding-top': length, 'padding-bottom': length,
   'text-indent': length,
   'break-before': breakValue, 'break-after': breakValue, 'break-inside': /^(?:auto|avoid(?:-page|-column|-region)?|initial|inherit|unset|revert(?:-layer)?)$/i,
   display: /^(?:none|contents|(?:inline-)?(?:block|flex|grid|table)|inline|list-item|flow-root|initial|inherit|unset|revert(?:-layer)?)$/i,
@@ -53,14 +52,23 @@ function declarations(source: string): Declaration[] {
     const match = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(!\s*important)?\s*$/iu.exec(item);
     if (!match) return [];
     const name = match[1].toLowerCase().replace(/^page-(?=break-(?:before|after|inside)$)/u, ''), value = match[2];
-    const margin = /^margin(?:-(top|right|bottom|left|(?:inline|block)(?:-start|-end)?))?$/.exec(name);
-    if (margin) {
-      const edge = margin[1];
+    const box = /^(margin|padding)(?:-(top|right|bottom|left|(?:inline|block)(?:-start|-end)?))?$/.exec(name);
+    if (box) {
+      const padding = box[1] === 'padding';
+      const edge = box[2];
       const edges = !edge ? ['top', 'right', 'bottom', 'left'] : edge === 'inline' || edge === 'block'
         ? [edge + '-start', edge + '-end'] : [edge];
       const parts = value.split(/\s+/);
-      if (parts.length > edges.length || !parts.every(part => length.test(part))) return [];
-      return edges.map((side, i) => ({ name: side, value: parts[i] ?? parts[i % 2] ?? parts[0], important: !!match[3] }));
+      if (parts.length > edges.length || !parts.every(part => length.test(part) && !(padding && part.startsWith('-')))) return [];
+      return edges.flatMap((side, i) => {
+        if (side === 'block-start') side = 'top';
+        if (side === 'block-end') side = 'bottom';
+        if (padding) {
+          if (side !== 'top' && side !== 'bottom') return [];
+          side = 'padding-' + side;
+        }
+        return [{ name: side, value: parts[i] ?? parts[i % 2] ?? parts[0], important: !!match[3] }];
+      });
     }
     return Object.hasOwn(supported, name) && (supported[name].test(value)
       || inheritedProperty.test(name) && (inheritValue.test(value) || /^initial$/i.test(value))
@@ -109,7 +117,7 @@ function apply(winners: Map<string, Winner>, values: Declaration[], specificity:
     const key = declaration.name;
     const name = key === 'inline-start' ? rtl ? 'right' : 'left'
       : key === 'inline-end' ? rtl ? 'left' : 'right'
-      : key === 'block-start' ? 'top' : key === 'block-end' ? 'bottom' : key;
+      : key;
     const prior = winners.get(name);
     if (!prior || weight > prior.weight || weight === prior.weight && order >= prior.order) {
       winners.set(name, { ...declaration, name, weight, order });
@@ -174,9 +182,13 @@ function matchesScope(selector: Compound[], ancestors: readonly MatchElement[]) 
 function paragraphLayout(value: (name: string) => string | undefined, scope: InheritedLayout, rtl: boolean) {
   const avoid = (name: string) => /^avoid(?:-page)?$/i.test(value(name) ?? '');
   const scalar = scope.lineHeight;
-  const top = points(value('padding-top')), bottom = points(value('padding-bottom'));
+  const padding = (edge: string) => {
+    const size = points(value('padding-' + edge));
+    return size === 0 && value(edge) ? undefined : size;
+  };
+  const top = padding('top'), bottom = padding('bottom');
   const before = top ?? points(value('top')), after = bottom ?? points(value('bottom'));
-  const insideBefore = top !== undefined && top >= 0, insideAfter = bottom !== undefined && bottom >= 0;
+  const insideBefore = top !== undefined, insideAfter = bottom !== undefined;
   const start = points(value(rtl ? 'right' : 'left'));
   const end = points(value(rtl ? 'left' : 'right'));
   const indent = points(scope.indent);

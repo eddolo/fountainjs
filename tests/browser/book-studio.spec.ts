@@ -7069,6 +7069,45 @@ test('keeps imported contents links in spine order when a nested chapter moves b
   await checkOrder();
 });
 
+test('keeps EPUB shorthand padding on centered quotes while editing one separator', async ({ page, context }, info) => {
+  const files = unzipSync(makeEPUB({ extraMarkup:
+    '<p class="verse">Morning tide.</p><p class="verse">—</p><p class="verse">Evening tide.</p>' }));
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
+    '<style>.verse{text-align:center;margin:0;padding:6pt 0 9pt}</style></head>'));
+  const padding = (paragraph: Locator) => paragraph.evaluate(el => {
+    const css = getComputedStyle(el);
+    return [css.paddingTop, css.paddingBottom, css.textAlign];
+  });
+  const reader = await context.newPage();
+  await openEPUBChapter(reader, files);
+  const expected = await padding(reader.locator('.verse').nth(1));
+  expect(expected).toEqual(['8px', '12px', 'center']);
+  await reader.close();
+  await page.goto('book-studio.html');
+  await chooseEPUB(page, 'poem.epub', zipSync(files, { level: 0 }));
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const dash = editor.locator('p').filter({ hasText: /^—$/ });
+  await dash.click();
+  expect(await padding(dash)).toEqual(expected);
+  await page.getByRole('button', { name: 'Paragraph spacing and indents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraph spacing and indents' });
+  await expect(dialog.getByLabel('Space before (pt)')).toHaveValue('6');
+  await dialog.getByLabel('Space after (pt)').fill('15');
+  await dialog.getByRole('button', { name: 'Apply spacing' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export EPUB with original layout', exact: true }).click();
+  const output = unzipSync(await readFile(await (await download).path()));
+  const proof = await context.newPage();
+  await openEPUBChapter(proof, output);
+  const verses = proof.locator('.verse');
+  expect(await padding(verses.first())).toEqual(expected);
+  expect(await padding(verses.nth(1))).toEqual(['8px', '20px', 'center']);
+  expect(await padding(verses.last())).toEqual(expected);
+  await verses.nth(1).scrollIntoViewIfNeeded();
+  await proof.screenshot({ path: info.outputPath('exported-verses.png') });
+  await proof.close();
+});
+
 test('imports publisher spacing and indents as editable values matching the source XHTML', async ({ page, context }, info) => {
   const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse" style="margin-left:1pt;margin-inline-start:24px">Evening on the river.</p>' }));
   files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',

@@ -1353,11 +1353,12 @@ it('keeps the original padding on an older project saved with numeric spacing on
     .toMatchObject({ spacingBefore: 9, spacingAfter: 12, innerSpacing: 'both' });
 });
 
-it('edits mixed margin and padding from linked CSS without changing other verses', async () => {
+it.each(['padding-bottom:12pt', 'padding:0 2pt 12pt', 'padding-block:0 12pt'])(
+  'edits mixed margin and padding from linked CSS without changing other verses (%s)', async padding => {
   const files = unzipSync(makeEPUB({ extraMarkup: '<p class="verse">Morning tide.</p><p class="verse">Evening tide.</p>' }));
   files['OEBPS/book.opf'] = strToU8(strFromU8(files['OEBPS/book.opf']!).replace('</manifest>',
     '<item id="verse" href="verse.css" media-type="text/css"/></manifest>'));
-  files['OEBPS/verse.css'] = strToU8('p.verse{margin-block-start:9pt!important;padding-bottom:12pt}');
+  files['OEBPS/verse.css'] = strToU8('p.verse{margin-block-start:9pt!important;' + padding + '}');
   files[firstChapter] = strToU8(strFromU8(files[firstChapter]!).replace('</head>',
     '<link rel="stylesheet" href="../verse.css"/></head>'));
   const book = await project(zipSync(files, { level: 0 }));

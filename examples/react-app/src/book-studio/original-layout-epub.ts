@@ -2436,7 +2436,11 @@ function findPatches(
     });
     visitEPUBStyles(body, sources, (element, rules) => {
       if (!spacingTargets.has(element)) return;
-      const edges = ['top', 'bottom'].filter(edge => (!legacySpacing || rules.has(edge)) && !rules.has('padding-' + edge));
+      const edges = ['top', 'bottom'].filter(edge => {
+        const padding = rules.get('padding-' + edge);
+        // A zero padding reset must leave the publisher's active margin editable.
+        return padding ? rules.has(edge) && Number.parseFloat(padding.value) === 0 : !legacySpacing || rules.has(edge);
+      });
       if (edges.length) margins.set(element, new Set(edges));
     });
   }
