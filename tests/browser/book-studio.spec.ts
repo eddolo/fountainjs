@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { BarChartExtension, insertBarChart } from 'fountainjs-editor/charts';
+import { BarChartExtension, insertBarChart, insertChart } from 'fountainjs-editor/charts';
 import { composeExtensions, CoreExtension, createEditor, Schema, StarterKit, type NodeJSON } from 'fountainjs-editor';
 import { exportDOCX, importDOCX } from 'fountainjs-editor/docx';
 import { exportEPUB, importEPUB, readEPUBContents } from 'fountainjs-editor/epub';
@@ -16775,6 +16775,50 @@ test('original layout locates an unsupported character in a later chapter and pr
   const files = unzipSync(await readFile(await file.path()));
   expect(strFromU8(files[secondChapter]!)).toContain('<p>The readings are ready for review.</p>');
   expect(downloads).toHaveLength(1);
+});
+
+test('maps worksheet differences by plot order and point index across horizontal and vertical series', async ({ page }) => {
+  const kit = composeExtensions([CoreExtension, BarChartExtension]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+  expect(insertChart(editor, { kind: 'column', title: 'Orders', series: ['Plan', 'Actual'],
+    rows: [['April', 4, 4], ['May', 17, 17]] })).toBe(true);
+  const parts = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const chart = 'word/charts/chart1.xml', workbook = 'word/embeddings/chart1.xlsx', sheet = 'xl/worksheets/sheet1.xml';
+  const source = strFromU8(parts[chart]!);
+  const [plan, actual] = source.match(/<c:ser>.*?<\/c:ser>/g)!;
+  // Deliberately equal cached values make a positional match look plausible.
+  const reversed = actual!.replace('Data!$C$2:$C$3', "'Data'!Z4:AA4")
+    .replace(/(<c:pt idx="0"><c:v>4<\/c:v><\/c:pt>)(<c:pt idx="1"><c:v>17<\/c:v><\/c:pt>)/, '$2$1');
+  parts[chart] = strToU8(source.replace(plan! + actual!, () => reversed + plan!));
+  const book = unzipSync(parts[workbook]!);
+  book[sheet] = strToU8(strFromU8(book[sheet]!)
+    .replace('<c r="B2"><v>4', '<c r="B2"><v>8')
+    .replace('</sheetData>', '<row r="4"><c r="Z4"><v>4</v></c><c r="AA4"><v>23</v></c></row></sheetData>'));
+  parts[workbook] = zipSync(book);
+  await page.goto('conversion-lab.html');
+  const input = page.getByLabel('Choose documents', { exact: true });
+  const file = { name: 'Orders.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(zipSync(parts)) };
+  await input.setInputFiles(file);
+  await page.getByText('Review worksheet changes (2)').click();
+  await expect(page.getByText('Plan · B2 · April · 4 → 8')).toBeVisible();
+  await expect(page.getByText('Actual · AA4 · May · 17 → 23')).toBeVisible();
+  await page.getByRole('button', { name: 'Apply worksheet values' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download export' }).click()]);
+  const reopened = importDOCX(await readFile(await download.path()), editor.state.schema).document;
+  const table = reopened.content.find(node => node.type.name === 'bar_chart')!.content.at(-1)!;
+  expect(table.content.map(row => row.content.map(cell => cell.textContent))).toEqual([
+    ['Category', 'Plan', 'Actual'], ['April', '8', '4'], ['May', '17', '23'],
+  ]);
+  // The valid Plan difference must not leak into an incomplete comparison.
+  for (const [name, range] of [['Rectangle', 'Z4:AA5'], ['External', '[Other.xlsx]Data!Z4:AA4']] as const) {
+    const ref = range.includes('!') ? range : 'Data!' + range;
+    const xml = strFromU8(parts[chart]!).replace("'Data'!Z4:AA4", ref);
+    await input.setInputFiles({ ...file, name: name + '.docx', buffer: Buffer.from(zipSync({ ...parts, [chart]: strToU8(xml) })) });
+    const workspace = page.getByRole('region', { name: 'Conversion workspace: ' + name + '.docx', exact: true });
+    await expect(workspace.locator('[data-fountain-chart-plot]').first()).toContainText('May');
+    await expect(workspace.getByText(/Review worksheet changes/)).toHaveCount(0);
+  }
+  editor.destroy();
 });
 
 test('checks worksheet differences and applies reviewed values only to the matching Word plot', async ({ page }, info) => {

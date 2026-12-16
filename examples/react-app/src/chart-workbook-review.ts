@@ -40,6 +40,36 @@ function numeric(parent: Element) {
   return Number(text);
 }
 
+function columnIndex(label: string) {
+  let value = 0;
+  for (const letter of label) value = value * 26 + letter.charCodeAt(0) - 64;
+  return value;
+}
+
+function columnLabel(index: number) {
+  let label = '';
+  while (index > 0) {
+    label = String.fromCharCode(65 + (index - 1) % 26) + label;
+    index = Math.floor((index - 1) / 26);
+  }
+  return label;
+}
+
+// Match only a direct A1 reference to this sheet. Absolute and relative
+// markers make no difference when reading the saved range in place.
+function pointAddress(formula: string, sheetName: string, count: number) {
+  const bang = formula.lastIndexOf('!');
+  const tab = formula.slice(0, bang);
+  if (bang < 1 || (tab !== sheetName && tab !== "'" + sheetName.replaceAll("'", "''") + "'")) return;
+  const range = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(formula.slice(bang + 1));
+  if (!range) return;
+  const left = columnIndex(range[1]!), right = columnIndex(range[3] ?? range[1]!);
+  const top = Number(range[2]), bottom = Number(range[4] ?? range[2]);
+  if (right > 16384 || bottom > 1048576 || !count) return;
+  if (left === right && bottom - top + 1 === count) return (i: number) => range[1]! + (top + i);
+  if (top === bottom && right - left + 1 === count) return (i: number) => columnLabel(left + i) + top;
+}
+
 // Only follow a direct single-sheet relationship. Never calculate a formula,
 // load an external workbook or use worksheet data to overwrite plotted values.
 function differences(plot: Element, parts: Record<string, Uint8Array>, chartPart: string, reviews?: WorksheetReview[]) {
@@ -70,24 +100,30 @@ function differences(plot: Element, parts: Record<string, Uint8Array>, chartPart
   }
   let count = 0, first = '';
   const area = one(one(plot, 'chart'), 'plotArea');
-  const all = Array.from(area.getElementsByTagNameNS(chart, 'ser'));
+  // Follow the same plot order as readNativeChart. Series IDs and physical
+  // XML positions can both differ from the columns of the editable table.
+  const all = Array.from(area.getElementsByTagNameNS(chart, 'ser'), (series, index) => {
+    const orders = children(series, 'order');
+    const order = Number(orders[0]?.getAttribute('val') ?? index);
+    if (orders.length > 1 || !Number.isSafeInteger(order) || order < 0) throw Error('Invalid series order');
+    return { series, order };
+  }).sort((a, b) => a.order - b.order);
   const changes: Change[] = [];
   let eligible = !!reviews, rows = 0;
-  for (const [column, series] of all.entries()) {
-    const order = children(series, 'order');
-    if (order.length > 1 || (order.length && order[0]!.getAttribute('val') !== String(column))) eligible = false;
+  for (const [column, { series, order }] of all.entries()) {
+    if (all[column - 1]?.order === order) return;
     const ref = one(one(series, 'val'), 'numRef');
-    const range = /^([^!]+)!\$([A-Z]{1,3})\$(\d{1,7}):\$\2\$(\d{1,7})$/.exec(one(ref, 'f').textContent ?? '');
-    if (!range || (range[1] !== name && range[1] !== "'" + name.replaceAll("'", "''") + "'")) return;
-    const start = Number(range[3]), end = Number(range[4]);
     const cache = one(ref, 'numCache'), points = children(cache, 'pt');
     if (column && points.length !== rows) eligible = false;
     rows = points.length;
-    if (start < 1 || end > 1048576 || points.length !== end - start + 1
-      || one(cache, 'ptCount').getAttribute('val') !== String(points.length)) return;
-    for (const [i, point] of points.entries()) {
-      if (point.getAttribute('idx') !== String(i)) return;
-      const address = range[2] + (start + i);
+    const at = pointAddress(one(ref, 'f').textContent ?? '', name, rows);
+    if (!at || one(cache, 'ptCount').getAttribute('val') !== String(rows)) return;
+    const seen = new Set<number>();
+    for (const point of points) {
+      const raw = point.getAttribute('idx'), i = Number(raw);
+      if (!Number.isInteger(i) || i < 0 || i >= rows || raw !== String(i) || seen.has(i)) return;
+      seen.add(i);
+      const address = at(i);
       const cell = cells.get(address);
       if (!cell || ![null, 'n'].includes(cell.getAttribute('t')) || children(cell, 'f').length) continue;
       const plotted = numeric(point), stored = numeric(cell);
