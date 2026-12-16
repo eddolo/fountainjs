@@ -58,8 +58,14 @@ export class Node {
     return this.type.spec.toText?.(this) ?? this.content.map((child) => child.textContent).join('');
   }
   get nodeSize(): number {
-    // Text already stores its UTF-16 length. Only subtrees need a size cache.
+    // A single text run already stores the whole content's UTF-16 length.
+    // Avoid a WeakMap entry per simple paragraph when opening a large room.
     if (this.text !== undefined) return this.text.length;
+    if (this.content.length === 0) return 2;
+    if (this.content.length === 1) {
+      const text = this.content[0].text;
+      if (text !== undefined) return 2 + text.length;
+    }
     let size = nodeSizes.get(this);
     if (size === undefined) {
       size = 2 + this.content.reduce((total, child) => total + child.nodeSize, 0);

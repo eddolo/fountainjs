@@ -48,6 +48,17 @@ function verify(doc: Node) {
 
 afterEach(() => vi.restoreAllMocks());
 describe('bounded shared-prefix position mapping', () => {
+  it('counts UTF-16 and both boundaries through single-child and empty blocks', () => {
+    const marked = schema.node('paragraph', {}, [schema.text('😀e\u0301', [schema.mark('strong')])]);
+    const nested = schema.node('quote', {}, [marked]);
+    const doc = schema.node('doc', {}, [schema.node('paragraph'), paragraph(''), nested, paragraph('tail')]);
+    expect(marked.nodeSize).toBe(6);
+    expect(nested.nodeSize).toBe(8);
+    verify(doc);
+    verify(doc.copy([marked, nested, ...doc.content]));
+    verify(doc);
+  });
+
   it('matches structural traversal for wide mixed documents and empty/marked text', () => { verify(document()); });
 
   it('handles wide nested containers and copies narrowed to small or empty documents', () => {
