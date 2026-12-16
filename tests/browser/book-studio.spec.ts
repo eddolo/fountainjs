@@ -15708,6 +15708,11 @@ test('follows contents by keyboard in both book previews at phone width', async 
   const edit = button('Edit selection');
   await expect(edit).toBeEnabled();
   await edit.press('Tab');
+  // The copy controls precede the print frame in keyboard order.
+  for (const name of ['Select manuscript', 'Copy text', 'Copy formatted']) {
+    await expect(button(name)).toBeFocused();
+    await page.keyboard.press('Tab');
+  }
   // Firefox stops on the frame itself before moving to its first link.
   if (await copy.evaluate(node => node.ownerDocument.activeElement === node.ownerDocument.body)) {
     await page.keyboard.press('Tab');
