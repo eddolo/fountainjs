@@ -30,6 +30,41 @@ With block reuse, Chromium and WebKit processed one. The test also checks
 the initial count, edited total and undo. This measures segmentation work
 only. It gives no estimate of total typing latency or collaboration startup.
 
+## Editing prose beside bookmarks and formatted breaks
+
+The retained adapter now checks formatting on inline nodes using the same
+rules as text runs. For childless inline nodes such as empty HTML bookmarks
+and inline images with scalar attributes, it replays the original attributes
+against the current factory before reusing the projection. Changes to link
+policy, image validation and bookmark invariants are covered by the peer
+tests in `tests/yjs-retained-document.test.ts`.
+
+Build `953f187d` and the candidate separately. Keep both builds under the
+same checkout's dependency tree and run the following with a local EPUB.
+
+```sh
+node scripts/compare-yjs-formats.mjs dist --baseline=path/to/previous/dist --layout --manuscript=local.epub
+```
+
+The candidate importer supplies one spine body to both builds. Each opens
+the same retained V1 bytes with stock Yjs and the same candidate stylesheet.
+The harness compares the full model with the expected document before and
+after inserting one character near the end, and compares rendered text hashes.
+It measures the editor after import. Keep reports for private books local.
+
+In Chromium 151.0.7922.34 a 2,089-block sample with 756 hard breaks, 123
+bookmarks and two inline images yielded the following medians in milliseconds
+over ten alternating pairs after two warmups.
+
+| Measurement | 953f187d | Updated adapter |
+| --- | ---: | ---: |
+| Open through layout | 636.30 | 650.10 |
+| First edit through layout | 174.65 | 129.40 |
+
+The edit was faster in all ten pairs. Opening was slightly slower by median.
+These results concern one manuscript and exclude network, paint and image
+decoding completion. They do not establish typing latency for every book.
+
 ## Editing a shared document containing a blank paragraph
 
 A paragraph with one explicit empty text field used to force a complete

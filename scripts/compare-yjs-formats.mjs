@@ -7,6 +7,7 @@
 // --layout also measures through synchronous browser layout before and after the edit.
 // Synthetic rooms only. The XML control can lose concurrent edits.
 // --sparse --layout --manuscript=local.epub compares the imported spine bodies.
+// --baseline=earlier/dist --layout --manuscript=local.epub compares two retained builds.
 import { sparseExperiment, sparseSource } from './sparse-paragraph-experiment.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -41,10 +42,13 @@ const fixture = process.argv.find((arg) => arg.startsWith('--tiptap='))?.slice('
 if (fixture && (!(sparse || trusted) || chapters))
   throw Error('Three-way comparison requires --sparse or --trusted-v1 with plain or bold paragraphs');
 const tipEntry = fixture && resolve(fixture, 'tiptap-probe.mjs');
-const control = trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
+const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
+if (baseline && (sparse || trusted || v2 || !process.argv.some(arg => arg.startsWith('--manuscript='))))
+  throw Error('Use --baseline only for a V1 manuscript comparison.');
+const control = baseline ? 'baseline' : trusted ? 'trusted' : sparse ? 'sparse' : 'xml';
 const formats = {
   retained: await load('yjs'),
-  ...(!trusted && { [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy') }),
+  ...(!trusted && !baseline && { [control]: sparse ? sparseExperiment(core, Y) : await load('yjs-legacy') }),
 };
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const manuscript = process.argv.find(arg => arg.startsWith('--manuscript='))?.slice('--manuscript='.length);
@@ -54,7 +58,7 @@ function canonical(model) {
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 }
 if (manuscript) {
-  if (!sparse || !layout || fixture || chapters || formatted) throw Error('Use --sparse --layout with a manuscript');
+  if (!(sparse || baseline) || !layout || fixture || chapters || formatted) throw Error('Use --sparse or --baseline with --layout and a manuscript');
   const { EPUBChapterExtension, importEPUB } = await load('epub');
   extensions = [core.HTMLAnchorExtension, (await load('pages')).PagesExtension];
   const kit = core.composeExtensions([...core.StarterKit.extensions, ...extensions, EPUBChapterExtension]);
@@ -159,48 +163,53 @@ for (const [name, adapter] of Object.entries(formats)) {
       console.error(name, 'failed concurrent move preservation', trial);
   }
 }
-if (trusted) {
-  snapshots.trusted = snapshots.retained;
+if (trusted || baseline) {
+  snapshots[control] = snapshots.retained;
   const { bytes, items, hash } = results.retained;
-  results.trusted = { bytes, items, hash, runs: [] };
+  results[control] = { bytes, items, hash, runs: [] };
 }
-const entry = resolve(dist, 'compare-formats.mjs');
-const bundle = await build({
-  configFile: false,
-  ...(fixture && { resolve: { dedupe: ['yjs'] } }),
-  logLevel: 'error',
-  plugins: [
-    {
-      name: 'compare-formats',
-      resolveId(id) {
-        if (id === entry) return entry;
-        if (fixture && id === 'virtual:tip') return tipEntry;
+async function bundleEditor(directory) {
+  const entry = resolve(directory, 'compare-formats.mjs');
+  const bundle = await build({
+    configFile: false,
+    ...(fixture && { resolve: { dedupe: ['yjs'] } }),
+    logLevel: 'error',
+    plugins: [
+      {
+        name: 'compare-formats',
+        resolveId(id) {
+          if (id === entry) return entry;
+          if (fixture && id === 'virtual:tip') return tipEntry;
+        },
+        load(id) {
+          if (fixture && id === tipEntry)
+            return `
+            import { Editor } from '@tiptap/core';
+            import TipKit from '@tiptap/starter-kit';
+            import Collaboration from '@tiptap/extension-collaboration';
+            export function tip(element,document){
+              return new Editor({element,extensions:[TipKit.configure({history:false}),Collaboration.configure({document})]});
+            }`;
+          if (id === entry)
+            return (
+              (fixture ? "export {tip} from 'virtual:tip';" : '') +
+              "import * as core from './index.js'; export {core}; export * as Y from 'yjs'; export * as retained from './yjs.js'; export * as xml from './yjs-legacy.js'; export " +
+              open.toString() +
+              (manuscript ? "; import {PagesExtension} from './pages.js'; export const extra = [core.HTMLAnchorExtension, PagesExtension]; export " + canonical.toString() : '') +
+              (sparse
+                ? ";import * as Y from 'yjs'; export const sparse = " + sparseSource() + ';'
+                : '')
+            );
+        },
       },
-      load(id) {
-        if (fixture && id === tipEntry)
-          return `
-          import { Editor } from '@tiptap/core';
-          import TipKit from '@tiptap/starter-kit';
-          import Collaboration from '@tiptap/extension-collaboration';
-          export function tip(element,document){
-            return new Editor({element,extensions:[TipKit.configure({history:false}),Collaboration.configure({document})]});
-          }`;
-        if (id === entry)
-          return (
-            (fixture ? "export {tip} from 'virtual:tip';" : '') +
-            "import * as core from './index.js'; export {core}; export * as Y from 'yjs'; export * as retained from './yjs.js'; export * as xml from './yjs-legacy.js'; export " +
-            open.toString() +
-            (manuscript ? "; import {PagesExtension} from './pages.js'; export const extra = [core.HTMLAnchorExtension, PagesExtension]; export " + canonical.toString() : '') +
-            (sparse
-              ? ";import * as Y from 'yjs'; export const sparse = " + sparseSource() + ';'
-              : '')
-          );
-      },
-    },
-  ],
-  build: { write: false, lib: { entry, name: 'probe', formats: ['iife'] } },
-});
-const code = [bundle].flat()[0].output[0].code;
+    ],
+    build: { write: false, lib: { entry, name: 'probe', formats: ['iife'] } },
+  });
+  return [bundle].flat()[0].output[0].code;
+}
+const code = await bundleEditor(dist);
+const previous = baseline && await bundleEditor(baseline);
+if (previous === code) throw Error('Expected distinct editor builds');
 const browser = await chromium.launch();
 try {
   if (fixture) {
@@ -254,14 +263,14 @@ try {
           : route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' })
       );
       await page.goto('https://room.invalid/');
-      await page.addScriptTag({ content: code });
+      await page.addScriptTag({ content: name === 'baseline' ? previous : code });
       if (manuscript) await page.addStyleTag({ path: resolve(dist, 'styles.css') });
       const timing = await page.evaluate(
         async ({ name, size, formatted, chapters, v2, layout, proof, checkSync }) => {
           const { Y, core, open } = window.probe;
           const data = new Uint8Array(await (await fetch('/data')).arrayBuffer());
           const host = document.body.appendChild(document.createElement('main'));
-          const adapter = window.probe[name === 'trusted' ? 'retained' : name];
+          const adapter = window.probe[name === 'trusted' || name === 'baseline' ? 'retained' : name];
           const rendering = {};
           const measureLayout = (since, mounted, phase) => {
             if (!layout) return;
@@ -483,7 +492,7 @@ try {
   }
   console.log(
     JSON.stringify(
-      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), harness: hash(readFileSync(new URL(import.meta.url))), results },
+      { size, formatted, chapters, layout, proof, encoding: v2 ? 'V2' : 'V1', chromium: browser.version(), bundle: hash(code), baselineBundle: previous && hash(previous), harness: hash(readFileSync(new URL(import.meta.url))), results },
       null,
       2
     )

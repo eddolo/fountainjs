@@ -111,6 +111,7 @@ interface TextProjection {
   factories: ReadonlyMap<NodeType, StaticAttributes>;
   marks: ReadonlyMap<Mark['type'], string>;
   checkedMarks: { input: MarkJSON; mark: Mark }[];
+  inlineLeaves: { source: RetainedNodeProjection; node: Node }[];
 }
 
 function plainFields(fields: Readonly<Record<string, string>>, keys = Object.keys(fields)): boolean {
@@ -584,7 +585,7 @@ export class RetainedDocumentStore {
     };
   }
 
-  private sameFactories({ factories, model, marks, checkedMarks }: TextProjection): boolean {
+  private sameFactories({ factories, model, marks, checkedMarks, inlineLeaves }: TextProjection): boolean {
     const root = model.type;
     for (const [type, name] of marks) {
       const spec = Object.getOwnPropertyDescriptor(type, 'spec')?.value;
@@ -596,6 +597,14 @@ export class RetainedDocumentStore {
     for (const { input, mark } of checkedMarks) {
       const next = this.schema.markFromJSON(input);
       if (next.type !== mark.type || !sameOrdered(next.attrs, mark.attrs)) return false;
+    }
+    // A childless inline has no text that the edit can change. Replay
+    // its original input so defaults, image policy and node invariants
+    // are still checked even when editing a different paragraph.
+    for (const { source, node } of inlineLeaves) {
+      if (node.type.name !== source.type || Object.getOwnPropertyDescriptor(this.schema.nodes, source.type)?.value !== node.type) return false;
+      const next = node.type.create(source.attrs, [], undefined, node.marks);
+      if (!sameOrdered(node.attrs, next.attrs)) return false;
     }
     for (const [type, attrs] of factories) {
       const current = staticFactory(this.schema, type, type === root);
@@ -880,6 +889,7 @@ export class RetainedDocumentStore {
     // A custom rule or a changed leaf shape requires the full normalizer.
     const markTypes = new Map<Mark['type'], string>();
     const checkedMarks: TextProjection['checkedMarks'] = [];
+    const inlineLeaves: TextProjection['inlineLeaves'] = [];
     let factories = !placements.size && projection.root.type === this.schema.topNodeType.name
       ? new Map<NodeType, StaticAttributes>() : undefined;
     const recordFactory = (type: NodeType, root = false): void => {
@@ -889,6 +899,26 @@ export class RetainedDocumentStore {
       const attrs = staticFactory(this.schema, type, root);
       if (attrs) factories.set(type, attrs);
       else factories = undefined;
+    };
+    // Formatting can belong to inline nodes such as a hard break. Replay
+    // their scalar mark rules on the same terms as adjacent text.
+    const scalarAttrs = (attrs?: Attributes) => !attrs || !Object.values(attrs).some(value => value !== null && typeof value === 'object');
+    const recordMarks = (markJSON: readonly MarkJSON[], marks: readonly Mark[]) => {
+      if (!factories) return;
+      for (let i = 0; i < marks.length; i++) {
+        const mark = marks[i];
+        if (!('attrs' in mark.type.spec) && !Object.keys(mark.attrs).length) {
+          markTypes.set(mark.type, mark.type.name);
+          continue;
+        }
+        const input = markJSON[i];
+        // A custom validator could mutate nested values during replay.
+        if (!scalarAttrs(input.attrs) || !scalarAttrs(mark.attrs)) {
+          factories = undefined;
+          break;
+        }
+        checkedMarks.push({ input, mark });
+      }
     };
     const checked = new Map<string, [encoded: string, type: string]>();
     const projectChildren = (raw: RetainedNodeProjection, ordered: readonly RetainedNodeProjection[]): Fragment[] => {
@@ -933,21 +963,7 @@ export class RetainedDocumentStore {
         recordFactory(type);
         if (factories) {
           if (Object.keys(attrs).length) factories = undefined;
-          for (let i = 0; i < marks.length; i++) {
-            const mark = marks[i];
-            if (!('attrs' in mark.type.spec) && !Object.keys(mark.attrs).length) {
-              markTypes.set(mark.type, mark.type.name);
-              continue;
-            }
-            const input = markJSON[i];
-            // A custom validator could mutate nested values during replay.
-            if (Object.values(input.attrs ?? {}).some(value => value !== null && typeof value === 'object')
-              || Object.values(mark.attrs).some(value => value !== null && typeof value === 'object')) {
-              factories = undefined;
-              break;
-            }
-            checkedMarks.push({ input, mark });
-          }
+          recordMarks(markJSON, marks);
         }
         // Preserve factory validation on every source run before merging when
         // a custom text invariant exists, rather than checking only the result.
@@ -1002,9 +1018,12 @@ export class RetainedDocumentStore {
       const type = this.schema.nodes[raw.type], marks = (raw.marks ?? []).map(mark => this.schema.markFromJSON(mark));
       // A single text partition may expand to several differently styled
       // leaves. A merged leaf cannot be addressed by one run.
-      if (raw.type !== type.name || marks.length || fragments.length < ordered.length ||
+      if (raw.type !== type.name || fragments.length < ordered.length ||
           (factories && fragments.some(child => child.bindings && child.bindings.length !== 1))) factories = undefined;
-      recordFactory(type, raw === projection.root);
+      const leaf = factories && type.isInline && type !== this.schema.topNodeType && !raw.content.length
+        && !factories.has(type) && !staticFactory(this.schema, type, false);
+      if (!leaf) recordFactory(type, raw === projection.root);
+      if (marks.length) recordMarks(raw.marks!, marks);
       const specs = type.spec.attrs;
       // Decoded attributes are own data fields on an inert bag. Keep factory
       // order and undeclared fields without allocating entry pairs per block.
@@ -1016,12 +1035,16 @@ export class RetainedDocumentStore {
       const path = previousIdentities.get(raw.id);
       const candidate = previousModel && path ? getNodeAtPath(previousModel, path) : undefined;
       const node = this.projectionNode(type, attrs, fragments.map(child => child.node), undefined, marks, used, candidate);
+      if (leaf && factories) {
+        if (!scalarAttrs(raw.attrs) || !scalarAttrs(node.attrs)) factories = undefined;
+        else inlineLeaves.push({ source: raw, node });
+      }
       return { node, id: raw.id, children: fragments };
     };
     const result = visit(projection.root);
     if (validate) this.schema.validate(result.node);
     if (indexEdit === 'projection') return result.node;
-    this.textProjection = factories ? { model: result.node, factories, marks: markTypes, checkedMarks } : undefined;
+    this.textProjection = factories ? { model: result.node, factories, marks: markTypes, checkedMarks, inlineLeaves } : undefined;
     if (indexes && indexEdit && (indexEdit === 'remote' || result.node.eq(indexEdit.after))
       && this.reuseTextIndexes(result, indexEdit, indexes)) {
       this.groups = newGroups; this.graph = projection.root; this.model = result.node;

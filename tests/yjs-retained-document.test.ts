@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { CoreExtension, EditorState, MathExtension, ReplaceDocumentStep, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin, defineExtension, moveBlock, setMark, insertPlainText, splitBlock, toggleList, toggleQuote, undo, redo,
+import { CoreExtension, HTMLAnchorExtension, EditorState, MathExtension, ReplaceDocumentStep, Schema, Selection, composeExtensions, createEditor, createHistoryPlugin, defineExtension, moveBlock, setMark, insertPlainText, splitBlock, toggleList, toggleQuote, undo, redo,
   type NodeJSON, type Transaction } from '../src';
 import { RetainedDocumentStore, validateRetainedDocument } from '../src/yjs/retained-document';
 import { Mark as ModelMark } from '../src/core/schema/mark';
@@ -118,11 +118,11 @@ it('skips an empty split pool and detects the first write during the same transa
   } finally { pair.destroy(); }
 });
 
-function peers(content = source, reverseIDs = false) {
-  const left = fixture(content, reverseIDs ? 202 : 101), doc = new Y.Doc();
+function peers(content = source, reverseIDs = false, extensions: Parameters<typeof composeExtensions>[0] = [CoreExtension]) {
+  const left = fixture(content, reverseIDs ? 202 : 101, extensions), doc = new Y.Doc();
   doc.clientID = reverseIDs ? 101 : 202;
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(left.doc));
-  const kit = composeExtensions([CoreExtension]), transactions: Transaction[] = [];
+  const kit = composeExtensions(extensions), transactions: Transaction[] = [];
   const editor = createEditor({ schema: kit.schema, content: left.editor.getJSON(), onUpdate: (_state, transaction) => {
     if (transaction.docChanged) transactions.push(transaction);
   } });
@@ -1687,6 +1687,85 @@ it.each([['heading', 'level'], ['ordered_list', 'start'], ['list_item', 'layout'
       pair.destroy();
     }
   });
+
+it('keeps both peers incremental beside a marked line break and rechecks its link policy', () => {
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [
+      { type: 'text', text: 'Line' },
+      { type: 'hard_break', marks: [{ type: 'strong' }, { type: 'link', attrs: { href: '/break' } }] },
+      { type: 'text', text: 'Next' },
+    ] },
+  ] });
+  const { left, right } = pair;
+  const href = right.editor.state.schema.marks.link.spec.attrs!.href, original = href.validate;
+  const spies = [left, right].map(peer => vi.spyOn(peer.store as unknown as { normalizeFrame: () => unknown }, 'normalizeFrame'));
+  let received: ModelNode | undefined;
+  const receive = (tx: Y.Transaction) => {
+    if (tx.local) return;
+    if (href.validate === original) received = right.store.readAfterRemote(tx);
+    else expect(() => right.store.readAfterRemote(tx)).toThrow('Invalid value for attribute: href');
+  };
+  right.doc.on('afterTransaction', receive);
+  const edit = (index: number, reject = false) => {
+    left.editor.dispatch(left.editor.createTransaction().insertText([0, index], 1, '!'));
+    left.apply();
+    if (reject) href.validate = vi.fn(() => false);
+    Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+  };
+  try {
+    edit(0);
+    edit(2);
+    expect(received?.toJSON()).toEqual(left.editor.getJSON());
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    edit(2, true);
+    expect(href.validate).toHaveBeenCalledWith('/break');
+    href.validate = original;
+    expect(right.store.read().toJSON()).toEqual(left.editor.getJSON());
+  } finally {
+    href.validate = original;
+    for (const spy of spies) spy.mockRestore();
+    right.doc.off('afterTransaction', receive);
+    pair.destroy();
+  }
+});
+
+it.each(['image', 'bookmark'])('rechecks the %s factory after a peer edits distant text', kind => {
+  const pair = peers({ type: 'doc', content: [
+    { type: 'paragraph', content: [
+      { type: 'html_anchor', attrs: { id: 'start' } },
+      { type: 'inline_image', attrs: { src: '/art.png' } },
+    ] }, source.content![0],
+  ] }, false, [CoreExtension, HTMLAnchorExtension]);
+  const { left, right } = pair;
+  const types = right.editor.state.schema.nodes;
+  const src = types.inline_image.spec.attrs!.src, bookmark = types.html_anchor.spec;
+  const validateImage = src.validate, validateBookmark = bookmark.validate;
+  const normalize = vi.spyOn(right.store as unknown as { normalizeFrame: () => unknown }, 'normalizeFrame');
+  let reject = false;
+  const receive = (tx: Y.Transaction) => {
+    if (tx.local) return;
+    if (!reject) expect(right.store.readAfterRemote(tx).toJSON()).toEqual(left.editor.getJSON());
+    else expect(() => right.store.readAfterRemote(tx)).toThrow(kind === 'image'
+      ? 'Invalid value for attribute: src' : 'Invalid node invariant: html_anchor');
+  };
+  right.doc.on('afterTransaction', receive);
+  try {
+    for (reject of [false, true]) {
+      left.editor.dispatch(left.editor.createTransaction().insertText([1, 0], 1, '!'));
+      left.apply();
+      if (reject && kind === 'image') src.validate = () => false;
+      if (reject && kind === 'bookmark') bookmark.validate = () => false;
+      Y.applyUpdate(right.doc, Y.encodeStateAsUpdate(left.doc, Y.encodeStateVector(right.doc)), 'peer');
+      expect(normalize).not.toHaveBeenCalled();
+    }
+  } finally {
+    src.validate = validateImage;
+    bookmark.validate = validateBookmark;
+    normalize.mockRestore();
+    right.doc.off('afterTransaction', receive);
+    pair.destroy();
+  }
+});
 
 it('rechecks an unchanged link when a peer edits another paragraph', () => {
   const pair = peers({ type: 'doc', content: [
