@@ -5618,13 +5618,21 @@ test('fixed table edges resize the whole grid independently of internal dividers
   const term = async () => (await table.locator('td').first().boundingBox())!.width;
   const initial = await width();
   const original = await term();
-  for (const edge of [handles.first(), handles.last()]) {
+  const checkSizes = async () => {
+    await expect(handles.first()).toHaveAttribute('aria-valuenow', String(Math.round(await term())));
+    await expect(handles.last()).toHaveAttribute('aria-label', 'Resize table width');
+    await expect(handles.last()).toHaveAttribute('aria-valuetext', Math.round(await width()) + ' pixels');
+  };
+  await handles.first().focus();
+  await checkSizes();
+  for (const [edge, target] of [[handles.first(), term], [handles.last(), width]] as const) {
     await edge.hover();
     const start = (await edge.boundingBox())!;
     await page.mouse.down();
     await page.mouse.move(start.x + 44, start.y + 10, { steps: 4 });
     await expect(edge).toBeFocused();
     expect(await term()).toBeGreaterThan(original + 5);
+    await expect(edge).toHaveAttribute('aria-valuenow', String(Math.round(await target())));
     await page.keyboard.press('Escape');
     expect(await term()).toBeCloseTo(original, 0);
     await page.mouse.up();
@@ -5635,6 +5643,7 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await term()).toBeLessThan(original - 20);
   expect(await width()).toBeCloseTo(initial, 0);
   const narrow = await term();
+  await checkSizes();
   await handles.first().press('ControlOrMeta+z');
   expect(await term()).toBeCloseTo(original, 0);
   await handles.first().press('ControlOrMeta+Shift+z');
@@ -5648,6 +5657,7 @@ test('fixed table edges resize the whole grid independently of internal dividers
   expect(await term()).toBeGreaterThan(narrow);
   expect((await term()) / await width()).toBeCloseTo(narrow / initial, 2);
   const current = await width();
+  await checkSizes();
   const editable = (value: boolean) => page.evaluate(flag =>
     (globalThis as any).fountainBrowserTest.editor.setEditable(flag), value);
   await editable(false);

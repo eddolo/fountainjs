@@ -95,6 +95,15 @@ The [Conversion Lab audit](../tests/manual/nested-direction-real.spec.ts)
 checks the toolbar, native typing, undo and redo, JSON, and exported HTML.
 [Direction model and format boundaries](HTML_CONTAINERS.md#format-only-list-and-quote-changes).
 
+### Table resize accessibility (2026-12-16)
+
+In the development editor, the outside handle on a fitted table reports
+the width of the whole table. Internal dividers report the displayed column
+width in CSS pixels. Stored grid proportions can differ from those measurements.
+The [desktop browser tests](../tests/browser/editor.spec.ts) check accessible
+names and values during keyboard and pointer resizing, cancellation and history.
+These checks cover DOM attributes. Screen reader speech still needs manual review.
+
 ### Book Studio outline and Quick guide checks (2026-12-15)
 
 The [browser contrast test](../tests/browser/site-copy-contrast.spec.ts)

@@ -1,6 +1,6 @@
+import { tableProjection } from '../../core/table-projection';
 import {
   CellSelection,
-  TableMap,
   getActiveTableCell,
   resizeTableColumn,
   type Attributes,
@@ -18,27 +18,6 @@ import { textDirectionAttribute, sharedDirectionGroupAttribute, textDirectionDOM
 
 const MIN_WIDTH = 40;
 const MAX_WIDTH = 2_000;
-
-// Private, relative geometry is shared by the views of one immutable table.
-// Announcing every handle must not rebuild/scan the whole grid for every cell.
-// Weak keys release old projections with the document/history that owns them.
-const resizeMaps = new WeakMap<Node, { map: TableMap; widths: readonly (number | null)[] }>();
-
-function resizeMap(table: Node): { map: TableMap; widths: readonly (number | null)[] } {
-  let projection = resizeMaps.get(table);
-  if (!projection) {
-    const map = TableMap.create(table);
-    const columns: (number | null)[] = Array(map.width).fill(null);
-    for (const cell of map.cells) for (let offset = 0; offset < cell.colspan; offset += 1) {
-      const column = cell.column + offset;
-      const width = Array.isArray(cell.node.attrs.colwidth) ? Number(cell.node.attrs.colwidth[offset]) : 0;
-      if (columns[column] === null && Number.isFinite(width) && width > 0) columns[column] = width;
-    }
-    projection = { map, widths: columns };
-    resizeMaps.set(table, projection);
-  }
-  return projection;
-}
 
 function validColwidth(value: unknown): boolean {
   return value === null || (Array.isArray(value)
@@ -91,7 +70,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     private startWidth = 0;
     private startDOMWidth = 0;
     private previewWidth = 0;
-    private fit?: (delta: number, finish: boolean) => number;
+    private fit?: (delta: number, finish: boolean) => void;
     private dragDelta = 0;
     private dragging = false;
     private dragDirection = 1;
@@ -108,7 +87,6 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       handle.tabIndex = 0;
       handle.setAttribute('role', 'separator');
       handle.setAttribute('aria-orientation', 'vertical');
-      handle.setAttribute('aria-label', 'Resize table column');
       handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH));
       handle.addEventListener('pointerdown', this.onPointerDown);
@@ -175,7 +153,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     private updateResizeValue(): void {
-      const width = this.dragging ? this.previewWidth : this.activeColumn()?.width;
+      const width = this.dragging && !this.fit ? this.previewWidth : this.activeColumn()?.width;
       if (width === undefined) return;
       this.handle.setAttribute('aria-valuenow', String(width));
       this.handle.setAttribute('aria-valuetext', `${width} pixels`);
@@ -193,11 +171,18 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       try {
         const table = getNodeAtPath(editor.state.doc, tablePath);
         if (table.type.name !== 'table') return null;
-        const projection = resizeMap(table);
+        const projection = tableProjection(table);
         const cell = projection.map.cellInfo(path.slice(-2));
         if (!cell) return null;
         const column = cell.column + cell.colspan - 1;
-        const configured = projection.widths[column];
+        const fitted = this.fittedTable();
+        const outside = fitted && column === projection.map.width - 1;
+        this.handle.setAttribute('aria-label', outside ? 'Resize table width' : 'Resize table column');
+        // Stored widths in fitted grids are ratios, not rendered pixels.
+        // WebKit can give <col> zero width even when the cell is visible.
+        const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);
+        // Hidden or detached tables have no layout. Retain the exact model value there.
+        const configured = Math.round(target?.getBoundingClientRect().width || 0) || projection.widths[column];
         const measured = configured === null ? Math.round(this.dom.getBoundingClientRect().width / cell.colspan) : 0;
         return { column, tablePath, width: configured ?? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, measured || 120)) };
       } catch { return null; /* A detached/stale view cannot resize a different node. */ }
@@ -205,11 +190,16 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
 
     // A fixed table owns the grid. Changing just one cell width would
     // redistribute every other column when its preferred width is applied.
-    private fittedResize() {
+    private fittedTable() {
       const table = this.dom.closest('table');
+      return table && (table.dataset.fountainTableLayout === 'fixed' || table.closest('[data-fountain-fit-tables]')) ? table : null;
+    }
+
+    private fittedResize() {
+      const table = this.fittedTable();
       const parent = table?.parentElement;
       const editor = this.editor;
-      if (!editor || !parent || !table || (table.dataset.fountainTableLayout !== 'fixed' && !table.closest('[data-fountain-fit-tables]'))) return;
+      if (!editor || !parent || !table) return;
       const active = getActiveTableCell(editor, this.getPath());
       if (!active?.map.valid) return;
       const { map, cell, tablePath } = active;
@@ -262,7 +252,6 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           }
           editor.dispatch(tr.setMeta('table$resize', true));
         }
-        return Math.round(widths[index] * next / total);
       };
     }
 
@@ -299,7 +288,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       if (event.clientX === 0 && event.clientY < 0) return;
       const delta = this.dragDelta = (event.clientX - this.startX) * this.dragDirection;
       if (this.fit) {
-        this.previewWidth = this.fit(delta, false);
+        this.fit(delta, false);
         this.updateResizeValue();
         return;
       }

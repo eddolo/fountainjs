@@ -1,5 +1,5 @@
 import type { Attributes, DOMOutputSpec, Node } from './schema';
-import { TableMap } from './table-map';
+import { tableProjection } from './table-projection';
 import { tableAppearanceDOMAttributes } from './table-appearance';
 import { isTablePreferredWidth, readTablePreferredWidth, tablePreferredWidthDOMAttributes } from './table-width';
 import { textDirectionDOMAttributes } from './text-direction';
@@ -152,8 +152,7 @@ export function tableDOMSpec(node: Node): DOMOutputSpec {
   const style = appearance.style ? `${appearance.style};` : '';
   if (node.attrs.layout !== 'fixed' && node.attrs.layout !== 'auto') return ['table', appearance, ['tbody', 0]];
   if (node.attrs.layout === 'auto') return ['table', { ...appearance, 'data-fountain-table-layout': 'auto', style: `${style}table-layout:auto` }, ['tbody', 0]];
-  const map = TableMap.create(node);
-  const widths = Array.from({ length: map.width }, (_, column) => map.columnWidth(column));
+  const { widths } = tableProjection(node);
   const complete = widths.length > 0 && widths.every(width => width !== null);
   const width = complete ? widths.reduce<number>((sum, item) => sum + item!, 0) : undefined;
   const followsGrid = !preferred.style || (isTablePreferredWidth(preference) && preference.unit === 'percent')

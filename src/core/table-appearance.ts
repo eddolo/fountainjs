@@ -1,5 +1,5 @@
 import type { Attributes, Node, NodeDOMContext } from './schema';
-import { TableMap } from './table-map';
+import { tableProjection } from './table-projection';
 import { getNodeAtPath } from './transaction/path';
 import { isTablePreferredWidth } from './table-width';
 
@@ -62,7 +62,6 @@ function borderCSS(border: TableBorder | undefined): string {
   if (!border || border.style === 'none' || border.style === 'hidden') return `0 ${border?.style ?? 'none'}`;
   return `${Number(border.width.toFixed(4))}pt ${border.style} ${border.color}`;
 }
-const maps = new WeakMap<Node, TableMap>();
 
 /** A context projection, not materialized per-cell copies of table defaults.
  * Reordering/spans therefore select the correct outer/interior edge anew. */
@@ -75,8 +74,7 @@ export function cellAppearanceDOMAttributes(node: Node, context?: NodeDOMContext
       const candidate = getNodeAtPath(context.document, context.path.slice(0, -2));
       if (candidate.type.name === 'table') {
         table = candidate;
-        let map = maps.get(table);
-        if (!map) { map = TableMap.create(table); maps.set(table, map); }
+        const { map } = tableProjection(table);
         const info = map.cellInfo(context.path.slice(-2));
         if (info) ({ row, column, colspan, rowspan } = info);
         height = map.height; width = map.width;

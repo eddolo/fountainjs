@@ -145,8 +145,9 @@ export class TableMap {
   }
 
   columnWidth(column: number): number | null {
-    for (const cell of this.cells) {
-      if (column < cell.column || column >= cell.column + cell.colspan) continue;
+    for (const row of this.grid) {
+      const cell = row[column];
+      if (!cell) continue;
       const widths = Array.isArray(cell.node.attrs.colwidth) ? cell.node.attrs.colwidth : [];
       const width = Number(widths[column - cell.column]);
       if (Number.isFinite(width) && width > 0) return width;
