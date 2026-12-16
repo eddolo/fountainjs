@@ -64,6 +64,11 @@ describe('schema-aware AI document tools', () => {
       { type: 'text', text: 'Inserted' },
     ]);
 
+    editor.setEditable(false);
+    expect(() => tools.accept(proposal)).toThrow(/read-only/i);
+    expect(tools.getProposal(proposal.id).status).toBe('pending');
+    expect(editor.getText()).toBe('Alpha beta\nSecond');
+    editor.setEditable(true);
     tools.accept(proposal);
     expect(tools.getProposal(proposal.id).status).toBe('accepted');
     expect(editor.getJSON().content?.[1]).toMatchObject({ type: 'heading', attrs: { level: 2 } });

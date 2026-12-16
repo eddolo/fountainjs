@@ -256,6 +256,11 @@ export class AIController {
 
   accept(suggestionOrId: AISuggestion | string): AIReviewEvent {
     const suggestion = this.findPending(suggestionOrId);
+    const refuse = (message: string): never => {
+      this.updateSnapshot('error', undefined, message);
+      throw new Error(message);
+    };
+    if (!this.editor.editable) refuse('The editor is read-only.');
     const { target } = suggestion.request;
     let currentText: string | undefined;
     try { currentText = textForTarget(this.editor, target); } catch { currentText = undefined; }
@@ -278,7 +283,7 @@ export class AIController {
         requestId: suggestion.request.id,
         action: suggestion.request.action,
       });
-    this.editor.dispatch(transaction);
+    if (!this.editor.dispatch(transaction)) refuse('The host rejected the AI suggestion.');
     this.replaceSuggestion(suggestion.id, { ...suggestion, status: 'accepted' });
     this.updateSnapshot(this.hasPendingSuggestions() ? 'review' : 'idle');
     return { suggestionId: suggestion.id, decision: 'accepted', timestamp: Date.now() };

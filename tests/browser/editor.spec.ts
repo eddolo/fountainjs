@@ -8545,6 +8545,29 @@ test('streams an optional AI proposal outside the document until review is ready
   expect(await editor.textContent()).toBe(original);
 });
 
+test('reports a stale AI proposal without overwriting newer typing or throwing in the page', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  const editor = page.getByRole('textbox', { name: 'Rich text editor' });
+  const paragraph = editor.locator(':scope > p').first();
+  await paragraph.click({ position: { x: 80, y: 12 } });
+  const panel = page.locator('.optional-ai');
+  await panel.locator(':scope > summary').click();
+  await panel.getByRole('button', { name: 'Improve' }).click();
+  const accept = panel.getByRole('button', { name: 'Accept change' });
+  await expect(accept).toBeVisible();
+  await paragraph.click({ position: { x: 80, y: 12 } });
+  await page.keyboard.type('revision');
+  await expect(paragraph).toContainText('revision');
+  const edited = await editor.textContent();
+  await accept.click();
+  await expect(panel.getByRole('alert')).toContainText('document changed');
+  await expect(accept).toHaveCount(0);
+  expect(await editor.textContent()).toBe(edited);
+  expect(errors).toEqual([]);
+});
+
 test('preserves whitespace when an AI proposal ends at a formatting boundary', async ({ page }) => {
   await page.goto('/');
   const editor = page.getByRole('textbox', { name: 'Rich text editor' });

@@ -3,6 +3,7 @@ import {
   AIController,
   AllSelection,
   CoreSchemaSpec,
+  Plugin,
   Selection,
   createAIAdapter,
   createStreamingAIAdapter,
@@ -23,6 +24,30 @@ function makeEditor(text = 'A rough first sentence.') {
 }
 
 describe('AI review controller', () => {
+  it('keeps a suggestion pending until an editable host accepts its transaction', async () => {
+    let allowed = false;
+    const editor = createEditor({
+      schema: CoreSchemaSpec,
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original' }] }] },
+      plugins: [historyPlugin, new Plugin({ filterTransaction: tr => !tr.docChanged || allowed })],
+    });
+    const controller = new AIController(editor, createAIAdapter(async () => 'Proposed'));
+    const proposal = await controller.suggest({ action: 'improve' });
+    expect(() => controller.accept(proposal)).toThrow(/rejected/i);
+    expect(controller.getSnapshot()).toMatchObject({ status: 'error', suggestions: [{ status: 'pending' }] });
+    expect(editor.getText()).toBe('Original');
+    allowed = true;
+    editor.setEditable(false);
+    expect(() => controller.accept(proposal)).toThrow(/read-only/i);
+    expect(editor.getText()).toBe('Original');
+    editor.setEditable(true);
+    expect(controller.accept(proposal).decision).toBe('accepted');
+    expect(controller.getSnapshot().error).toBeUndefined();
+    expect(editor.getText()).toBe('Proposed');
+    expect(undo(editor)).toBe(true);
+    expect(editor.getText()).toBe('Original');
+    editor.destroy();
+  });
   it('requires an adapter operation', () => {
     expect(() => new AIController(makeEditor(), {} as never)).toThrow(/transform or stream/);
   });

@@ -127,7 +127,14 @@ export function FountainAIReview({
           </div>
           {pending.explanation && <p>{pending.explanation}</p>}
           <div className="fountain-ai-review__decision">
-            <button type="button" className="is-accept" onClick={() => controller.accept(pending)}>Accept change</button>
+            <button type="button" className="is-accept" disabled={!controller.editor.editable} onClick={() => {
+              try { controller.accept(pending); }
+              catch (error) {
+                // Only handle refusals the controller already reported to the alert.
+                const next = controller.getSnapshot();
+                if (next === snapshot || !next.error) throw error;
+              }
+            }}>Accept change</button>
             <button type="button" onClick={() => controller.reject(pending)}>Reject</button>
           </div>
         </div>

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
-import { AIController, CoreSchemaSpec, createEditor, createStreamingAIAdapter } from '../src';
+import { AIController, CoreSchemaSpec, Plugin, createEditor, createStreamingAIAdapter } from '../src';
 import { FountainAIReview } from '../src/react';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +13,7 @@ describe('FountainAIReview streaming UI', () => {
   it('shows partial output and a stop action, then enables review only after completion', async () => {
     const editor = createEditor({
       schema: CoreSchemaSpec,
+      plugins: [new Plugin({ filterTransaction: tr => !tr.docChanged })],
       content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original' }] }] },
     });
     let release!: () => void;
@@ -48,6 +49,15 @@ describe('FountainAIReview streaming UI', () => {
     expect(mount.querySelector('[aria-busy="true"]')).toBeNull();
     expect(editor.getText()).toBe('Original');
 
+    const accept = mount.querySelector<HTMLButtonElement>('.is-accept')!;
+    act(() => { editor.setEditable(false); });
+    expect(accept.disabled).toBe(true);
+    act(() => { editor.setEditable(true); });
+    expect(accept.disabled).toBe(false);
+    act(() => accept.click());
+    expect(mount.querySelector('[role="alert"]')?.textContent).toMatch(/rejected/i);
+    expect(editor.getText()).toBe('Original');
+    expect(controller.getSnapshot().suggestions[0].status).toBe('pending');
     await act(async () => root.unmount());
     editor.destroy();
     mount.remove();

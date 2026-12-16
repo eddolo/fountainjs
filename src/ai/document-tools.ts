@@ -675,6 +675,7 @@ export class AIDocumentToolbox {
 
   accept(proposalOrId: AIDocumentProposal | string): AIDocumentApplyEvent {
     const stored = this.getPending(proposalOrId);
+    if (!this.editor.editable) throw new Error('The editor is read-only.');
     if (!this.editor.state.doc.eq(stored.base)) {
       stored.public = withProposalStatus(stored.public, 'stale');
       throw new Error('Cannot apply a stale AI document proposal.');

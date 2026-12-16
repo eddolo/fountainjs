@@ -84,7 +84,9 @@ proposal-scoped `read()` for precise review.
 document. A fresh proposal replays its validated steps into one normal editor
 transaction tagged with `fountain$aiDocumentTools`, so history, collaboration,
 plugins, and subscribers see an ordinary atomic edit. `reject()` changes only
-proposal status.
+proposal status. In the development build, a read-only editor or a host
+transaction filter can refuse acceptance. In both cases `accept()` throws and
+the proposal remains pending for review, rejection or a later retry.
 
 ## Atomic multi-operation plans
 

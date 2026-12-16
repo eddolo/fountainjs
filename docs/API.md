@@ -1736,6 +1736,11 @@ security, failure semantics, and framework-neutral integration.
 - `cancel()` aborts an active adapter call.
 - `subscribe()` and `getSnapshot()` form an external store for UI integrations.
 
+In the development build, `accept()` throws and leaves a suggestion pending
+if the editor is read-only or a host plugin rejects the transaction. The
+review panel disables acceptance while locked and announces refusals. After
+editing is allowed again, retrying checks the original text for staleness.
+
 An adapter may additionally implement `stream(request, context)` as an
 `AsyncIterable<AIStreamChunk>`. `createStreamingAIAdapter(stream)` is the
 convenience constructor. Each chunk append-only contributes
