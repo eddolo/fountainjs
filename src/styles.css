@@ -395,7 +395,7 @@
 .fountain-slash-command-menu__copy strong, .fountain-slash-command-menu__copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fountain-slash-command-menu__copy small { color: var(--fountain-muted); font-size: 11px; }
 
-.fountain-context-menu { z-index: 31; display: flex; max-width: calc(100vw - 16px); padding: 5px; gap: 3px; overflow-x: auto; color: var(--fountain-text); background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 9px; box-shadow: 0 12px 35px rgb(31 25 55 / 18%); }
+.fountain-context-menu { z-index: 31; display: flex; box-sizing: border-box; max-width: calc(100vw - 16px); padding: 5px; gap: 3px; overflow-x: auto; color: var(--fountain-text); background: var(--fountain-surface); border: 1px solid var(--fountain-border); border-radius: 9px; box-shadow: 0 12px 35px rgb(31 25 55 / 18%); }
 .fountain-context-menu button { min-width: 34px; min-height: 34px; padding: 6px 9px; color: inherit; background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer; white-space: nowrap; }
 .fountain-context-menu button:hover { color: var(--fountain-text); background: var(--fountain-accent-soft); }
 .fountain-context-menu button:focus-visible { outline: 2px solid var(--fountain-accent); outline-offset: -2px; }

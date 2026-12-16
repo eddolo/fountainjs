@@ -111,6 +111,10 @@ test('add a drawn signature and fill a native field without replacing the origin
   await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(256);
   const viewer = await page.getByLabel('PDF pages').boundingBox();
   expect(viewer?.height).toBeGreaterThan(370);
+  // Reproduce wider button metrics without relying on the runner's fonts.
+  await page.addStyleTag({ content: '.pdf-workspace button { letter-spacing: .6px }' });
+  expect((await page.getByLabel('PDF pages').boundingBox())?.height).toBeGreaterThan(370);
+  await page.screenshot({ path: info.outputPath('signed-narrow.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();

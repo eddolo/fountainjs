@@ -73,3 +73,8 @@ body:has(.pdf-workspace) { display: flex; flex-direction: column; height: 100dvh
   .pdf-tools button { min-height: 36px; padding: 4px 7px; font-size: 13px; }
   .pdf-status { min-height: 0; }
 }
+@media (max-width: 380px) {
+  .pdf-tools { padding-inline: 6px; }
+  .pdf-tools fieldset { column-gap: 4px; }
+  .pdf-tools button { padding-inline: 4px; min-width: 32px; }
+}

@@ -6680,7 +6680,13 @@ for (const mode of ['shadow', 'frame'] as const) {
     const selection = host.getByRole('toolbar', { name: 'Selection actions' });
     // The narrow iframe wraps on some system fonts. Exercise that layout
     // deliberately and select the document, independent of line boundaries.
-    if (mode === 'frame') await editor.evaluate(element => { element.style.fontSize = '21px'; });
+    if (mode === 'frame') await editor.evaluate(element => {
+      element.style.fontSize = '21px';
+      // Force the toolbar up against its max-width even with narrow system fonts.
+      const style = element.ownerDocument.createElement('style');
+      style.textContent = '.fountain-context-menu { width: 280px }';
+      element.ownerDocument.head.append(style);
+    });
     await first.click();
     await page.keyboard.press(mode === 'shadow' ? 'Control+End' : 'Control+Home');
     await page.keyboard.press(mode === 'shadow' ? 'Control+Shift+Home' : 'Control+Shift+End');
