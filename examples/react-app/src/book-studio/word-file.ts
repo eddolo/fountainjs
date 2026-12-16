@@ -3,8 +3,9 @@ import type { NodeJSON } from 'fountainjs-editor';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
 import { documentReader, schema, type BlockCount } from './project';
 
-type ParsedWord = { source: Uint8Array; result: DOCXImportResult };
-type Reply = { source: Uint8Array; document: NodeJSON; details: Omit<DOCXImportResult, 'document'> } | { error: string };
+type WordResult = DOCXImportResult & { chartParts?: [number, string][] };
+type ParsedWord = { source: Uint8Array; result: WordResult };
+type Reply = { source: Uint8Array; document: NodeJSON; details: Omit<WordResult, 'document'> } | { error: string };
 
 export type WordProgress = number | BlockCount;
 

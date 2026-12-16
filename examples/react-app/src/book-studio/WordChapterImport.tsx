@@ -2,7 +2,8 @@ import { wordArchiveMiB, wordImportLimits } from './word-limits';
 import { useEffect, useRef, useState } from 'react';
 import type { DOCXImportResult } from 'fountainjs-editor/docx';
 import { readWordFile, type WordProgress } from './word-file';
-import type { NodeJSON } from 'fountainjs-editor';
+import { Transform, type NodeJSON, type Node as FountainNode } from 'fountainjs-editor';
+import type { WorksheetReview, WorksheetTarget } from '../chart-workbook-review';
 import { isRunningTemplate } from './page-numbering';
 import { isFootnoteDefinition } from './publication-footnotes';
 import { chaptersByHeading } from './chapters-by-heading';
@@ -45,6 +46,10 @@ function ReviewThreads({ review }: { review: WordReview }) {
 }
 
 export interface WordChapter extends WordReview {
+  worksheets?: {
+    targets: Map<string, WorksheetTarget>;
+    select: (parts: ReadonlySet<string>) => WordChapter;
+  };
   reviewWarning?: string;
   earlier?: {
     chapter: WordChapter;
@@ -112,16 +117,41 @@ export function WordReadProgress({ percent, arranging }: { percent: WordProgress
 export async function readChapter(file: File, wholeManuscript = false, signal = new AbortController().signal, progress?: (value: WordProgress) => void): Promise<WordChapter> {
   if (file.size > wordImportLimits.maxArchiveBytes) throw Error(`Choose a Word document of ${wordArchiveMiB} MiB or smaller.`);
   const { source, result } = await readWordFile(file, signal, progress);
-  const workbookNotes = result.chartWorkbooks?.length
-    ? (await import('../chart-workbook-review')).chartWorkbookWarnings(source, result.chartWorkbooks)
-      .map(issue => issue.sourcePart + ' - ' + issue.message)
-    : [];
+  const helper = result.chartWorkbooks?.length ? await import('../chart-workbook-review') : undefined;
+  const reviews: WorksheetReview[] = [];
+  const issues = helper?.chartWorkbookWarnings(source, result.chartWorkbooks, reviews) ?? [];
+  const workbookNotes = issues.map(issue => issue.sourcePart + ' - ' + issue.message);
   let current = prepareChapter(file, result, wholeManuscript, wholeManuscript ? source : undefined, workbookNotes);
   // Only reparse chapters with native review data. Ordinary books don't need
   // the review extension, and no review marks enter the writing schema.
   const revision = ({ code }: DOCXImportResult['report']['issues'][number]) =>
     code === 'accepted-insertion' || code === 'omitted-deletion' || code.includes('revision');
-  if (!result.report.issues.some(revision)) return current;
+  if (!result.report.issues.some(revision)) {
+    // Revision choices can replace the source blocks. Never apply a worksheet
+    // comparison made against one revision to a different document.
+    if (helper && reviews.length && result.chartParts) {
+      const sources = new WeakMap<FountainNode, string>();
+      for (const [index, part] of result.chartParts) sources.set(result.document.child(index), part);
+      const targets = new Map<string, WorksheetTarget>();
+      for (const review of reviews) {
+        const target = helper.worksheetTarget(result.document, sources, review);
+        if (target) targets.set(review.chartPart, target);
+      }
+      if (targets.size) current.worksheets = { targets, select(parts) {
+        if (!parts.size) return current;
+        const tr = new Transform(result.document);
+        for (const part of parts) helper.applyWorksheetEdits(tr, targets.get(part)!);
+        const notes = issues.map(({ sourcePart, message }) => {
+          const target = targets.get(sourcePart);
+          return (target?.label ?? sourcePart) + ' - ' + (target && parts.has(sourcePart)
+            ? 'Used reviewed worksheet values. The original Word file is unchanged.'
+            : message);
+        });
+        return prepareChapter(file, { ...result, document: tr.doc }, wholeManuscript, current.source, notes);
+      } };
+    }
+    return current;
+  }
   const unavailable = 'Check tracked changes in Word before publishing. Studio could not reconstruct all earlier wording.';
   try {
     const { findTrackedSuggestions, resolveTrackedSuggestion,
@@ -317,7 +347,31 @@ function WordVersions({ proposal, select }: {
   proposal: WordChapter; select: (version: WordChapter) => void;
 }) {
   const [rejected, setRejected] = useState(new Set<number>());
+  const [chosen, setChosen] = useState(new Set<string>());
   const [error, setError] = useState('');
+  const worksheets = proposal.worksheets;
+  if (worksheets) return <fieldset className="word-revisions">
+    <legend>Chart values</legend>
+    <p>Word saved different numbers in the chart and worksheet. Leave a chart unchecked to keep its plotted values. Formulas are skipped.</p>
+    {Array.from(worksheets.targets, ([part, target]) => <div key={part}>
+      <label><input type="checkbox" checked={chosen.has(part)} onChange={event => {
+        const next = new Set(chosen);
+        if (event.currentTarget.checked) next.add(part);
+        else next.delete(part);
+        try {
+          select(worksheets.select(next));
+          setChosen(next);
+          setError('');
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : 'Could not use these values. The previous choices are still selected.');
+        }
+      }} /> Use worksheet values for <bdi>{target.label}</bdi></label>
+      <ul>{target.edits.map(({ category, series, change }, i) => <li key={i}>
+        <span>{series} · {change.address} · {category} · {change.plotted} → {change.stored}</span>
+      </li>)}</ul>
+    </div>)}
+    {error && <p role="alert">{error}</p>}
+  </fieldset>;
   const review = proposal.earlier;
   if (!review) return proposal.reviewWarning ? <p role="note">{proposal.reviewWarning}</p> : null;
   const omitted = new Set(review.rows.filter(row => row.deleted !== rejected.has(row.index)));
@@ -500,7 +554,7 @@ export function WordChapterImport({
               : 'Add the document body as one editable chapter.'}{' '}
             Published pages use the book’s layout.
           </p>
-          <WordVersions proposal={proposal} select={value => { setPending(value); setSplit(false); }} />
+          <WordVersions proposal={proposal} select={value => { setPending(value); if (!proposal.worksheets) setSplit(false); }} />
           {pending.byHeading.length > 0 && (
             <label>
               <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} />

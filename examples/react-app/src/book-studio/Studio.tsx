@@ -541,7 +541,7 @@ export function Studio() {
             const proposal = await readChapter(manuscript, true, signal, progress);
             signal.throwIfAborted();
             selectedWord = proposal;
-            if (proposal.earlier || proposal.reviewWarning) {
+            if (proposal.earlier || proposal.reviewWarning || proposal.worksheets) {
               setOpening(previous => previous && { ...previous, percent: undefined });
               selectedWord = await new Promise<typeof proposal | undefined>(resolve => {
                 const cancel = () => choose();

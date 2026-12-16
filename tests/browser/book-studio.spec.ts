@@ -16804,9 +16804,19 @@ test('checks worksheet differences across named tabs without guessing sheet file
   }
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles(file('Two sheets.docx'));
+  const dialog = page.getByRole('dialog', { name: 'Review Word manuscript' });
+  const choice = dialog.getByLabel('Use worksheet values for Chart 1 · Orders');
+  await expect(choice).not.toBeChecked();
+  await expect(dialog.getByText("Actual · 'May''s orders'!B3 · May · 17 → 36")).toBeVisible();
+  await choice.check();
+  await choice.uncheck();
+  await choice.check();
+  await dialog.getByRole('button', { name: 'Open manuscript' }).click();
   await page.locator('.import-notes > summary').click();
   await page.locator('.import-notes').getByText('Two sheets.docx').click();
-  await expect(page.locator('.import-notes')).toContainText('worksheet cell Data!B3 contains 21.');
+  await expect(page.locator('.import-notes')).toContainText('Chart 1 · Orders - Used reviewed worksheet values');
+  const manuscript = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(manuscript.locator('table tr').last().locator('td')).toHaveText(['May', '21', '36']);
   await page.goto('conversion-lab.html');
   const input = page.getByLabel('Choose documents', { exact: true });
   async function open(name: string) {
@@ -16896,10 +16906,23 @@ test('checks worksheet differences and applies reviewed values only to the match
   const message = 'The plot shows 17 but worksheet cell B3 contains 23.';
   await page.goto('book-studio.html');
   await page.getByLabel('Open book project file').setInputFiles(changed);
+  await page.getByRole('button', { name: 'Open manuscript', exact: true }).click();
   await page.locator('.import-notes > summary').click();
   await page.locator('.import-notes').getByText('Changed.docx').click();
   await expect(page.locator('.import-notes')).toContainText(message);
   await expect(page.locator('[data-fountain-chart-plot]').first().getByText('May \u00b7 17', { exact: true })).toHaveCount(1);
+  // Exercise the background reader and the separate chapter import route.
+  const large = zipSync({ ...unzipSync(changed.buffer), 'media/padding.bin': new Uint8Array(1024 * 1024) }, { level: 0 });
+  await page.getByLabel('Word chapter file').setInputFiles({ ...changed, name: 'Revised.docx', buffer: Buffer.from(large) });
+  const chapter = page.getByRole('dialog', { name: 'Review Word import' });
+  await chapter.getByLabel('Use worksheet values for Chart 1 · Monthly change').check();
+  if (info.project.name === 'chromium') await chapter.screenshot({ path: info.outputPath('worksheet-review.png') });
+  await chapter.getByRole('button', { name: 'Add to manuscript' }).click();
+  const plots = page.getByRole('textbox', { name: 'Manuscript text', exact: true }).locator('[data-fountain-chart-plot]');
+  await expect(plots.first()).toContainText('May · 23');
+  await expect(plots.nth(1)).toContainText('May · 17');
+  await page.locator('.import-notes').getByText('Revised.docx').click();
+  await expect(page.locator('.import-notes')).toContainText('Used reviewed worksheet values');
   await page.goto('conversion-lab.html');
   const input = page.getByLabel('Choose documents', { exact: true });
   await input.setInputFiles(changed);

@@ -39,8 +39,7 @@ The comparison uses plot order and point indices even when Word stores
 the series or points in a different order. It skips formulas.
 Two-dimensional ranges and external references prevent applying the comparison.
 Unsupported workbooks and ambiguous sheet relationships require manual review.
-A missing warning does not prove that all cells match. Book Studio continues
-to preserve the saved plot on import.
+A missing warning does not prove that all cells match. Book Studio also offers a choice during Word import and defaults to the saved plot.
 
 ### Markdown table export
 

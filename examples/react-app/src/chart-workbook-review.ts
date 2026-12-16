@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 import type { DOCXChartWorkbook } from 'fountainjs-editor/docx';
-import type { Editor, Node } from 'fountainjs-editor';
+import type { Editor, Node, Transform } from 'fountainjs-editor';
 import { exportChartSVG } from 'fountainjs-editor/charts';
 
 type Change = { address: string; plotted: number; stored: string; row: number; column: number };
@@ -220,18 +220,24 @@ export function worksheetTarget(doc: Node, sources: WeakMap<Node, string>, revie
     const series = table.child(0).child(change.column).textContent;
     edits.push({ path: [tableIndex, change.row, change.column, 0, 0], length: text.text.length, change, category, series });
   }
-  return { node, index: doc.content.indexOf(node), edits };
+  const index = doc.content.indexOf(node);
+  const number = doc.content.slice(0, index + 1).filter(block => block.type.name === 'bar_chart').length;
+  const title = tableIndex ? node.child(0).textContent.trim() : '';
+  return { node, index, edits, label: 'Chart ' + number + (title ? ' · ' + title : '') };
 }
 
 export type WorksheetTarget = NonNullable<ReturnType<typeof worksheetTarget>>;
 
-export function applyWorksheet(editor: Editor, target: WorksheetTarget) {
+export function applyWorksheetEdits(tr: Transform, target: WorksheetTarget) {
   const { index, node, edits } = target;
-  const state = editor.state;
-  if (state.doc.content[index] !== node) return false;
-  const tr = state.createTransaction();
+  if (tr.doc.content[index] !== node) throw Error('The chart changed. Review the current values.');
   for (const { path, length, change } of edits) tr.replaceText([index, ...path], 0, length, change.stored);
   // Validate the complete plot (including any manual axis bounds) before dispatch.
   exportChartSVG(tr.doc.child(index), tr.doc);
+}
+
+export function applyWorksheet(editor: Editor, target: WorksheetTarget) {
+  const tr = editor.state.createTransaction();
+  applyWorksheetEdits(tr, target);
   return editor.dispatch(tr);
 }
