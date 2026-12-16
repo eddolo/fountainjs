@@ -16,6 +16,8 @@ When you return to Studio, **Opening your manuscript** shows progress while Stud
 
 In **Page layout**, the preparation percentage counts manuscript blocks. Once Studio measures the text and images, the next bar counts printed sheets. Switch to **Write** at any time to stop layout and continue editing.
 
+On desktop, use the arrow beside either column to collapse it. Both can be folded away at once. Choose **Outline** or **Book settings** at the edge to restore that column at its previous width. Book details apply to the whole manuscript. Section settings follow the section you select.
+
 Drag the outside edge to resize a table within the text column. Drag an inside divider to move space between adjacent columns. Click the grid handle beside the table or use **Select table**, then choose **Center table** under **Table alignment**. This leaves the cell text alignment alone. A full-width table needs a narrower **Table width** before you can see it move. **Compact rows** removes fixed heights and reduces vertical padding throughout the table.
 
 Select an illustration and drag its bottom handle to change the height. Choose **Auto height** to restore its proportions at the current width. The formatting toolbar stays at the top as you scroll through a chapter. Use its arrow to hide or show it.

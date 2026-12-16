@@ -81,16 +81,49 @@ button:disabled,
   --left-default: 225px;
   --right-default: 254px;
   --column-cap: min(520px, calc((100% - 336px) / 2));
-  grid-template-columns: clamp(160px, var(--studio-left-width, var(--left-default)), var(--column-cap))
-    8px minmax(0, 1fr) 8px clamp(180px, var(--studio-right-width, var(--right-default)), var(--column-cap));
+  --outline-width: clamp(160px, var(--studio-left-width, var(--left-default)), var(--column-cap));
+  --details-width: clamp(180px, var(--studio-right-width, var(--right-default)), var(--column-cap));
+  grid-template-columns: var(--outline-width) var(--outline-rail, 8px) minmax(0, 1fr) var(--details-rail, 8px) var(--details-width);
   min-height: calc(100vh - 60px);
+}
+.column-rail { position: relative; }
+.studio-app .column-toggle {
+  position: sticky;
+  z-index: 6;
+  top: 12px;
+  margin-top: 54px;
+  width: 30px;
+  min-height: 34px;
+  padding: 5px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--pine);
+  background: #fffefa;
+  box-shadow: 0 2px 5px #162f2112;
+}
+.column-toggle span { writing-mode: vertical-rl; padding-bottom: 8px; font-weight: 600; }
+.column-rail[data-side="right"] .column-toggle[aria-expanded="true"] { margin-left: -22px; }
+.inspector .settings-help { font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; margin: 6px 0 14px; }
+@media (min-width: 761px) {
+  .workbench[data-left-collapsed="true"] { --outline-width: 0px; --outline-rail: 32px; }
+  .workbench[data-right-collapsed="true"] { --details-width: 0px; --details-rail: 32px; }
+  .workbench[data-left-collapsed="true"] > .binder,
+  .workbench[data-right-collapsed="true"] > .inspector,
+  .column-toggle[aria-expanded="false"] + .column-divider { display: none; }
+  .column-rail[data-side="left"] { grid-column: 2; }
+  .column-rail[data-side="right"] { grid-column: 4; }
+  .workbench > .writing { grid-column: 3; }
+  .workbench > .inspector { grid-column: 5; }
 }
 .column-divider {
   background: var(--line);
   cursor: col-resize;
   touch-action: none;
   user-select: none;
-  position: relative;
+  position: absolute;
+  inset: 0;
 }
 .column-divider::after {
   content: '';
@@ -1182,7 +1215,7 @@ html:has(.book-footnote-actions) { scroll-padding-block-end: 72px; }
   }
 }
 @media (max-width: 760px) {
-  .column-divider { display: none; }
+  .column-rail { display: none; }
   .outline-toggle {
     display: inline-flex;
     align-items: center;

@@ -4,7 +4,7 @@ import { SectionStream, type StreamCaret } from './SectionStream';
 import { pageBreakShortcut } from './page-break';
 import { unreadableImages } from './book-images';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { composeExtensions, createEditor, EditorState, RangeSelection, Selection, textPointToPosition, nodeRangeAtPath, selectionAtPosition, selectNode, selectText, type Editor, type NodeJSON } from 'fountainjs-editor';
 import type { EPUBContentsEntry } from 'fountainjs-editor/epub';
 import { InvisibleCharacterExtension } from 'fountainjs-editor/integrity/dom';
@@ -869,6 +869,9 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const [previewSection, setPreviewSection] = useState<string>();
   const outlineId = mode === 'epub' ? previewSection : active.id;
   const activePosition = ordered.findIndex(section => section.id === outlineId);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const revealSettings = () => { if (rightCollapsed) flushSync(() => setRightCollapsed(false)); };
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outline = useRef<HTMLElement>(null);
   const outlineToggle = useRef<HTMLButtonElement>(null);
@@ -1030,6 +1033,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const contentsSettings = useRef<HTMLDetailsElement>(null);
   const showCoverSettings = () => {
     if (!metadata.current) return;
+    revealSettings();
     metadata.current.open = true;
     const picker = metadata.current.querySelector<HTMLButtonElement>('.cover-heading button');
     picker?.focus({ preventScroll: true });
@@ -1037,6 +1041,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   };
   const showBookDetails = () => {
     if (!metadata.current) return;
+    revealSettings();
     setOutlineOpen(false);
     metadata.current.open = true;
     metadata.current.querySelector('input')?.focus();
@@ -1151,6 +1156,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
   const focusProblem = useRef(false);
   useEffect(() => {
     if (!problem || !focusProblem.current) return;
+    if (rightCollapsed && problem.field !== 'section') { setRightCollapsed(false); return; }
     const focusInput = (input: HTMLInputElement | HTMLTextAreaElement | null) => {
       input?.focus();
       if (problem.characterIndex !== undefined) input?.setSelectionRange(problem.characterIndex, problem.characterIndex + 1);
@@ -1172,7 +1178,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
       focusInput(field);
     }
     focusProblem.current = false;
-  }, [problem, problemId, active, editor]);
+  }, [problem, problemId, active, editor, rightCollapsed]);
   const [reviewTarget, setReviewTarget] = useState<string>();
   useLayoutEffect(() => {
     if (!reviewTarget || active.id !== reviewTarget || !editor || !sheet.current) return;
@@ -1943,7 +1949,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           <StudioGuide details={showBookDetails}
             library={() => library ? libraryClose.current?.focus() : void listing()}
             layout={() => { setMode('pages'); layoutButton.current?.focus(); }}
-            publish={() => checkButton.current?.focus()} />
+            publish={() => { revealSettings(); checkButton.current?.focus(); }} />
           <button ref={libraryTrigger} data-manuscript-library aria-expanded={!!library} aria-controls={library ? libraryId : undefined}
             onClick={listing}>Library</button>
           <button data-save-project onClick={saveProject} aria-keyshortcuts="Control+S Meta+S"
@@ -2035,7 +2041,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           <OfflineAccess />
         </section>
       )}
-      <main className="workbench">
+      <main className="workbench" data-left-collapsed={leftCollapsed} data-right-collapsed={rightCollapsed}>
         <section aria-label="Manuscript outline" className="binder" id={'binder-' + book.id}>
           <div className="binder-inner">
             <ManuscriptDrop chooseFiles={chooseFiles} dropFiles={dropFiles} />
@@ -2112,7 +2118,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             <WordChapterImport initialReview={session.wordReview} insert={append} emptyStarter={hasEmptyStarter(book)} />
           </div>
         </section>
-        <ColumnDivider side="left" controls={'binder-' + book.id} />
+        <ColumnDivider side="left" collapsed={leftCollapsed} onToggle={() => setLeftCollapsed(!leftCollapsed)} controls={'binder-' + book.id} />
         <section aria-label="Manuscript" className="writing" onKeyDown={event => {
           if (mode !== 'write' || event.defaultPrevented || event.nativeEvent.isComposing) return;
           const target = event.target;
@@ -2124,6 +2130,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             if (!selected) return;
             event.preventDefault();
             outlineOrigin.current = fromTitle ? 'title' : 'body';
+            if (leftCollapsed) flushSync(() => setLeftCollapsed(false));
             if (selected.getClientRects().length) selected.focus();
             else {
               focusOutline.current = true;
@@ -2303,10 +2310,11 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
             />
           )}
         </section>
-        <ColumnDivider side="right" controls={'details-' + book.id} />
+        <ColumnDivider side="right" collapsed={rightCollapsed} onToggle={() => setRightCollapsed(!rightCollapsed)} controls={'details-' + book.id} />
         <section aria-label="Book details and publishing" className="inspector" id={'details-' + book.id}>
           <details ref={metadata} open>
             <summary>Book details</summary>
+            <p className="settings-help">These details describe the whole book. The title and author identify it in ebook libraries. Edit chapter titles in Write.</p>
             <label>
               Book title
               <input maxLength={512} {...invalidField('title')} dir="auto" value={book.title} onChange={(e) => field('title', e.target.value)} />
@@ -2419,6 +2427,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           </details>
           <section>
             <h2>Section settings</h2>
+            <p className="settings-help">Working on <strong><bdi>{active.title || 'Untitled section'}</bdi></strong>. Set its language and how it appears in the book.</p>
             <SectionLanguage key={active.id} spellcheck={spellcheck} changeSpellcheck={changeSpellcheck} section={active} bookLanguage={book.language} original={!!book.originalEPUB}
               apply={settings => change({
                 ...current.current,
@@ -2536,6 +2545,7 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
           </section>
           <section className="publish">
             <h2>Publish manuscript</h2>
+            <p className="settings-help">Check the whole manuscript and download a copy. Your local project stays editable. Nothing is sent to a publisher.</p>
             <button ref={checkButton} aria-controls={manuscriptCheckId} onClick={() => setManuscriptCheck(checkLinksAndImages(current.current))}>
               Check links and images
             </button>
