@@ -5,6 +5,23 @@ import { LEAF, ORDER, RetainedTextStore, type RetainedTextSeed, type RetainedTex
 
 const plain = (store: RetainedTextStore, id: string) => store.project(id).runs.map(run => run.text).join('');
 
+it('reserves escaped styles at the exact provenance limit before writing any seed run', () => {
+  const document = new Y.Doc(), store = new RetainedTextStore(document, 'limit');
+  try {
+    const envelope = JSON.stringify({ id: '9007199254740991:9007199254740991', attributes: { z: '', a: '😀' } });
+    const room = 2_000_000 - envelope.length;
+    const z = '\0'.repeat(Math.floor(room / 6)) + 'x'.repeat(room % 6);
+    const first = { id: 'first', stream: 'one', runs: [{ text: 'first' }] };
+    const last = (value: string) => ({ id: 'last', stream: 'two', runs: [{ text: 'last', attributes: { z: value, a: '😀' } }] });
+    const before = Y.encodeStateAsUpdate(document);
+    expect(() => store.seed([first, last(z + 'x')])).toThrow('provenance is too large');
+    expect(Y.encodeStateAsUpdate(document)).toEqual(before);
+    store.seed([first, last(z)]);
+    expect(store.project('last').runs[0].attributes).toEqual({ a: '😀', z });
+    expect([...document.getMap('limit:styles').values()]).toContain(JSON.stringify({ a: '😀', z }));
+  } finally { store.destroy(); document.destroy(); }
+});
+
 it('resolves a peer cursor by live stream identity without enumerating unrelated text', () => {
   const doc = new Y.Doc(), store = new RetainedTextStore(doc, 'local'), other = new RetainedTextStore(doc, 'foreign');
   try {

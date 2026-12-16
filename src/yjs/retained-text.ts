@@ -80,7 +80,15 @@ export interface RetainedTextSeed {
 
 const orderedStyle = (value: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
-const styleEncoding = (value: Readonly<Record<string, string>>) => JSON.stringify(orderedStyle(value));
+// Reserve the original envelope with the largest possible client and clock.
+// Sorting string fields changes their order but never their encoded length.
+const envelopeLength = JSON.stringify({ id: '9007199254740991:9007199254740991', attributes: {} }).length - 2;
+function checkedEncoding(format: Readonly<Record<string, string>>): string {
+  const encoded = JSON.stringify(format);
+  if (encoded.length + envelopeLength > MAX_PROVENANCE) throw new RangeError('Retained format provenance is too large.');
+  return encoded;
+}
+const styleEncoding = (value: unknown) => checkedEncoding(orderedStyle(attributes(value) as Record<string, string>));
 
 interface StreamRead {
   readonly text: Y.Text;
@@ -128,7 +136,7 @@ function attributes(value: unknown, remove = false): Record<string, string | nul
 }
 export function validateRetainedTextFormat(value: unknown): Record<string, string> {
   const format = attributes(value) as Record<string, string>;
-  if (JSON.stringify({ id: '9007199254740991:9007199254740991', attributes: format }).length > MAX_PROVENANCE) throw new RangeError('Retained format provenance is too large.');
+  checkedEncoding(format);
   return format;
 }
 
@@ -199,8 +207,7 @@ export class RetainedTextStore {
 
   private clock(): number { return Y.getState(this.document.store, this.document.clientID); }
 
-  private provenance(value: Readonly<Record<string, string>>, seedStyles?: Set<string>): readonly number[] {
-    const encoded = styleEncoding(value);
+  private provenance(encoded: string, seedStyles?: Set<string>): readonly number[] {
     const client = this.document.clientID, key = `${client}:${encoded}`;
     let style = this.localStyles.get(key);
     if (style === undefined) {
@@ -353,10 +360,9 @@ export class RetainedTextStore {
     if (!Array.isArray(runs) || Object.keys(runs).length !== runs.length || Object.getOwnPropertySymbols(runs).length) throw new TypeError('Invalid retained text runs.');
     let length = 0;
     return Array.from(runs, run => {
-      const text = run.text, format = attributes(run.attributes) as Record<string, string>;
+      const text = run.text, encoded = styleEncoding(run.attributes);
       if (typeof text !== 'string' || (length += text.length) > MAX_TEXT) throw new RangeError('Invalid retained text length.');
-      validateRetainedTextFormat(format);
-      return { text, attributes: format };
+      return { text, encoded };
     });
   }
 
@@ -367,7 +373,7 @@ export class RetainedTextStore {
     for (const run of runs) if (run.text) {
       // Every run in a fresh stream starts with its own immutable style.
       // Explicit formatting fields are reserved for subsequent overrides.
-      text.insert(text.length, run.text, { [PROVENANCE]: this.provenance(run.attributes, styles) });
+      text.insert(text.length, run.text, { [PROVENANCE]: this.provenance(run.encoded, styles) });
     }
   }
 
@@ -385,7 +391,7 @@ export class RetainedTextStore {
       if (!validId(stream) || !validId(id) || streams.has(stream) || partitions.has(id)) throw new Error('Invalid or duplicate retained seed identity.');
       streams.add(stream); partitions.add(id);
       const runs = this.prepareRuns(entry.runs);
-      for (const run of runs) if (run.text) styles.add(styleEncoding(run.attributes));
+      for (const run of runs) if (run.text) styles.add(run.encoded);
       if (styles.size > MAX_PARTITIONS) throw new RangeError('Too many retained seed style definitions.');
       return { stream, id, runs };
     });
@@ -555,7 +561,6 @@ export class RetainedTextStore {
     }
     const fresh = new Set<string>();
     for (const value of formats) {
-      validateRetainedTextFormat(value);
       const encoded = styleEncoding(value), key = `${this.document.clientID}:${encoded}`;
       const cached = this.localStyles.get(key);
       if (cached === undefined) fresh.add(key);
@@ -655,10 +660,10 @@ export class RetainedTextStore {
     const count = this.position(partition, to) - position;
     if (count < 0) throw new RangeError('Invalid retained text range.');
     if (typeof value !== 'string' || characters - count + value.length > MAX_TEXT) throw new RangeError('Invalid retained text insertion.');
-    validateRetainedTextFormat(safeFormat as Record<string, string>);
+    const encoded = checkedEncoding(orderedStyle(safeFormat as Record<string, string>));
     this.document.transact(() => {
       const inset = value ? this.replacementInset(partition, from, count) : 0;
-      if (value) text.insert(position + inset, value, { ...encodeAttributes(safeFormat), [PROVENANCE]: this.provenance(safeFormat as Record<string, string>) });
+      if (value) text.insert(position + inset, value, { ...encodeAttributes(safeFormat), [PROVENANCE]: this.provenance(encoded) });
       if (count) text.delete(position + inset + value.length, count - inset);
       if (inset) text.delete(position, inset);
     }, this.origin);
@@ -676,7 +681,7 @@ export class RetainedTextStore {
       const inset = length ? this.replacementInset(partition, from, count) : 0;
       let at = position + inset;
       for (const run of prepared) if (run.text) {
-        text.insert(at, run.text, { [PROVENANCE]: this.provenance(run.attributes) });
+        text.insert(at, run.text, { [PROVENANCE]: this.provenance(run.encoded) });
         at += run.text.length;
       }
       text.delete(at, count - inset);

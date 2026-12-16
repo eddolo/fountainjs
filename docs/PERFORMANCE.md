@@ -1,5 +1,29 @@
 # Performance and memory contract
 
+## Creating a collaborative room from 5,000 paragraphs
+
+The retained text store now encodes each initial style once. Capacity checks
+and the subsequent Yjs write use the same string. The serialized size limit
+still includes the maximum client and clock identifiers.
+
+Chromium 151.0.7922.34 medians in milliseconds over ten alternating pairs
+after two warmups, comparing the retained adapter at `e427e2a9` with this change.
+
+| Configuration | Model before → after | Mount before → after | Through layout before → after |
+| --- | ---: | ---: | ---: |
+| Default | 156.35 → 145.00 | 15.90 → 20.90 | 208.85 → 202.55 |
+| Structured attributes enabled | 160.35 → 145.25 | 15.45 → 20.30 | 213.05 → 203.05 |
+
+Mount alone took longer. Creation through layout finished earlier in 7 of 10
+default pairs and 8 of 10 structured pairs. The harness checks initial Yjs
+bytes and rendered HTML, then compares the update, model and DOM after two
+edits. These timings cover fresh rooms only. Saved snapshots bypass seeding.
+
+```sh
+node scripts/compare-yjs-seed.mjs e427e2a9 --edits --layout
+node scripts/compare-yjs-seed.mjs e427e2a9 --structured --edits --layout
+```
+
 ## Isolating snapshot replay from editor startup
 
 Run `node scripts/compare-yjs-seed.mjs --compare-replay --edits --layout`.
