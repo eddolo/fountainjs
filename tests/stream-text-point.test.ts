@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { Schema, positionToTextPoint } from '../src/headless';
+import { describe, expect, it, vi } from 'vitest';
+import { NodeSelection, Schema, Selection, StepMap, mapSelection, positionToTextPoint, textPointToPosition } from '../src/headless';
 import type { Node, SchemaSpec } from '../src/core/schema';
 
 const spec: SchemaSpec = { nodes: { doc: { content: 'block*' }, text: { inline: true, group: 'inline' },
@@ -28,6 +28,55 @@ function reference(doc: Node, position: number, association: number) {
 }
 
 describe('streaming structural text point resolution', () => {
+  it('maps the first caret in a copied document from the unchanged prefix', () => {
+    const before = schema.node('doc', {}, Array.from({ length: 5000 }, () => p(['abcd'])));
+    const caret = Selection.cursor([4999, 0], 2);
+    const position = textPointToPosition(before, caret.path, caret.from);
+    const after = before.copy([...before.content.slice(0, -1), p(['ab!cd'])]);
+    const sizes = vi.spyOn(Object.getPrototypeOf(after), 'nodeSize', 'get');
+    try {
+      const mapped = mapSelection(caret, before, after, new StepMap([position, 0, 1]));
+      expect(mapped.eq(Selection.cursor([4999, 0], 3))).toBe(true);
+      expect(sizes.mock.calls.length).toBeLessThan(32);
+    } finally {
+      sizes.mockRestore();
+    }
+  });
+
+  it('preserves exact endpoints across checkpoints and empty runs around inline atoms', () => {
+    const runs = Array.from({ length: 132 }, (_, i) => i < 60 || i > 128 ? 'a' : '');
+    const node = p(runs);
+    const doc = schema.node('doc', {}, [schema.node('p', {}, [
+      ...node.content, schema.node('atom'), ...node.content,
+    ])]);
+    for (const position of [130, 61, 62, 64, 65, 66, 126, 1, 61]) {
+      for (const side of [-1, 1] as const) {
+        expect(positionToTextPoint(doc, position, side)).toEqual(reference(doc, position, side));
+      }
+    }
+  });
+
+  it('maps late text and media through a preceding edit without revisiting unrelated blocks', () => {
+    const blocks = Array.from({ length: 5000 }, () => p(['abcd']));
+    const tail = schema.node('nest', {}, [schema.node('media'), p(['tail'])]);
+    const before = schema.node('doc', {}, [...blocks, tail]);
+    const after = before.copy([p(['new']), ...before.content]);
+    const map = new StepMap([0, 0, 5]);
+    const media = new NodeSelection(before, [5000, 0]);
+    const text = Selection.range([4999, 0], 2, [5000, 1, 0], 3);
+    // Warm both the path and position indexes on the new snapshot.
+    const expected = new NodeSelection(after, [5001, 0]);
+    positionToTextPoint(after, expected.structuralTo + 2);
+    const sizes = vi.spyOn(Object.getPrototypeOf(after), 'nodeSize', 'get');
+    try {
+      expect(mapSelection(media, before, after, map).eq(expected)).toBe(true);
+      expect(mapSelection(text, before, after, map).eq(Selection.range([5000, 0], 2, [5001, 1, 0], 3))).toBe(true);
+      expect(sizes.mock.calls.length).toBeLessThan(400);
+    } finally {
+      sizes.mockRestore();
+    }
+  });
+
   it('matches the exhaustive oracle at every position in nested, empty and atomic documents', () => {
     const candidates = [p([]), p(['']), p(['a']), p(['', '', '']), p(['ab', '', 'cd']), p(['', 'x', '']),
       schema.node('media'), schema.node('p', {}, [schema.node('atom')]),

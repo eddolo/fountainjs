@@ -1,4 +1,6 @@
+import type { TextPoint } from './mapping';
 import type { Node } from '../schema';
+import { knownChildOffset } from '../schema/child-offset';
 
 export interface DocumentTextPoint {
   readonly kind: 'text';
@@ -42,6 +44,20 @@ export function childNear(parent: Node, contentStart: number, position: number) 
     }
     start = low * stride;
     before += checkpoints[low];
+    // A path-to-position query on the previous snapshot can give us a
+    // closer starting point on the very first lookup after a local edit.
+    const prefix = low === checkpoints.length - 1 && knownChildOffset(parent);
+    if (prefix && prefix.index > start) {
+      let index = prefix.index, at = contentStart + prefix.position;
+      // A range may start just before the most recent path. Bound reverse
+      // work and never start at a tie, even across zero-width text runs.
+      const stop = Math.max(start, index - stride);
+      while (index > stop && at >= position) at -= parent.content[--index].nodeSize;
+      if (at < position) {
+        start = index;
+        before = at;
+      }
+    }
   }
   for (let index = start; index < parent.childCount; index += 1) {
     if (checkpoints && index === checkpoints.length * stride) checkpoints.push(before - contentStart);
@@ -100,4 +116,37 @@ export function resolveDocumentPoint(doc: Node, position: number, association: -
     return boundary(path, parent.childCount);
   };
   return visit(doc, [], 0);
+}
+
+// Seek from the requested position. A bounded search projects only text
+// strictly intersecting the range. Carets also admit empty text leaves.
+export function seekText(node: Node, path: readonly number[], before: number, target: number,
+  reverse: boolean, limit?: number): TextPoint | null {
+  if (limit !== undefined && node.type.spec.atom) return null;
+  if (node.isText) {
+    const end = before + node.nodeSize;
+    if (limit !== undefined) {
+      if (reverse ? before >= target || end <= limit : end <= target || before >= limit) return null;
+    } else if (node.nodeSize ? (reverse ? before >= target : end <= target)
+                             : (reverse ? before > target : end < target)) return null;
+    return { path, offset: Math.max(0, Math.min(node.nodeSize, target - before)) };
+  }
+  // For a backward caret, seek past all empty runs at the same offset.
+  let { index, before: at } = reverse && target >= before + node.nodeSize - 1
+    ? { index: node.childCount, before: before + node.nodeSize - 1 }
+    : childNear(node, before + 1, reverse ? target + 1 : target);
+  if (reverse && index === node.childCount && index) at -= node.child(--index).nodeSize;
+  while (index >= 0 && index < node.childCount) {
+    const child = node.child(index);
+    if (limit !== undefined && (reverse ? at + child.nodeSize <= limit : at >= limit)) break;
+    const found = seekText(child, path.concat(index), at, target, reverse, limit);
+    if (found) return found;
+    if (reverse) {
+      if (--index >= 0) at -= node.child(index).nodeSize;
+    } else {
+      at += child.nodeSize;
+      index++;
+    }
+  }
+  return null;
 }

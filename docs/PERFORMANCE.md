@@ -962,6 +962,24 @@ This case measures a repeated destination. The plain-text opening gap
 against Tiptap remains open. The change affects model creation and leaves
 Yjs snapshot application unchanged.
 
+## Mapping selections through edits
+
+The [mapping regressions](../tests/stream-text-point.test.ts) count reads
+of `Node.nodeSize` during `mapSelection`. Both fixtures start with 5,000
+four-character paragraphs.
+
+| Mapping operation | bbfaa550 | Indexed lookup |
+| --- | ---: | ---: |
+| First caret mapping after typing in the last paragraph | 9,999 | 7 |
+| Nested media and a text range after inserting a paragraph at the start | 20,027 | 31 |
+
+The first fixture resolves the old caret before copying the document.
+The new snapshot reuses only the prefix whose child references are unchanged.
+The second fixture warms the new document's indexes before mapping. It
+tests repeated lookups after a change that displaced every block.
+These counts exclude document copying, validation, collaboration and
+browser rendering. They measure lookup work, not total typing latency.
+
 ## Structural selections in a long document
 
 After indexing the end of 5,000 four-character paragraphs, select an image

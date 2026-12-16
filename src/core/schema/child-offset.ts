@@ -14,6 +14,11 @@ interface PrefixCheckpoint {
 const checkpoints = new WeakMap<Node, PrefixCheckpoint>();
 const minimumPrefix = 64;
 
+/** A path lookup may already have counted an unchanged prefix of a copy. */
+export function knownChildOffset(node: Node): Readonly<PrefixCheckpoint> | undefined {
+  return checkpoints.get(node);
+}
+
 export function inheritChildOffset(before: Node, after: Node): number | undefined {
   if (Math.min(before.childCount, after.childCount) < minimumPrefix) return;
   let common = 0;

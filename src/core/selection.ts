@@ -2,7 +2,7 @@ import type { Node } from './schema';
 import { TableMap } from './table-map';
 import { comparePaths, getNodeAtPath } from './transaction/path';
 import { childOffset } from './schema/child-offset';
-import { childNear, resolveDocumentPoint } from './transaction/document-point';
+import { resolveDocumentPoint, seekText } from './transaction/document-point';
 
 export type SelectionKind = 'text' | 'node' | 'gap' | 'all' | 'cell' | 'range';
 export type SelectionAssociation = -1 | 1;
@@ -20,39 +20,6 @@ function validatePath(path: readonly number[]): void {
 
 function validateOffset(offset: number): void {
   if (!Number.isInteger(offset) || offset < 0) throw new RangeError('Invalid selection range.');
-}
-
-// Seek from the requested position. A bounded search projects only text
-// strictly intersecting the range. Carets also admit empty text leaves.
-function seekText(node: Node, path: readonly number[], before: number, target: number,
-  reverse: boolean, limit?: number): TextPoint | null {
-  if (limit !== undefined && node.type.spec.atom) return null;
-  if (node.isText) {
-    const end = before + node.nodeSize;
-    if (limit !== undefined) {
-      if (reverse ? before >= target || end <= limit : end <= target || before >= limit) return null;
-    } else if (node.nodeSize ? (reverse ? before >= target : end <= target)
-                             : (reverse ? before > target : end < target)) return null;
-    return { path, offset: Math.max(0, Math.min(node.nodeSize, target - before)) };
-  }
-  // For a backward caret, seek past all empty runs at the same offset.
-  let { index, before: at } = reverse && target >= before + node.nodeSize - 1
-    ? { index: node.childCount, before: before + node.nodeSize - 1 }
-    : childNear(node, before + 1, reverse ? target + 1 : target);
-  if (reverse && index === node.childCount && index) at -= node.child(--index).nodeSize;
-  while (index >= 0 && index < node.childCount) {
-    const child = node.child(index);
-    if (limit !== undefined && (reverse ? at + child.nodeSize <= limit : at >= limit)) break;
-    const found = seekText(child, [...path, index], at, target, reverse, limit);
-    if (found) return found;
-    if (reverse) {
-      if (--index >= 0) at -= node.child(index).nodeSize;
-    } else {
-      at += child.nodeSize;
-      index++;
-    }
-  }
-  return null;
 }
 
 function nearestTextPoint(doc: Node, position: number, association: SelectionAssociation = 1): TextPoint {

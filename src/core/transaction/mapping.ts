@@ -10,6 +10,7 @@ import {
 } from '../selection';
 import { Node } from '../schema';
 import { getNodeAtPath } from './path';
+import { childNear, seekText } from './document-point';
 import { childOffset } from '../schema/child-offset';
 
 export type MapAssociation = -1 | 1;
@@ -274,50 +275,27 @@ export function positionToTextPoint(doc: Node, position: number, association: Ma
 function findTextPoint(doc: Node, position: number, association: MapAssociation): TextPoint | null {
   validatePosition(position);
   const backward = association < 0;
+  // At an exact boundary the first touching leaf owns a backward
+  // endpoint and the last owns a forward one, including empty runs.
   const path: number[] = [];
-  const candidatePath: number[] = [];
-  let candidateFrom: number | undefined;
-  let candidateTo = 0;
-  let endpoint = false;
-  const remember = (from: number, to: number): void => {
-    candidatePath.length = path.length;
-    for (let index = 0; index < path.length; index++) candidatePath[index] = path[index]!;
-    candidateFrom = from;
-    candidateTo = to;
-  };
-  // Text ranges are ordered. Reuse two path buffers instead of materializing
-  // every leaf/path. Stop once interior, endpoint or nearest-gap choice is final.
-  const visit = (node: Node, before: number, root = false): boolean => {
-    if (node.isText) {
-      const to = before + (node.text?.length ?? 0);
-      if (position > before && position < to) { remember(before, to); return true; }
-      if (position === before || position === to) {
-        if (!endpoint || !backward) remember(before, to);
-        endpoint = true;
-        // Forward association still visits adjoining empty/marked endpoints.
-        return backward;
-      }
-      if (before > position) {
-        if (!endpoint && (!backward || candidateFrom === undefined)) remember(before, to);
-        return true;
-      }
-      if (!endpoint) remember(before, to);
-      return false;
+  let node = doc, before = 0;
+  while (!node.isText) {
+    const start = path.length ? before + 1 : 0;
+    let { index, before: at } = childNear(node, start, position);
+    if (index === node.childCount || at > position) break;
+    while (at + node.child(index).nodeSize === position && node.content[index + 1]?.isText
+      && !(backward && node.child(index).isText)) {
+      at = position;
+      index++;
     }
-    let at = before + (root ? 0 : 1);
-    for (let index = 0; index < node.childCount; index++) {
-      const child = node.child(index);
-      path.push(index);
-      const done = visit(child, at);
-      path.pop();
-      if (done) return true;
-      at += child.nodeSize;
-    }
-    return false;
-  };
-  visit(doc, 0, true);
-  return candidateFrom === undefined ? null : { path: Object.freeze(candidatePath.slice()),
-    offset: Math.max(0, Math.min(position - candidateFrom, candidateTo - candidateFrom)) };
+    node = node.child(index);
+    path.push(index);
+    before = at;
+  }
+  if (node.isText) return { path: Object.freeze(path), offset: Math.min(node.nodeSize, position - before) };
+  const point = seekText(doc, [], -1, position, backward)
+    ?? seekText(doc, [], -1, backward ? -Infinity : Infinity, !backward);
+  return point && { path: Object.freeze(point.path), offset: point.offset };
 }
 
 // A valid structural edit may remove every text leaf, including temporarily
@@ -350,17 +328,21 @@ function findMappedNodePath(
   to: number | undefined,
   names: readonly string[],
 ): readonly number[] | null {
-  let found: readonly number[] | null = null;
-  doc.descendants((node, path) => {
-    if (found || !names.includes(node.type.name)) return !found;
-    const range = nodeRangeAtPath(doc, path);
-    if (range.from === from && (to === undefined || range.to === to)) {
-      found = Object.freeze([...path]);
-      return false;
+  const path: number[] = [];
+  let node = doc, start = 0;
+  while (!node.isText) {
+    // Skip every sibling ending at the mapped start, including empty text.
+    const { index, before } = childNear(node, start, from + 1);
+    if (index === node.childCount || before > from) return null;
+    path.push(index);
+    node = node.child(index);
+    if (before === from) {
+      return names.includes(node.type.name) && (to === undefined || before + node.nodeSize === to)
+        ? path : null;
     }
-    return true;
-  });
-  return found;
+    start = before + 1;
+  }
+  return null;
 }
 
 export function mapSelection(selection: AnySelection, before: Node, after: Node, map: PositionMapper): AnySelection {
