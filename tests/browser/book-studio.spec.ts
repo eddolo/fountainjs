@@ -16240,8 +16240,10 @@ test('inspects imported hidden characters and undoes reviewed manuscript cleanup
     await expect(apply).toBeInViewport({ ratio: 0.99 });
     await dialog.screenshot({ path: info.outputPath('narrow.png') });
   }
-  await dialog.getByRole('button', { name: 'Apply reviewed cleanup' }).click();
+  await apply.focus();
+  await page.keyboard.press('Enter');
   await expect(dialog).toContainText('Reviewed cleanup applied.');
+  await expect(dialog.getByRole('button', { name: 'Preview cleanup' })).toBeFocused();
   await dialog.getByRole('button', { name: 'Back to writing' }).click();
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText('Read PartOne today.');

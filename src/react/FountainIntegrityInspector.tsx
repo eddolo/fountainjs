@@ -69,15 +69,18 @@ export function FountainIntegrityInspector({
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState<SelectionSanitizationPreview | null>(null);
   const review = useRef<HTMLElement>(null);
+  const displayButton = useRef<HTMLButtonElement>(null);
+  const previewButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (preview) review.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [preview]);
   const [message, setMessage] = useState('');
-  // Identical selected text in two editors must not transfer a review.
+  // Identical passages can have different cleanup requirements.
   const target = editor?.editable ? editor : null;
-  const [owner, setOwner] = useState(target);
-  if (owner !== target) {
-    setOwner(target);
+  const [owner, setOwner] = useState({ target, state });
+  if (owner.target !== target || owner.state?.doc !== state?.doc
+    || (state && !owner.state?.selection.eq(state.selection))) {
+    setOwner({ target, state });
     setChoices({});
     setPreview(null);
     setMessage('');
@@ -103,8 +106,11 @@ export function FountainIntegrityInspector({
   const applyPreview = () => {
     if (!preview) return;
     const applied = applySelectionSanitization(editor, preview);
+    setOwner({ target, state: editor.state });
+    setChoices({});
     setMessage(applied ? 'Reviewed cleanup applied.' : 'Cleanup skipped. The selection or text changed. Preview again.');
     setPreview(null);
+    (editor.state.selection.isCollapsed ? displayButton : previewButton).current?.focus();
   };
 
   const findings = report?.invisibleCharacters.slice(0, maximumListedFindings) ?? [];
@@ -112,7 +118,7 @@ export function FountainIntegrityInspector({
     <header className="fountain-integrity__header">
       <div><span>VERBATIM &amp; UNICODE</span><h2>{title}</h2></div>
       <div className="fountain-integrity__display">
-        <button type="button" aria-pressed={display.showInvisibles} onClick={() => setShowInvisibles(editor, !display.showInvisibles)}>
+        <button ref={displayButton} type="button" aria-pressed={display.showInvisibles} onClick={() => setShowInvisibles(editor, !display.showInvisibles)}>
           {display.showInvisibles ? 'Hide invisibles' : 'Show invisibles'}
         </button>
         {editor.editable && <button type="button" aria-pressed={display.verbatimRequested} onClick={() => setVerbatimMode(editor, !display.verbatimRequested)}>
@@ -153,7 +159,7 @@ export function FountainIntegrityInspector({
           {available.map(([label]) => <label key={label}>
             <input type="checkbox" checked={!!choices[label]} onChange={event => updateChoice(label, event.currentTarget.checked)} /> {label}
           </label>)}
-          <button type="button" onClick={buildPreview}>Preview cleanup</button>
+          <button ref={previewButton} type="button" onClick={buildPreview}>Preview cleanup</button>
         </fieldset>}
 
         {preview && <section ref={review} className="fountain-integrity__preview" aria-label="Cleanup preview">

@@ -124,11 +124,16 @@ commands with their own components.
 
 In the development build, readers can inspect selected text and show
 invisibles while editing is locked. The inspector hides cleanup and verbatim
-input controls in this mode. Locking the editor or switching to another
-editor clears the current cleanup choices and preview, even if both documents
-contain the same selected text. Custom controls can still preview changes
-while locked, but `applySelectionSanitization` returns `false` without
-dispatching a change until editing is enabled.
+input controls in this mode. Locking the editor, switching editors, changing
+the selection or editing the document clears the cleanup choices and preview.
+Even two identical passages require separate review. Changing the display
+of invisible characters alone keeps the review open.
+
+After applying cleanup, keyboard focus returns to **Preview cleanup**.
+If cleanup removes the entire selection, focus moves to the **Show invisibles**
+or **Hide invisibles** button instead. Custom controls can still preview
+changes while locked, but `applySelectionSanitization` returns `false`
+without dispatching a change until editing is enabled.
 
 For example, removing a zero-width space changes the preview from
 `ABC123⟦U+200B ZWSP⟧xyz` to `ABC123xyz`. The preview doubles literal

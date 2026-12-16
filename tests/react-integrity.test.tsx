@@ -9,6 +9,50 @@ import { FountainIntegrityInspector } from '../src/react/integrity';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+it('retires stale previews on selection and document changes, including identical passages', () => {
+  const kit = composeExtensions([CoreExtension, InvisibleCharacterExtension]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins,
+    content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A\u200bB A\u200bB' }] }] },
+  });
+  const mount = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(mount);
+  const button = (name: string) => Array.from(mount.querySelectorAll('button')).find(b => b.textContent === name);
+  const select = (start: number, end: number) => act(() => {
+    editor.dispatch(editor.createTransaction().setSelection(new Selection([0, 0], start, end)));
+  });
+  const review = () => {
+    const choice = mount.querySelector('input')!;
+    expect(choice.checked).toBe(false);
+    act(() => choice.click());
+    act(() => button('Preview cleanup')!.click());
+    expect(button('Apply reviewed cleanup')?.disabled).toBe(false);
+  };
+  try {
+    select(0, 3);
+    act(() => root.render(<FountainIntegrityInspector editor={editor} />));
+    review();
+    act(() => button('Show invisibles')!.click());
+    expect(button('Apply reviewed cleanup')?.disabled).toBe(false);
+    act(() => button('Hide invisibles')!.click());
+    select(4, 7);
+    expect(button('Apply reviewed cleanup')).toBeUndefined();
+    expect(mount.textContent).not.toContain('ready to review');
+    review();
+    act(() => { editor.dispatch(editor.createTransaction().replaceText([0, 0], 4, 5, 'C')); });
+    expect(button('Apply reviewed cleanup')).toBeUndefined();
+    select(5, 6);
+    review();
+    act(() => button('Apply reviewed cleanup')!.click());
+    expect(editor.state.doc.textContent).toBe('A\u200bB CB');
+    expect(mount.textContent).toContain('Reviewed cleanup applied.');
+    expect(document.activeElement).toBe(button('Show invisibles'));
+  } finally {
+    act(() => root.unmount());
+    mount.remove();
+    editor.destroy();
+  }
+});
+
 it('keeps inspection available but discards cleanup when locking or switching documents', () => {
   const kit = composeExtensions([CoreExtension, InvisibleCharacterExtension]);
   function open() {
@@ -44,6 +88,7 @@ it('keeps inspection available but discards cleanup when locking or switching do
     preview();
     act(() => button('Apply reviewed cleanup')!.click());
     expect(second.state.doc.textContent).toBe('AB');
+    expect(document.activeElement).toBe(button('Preview cleanup'));
     expect(first.state.doc.textContent).toBe('A\u200bB');
   } finally {
     act(() => root.unmount());
