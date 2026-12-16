@@ -404,6 +404,50 @@ test('keeps a Word outline label independent of the published section heading', 
   await expect(toggle).not.toBeChecked();
 });
 
+test('keeps the typing caret below the sticky toolbar during upward movement and expansion', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Samples.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Samples\n\n' + Array.from({ length: 90 }, (_, i) => 'Sample number ' + i).join('\n\n')),
+  });
+  const line = page.getByText('Sample number 50', { exact: true });
+  await line.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await line.click();
+  const toolbar = page.locator('.book-toolbar-dock');
+  const visibleCaret = () => toolbar.evaluate(bar => {
+    const selection = document.getSelection()!;
+    if (!selection.rangeCount || !selection.isCollapsed) return false;
+    const bounds = selection.getRangeAt(0).getBoundingClientRect();
+    return bounds.height > 0 && bounds.top >= bar.getBoundingClientRect().bottom && bounds.bottom <= innerHeight;
+  });
+  const toggle = async (expanded: boolean) => {
+    const control = toolbar.locator('.book-toolbar-toggle');
+    // Avoid Playwright auto-scrolling a sticky button before the click.
+    const rect = (await control.boundingBox())!;
+    await page.mouse.click(rect.x + 10, rect.y + 10);
+    await expect(control).toHaveAttribute('aria-expanded', String(expanded));
+  };
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowUp');
+  await expect.poll(visibleCaret).toBe(true);
+  await toggle(false);
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
+  await expect.poll(visibleCaret).toBe(true);
+  const landing = () => page.evaluate(() => {
+    const selection = getSelection()!;
+    return { text: selection.focusNode?.textContent, offset: selection.focusOffset };
+  });
+  const before = await landing();
+  const text = 'Sample number 30';
+  expect(before.text).toBe(text);
+  await toggle(true);
+  await expect.poll(visibleCaret).toBe(true);
+  expect(await landing()).toEqual(before);
+  await page.keyboard.insertText('✓');
+  await expect(page.getByText(text.slice(0, before.offset) + '✓' + text.slice(before.offset), { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('typing-below-toolbar.png') });
+});
+
 test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
   await page.setViewportSize({ width: 970, height: 650 });
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');

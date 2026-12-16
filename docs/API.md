@@ -2086,6 +2086,13 @@ updates, active composition, ranged selections or a view while an external
 control owns focus. `view.scrollSelectionIntoView()` explicitly reveals the
 current caret or selected atomic node without changing the document.
 
+For a sticky toolbar, set `scroll-padding-top` on the element that scrolls.
+Use `html` when the window scrolls. Measure the toolbar with a `ResizeObserver`
+so the inset follows wrapped controls and collapsed panels. If the toolbar
+expands over the focused caret, call `view.scrollSelectionIntoView()` after
+updating the inset. [Book Studio's writing surface](../examples/react-app/src/book-studio/BookWritingSurface.tsx)
+shows how to keep a reader's scroll position when the caret is elsewhere.
+
 `virtualization: true` uses the window viewport and starts at 250 top-level
 blocks. `EditorViewVirtualizationOptions` configures `scrollContainer`,
 `minimumBlockCount`, `estimatedBlockHeight`, `overscanPx`, and

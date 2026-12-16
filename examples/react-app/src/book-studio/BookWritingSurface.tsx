@@ -70,12 +70,33 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
   });
   useLayoutEffect(() => {
     const bar = dock.current!;
-    const observer = new ResizeObserver(() => {
-      bar.parentElement?.style.setProperty('--book-toolbar-height', bar.offsetHeight + 'px');
-    });
+    // The document scrolls, not the manuscript. Both browser caret navigation
+    // and EditorView read the scroll padding of the actual scroll container.
+    const owner = bar.ownerDocument;
+    const root = owner.documentElement;
+    let height = bar.offsetHeight;
+    const measure = () => {
+      const previous = height;
+      height = bar.offsetHeight;
+      root.style.setProperty('--book-toolbar-height', height + 'px');
+      // Expanding a pinned toolbar can cover a stationary caret. Only reveal
+      // content newly covered by the bar, leaving a distant reading position alone.
+      const view = composer.current?.view;
+      if (height <= previous || !view || owner.activeElement !== view.dom) return;
+      const native = owner.getSelection();
+      if (!native?.rangeCount || !view.dom.contains(native.focusNode)) return;
+      const caret = native.getRangeAt(0).getBoundingClientRect();
+      const bounds = bar.getBoundingClientRect();
+      if (caret.top >= bounds.top + previous && caret.top < bounds.bottom) view.scrollSelectionIntoView();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--book-toolbar-height');
+    };
+  }, [composer]);
   const [imageError, setImageError] = useState<string>();
   useEffect(() => {
     const dom = composer.current?.view?.dom;

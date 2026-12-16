@@ -822,7 +822,9 @@ button:disabled,
   color: var(--pine);
 }
 .studio-app .book-toolbar-toggle[aria-expanded="false"] { top: 3px; }
-.sheet .fountain-editor > * { scroll-margin-top: calc(var(--book-toolbar-height, 14rem) + 12px); }
+html { --book-caret-inset: calc(var(--book-toolbar-height, 14rem) + 12px); }
+html:has(.sheet .fountain-editor:focus) { scroll-padding-top: var(--book-caret-inset); }
+.sheet .fountain-editor:not(:focus) > * { scroll-margin-top: var(--book-caret-inset); }
 .sheet :is(td,th)[data-fountain-cell-appearance] > .fountain-table-cell__content { min-height: 0; }
 .sheet .book-table-slot { width: 43px; height: 34px; }
 .sheet [data-fountain-toolbar-group="table"] + .book-table-slot { display: none; }
