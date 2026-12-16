@@ -19,6 +19,10 @@ import { textDirectionAttribute, sharedDirectionGroupAttribute, textDirectionDOM
 const MIN_WIDTH = 40;
 const MAX_WIDTH = 2_000;
 
+function validSpan(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100;
+}
+
 function validColwidth(value: unknown): boolean {
   return value === null || (Array.isArray(value)
     && value.length <= 100
@@ -27,8 +31,8 @@ function validColwidth(value: unknown): boolean {
 
 export const tableCellAttributes = {
   dir: textDirectionAttribute, directionGroup: sharedDirectionGroupAttribute,
-  colspan: { default: 1, validate: (value: unknown) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 100 },
-  rowspan: { default: 1, validate: (value: unknown) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 100 },
+  colspan: { default: 1, validate: validSpan },
+  rowspan: { default: 1, validate: validSpan },
   colwidth: { default: null, validate: validColwidth },
   background: { default: '', validate: (value: unknown) => typeof value === 'string' && value.length <= 128 },
   appearance: cellAppearanceAttribute,
@@ -134,8 +138,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const attrs = tableCellDOMAttributes(this.#current, editor ? { document: editor.state.doc, path: this.getPath() } : undefined);
       this.dom.colSpan = Number(attrs.colspan) || 1;
       this.dom.rowSpan = Number(attrs.rowspan) || 1;
-      if (attrs.dir) this.dom.setAttribute('dir', String(attrs.dir));
-      else this.dom.removeAttribute('dir');
+      for (const name of ['dir', 'data-colwidth', 'data-fountain-table-appearance', 'data-fountain-cell-appearance']) {
+        if (attrs[name]) this.dom.setAttribute(name, String(attrs[name]));
+        else this.dom.removeAttribute(name);
+      }
       const direction = this.columnDirection;
       this.dom.dataset.fountainColumnDirection = direction === -1 ? 'rtl' : 'ltr';
       // Column geometry belongs to the table, not a cell's text override.
@@ -149,17 +155,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       this.#handle.style.left = left ? '-4px' : 'auto';
       this.#handle.style.right = left ? 'auto' : '-4px';
       if (tagName === 'th') this.dom.setAttribute('scope', String(this.#current.attrs.scope ?? 'col'));
-      const colwidth = String(attrs['data-colwidth'] ?? '');
-      if (colwidth) this.dom.dataset.colwidth = colwidth;
-      else delete this.dom.dataset.colwidth;
       const previewWidth = this.dom.style.width;
       this.dom.style.cssText = String(attrs.style ?? '');
       if (this.#cancelResize) this.dom.style.width = previewWidth;
-      const appearance = attrs['data-fountain-table-appearance'];
-      if (appearance) this.dom.setAttribute('data-fountain-table-appearance', String(appearance));
-      else this.dom.removeAttribute('data-fountain-table-appearance');
-      if (attrs['data-fountain-cell-appearance']) this.dom.dataset.fountainCellAppearance = 'true';
-      else delete this.dom.dataset.fountainCellAppearance;
       this.contentDOM.style.padding = attrs['data-fountain-cell-appearance'] ? '0' : '';
       this.#updateResizeValue();
     }
@@ -242,8 +240,10 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const columns = Array.from(table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col'));
       // An existing proportional grid already scales with the outside edge.
       // Rebuilding it from rounded screen pixels loses the authored ratios.
-      const keepGrid = outside && columns.length === map.width && columns.every(col => col.style.width.endsWith('%'));
+      const proportional = columns.length === map.width && columns.every(col => col.style.width.endsWith('%'));
+      const keepGrid = outside && proportional;
       const original = keepGrid ? [] : Array.from({ length: map.width }, (_, i) => {
+        if (proportional) return map.columnWidth(i)!;
         const measured = columns[i]?.getBoundingClientRect().width;
         if (measured) return measured;
         const single = map.cells.find(item => item.column === i && item.colspan === 1);
@@ -255,7 +255,11 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const savedWidth = table.style.width;
       const savedColumns = columns.map(col => col.style.width);
       const pair = outside ? 0 : original[index] + original[neighbor];
-      const minimum = Math.min(MIN_WIDTH, pair / 2);
+      // Translate the visible divider movement back into authored units.
+      // Physical widths also require the original sum to stay unchanged.
+      const ratio = proportional ? total / (table.clientWidth || width) : 1;
+      const physical = proportional && !savedWidth.endsWith('%');
+      const minimum = Math.min(Math.max(MIN_WIDTH * ratio, physical ? Math.max(MIN_WIDTH, pair - MAX_WIDTH) : 0), pair / 2);
       return (delta: number, finish: boolean) => {
         delta *= this.#step;
         const widths = original.slice();
@@ -264,7 +268,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           const factor = active.table.attrs.placement === 'center' ? 2 : 1;
           next = Math.min(available, Math.max(Math.min(width, MIN_WIDTH * map.width), width + factor * delta));
         } else {
-          widths[index] = Math.max(minimum, Math.min(pair - minimum, original[index] + delta));
+          widths[index] = Math.max(minimum, Math.min(pair - minimum, original[index] + delta * ratio));
           widths[neighbor] = pair - widths[index];
         }
         table.style.width = finish ? savedWidth : next + 'px';
@@ -273,11 +277,12 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
           (outside ? Math.abs(next - width) >= .5 : widths[index] !== original[index])) {
           const tr = editor.createTransaction();
           const preferredWidth = { unit: 'percent', value: Math.min(100, Math.round(next / (available + offset) * 10000) / 100) };
-          tr.setNodeAttrs(tablePath, { ...active.table.attrs, layout: 'fixed', preferredWidth });
+          if (outside || !proportional) tr.setNodeAttrs(tablePath, { ...active.table.attrs, layout: 'fixed', preferredWidth });
           if (keepGrid) return editor.dispatch(tr.setMeta('table$resize', true));
           // Percentage grids are ratios. Avoid rounding a narrow column up on each resize.
           const scale = Math.max(1, MIN_WIDTH / Math.min(...widths));
-          const grid = widths.map(w => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w * scale))));
+          const grid = proportional && scale === 1 && Math.max(...widths) <= MAX_WIDTH ? widths
+            : widths.map(w => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(w * scale))));
           for (const item of map.cells) {
             const colwidth = grid.slice(item.column, item.column + item.colspan);
             const previous = item.node.attrs.colwidth;

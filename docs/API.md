@@ -625,8 +625,11 @@ geometry.
 In the shared editor view, drag a fixed table’s outside edge to resize the
 table within its container. When the columns already use proportional
 widths, this preserves their exact stored values even after repeated
-resizes. An inside divider redistributes space between
-adjacent columns. Hover over a handle to see “Resize table width” or
+resizes. An inside divider redistributes space between adjacent columns.
+For a proportional grid fitted to a narrow page, the editor converts
+that movement to the original grid units and keeps the table’s preferred
+width. A 540-point table can therefore return to its print size when
+more space becomes available. Hover over a handle to see “Resize table width” or
 “Resize table column”. The same handles accept Left and Right, with Shift for a
 larger step. Set `data-fountain-fit-tables` on an editor container to use
 this behavior for automatic tables too. The first resize then stores a

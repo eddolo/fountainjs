@@ -5722,6 +5722,27 @@ test('fitted tables pinned at the reading end resize from their free edge', asyn
   }
 });
 
+test('an internal divider preserves a fitted print width and untouched columns on a wider page', async ({ page }) => {
+  await page.evaluate(() => {
+    const { editor } = (globalThis as any).fountainBrowserTest;
+    const { schema } = editor.state;
+    const row = schema.node('table_row', {}, [180, 360, 180].map(col =>
+      schema.node('table_cell', { colwidth: [col] }, [schema.node('paragraph', {}, [schema.text('Text')])])));
+    const table = schema.node('table', { layout: 'fixed', preferredWidth: { unit: 'pt', value: 540 } }, [row]);
+    editor.dispatch(editor.state.createTransaction().replace(0, editor.state.doc.childCount, [table]));
+  });
+  const table = page.locator('table[data-fountain-path="0"]');
+  const style = await page.addStyleTag({ content: 'table[data-fountain-path="0"] { max-width: 360px }' });
+  const first = table.locator('td').first();
+  const before = (await first.boundingBox())!.width;
+  await table.getByRole('separator').first().press('Shift+ArrowRight');
+  expect(Math.abs((await first.boundingBox())!.width - before - 25)).toBeLessThan(1);
+  expect(await table.locator('td').last().getAttribute('data-colwidth')).toBe('180');
+  await style.evaluate(el => el.remove());
+  await expect(table).toHaveAttribute('data-fountain-table-preferred-width', JSON.stringify({ unit: 'pt', value: 540 }));
+  expect((await table.boundingBox())!.width).toBeCloseTo(720, 0);
+});
+
 test('fixed table edges resize the whole grid independently of internal dividers', async ({ page }) => {
   await page.evaluate(() => {
     const { editor } = (globalThis as any).fountainBrowserTest;
