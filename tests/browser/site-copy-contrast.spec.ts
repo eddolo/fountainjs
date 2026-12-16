@@ -131,6 +131,16 @@ test('checks Book Studio outline labels, toolbar icons and Quick guide text cont
   const dialog = page.getByRole('dialog', { name: 'Using Book Studio' });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 850 });
+    const toggle = page.getByRole('checkbox', { name: 'Show title as heading' });
+    await expect(toggle).toBeChecked();
+    await toggle.press('Space');
+    await expect(toggle).toBeFocused();
+    await expect(page.getByLabel('Section title', { exact: true })).toHaveAccessibleDescription(/Outline label/);
+    const heading = page.locator('.sheet .section-kind');
+    expect(await heading.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('outline-label-' + width + '.png') });
+    const titleControls = await measureContrast(page, ['.section-heading-switch', '.chapter-title[data-label-only]', '.section-label-note']);
+    await toggle.check();
     if (width === 390) await page.getByRole('button', { name: 'Manuscript outline' }).click();
     await expect(outline.getByRole('button', { name: 'Title page', exact: true })).toBeVisible();
     for (const name of ['Add front matter', 'Add back matter']) {
@@ -158,7 +168,7 @@ test('checks Book Studio outline labels, toolbar icons and Quick guide text cont
     ]);
     await page.keyboard.press('Escape');
     await expect(guide).toBeFocused();
-    const observations = [...labels, ...help];
+    const observations = [...titleControls, ...labels, ...help];
     await writeFile(info.outputPath('studio-contrast-' + width + '.json'), JSON.stringify(observations, null, 2));
     for (const item of observations) expect(item.contrast, JSON.stringify(item)).toBeGreaterThanOrEqual(4.5);
   }
