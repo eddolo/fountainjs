@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { controllerPanel } from './controller-panel';
 import {
   type AIGeneratedMediaAsset,
   type AIGeneratedMediaCommitter,
@@ -41,7 +42,7 @@ function requestJSON(request: AIGeneratedMediaRequest | undefined): string {
   return request ? JSON.stringify(request, null, 2) : '';
 }
 
-export function FountainAIGeneratedMedia({
+export const FountainAIGeneratedMedia = controllerPanel(function GeneratedMedia({
   controller,
   onAccept,
   className,
@@ -131,4 +132,4 @@ export function FountainAIGeneratedMedia({
         : <p>Enter a prompt to build the request. Document content and reference assets are excluded by default.</p>}
     </details>
   </section>;
-}
+});

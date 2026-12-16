@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { controllerPanel } from './controller-panel';
 import {
   type AIConversationController,
   type AIConversationSnapshot,
@@ -29,7 +30,7 @@ export function useAIConversationState(controller: AIConversationController | nu
   );
 }
 
-export function FountainAIConversation({
+export const FountainAIConversation = controllerPanel(function Conversation({
   controller,
   promptStore,
   className,
@@ -46,8 +47,8 @@ export function FountainAIConversation({
   const messagesElement = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!controller || snapshot.thread || snapshot.status === 'loading') return;
-    void controller.load().catch(onError);
+    if (!controller || snapshot.thread || snapshot.status !== 'idle') return;
+    void controller.load().catch(error => onError?.(error));
   }, [controller, onError, snapshot.status, snapshot.thread]);
 
   useEffect(() => {
@@ -84,7 +85,7 @@ export function FountainAIConversation({
     setConfirmClear(false);
     try { await controller.send(message); }
     catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError')) setInput(message);
+      if (!(error instanceof Error && error.name === 'AbortError')) setInput(current => current || message);
       onError?.(error);
     }
   };
@@ -159,4 +160,4 @@ export function FountainAIConversation({
       <pre><code>{JSON.stringify(displayedRequest, null, 2)}</code></pre>
     </details> : null}
   </section>;
-}
+});

@@ -1,5 +1,6 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { AIAction, AIController, AIRequestEnvelope } from '../ai';
+import { controllerPanel } from './controller-panel';
 
 const ACTIONS: readonly { action: AIAction; label: string }[] = [
   { action: 'improve', label: 'Improve' },
@@ -20,7 +21,7 @@ export function useAIControllerState(controller: AIController) {
   return useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
 }
 
-export function FountainAIReview({
+export const FountainAIReview = controllerPanel(function Review({
   controller,
   className = '',
   actions = ACTIONS,
@@ -63,11 +64,11 @@ export function FountainAIReview({
   const payload = snapshot.activeRequest ?? pending?.request ?? requestPreview;
 
   return (
-    <section className={`fountain-ai-review ${className}`.trim()} aria-labelledby="fountain-ai-title">
+    <section className={`fountain-ai-review ${className}`.trim()} aria-label={title}>
       <div className="fountain-ai-review__head">
         <div>
           <span className="fountain-ai-review__eyebrow">Human in the loop</span>
-          <h3 id="fountain-ai-title">{title}</h3>
+          <h3>{title}</h3>
         </div>
         <span className={`fountain-ai-review__status is-${snapshot.status}`}>
           {snapshot.status === 'requesting' ? 'Thinking…'
@@ -148,4 +149,4 @@ export function FountainAIReview({
       </details>
     </section>
   );
-}
+});

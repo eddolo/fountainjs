@@ -2786,6 +2786,14 @@ Import React bindings from `fountainjs-editor/react`:
 - `FountainAIGeneratedMedia` and `useAIGeneratedMediaState`
 - `createReactNodeView(Component, options?)` and `ReactNodeViewProps`
 
+In the development build, the three React AI panels scope their forms to the
+controller instance. Keep that instance stable across ordinary renders.
+Replacing it resets review instructions, unsent chat text, clear-history
+confirmation and media previews. The new media form uses its own
+`initialPrompt` and `initialKind`. Persist any unsent drafts you need before
+switching. Host-owned controllers continue to manage their own requests and
+stored history.
+
 `useFountain(config)` creates one editor for the component lifetime. Its config
 is constructor input. The initial document is available during rendering.
 Plugin `onCreate` hooks run after React commits, so an abandoned render or an

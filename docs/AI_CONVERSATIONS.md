@@ -88,6 +88,13 @@ history clear, reusable prompt selection, provider errors, and the exact active
 request context. It does not write into the Fountain document. Document changes
 remain behind the text-proposal or schema-aware document-tool review workflows.
 
+In the development build, keep the same controller instance while editing a
+draft. Switching controllers clears unsent input and any clear-history
+confirmation, even when two stores use the same thread ID. Late failures
+cannot replace newer typing. After an initial history load fails, the panel
+shows the error and waits for a retry. Hosts can call `controller.load()`
+again. The host still owns cancellation and disposal of the old controller.
+
 ## Security and privacy checklist
 
 - Keep provider credentials on a trusted host or server.
