@@ -134,7 +134,9 @@ export class Node {
     if (!json || typeof json.type !== 'string') throw new TypeError('Invalid node JSON.');
     const marks = (json.marks ?? []).map((mark) => Mark.fromJSON(schema, mark));
     if (json.type === 'text') {
-      if (typeof json.text !== 'string') throw new TypeError('Text node JSON requires a string value.');
+      if (typeof json.text !== 'string' || (json.content !== undefined && (!Array.isArray(json.content) || json.content.length))) {
+        throw new TypeError('Invalid text node JSON.');
+      }
       return schema.nodes.text.create(json.attrs ?? {}, [], json.text, marks);
     }
     if (json.text !== undefined) throw new TypeError(`Non-text node ${json.type} cannot contain a text property.`);

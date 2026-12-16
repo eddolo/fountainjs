@@ -12,6 +12,7 @@ import {
   MarkdownExporter,
   MarkdownImporter,
   Node,
+  type NodeJSON,
   NodeSelection,
   Plugin,
   Schema,
@@ -58,6 +59,17 @@ import {
 } from '../src';
 
 describe('document model and transactions', () => {
+  it('rejects children on JSON text leaves before they can be silently discarded', () => {
+    const schema = new Schema(CoreSchemaSpec);
+    const leaf = { type: 'text', text: 'Visible' };
+    const read = (content: NodeJSON[]) => schema.nodeFromJSON({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ ...leaf, content }] },
+    ] });
+    expect(read([]).textContent).toBe('Visible');
+    expect(() => read([{ type: 'text', text: 'Missing' }])).toThrow('Invalid text node');
+    expect(() => read({} as NodeJSON[])).toThrow('Invalid text node');
+  });
+
   it('rejects filtered transactions and atomically rolls back filtered command batches', () => {
     const update = vi.fn();
     const editor = createEditor({
