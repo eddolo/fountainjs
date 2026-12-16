@@ -16777,11 +16777,12 @@ test('original layout locates an unsupported character in a later chapter and pr
   expect(downloads).toHaveLength(1);
 });
 
-test('checks worksheet differences without replacing the saved Word plot', async ({ page }, info) => {
+test('checks worksheet differences and applies reviewed values only to the matching Word plot', async ({ page }, info) => {
   const kit = composeExtensions([CoreExtension, BarChartExtension]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
   expect(insertBarChart(editor, 'Monthly change', [['April', -4], ['May', 17]])).toBe(true);
-  const doc = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const chart = editor.state.doc.content.find(node => node.type.name === 'bar_chart')!;
+  const doc = unzipSync(exportDOCX(editor.state.schema.node('doc', {}, [chart, chart])).bytes);
   const path = 'word/embeddings/chart1.xlsx';
   const sheet = 'xl/worksheets/sheet1.xml';
   const parts = unzipSync(doc[path]!);
@@ -16804,6 +16805,23 @@ test('checks worksheet differences without replacing the saved Word plot', async
   const input = page.getByLabel('Choose documents', { exact: true });
   await input.setInputFiles(changed);
   await expect(page.getByText(message, { exact: false }).first()).toBeVisible();
+  const plot = page.locator('[data-fountain-chart-plot]').first();
+  await page.getByText('Review worksheet changes (1)').click();
+  await expect(page.getByText('B3 · May · 17 → 23')).toBeVisible();
+  await expect(plot).toContainText('May · 17');
+  await page.getByRole('button', { name: 'Apply worksheet values' }).click();
+  await expect(plot).toContainText('May · 23');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(plot).toContainText('May · 17');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(plot).toContainText('May · 23');
+  await expect(page.locator('[data-fountain-chart-plot]').nth(1)).toContainText('May · 17');
+  const [edited] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download export' }).click()]);
+  const updated = await readFile(await edited.path());
+  const reopened = importDOCX(updated, editor.state.schema).document;
+  expect(reopened.content.filter(node => node.type.name === 'bar_chart')
+    .map(node => node.content.at(-1)!.child(2).child(1).textContent)).toEqual(['23', '17']);
+  expect(strFromU8(unzipSync(unzipSync(updated)[path]!)[sheet]!)).toContain('<c r="B3"><v>23</v></c>');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download chart1.xlsx' }).click();
   const saved = info.outputPath('original.xlsx');
@@ -16813,4 +16831,19 @@ test('checks worksheet differences without replacing the saved Word plot', async
   const formula = page.getByRole('region', { name: 'Conversion workspace: Formula.docx', exact: true });
   await expect(formula.locator('[data-fountain-chart-plot]').first()).toContainText('May');
   await expect(formula).not.toContainText('chart-worksheet-mismatch');
+  await expect(formula.getByText(/Review worksheet changes/)).toHaveCount(0);
+  const multiple = unzipSync(changed.buffer);
+  const values = unzipSync(multiple[path]!);
+  values[sheet] = strToU8(strFromU8(values[sheet]!).replace('<v>-4</v>', '<v>-12</v>'));
+  multiple[path] = zipSync(values);
+  await input.setInputFiles({ ...changed, name: 'Multiple.docx', buffer: Buffer.from(zipSync(multiple)) });
+  const workspace = page.getByRole('region', { name: 'Conversion workspace: Multiple.docx', exact: true });
+  await workspace.getByText('Review worksheet changes (2)').click();
+  await workspace.getByRole('button', { name: 'Apply worksheet values' }).click();
+  const updatedPlot = workspace.locator('[data-fountain-chart-plot]').first();
+  await expect(updatedPlot).toContainText('April · -12');
+  await expect(updatedPlot).toContainText('May · 23');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(updatedPlot).toContainText('April · -4');
+  await expect(updatedPlot).toContainText('May · 17');
 });

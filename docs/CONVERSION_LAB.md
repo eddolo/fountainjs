@@ -18,6 +18,21 @@ input limit. The result shows the exported byte count and why reopening failed.
 The diagnostic report records `reopened: false` and leaves equality undetermined.
 **Check round trip** runs the same check in memory without starting a download.
 
+### Word chart worksheets
+
+In the development build, open a DOCX and expand **Review worksheet changes**
+under **Original chart workbooks**. Check the series, cell address, category
+and proposed values. **Apply worksheet values** updates the chart and its
+editable table together. One Undo restores the previous numbers. **Download
+export** creates a new Word file with a new worksheet. The original XLSX
+download always contains the bytes that came with the imported document.
+
+The action requires one unchanged top-level chart for that chart part,
+direct numeric ranges on one sheet, matching series order and table dimensions,
+and at most 100 conflicting values. It skips formulas. Unsupported workbooks
+and ambiguous matches require manual review. A missing warning does not prove
+that all cells match. Book Studio continues to preserve the saved plot on import.
+
 ### Markdown table export
 
 Choose **Markdown** as the export format, then **Automatic (pipe or HTML)**

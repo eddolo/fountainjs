@@ -131,6 +131,8 @@ export interface DOCXExportImage {
 export interface DOCXImportOptions extends DOCXLimits {
   /** Collect local chart workbooks as opaque source files, separately from the editable document. */
   readonly includeChartWorkbooks?: boolean;
+  /** Associate imported native charts with their package part without persisting file paths in document JSON. */
+  readonly chartSources?: WeakMap<FountainNode, string>;
   /** Maps trusted embedded bytes to an application URL. Defaults to a bounded raster data URL. */
   readonly createImageSource?: (image: DOCXEmbeddedImage) => string | undefined;
   /** Opt in to untrusted Fountain TeX metadata only when its uniquely bound
@@ -465,13 +467,14 @@ function embeddedImageNode(
     const drawing = descendants(element, 'docPr').filter(item => expandedName(item) === WORD_DRAWING_NS + '|docPr');
     const drawingIndex = drawing.length === 1 ? chartDrawingIndex(drawing[0]!.attrs.name) : undefined;
     const chart = target && media.readChartPart(target, drawingIndex);
-    if (chart) {
+    if (chart && target) {
+      media.options.chartSources?.set(chart, target);
       issues.push({ code: 'native-chart-data-projection', severity: 'warning', path, sourcePart: target,
-        message: 'The chart uses the saved plotted series. Workbook formulas, separate worksheet edits and native chart styling are outside this projection.' });
+        message: 'Imported saved plot values. Formulas, worksheet-only edits and native chart styling stay in Word.' });
       return chart;
     }
     issues.push({ code: 'native-chart-not-imported', severity: 'warning', path,
-      message: 'This chart could not be represented from its saved series and active schema. Any accompanying Word table remains editable.' });
+      message: 'The schema could not import this plot. Its companion table remains editable.' });
     return undefined;
   }
   const blip = descendants(element, 'blip')[0];
@@ -1240,6 +1243,8 @@ function parseBlocks(container: XMLElement, schema: Schema, media: ImportMediaCo
           flush();
           const content = parseBlocks(control.content, schema, media, numbering, issues, [...currentPath, control.index]);
           const grouped = reconcileChartGroup(content, schema);
+          const sources = media.options.chartSources;
+          if (sources && grouped !== content) sources.set(grouped[0]!, sources.get(content.at(-1)!)!);
           if (grouped === content && content.at(-1)?.type.name === 'bar_chart') {
             issues.push({ code: 'chart-companion-kept-separate', severity: 'info', path: currentPath,
               message: 'The accompanying Word content differs from the chart. Both versions are retained independently.' });
@@ -2042,7 +2047,7 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
         root = parse(path);
         chart = supportsCharts && root ? readNativeChart(root, schema, () => {
           issues.push({ code: 'chart-plot-gradient-not-imported', severity: 'warning', sourcePart: path,
-            message: 'Imported chart data and labels. Keep the DOCX for its gradient fill, which lacks matching Fountain ranges.' });
+            message: 'Imported data and labels. Keep the DOCX for the unmatched gradient fill.' });
         }, drawingIndex ? () => {
           try { return readChartBackup(drawingIndex); }
           catch (error) { if (error instanceof RangeError) throw error; return undefined; }
@@ -2330,8 +2335,8 @@ export function importDOCX(input: Uint8Array | ArrayBuffer, schema: Schema, opti
     issues.push({ code: 'paragraph-contextual-spacing-not-imported', severity: 'warning', path,
       message: key === 'imageLayout' ? 'Image paragraph spacing intent is retained, but image/caption adjacency is not projected as a paragraph flow.'
         : key === 'captionLayout' ? 'Caption spacing intent is retained, but caption adjacency is not projected as a paragraph flow.'
-        : 'The host node does not declare the paragraph-flow text-carrier contract. Spacing intent is retained without claiming a live gap projection.' });
-  }, paragraphBridge?.identities));
+        : 'This node preserves spacing settings but cannot display paragraph gaps.' });
+  }, paragraphBridge?.identities, options.chartSources));
   schema.validate(document);
   const reviewThreads = comments?.finish(document) ?? Object.freeze([]);
   if (materializedThemeColor) issues.push({ code: 'theme-color-materialized', severity: 'info',

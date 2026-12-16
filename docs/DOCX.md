@@ -259,6 +259,13 @@ on the import result. Each entry identifies its chart and workbook package paths
 Downloads preserve the worksheet as received, even after editing the plot.
 Export builds a new worksheet from the current chart data.
 
+In the development build, pass a fresh `chartSources: new WeakMap()` to
+`importDOCX` and keep the map. Call `chartSources.get(node)` on an imported
+native chart to find the matching `chartPart`, including after the importer
+combines a plot and its companion table. This association uses node identity.
+It expires when the chart is rebuilt and stays out of document JSON.
+See [reviewing worksheet changes](CONVERSION_LAB.md#word-chart-worksheets).
+
 ## Source-owned quote appearance
 
 Unreleased: `blockquote.appearance: "explicit"` preserves a semantic quotation

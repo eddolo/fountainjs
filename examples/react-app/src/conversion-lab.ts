@@ -7,7 +7,7 @@ import { PagesExtension } from 'fountainjs-editor/pages';
 import { ServerHTMLImporter } from 'fountainjs-editor/html/server';
 import { createHTMLSourceEmptyBodyExtension, createHTMLSourceEOFExtension, createInertHTMLAnchorExtension, createInertHTMLBlockExtension, createInertHTMLInlineExtension, createInertHTMLRawTextExtension } from 'fountainjs-editor/html/inert';
 import { createHTMLSourceMarkdownAdapter } from 'fountainjs-editor/html/source';
-import { chartWorkbookWarnings } from './chart-workbook-review';
+import { chartWorkbookWarnings, worksheetTarget, type WorksheetReview, type WorksheetTarget } from './chart-workbook-review';
 import { exportDOCX, importDOCX, type DOCXChartWorkbook, type DOCXPackagePart } from 'fountainjs-editor/docx';
 import { EPUBChapterExtension, exportEPUB, importEPUB, type EPUBExportOptions, type EPUBImportResult } from 'fountainjs-editor/epub';
 import { exportODT, importODT } from 'fountainjs-editor/odt';
@@ -108,6 +108,7 @@ function boundedJSON(text: string) {
   return value;
 }
 export function importLab(bytes: Uint8Array, format: LabFormat, context: LabContext = defaultLabContext): {
+  worksheetTargets?: Map<string, WorksheetTarget>;
   document: Node; issues: LabIssue[]; source?: MarkdownSourceSnapshot; markdownBOM?: boolean; packageParts?: readonly DOCXPackagePart[]; chartWorkbooks?: readonly DOCXChartWorkbook[];
   epubMetadata?: EPUBImportResult['metadata'] & Pick<EPUBImportResult, 'coverImage'>;
   comments?: readonly CommentThread[];
@@ -123,12 +124,19 @@ export function importLab(bytes: Uint8Array, format: LabFormat, context: LabCont
     return { document: result.document, issues: [...result.issues], epubMetadata: { ...result.metadata, coverImage: result.coverImage } };
   }
   if (format === 'docx') {
-    const result = importDOCX(bytes, labSchema, { includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
+    const chartSources = new WeakMap<Node, string>();
+    const reviews: WorksheetReview[] = [];
+    const result = importDOCX(bytes, labSchema, { chartSources, includeChartWorkbooks: true, maxArchiveBytes: 4 * 1024 * 1024, maxExpandedBytes: 24 * 1024 * 1024 });
     const issues = [
-      ...chartWorkbookWarnings(bytes, result.chartWorkbooks),
+      ...chartWorkbookWarnings(bytes, result.chartWorkbooks, reviews),
       ...result.report.issues.map(({ code, message, path, sourcePart }) => ({ code, message, path, sourcePart })),
     ];
-    return { document: result.document, issues, packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks, comments: result.comments };
+    const worksheetTargets = new Map<string, WorksheetTarget>();
+    for (const review of reviews) {
+      const target = worksheetTarget(result.document, chartSources, review);
+      if (target) worksheetTargets.set(review.chartPart, target);
+    }
+    return { document: result.document, issues, packageParts: result.packageParts, chartWorkbooks: result.chartWorkbooks, worksheetTargets, comments: result.comments };
   }
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: format === 'bpmn' }).decode(bytes);
   if (format === 'bpmn') {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Review numeric worksheet changes in Conversion Lab and apply them to a Word chart in one undoable edit. DOCX import accepts an optional `chartSources` weak map to associate native chart nodes with their package parts.
+- Check the publication language before Kindle downloads in Book Studio. Standard EPUB export still supports undetermined language.
+
 - Fit fixed-width tables to narrow EPUB reading areas while preserving the editable grid, row heights, header repetition and row splitting policy on reimport.
 
 - Share `compactTableRows(editor)` between Book Studio and the React toolbar. The new `compact-rows` action clears fixed and minimum heights and preserves tighter cell padding. The `select-table` action selects the whole table for alignment. Hosts translating the table options hint should update its source string.

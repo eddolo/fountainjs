@@ -269,6 +269,17 @@ it('links each chart to its own worksheet from the document, footnote or header 
     const sheet = unzipSync(parts['word/embeddings/' + workbook]);
     expect(strFromU8(sheet['xl/worksheets/sheet1.xml'])).toContain('Category ' + i);
   }
+  const chartSources = new WeakMap<import('../src').Node, string>();
+  const reopened = importDOCX(zipSync(parts), schema, { chartSources }).document;
+  const bindings: string[] = [];
+  reopened.descendants(node => {
+    if (node.type.name === 'bar_chart') bindings.push(node.textContent + ':' + chartSources.get(node));
+  });
+  expect(bindings).toHaveLength(3);
+  for (const i of [0, 1, 2]) {
+    expect(bindings.some(binding => binding.includes('Category ' + i) && binding.endsWith(':word/charts/chart' + (i + 1) + '.xml'))).toBe(true);
+  }
+  expect(JSON.stringify(reopened.toJSON())).not.toContain('word/charts/');
   editor.destroy();
 });
 

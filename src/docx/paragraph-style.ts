@@ -15,7 +15,7 @@ const EMPTY_STYLES = createWordRunStyleCascade({ styles: [] });
  * declaration somewhere in the imported document. Unused style identities do
  * not add foreign-format metadata to otherwise ordinary Fountain paragraphs.
  */
-export function retainWordSpacingGroups(blocks: readonly Node[], warn?: (path: readonly number[], key: 'layout' | 'imageLayout' | 'captionLayout') => void, owned: Iterable<string> = []): readonly Node[] {
+export function retainWordSpacingGroups(blocks: readonly Node[], warn?: (path: readonly number[], key: 'layout' | 'imageLayout' | 'captionLayout') => void, owned: Iterable<string> = [], chartSources?: WeakMap<Node, string>): readonly Node[] {
   const used = new Set<string>(owned);
   const keys = ['layout', 'imageLayout', 'captionLayout'] as const;
   for (const block of blocks) block.descendants(node => {
@@ -40,6 +40,7 @@ export function retainWordSpacingGroups(blocks: readonly Node[], warn?: (path: r
       const { spacingGroup, ...declarations } = layout;
       result = result.withAttrs({ ...result.attrs, [key]: declarations });
     }
+    if (result !== node && chartSources?.has(node)) chartSources.set(result, chartSources.get(node)!);
     return result;
   };
   return blocks.map((block, index) => visit(block, [index]));

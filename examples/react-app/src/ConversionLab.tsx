@@ -16,6 +16,7 @@ import { SiteHeader } from './SiteHeader';
 import { ConversionPagePreview } from './ConversionPagePreview';
 import { isPDFName, openPDFWorkspace, pdfFileLimit, pdfFileLimitMessage } from './pdf-workspace/file-handoff';
 import packageInfo from '../../../package.json';
+import { applyWorksheet } from './chart-workbook-review';
 
 type Entry = { id: string; file: File; context: LabContext; pdf?: true; format?: LabFormat; result?: ReturnType<typeof importLab>; error?: string; sourceText?: string };
 type TableFormat = 'pipe' | 'auto';
@@ -264,10 +265,27 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
     <div className="lab-columns"><section><h3>1. Original source</h3>{entry.sourceText !== undefined ? <><p>Inspect the original text below.</p><pre aria-label="Original source">{entry.sourceText.slice(0, 60000)}</pre></> : <p>Download the untouched original to compare it in {entry.format === 'epub' ? 'an EPUB reader' : entry.format === 'odt' ? 'LibreOffice Writer' : 'Word or LibreOffice'}.</p>}{(entry.sourceText?.length ?? 0) > 60000 && <p>Preview limited to 60,000 characters. The full original remains downloadable.</p>}
       {!!entry.result?.chartWorkbooks?.length && <section aria-label="Original chart workbooks">
         <h4>Original chart workbooks</h4>
-        <p>The editor shows the plotted values saved in the document. Open the original worksheet to inspect its values and formulas.</p>
+        <p>Charts start with the values saved in the Word plot. Download the original worksheet to inspect its values and formulas.</p>
         <ul>{entry.result.chartWorkbooks.map(({ chartPart, workbookPart, bytes }) => {
           const name = workbookPart.split('/').pop()!;
-          return <li key={chartPart}><code>{chartPart}</code> <button onClick={() => download(Uint8Array.from(bytes), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Download {name}</button></li>;
+          const target = entry.result?.worksheetTargets?.get(chartPart);
+          return <li key={chartPart}><code>{chartPart}</code> <button onClick={() => download(Uint8Array.from(bytes), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Download {name}</button>
+            {target && <details>
+              <summary>Review worksheet changes ({target.edits.length})</summary>
+              <p>Only the listed numbers will change in the editable chart. Formulas are skipped. The original workbook stays unchanged.</p>
+              <ul>{target.edits.map(({ change, category, series }, i) => <li key={i}>
+                {series} · {change.address} · {category} · {change.plotted} → {change.stored}
+              </li>)}</ul>
+              {state.doc.content[target.index] === target.node ? <button onClick={() => {
+                try {
+                  if (!applyWorksheet(editor, target)) throw Error('The chart changed. Review the current values.');
+                  setError('');
+                  setStatus('Worksheet values applied. Use Undo to restore the saved plot.');
+                  surface.current?.focus();
+                } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not apply worksheet values.'); }
+              }}>Apply worksheet values</button> : <p>The chart has changed or moved since import. The original comparison is read-only.</p>}
+            </details>}
+          </li>;
         })}</ul>
       </section>}
       {unrepresentedMedia > 0 && <SourceImageRecovery file={entry.file} parts={unrepresentedParts} editor={editor} />}</section><section><h3>2. Imported document — editable</h3><p>Edit here, then check an export. Undo/redo stays separate for each file.</p><BpmnCanvasButton editor={editor} /><FountainComposer ref={surface} editor={editor} ariaLabel="Imported document editor" />
