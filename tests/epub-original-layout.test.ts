@@ -1711,7 +1711,13 @@ it('packages an added illustration between source paragraphs without rewriting e
   for (const path of Object.keys(before)) {
     if (path !== firstChapter && path !== packagePath) expect(after[path]).toEqual(before[path]);
   }
-  expect((await project(bytes)).sections[0].body.content).toEqual(blocks);
+  const reopened = await project(bytes);
+  expect(reopened.sections[0].body.content).toEqual(blocks);
+  const saved = reopened.sections[0].body.content!.find(node => node.attrs?.alt === 'Gauge & ruler')!;
+  saved.content![0].text = 'Reading < 30 cm';
+  const revised = await exportOriginalLayoutEPUB(reopened);
+  expect(strFromU8(unzipSync(revised)[firstChapter])).toEqual(chapter.replace('20 cm', '30 cm'));
+  expect((await project(revised)).sections[0].body).toEqual(reopened.sections[0].body);
 });
 
 it('keeps EPUB 2 illustrations compatible and checks cover and image formats independently', async () => {
@@ -1946,6 +1952,33 @@ it('does not overwrite structured caption content with a plain image attribute',
   const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
   image.attrs = { ...image.attrs, caption: 'Revised' };
   await expect(exportOriginalLayoutEPUB(book)).rejects.toThrow(/formatted caption/i);
+});
+
+it('formats a previously plain caption while retaining its id and unchanged XML entities', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  const raw = strFromU8(files[firstChapter]).replace('<figcaption>Creek discharge across five readings.',
+    '<figcaption id="plot-label">Creek &#38; river across five readings.');
+  files[firstChapter] = strToU8(raw);
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.attrs = { ...image.attrs, caption: '' };
+  image.content = [schema.text('Creek & river across '), schema.text('six', [schema.mark('strong')]),
+    schema.text(' readings.')].map(node => node.toJSON());
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<figcaption id="plot-label">Creek &#38; river across <strong>six</strong> readings.</figcaption>');
+  expect((await project(bytes)).sections[0].body).toEqual(book.sections[0].body);
+});
+
+it('adds a multiline caption to a figure without treating the author’s text as XHTML', async () => {
+  const { mimetype, ...files } = unzipSync(makeEPUB());
+  files[firstChapter] = strToU8(strFromU8(files[firstChapter]).replace(/<figcaption>.*?<\/figcaption>/u, ''));
+  const book = await project(zipSync({ mimetype: [mimetype, { level: 0 }], ...files }));
+  const image = book.sections[0].body.content!.find(node => node.type === 'image_super')!;
+  image.content = [schema.text('A & B'), schema.node('hard_break'),
+    schema.text('<flow>', [schema.mark('em')])].map(node => node.toJSON());
+  const bytes = await exportOriginalLayoutEPUB(book);
+  expect(strFromU8(unzipSync(bytes)[firstChapter])).toContain('<figcaption>A &amp; B<br/><em>&lt;flow&gt;</em></figcaption>');
+  expect((await project(bytes)).sections[0].body).toEqual(book.sections[0].body);
 });
 
 it('keeps a resized right-aligned figure, direct caption edit and unrelated XHTML styles', async () => {

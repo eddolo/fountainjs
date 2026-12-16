@@ -1935,7 +1935,7 @@ interface IllustrationEdit {
   image?: string;
   alt?: string;
   title?: string;
-  caption?: { before: string; after: string; direct: boolean };
+  caption?: { before: string; after: string; direct: boolean; runs?: readonly NodeJSON[] };
   width?: string;
   height?: string;
   align?: 'left' | 'center' | 'right';
@@ -1958,6 +1958,11 @@ function illustrationHref(path: string, resource: string) {
 
 // Match existing figures by source before the positional replacement pass.
 // Never interpret a replacement or a repeated source as a new illustration.
+function basicCaptionRun(child: NodeJSON) {
+  return (child.type === 'text' || child.type === 'hard_break')
+    && !child.marks?.some(mark => mark.attrs !== undefined || !Object.hasOwn(inlineFormatTags, mark.type));
+}
+
 function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAddition[], resources: Map<string, string>) {
   const originals = before.content?.filter(node => node.type === 'image_super') ?? [];
   const blocks = after.content ?? [];
@@ -1973,8 +1978,7 @@ function addedFigures(before: NodeJSON, after: NodeJSON, additions: ParagraphAdd
     }
     const previous = modelParagraphKey(blocks[position - 1]), next = modelParagraphKey(blocks[position + 1]);
     if (!previous || !next || additions.length >= 64 || !isBookIllustration(src) || figure.attrs?.srcset || figure.attrs?.sizes
-      || figure.content?.some(child => child.type !== 'text' && child.type !== 'hard_break'
-        || child.marks?.some(mark => mark.attrs !== undefined || !Object.hasOwn(inlineFormatTags, mark.type)))) {
+      || figure.content?.some(child => !basicCaptionRun(child))) {
       throw Error('Use Export EPUB or insert a local illustration with basic caption formatting between two paragraphs.');
     }
     resources.set(src, '');
@@ -2013,8 +2017,8 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
       const resized = width !== node.attrs.width || height !== node.attrs.height || align !== node.attrs.align;
       // Editing the textarea beneath an image promotes a plain caption into
       // an editable text child. Preserve that representation when reopening.
-      const direct = node.type === 'image_super' && !node.content?.length && next.content?.length === 1
-        && next.content[0].type === 'text' && !next.content[0].marks?.length && description === '';
+      const direct = node.type === 'image_super' && !node.content?.length && !!next.content?.length
+        && next.content.every(basicCaptionRun) && description === '';
       if (typeof src !== 'string' || (!resized && !direct && src === image && alt === label && title === tooltip && caption === description)) return node;
       const edit: IllustrationEdit = { original: src };
       if (resized) {
@@ -2049,7 +2053,8 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
         if (node.content?.length || typeof caption !== 'string' || typeof description !== 'string') {
           throw Error('Edit the formatted caption directly beneath the image.');
         }
-        edit.caption = { before: caption, after: direct ? next.content![0].text! : description, direct };
+        const runs = direct ? next.content : undefined;
+        edit.caption = { before: caption, after: runs ? runs.map(run => run.text).join('') : description, direct, runs };
       }
       plan.edits.set(position, edit);
       return { ...node, ...(direct && { content: next.content }), attrs: {
@@ -2066,8 +2071,23 @@ function planIllustrations(before: NodeJSON, after: NodeJSON, plan: Illustration
   return result;
 }
 
+function captionMarkup(xml: string, runs?: readonly NodeJSON[]) {
+  if (!runs || (runs.length === 1 && runs[0].type === 'text' && !runs[0].marks?.length)) return xml;
+  // Resolve mark boundaries after the text edit so unchanged entities keep their original spelling.
+  const { offsets } = sourceText(xml, false);
+  let position = 0;
+  return runs.map(run => {
+    if (run.type === 'hard_break') return '<br/>';
+    const from = offsets[position];
+    position += run.text!.length;
+    const to = offsets[position];
+    if (from === undefined || to === undefined) throw Error('Use Export EPUB for this caption formatting.');
+    return wrapInlineFormats(xml.slice(from, to), (run.marks ?? []).map(mark => mark.type as InlineFormat), false);
+  }).join('');
+}
+
 function captionPatch(
-  path: string, source: string, image: HTML.Element, { before, after }: NonNullable<IllustrationEdit['caption']>,
+  path: string, source: string, image: HTML.Element, { before, after, runs }: NonNullable<IllustrationEdit['caption']>,
 ): Patch {
   const figure = image.parentNode;
   const unsupported = () => Error('Use Export EPUB for a caption without a single editable XHTML figure.');
@@ -2075,7 +2095,7 @@ function captionPatch(
   const captions = figure.childNodes.filter((child): child is HTML.Element => 'tagName' in child && child.tagName === 'figcaption');
   if (!captions.length && !before) {
     const end = figure.sourceCodeLocation.endTag.startOffset;
-    return { path, from: end, to: end, insert: '<figcaption>' + escapeText(after) + '</figcaption>' };
+    return { path, from: end, to: end, insert: '<figcaption>' + captionMarkup(escapeText(after), runs) + '</figcaption>' };
   }
   const caption = captions[0];
   const tag = caption?.sourceCodeLocation;
@@ -2089,7 +2109,10 @@ function captionPatch(
   const { from, to, updatedTo } = textChange(before, after);
   const left = raw.offsets[from], right = raw.offsets[to];
   if (left === undefined || right === undefined) throw unsupported();
-  return { path, from: start + left, to: start + right, insert: escapeText(after.slice(from, updatedTo)) };
+  const insert = escapeText(after.slice(from, updatedTo));
+  if (!runs) return { path, from: start + left, to: start + right, insert };
+  const xml = source.slice(start, start + left) + insert + source.slice(start + right, tag.endTag.startOffset);
+  return { path, from: start, to: tag.endTag.startOffset, insert: captionMarkup(xml, runs) };
 }
 
 function illustrationPatches(

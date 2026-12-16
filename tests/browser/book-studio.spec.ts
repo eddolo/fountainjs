@@ -5540,6 +5540,15 @@ test('corrects a repeated instruction only in the selected EPUB reading file', a
   await page.locator('.sheet').screenshot({ path: info.outputPath('method.png') });
 });
 
+async function boldCaptionStart(page: Page, edited: Locator, word: string) {
+  await edited.click();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < word.length; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(word);
+  await page.keyboard.press('Control+b');
+  await expect(edited.locator('strong')).toHaveText(word);
+}
+
 test('adds an illustration between EPUB paragraphs and reopens the original layout', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'field.epub', makeEPUB({ extraMarkup: '<p>The gauge.</p><p>Field notes.</p>' }));
@@ -5559,12 +5568,7 @@ test('adds an illustration between EPUB paragraphs and reopens the original layo
   await caption.fill('Gauge readings');
   await caption.press('Tab');
   const edited = picture.locator('xpath=ancestor::figure[1]').locator('[data-fountain-image-caption-content]');
-  await edited.click();
-  await page.keyboard.press('Home');
-  for (const letter of 'Gauge') await page.keyboard.press('Shift+ArrowRight');
-  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Gauge');
-  await page.keyboard.press('Control+b');
-  await expect(edited.locator('strong')).toHaveText('Gauge');
+  await boldCaptionStart(page, edited, 'Gauge');
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
   const preview = frame.getByRole('img', { name: 'Survey plate' });
@@ -5601,6 +5605,7 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
   await caption.press('Tab');
   const edited = sheet.locator('[data-fountain-image-caption-content]');
   await expect(edited).toHaveText('Wet & dry readings');
+  await boldCaptionStart(page, edited, 'Wet');
   await expect(image).toHaveCSS('width', '240px');
   await page.getByRole('button', { name: 'EPUB preview', exact: true }).click();
   const frame = page.frameLocator('iframe[title="Original-layout EPUB preview"]');
@@ -5608,6 +5613,7 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
   await expect(preview).toHaveCSS('width', '240px');
   await expect(preview).toHaveCSS('height', '90px');
   await expect(frame.locator('figcaption')).toHaveText('Wet & dry readings');
+  await expect(frame.locator('figcaption strong')).toHaveText('Wet');
   expect(await frame.locator('figure').evaluate(figure =>
     Math.abs(figure.parentElement!.getBoundingClientRect().right - figure.getBoundingClientRect().right))).toBeLessThan(1);
   await page.locator('iframe[title="Original-layout EPUB preview"]').screenshot({ path: info.outputPath('figure.png') });
@@ -5619,6 +5625,7 @@ test('resizes an EPUB figure and reopens its directly edited caption in the orig
   await expect(page.getByRole('navigation', { name: 'Open manuscripts' })
     .getByRole('button', { name: 'Creek discharge field report' })).toHaveCount(2);
   await expect(edited).toHaveText('Wet & dry readings');
+  await expect(edited.locator('strong')).toHaveText('Wet');
   await expect(image).toHaveCSS('width', '240px');
   await expect(image).toHaveCSS('height', '90px');
   await expect(sheet.locator('figure')).toHaveAttribute('data-align', 'right');
