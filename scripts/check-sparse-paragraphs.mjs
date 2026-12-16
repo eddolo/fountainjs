@@ -544,6 +544,29 @@ for (const reverse of [false, true]) {
       check(true);
     }, directionalSeed);
   }
+  for (const intoQuote of [false, true]) pair(reverse, (left, right, sync) => {
+    const start = intoQuote ? [0, 0] : [0, 0, 0], end = intoQuote ? [1, 0, 0] : [1, 0];
+    left.dispatch(left.createTransaction().setSelection(core.Selection.range(start, 2, end, 1)));
+    assert.ok(core.insertPlainText(left, 'first\n\nlast'));
+    assert.equal(core.getCollaborationState(left).status, 'connected', core.getCollaborationState(left).error?.message);
+    right.dispatch(right.createTransaction().insertText(end, 2, '!'));
+    const check = (suffix) => {
+      const lines = ['ABfirst', '', 'last' + suffix];
+      sync(intoQuote ? [...lines, 'Tail'] : [lines.join('\n'), 'Tail']);
+      const parent = intoQuote ? left.state.doc : left.state.doc.child(0);
+      assert.equal(parent.type.name, intoQuote ? 'doc' : 'blockquote');
+      assert.deepEqual(parent.content.slice(0, 3).map(node => node.textContent), intoQuote ? lines : [lines.join('\n')]);
+    };
+    check('C!D');
+    undo(left);
+    sync(['ABx', 'yC!D', 'Tail']);
+    assert.equal(left.state.doc.child(intoQuote ? 1 : 0).type.name, 'blockquote');
+    redo(left);
+    check('C!D');
+    undo(right);
+    check('CD');
+  }, [intoQuote ? block('ABx') : { type: 'blockquote', content: [block('ABx')] },
+    intoQuote ? { type: 'blockquote', content: [block('yCD')] } : block('yCD'), block('Tail')]);
   for (const intoQuote of [false, true]) for (const multi of [false, true]) {
     const quote = text => ({ type: 'blockquote', content: text === 'yCD' ? [block(text), block('Continuation')] : [block(text)] });
     const seed = [intoQuote ? block('ABx') : quote('ABx'), intoQuote ? quote('yCD') : block('yCD'), block('Tail')];

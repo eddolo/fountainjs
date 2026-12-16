@@ -893,15 +893,16 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
     }
     // Plain-text paste is a batch of text edits and splits. Plan the
     // entire batch before writing. Yjs cannot roll back a partial paste.
-    function multiline(steps, before, document) {
+    function multiline(steps, before, document, oldRoot) {
       const first = steps[0];
       const edit = first instanceof core.ReplaceTextStep || first instanceof core.ReplaceTextRangeStep ? first : undefined;
       const start = edit ? edit.startPath ?? edit.path : first.getRetainedSplit().textPath;
       const from = edit ? edit.from : first.getRetainedSplit().offset;
-      const [index, leaf] = start;
-      if (start.length !== 2 || before.starts || !before.child(index).child(leaf).isText)
+      const [index, leaf] = flatPath(before, start);
+      if (start.length !== 2 || before.chains?.[index].length || !before.child(index).child(leaf).isText)
         throw Error('Unsupported multiline paste target');
-      const plan = edit && selectedPaste(edit, { path: start, offset: from }, before, edit.apply(before));
+      const cleared = edit?.apply(oldRoot);
+      const plan = edit && selectedPaste(edit, { path: start, offset: from }, before, before.starts ? layout(cleared) : cleared);
       const destination = plan?.destination ?? index;
       const target = point([destination, leaf]);
       if (target.text || target.figure || target.value !== before.child(destination).child(leaf).text)
@@ -911,19 +912,22 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
       while (i < steps.length) {
         const split = steps[i++].getRetainedSplit?.();
         const line = lines.length;
-        if (!split || split.textPath.length !== 2 || split.textPath[0] !== index + line - 1 ||
+        if (!split || split.textPath.length !== 2 || split.textPath[0] !== start[0] + line - 1 ||
             split.textPath[1] !== (line === 1 ? leaf : 0) ||
             split.offset !== (line === 1 ? from : 0) + lines.at(-1).length)
           throw Error('Unexpected multiline split');
         const insert = steps[i];
         if (insert instanceof core.ReplaceTextStep) {
-          if (insert.path.length !== 2 || insert.path[0] !== index + line || insert.path[1] !== 0 ||
+          if (insert.path.length !== 2 || insert.path[0] !== start[0] + line || insert.path[1] !== 0 ||
               insert.from !== 0 || insert.to !== 0) throw Error('Unexpected multiline insertion');
           lines.push(insert.text);
           i++;
         } else lines.push('');
       }
-      const blocks = lines.map((_, n) => document.child(index + n));
+      const blocks = lines.map((_, n) => {
+        if (document.chains?.[index + n].length) throw Error('Unsupported multiline container');
+        return document.child(index + n);
+      });
       for (const block of blocks) {
         const visible = block.childCount > 1 && block.child(0).text === '' ? block.copy(block.content.slice(1)) : block;
         if (nonText(block) || !supported(visible)) throw Error('Unsupported multiline paragraph');
@@ -2075,7 +2079,7 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
             transaction.steps.every(s => s instanceof core.ReplaceTextStep || s instanceof core.ReplaceTextRangeStep ||
               (!(s instanceof core.ReplaceNodeStep) && s.getRetainedSplit?.())) &&
             !(transaction.steps.length === 2 && step.text === ''))
-          return multiline(transaction.steps, before, document);
+          return multiline(transaction.steps, before, document, oldRoot);
         let erase;
         if (ids.length && transaction.steps.length === 2 && (tail instanceof core.ReplaceNodeStep || tail.getRetainedSplit?.()) &&
             (step instanceof core.ReplaceTextStep || step instanceof core.ReplaceTextRangeStep) && step.text === '') {
@@ -2095,10 +2099,12 @@ export function sparseExperiment(core, Y, trackHistory = trackFormatHistory) {
         if (ids.length && step instanceof core.ReplaceTextRangeStep) {
           // A typed replacement across paragraphs retains both endpoint
           // streams, just like a paste. Search replacements stay within runs.
-          if (transaction.steps.length === 1 && step.text && step.startPath.length === 2 && step.endPath.length === 2 &&
-              step.startPath[0] !== step.endPath[0] && !before.starts) {
+          const start = flatPath(before, step.startPath), end = flatPath(before, step.endPath);
+          if (transaction.steps.length === 1 && step.text && start.length === 2 && end.length === 2 &&
+              start[0] !== end[0] && (!before.starts || before.chains.slice(start[0], end[0] + 1)
+                .every(chain => !chain.length || (chain.length === 1 && chain[0].type === 'blockquote')))) {
             const plan = selectedPaste(step, { path: step.startPath, offset: step.from }, before, document);
-            const { stream, offset, attrs } = point(step.startPath);
+            const { stream, offset, attrs } = point(start);
             const at = offset + step.from;
             doc.transact(() => {
               streamOf(stream).insert(at, step.text, { ...attrs });

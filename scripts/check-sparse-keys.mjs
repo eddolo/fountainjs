@@ -10,7 +10,8 @@ import { sparseSource } from './sparse-paragraph-experiment.mjs';
 const retainedMove = process.argv.includes('--retained-move');
 const mathCheck = process.argv.includes('--math');
 const codeCheck = process.argv.includes('--code');
-const multiline = process.argv.includes('--multiline');
+const quoteLine = process.argv.includes('--multiline-into-quote') ? 1 : process.argv.includes('--multiline-out-of-quote') ? 0 : -1;
+const multiline = quoteLine >= 0 || process.argv.includes('--multiline');
 const breaks = multiline || process.argv.includes('--breaks');
 const discussion = process.argv.includes('--discussion');
 const peers = process.argv.includes('--peers');
@@ -105,7 +106,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
     await page.addStyleTag({ path: resolve('src/styles.css') });
     await page.addScriptTag({ content: [bundle].flat()[0].output[0].code });
     await page.evaluate(
-      ({ duplicate, multiline, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
+      ({ duplicate, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }) => {
         const { core, Y, adapter } = window.fixture;
         const reviews = window.fixture.comments && new window.fixture.comments.InMemoryCommentsStore();
         const paragraph = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -191,6 +192,10 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
                           },
                           { type: 'paragraph', content: [{ type: 'text', text: edgePaste ? 'ABxxCD' : 'ABCD' }] },
                         ]
+                      : quoteLine >= 0 ? ['water', 'fall', 'Tail'].map((text, i) => {
+                          const paragraph = { type: 'paragraph', content: [{ type: 'text', text }] };
+                          return i === quoteLine ? { type: 'blockquote', content: [paragraph] } : paragraph;
+                        })
                       : (duplicate ? ['same', 'same'] : multiline ? ['water', 'fall'] : ['waterfall']).map((text) => ({
                           type: 'paragraph',
                           ...(layoutCheck && { attrs: { ...(!window.fixture.sharedParagraphs && { nodeId: 'opening' }), emphasis: 'explicit', layout: { unit: 'pt', firstLineIndent: 3 } } }),
@@ -233,7 +238,7 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
             throw Error('Editor mismatch');
         };
       },
-      { duplicate: retainedMove, multiline, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
+      { duplicate: retainedMove, multiline, quoteLine, directedTask, direction, layoutCheck, peers, burst, mathCheck, pasteCheck, markedReplace, prefixPaste, edgePaste, multi, emptyPaste, selectionPaste, crossPaste, imagePaste, quotePaste, leaveQuote, cellPaste, listPaste }
     );
     async function sync(expected) {
       await page.evaluate(() => window.sync());
@@ -1081,7 +1086,8 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         await caret('a', 0, 5);
         await page.keyboard.press('Enter');
       }
-      await sync(['water', 'fall']);
+      const tail = quoteLine >= 0 ? ['Tail'] : [];
+      await sync(['water', 'fall', ...tail]);
       for (const key of multiline ? ['\nline\n', 'first\r\n\r\nlast'] : ['Enter', 'X']) {
         await caret('a', 1, 2);
         await page.evaluate(() => {
@@ -1099,29 +1105,35 @@ for (const engine of peers ? [chromium] : [chromium, firefox, webkit]) {
         }, key);
         else if (key === 'Enter') await page.keyboard.press(key);
         else await page.keyboard.type(key);
-        const replaced = multiline ? ('wat' + key + 'll').split(/\r?\n/) : key === 'Enter' ? ['wat', 'll'] : ['watXll'];
+        const pasted = suffix => {
+          const text = 'wat' + key.replaceAll('\r\n', '\n') + suffix;
+          return quoteLine === 0 ? [text, ...tail] : [...text.split('\n'), ...tail];
+        };
+        const replaced = multiline ? pasted('ll') : key === 'Enter' ? ['wat', 'll'] : ['watXll'];
         for (const redo of [false, true]) {
           if (redo) await history('a', true);
           if (multiline) {
             await page.keyboard.type('Z');
-            await sync(('wat' + key + 'Zll').split(/\r?\n/));
+            await sync(pasted('Zll'));
             await history('a');
           }
           await sync(replaced);
+          if (quoteLine >= 0) for (const id of ['a', 'b'])
+            assert.equal(await page.locator('#' + id + ' blockquote p').count(), quoteLine === 0 ? 1 : 0);
           if (multiline) await caret('a', 0, 1);
           await history('a');
-          await sync(['water', 'fall']);
+          await sync(['water', 'fall', ...tail]);
           if (multiline) {
             assert.deepEqual(await page.evaluate(() => {
               const range = window.rooms.a.editor.state.selection;
               return [range.path, range.from, range.endPath, range.to];
-            }), [[0, 0], 3, [1, 0], 2]);
+            }), [quoteLine === 0 ? [0, 0, 0] : [0, 0], 3, quoteLine === 1 ? [1, 0, 0] : [1, 0], 2]);
           }
         }
       }
       if (multiline) {
         assert.deepEqual(errors, []);
-        console.log(engine.name(), browser.version(), 'passed multiline paste, undo selection and typing after redo across independent paragraphs');
+        console.log(engine.name(), browser.version(), 'passed multiline paste, undo selection and typing after redo, quote index', quoteLine);
         continue;
       }
       await history('a');

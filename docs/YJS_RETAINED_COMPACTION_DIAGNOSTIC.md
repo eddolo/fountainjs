@@ -2084,6 +2084,35 @@ and verified both views through undo and redo. Run
 `--retained-paste` to include concurrent suffix edits, both delivery orders
 and reopening. The cases include leading, middle and trailing blank lines.
 
+### Multiline plain-text paste across a quote boundary
+
+The public adapter stayed connected when pasting from a quote into the
+next paragraph. The compact adapter treated that replacement as a search
+operation and disconnected. In the opposite direction it rejected the
+batch of splits because the manuscript contained a wrapper.
+
+The compact adapter now maps the original selection into the flat stream
+index and checks the resulting container structure before editing. It
+follows the core command's existing distinction. A selection starting
+inside the quote keeps literal newlines in its paragraph. Starting in a
+top-level paragraph creates separate paragraphs, including blank ones.
+
+Run these checks against a local build, then repeat the two browser
+commands with `--sparse` to exercise the private adapter.
+
+```sh
+node scripts/check-sparse-paragraphs.mjs dist
+node scripts/check-sparse-paragraphs.mjs dist --retained-paste
+node scripts/check-sparse-keys.mjs dist --multiline-into-quote
+node scripts/check-sparse-keys.mjs dist --multiline-out-of-quote
+```
+
+Both delivery orders retained a concurrent suffix edit through undo,
+redo and reopening. Chromium 151, Firefox 153 and WebKit 26.5 passed
+both directions with a backward selection, synthetic clipboard events,
+selection restoration and typing after redo. This covers a single quote
+boundary. It does not establish arbitrary nested container support.
+
 ### Restoring the caret after Redo
 
 In the compact experiment, redoing a multiline paste could put the next
