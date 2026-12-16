@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { CellSelection, getActiveTableCell, setNodeAttributes, imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
+import { CellSelection, selectNode, getActiveTableCell, setNodeAttributes, imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { type ChartType, selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
-import { FountainComposer, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
+import { FountainEditor, FountainToolbar, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
 import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
@@ -12,6 +12,8 @@ import { usesBodyHeading, type Book, type BookSection } from './project';
 import { breakAtCursor, canBreakAtCursor } from './page-break';
 import { Equation } from './Equation';
 import { ParagraphSpacing } from './ParagraphSpacing';
+import { BookObjectHandles } from './BookObjectHandles';
+import { compactRows, resizeBookTable } from './book-table-layout';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
   checkIllustration(await imageFileToDataURL(file, undefined, signal), signal);
@@ -45,7 +47,8 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
   chapterNotes: ChapterNoteNavigation;
 }) {
   const { doc, selection } = useFountainState(editor)!;
-  const table = getActiveTableCell(editor);
+  const wholeTable = selection.kind === 'node' && selection.nodeType === 'table';
+  const table = getActiveTableCell(editor, wholeTable ? [...selection.nodePath, 0, 0] : undefined);
   const preference = table?.table.attrs.preferredWidth as { unit?: string; value?: number } | undefined;
   const tableWidth = preference?.unit === 'percent' ? preference.value : undefined;
   const chartAction = tableChartAction(editor);
@@ -58,6 +61,20 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
     if (dom) dom.spellcheck = spellcheck;
   }, [composer, editor, spellcheck]);
   const [inspecting, setInspecting] = useState(false);
+  const toolbarId = useId();
+  const dock = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(() => {
+    try { return sessionStorage.getItem('book-studio-toolbar') !== 'collapsed'; }
+    catch { return true; }
+  });
+  useLayoutEffect(() => {
+    const bar = dock.current!;
+    const observer = new ResizeObserver(() => {
+      bar.parentElement?.style.setProperty('--book-toolbar-height', bar.offsetHeight + 'px');
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const [imageError, setImageError] = useState<string>();
   useEffect(() => {
     const dom = composer.current?.view?.dom;
@@ -183,30 +200,43 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
   };
 
   return <div onPointerDownCapture={event => {
+    if (event.button === 0) resizeBookTable(editor, event.nativeEvent);
     if (event.button !== 0 || !referenceMarker(event.target)) return;
     // The editor selects ordinary atoms on pointer down. The link owns this
     // gesture so selecting its atom cannot move the link before it is clicked.
     event.stopPropagation();
     if (event.pointerType !== 'touch') event.preventDefault();
   }} onClick={activateReference} onKeyDownCapture={event => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') resizeBookTable(editor, event.nativeEvent);
     if (event.key === 'Enter') activateReference(event);
   }}>
-    <FountainComposer
-      ref={composer}
-      editor={editor}
-      imageUpload={readIllustration}
-      ariaLabel="Manuscript text"
-      placeholder="Start writing…"
-      toolbarProps={{
-        lang: 'en',
-        dir: 'ltr',
-        groups: ['history', 'block-types', 'marks', 'alignment', 'insert', 'table'],
-        extraActions: <>
+    <section className="fountain-composer">
+      <div ref={dock} className="book-toolbar-dock" dir="ltr" lang="en">
+        <button type="button" className="book-toolbar-toggle" aria-controls={toolbarId} aria-expanded={expanded}
+          aria-label={expanded ? 'Collapse formatting toolbar' : 'Show formatting toolbar'}
+          title={expanded ? 'Collapse formatting toolbar' : 'Show formatting toolbar'}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => {
+            setExpanded(!expanded);
+            try { sessionStorage.setItem('book-studio-toolbar', expanded ? 'collapsed' : 'expanded'); }
+            catch { /* The control also works without session storage. */ }
+          }}>
+          {!expanded && 'Show toolbar'}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path d={expanded ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'} />
+          </svg>
+        </button>
+        <div id={toolbarId} hidden={!expanded} className="book-toolbar-controls">
+        <FountainToolbar editor={editor} imageUpload={readIllustration} lang="en" dir="ltr"
+          groups={['history', 'block-types', 'marks', 'alignment', 'insert', 'table']}
+          extraActions={<>
           {/* Match the contextual table menu's footprint even before the
               first click. Changing toolbar height can retarget a double click. */}
           <span className="book-table-slot" aria-hidden="true" />
           <FountainToolbarGroup label="Table layout" className="book-table-tools">
-            <FountainToolbarButton label="Select table" disabled={!table} onAction={() => {
+            <FountainToolbarButton label="Select table" disabled={!table} active={wholeTable}
+              onAction={() => { if (table) selectNode(editor, table.tablePath); }} />
+            <FountainToolbarButton label="Select all cells" disabled={!table} onAction={() => {
               if (!table) return;
               const first = table.map.cellAt(0, 0);
               const last = table.map.cellAt(table.map.height - 1, table.map.width - 1);
@@ -214,23 +244,25 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
                 .setSelection(new CellSelection(doc, first.path, last.path)).setMeta('addToHistory', false));
               focusEditor();
             }} />
+            <FountainToolbarButton label="Compact rows" title="Clear fixed row heights and reduce vertical padding"
+              disabled={!table} onAction={() => { if (table) compactRows(editor, table); }} />
             <select aria-label="Table alignment" disabled={!table} value={String(table?.table.attrs.placement ?? '')}
               onChange={event => {
                 if (!table) return;
                 setNodeAttributes(editor, table.tablePath, { placement: event.currentTarget.value || undefined, indentTwips: undefined });
-                focusEditor();
+                if (!wholeTable) focusEditor();
               }}>
               <option value="" disabled>Align table</option>
-              <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+              <option value="left">Left</option><option value="center">Center table</option><option value="right">Right</option>
             </select>
             <select aria-label="Table width" disabled={!table} value={tableWidth ?? ''}
               onChange={event => {
                 if (!table) return;
                 setNodeAttributes(editor, table.tablePath, { preferredWidth: { unit: 'percent', value: Number(event.currentTarget.value) }, indentTwips: undefined });
-                focusEditor();
+                if (!wholeTable) focusEditor();
               }}>
               <option value="" disabled>Table width</option>
-              {tableWidth !== undefined && ![50, 75, 100].includes(tableWidth) && <option value={tableWidth}>{tableWidth}%</option>}
+              {tableWidth !== undefined && ![50, 75, 100].includes(tableWidth) && <option value={tableWidth}>{Math.round(tableWidth * 10) / 10}%</option>}
               <option value="50">50%</option><option value="75">75%</option><option value="100">Fit page</option>
             </select>
           </FountainToolbarGroup>
@@ -250,6 +282,9 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
             </select>
             <ChartSettings editor={editor} chart={chart} focusEditor={focusEditor} />
           </FountainToolbarGroup>
+          {selection.kind === 'node' && selection.nodeType === 'image_super' &&
+            <FountainToolbarButton label="Auto height" title="Restore the image’s original proportions at this width"
+              onAction={() => setNodeAttributes(editor, selection.nodePath, { height: 'auto' })} />}
           <ChapterLink editor={editor} book={book} deleted={deleted} activeId={activeId} focusEditor={focusEditor} />
           <ParagraphSpacing editor={editor} focusEditor={focusEditor} />
           <Equation editor={editor} focusEditor={focusEditor} />
@@ -263,9 +298,13 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
           <FountainToolbarGroup label="Footnotes">
             <FountainToolbarButton actionId="insert-footnote" label="Insert footnote" onAction={addNote} />
           </FountainToolbarGroup>
-        </>,
-      }}
-    />
+          </>} />
+        </div>
+      </div>
+      <FountainEditor ref={composer} editor={editor} imageUpload={readIllustration}
+        ariaLabel="Manuscript text" placeholder="Start writing…" />
+      <BookObjectHandles editor={editor} activeTable={table?.tablePath.join('.')} />
+    </section>
     {inspecting && createPortal(<dialog className="book-integrity" aria-label="Inspect manuscript text"
       ref={node => { if (node && !node.open) node.showModal(); }}
       onClose={() => {

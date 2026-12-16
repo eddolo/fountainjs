@@ -711,12 +711,32 @@ button:disabled,
   padding: 0;
 }
 .sheet .fountain-composer {
+  position: relative;
   border: 0;
   box-shadow: none;
   background: transparent;
   border-radius: 0;
   overflow: visible;
 }
+.studio-app .book-object-handles button {
+  position: absolute;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  color: var(--pine);
+  padding: 3px;
+  border: 1px solid var(--pine);
+}
+.studio-app .book-object-handles .book-image-height {
+  width: 52px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--fountain-accent);
+  border-radius: 12px;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.sheet table[data-fountain-selected-node="true"] { outline: 3px solid var(--pine); outline-offset: 2px; }
 .sheet .fountain-toolbar {
   background: transparent;
   border-top: 1px solid var(--line);
@@ -724,10 +744,36 @@ button:disabled,
   padding: 8px 0;
   flex-wrap: wrap;
 }
-@media (min-height: 760px) and (min-width: 980px) {
-  .sheet .fountain-toolbar { position: sticky; top: 0; z-index: 5; background: #fffefa; }
-  .sheet .fountain-editor > * { scroll-margin-top: 14rem; }
+.book-toolbar-dock {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #fffefa;
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 4px 8px -7px #26352766;
+  min-height: 40px;
 }
+.book-toolbar-controls {
+  max-height: 40dvh;
+  overflow: auto;
+  padding-right: 42px;
+}
+.book-toolbar-controls:has(.fountain-toolbar__popover) { max-height: 55dvh; }
+.sheet .fountain-toolbar-wrap { background: transparent; border: 0; }
+.studio-app .book-toolbar-toggle {
+  position: absolute;
+  top: 7px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 8px;
+  color: var(--pine);
+}
+.studio-app .book-toolbar-toggle[aria-expanded="false"] { top: 3px; }
+.sheet .fountain-editor > * { scroll-margin-top: calc(var(--book-toolbar-height, 14rem) + 12px); }
+.sheet :is(td,th)[data-fountain-cell-appearance] > .fountain-table-cell__content { min-height: 0; }
 .sheet .book-table-slot { width: 43px; height: 34px; }
 .sheet [data-fountain-toolbar-group="table"] + .book-table-slot { display: none; }
 /* Keep the same toolbar rows when a pointer enters or leaves a table.

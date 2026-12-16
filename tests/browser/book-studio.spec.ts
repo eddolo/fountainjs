@@ -112,6 +112,71 @@ test('cancels Word validation after the reader finishes without replacing the op
   }
 });
 
+test('long manuscript controls keep formatting, table and image sizing in reach', async ({ page }, info) => {
+  await page.setViewportSize({ width: 970, height: 650 });
+  const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const lines = (start: number) => Array.from({ length: 60 }, (_, i) => para('Line ' + (start + i)));
+  const doc = bookStudioSchema.nodeFromJSON({ type: 'doc', content: [
+    { ...para('Glossary'), type: 'heading', attrs: { level: 1 } }, ...lines(0),
+    { type: 'table', attrs: { layout: 'fixed' }, content: [['Term', 'Meaning'], ['Stock', 'The base of the soup'],
+      ['Tare', 'A concentrated seasoning']].map(row => ({ type: 'table_row',
+      attrs: { rowHeight: { rule: 'atLeast', twips: 900 } },
+      content: row.map((text, i) => ({ type: 'table_cell', attrs: { colwidth: [i ? 260 : 180] }, content: [para(text)] })) })) },
+    para('Diagram'), { type: 'image_super', attrs: { src, width: '160px', height: '300px', alt: 'Diagram' } }, ...lines(60),
+  ] });
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({ name: 'terms.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: Buffer.from(exportDOCX(doc, { title: 'Terms', creator: 'Team' }).bytes) });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const line = page.locator('.sheet p').filter({ hasText: 'Line 48' });
+  await line.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await selectRun(line, '', 'Line 48', '');
+  await expect(button('Bold')).toBeInViewport();
+  await button('Collapse formatting toolbar').click();
+  await expect(button('Bold')).toBeHidden();
+  await button('Show formatting toolbar').click();
+  await button('Bold').click();
+  await expect(line.locator('strong')).toHaveText('Line 48');
+  const table = page.locator('.sheet table').first();
+  await table.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await table.locator('td').first().click();
+  const before = (await table.boundingBox())!;
+  await button('Compact rows').click();
+  expect((await table.boundingBox())!.height).toBeLessThan(before.height - 40);
+  const drag = async (target: Locator, x: number, y: number) => {
+    await target.hover();
+    const box = (await target.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + x, box.y + box.height / 2 + y, { steps: 5 });
+    await page.mouse.up();
+  };
+  const handles = table.locator('tr').first().locator('.fountain-table-cell__resize-handle');
+  const term = async () => (await table.locator('td').first().boundingBox())!.width;
+  const start = await term();
+  await drag(handles.first(), -70, 0);
+  expect(await term()).toBeLessThan(start - 60);
+  const narrow = await term();
+  await drag(handles.last(), 60, 0);
+  expect(await term()).toBeGreaterThan(narrow + 5);
+  expect((await table.boundingBox())!.width).toBeGreaterThan(before.width + 50);
+  await page.screenshot({ path: info.outputPath('terms.png') });
+  const image = page.locator('.sheet .fountain-image img').first();
+  await image.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await image.click();
+  const size = (await image.boundingBox())!;
+  await drag(button('Resize image height'), 0, -70);
+  const resized = (await image.boundingBox())!;
+  expect(resized.width).toBeCloseTo(size.width, 0);
+  expect(resized.height).toBeCloseTo(size.height - 70, -1);
+  await button('Undo').click();
+  expect((await image.boundingBox())!.height).toBeCloseTo(size.height, 0);
+  await image.click();
+  await button('Auto height').click();
+  await expect.poll(() => image.evaluate(el => (el as HTMLElement).style.height)).toBe('auto');
+});
+
 test('illustrated Word opening pages scroll into editable chapters and tables fit the sheet', async ({ page }) => {
   const src = 'data:image/png;base64,' + Buffer.from(unzipSync(makeEPUB())[imagePath]!).toString('base64');
   const heading = (text: string) => ({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] });
@@ -191,7 +256,7 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   await page.keyboard.press('Control+z');
   await expect(table.locator('td').nth(6)).toHaveText('Level2');
   await table.locator('td').first().click();
-  await button('Select table').click();
+  await button('Select all cells').click();
   await expect(table.locator('[data-fountain-selected-cell="true"]')).toHaveCount(8);
   await page.getByLabel('Table width', { exact: true }).selectOption('50');
   await page.getByLabel('Table alignment', { exact: true }).selectOption('center');
@@ -203,15 +268,39 @@ test('illustrated Word opening pages scroll into editable chapters and tables fi
   const centered = await geometry();
   expect(centered.width).toBeCloseTo(.5, 1);
   expect(Math.abs(centered.gap - centered.end)).toBeLessThan(2);
+  await table.hover();
+  await button('Select whole table').click();
+  await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
+  await page.getByLabel('Table alignment', { exact: true }).selectOption('left');
+  expect((await geometry()).gap).toBeLessThan(2);
+  await page.getByLabel('Table alignment', { exact: true }).selectOption('center');
+  expect((await geometry()).width).toBeCloseTo(centered.width, 3);
+  expect((await geometry()).gap).toBeCloseTo(centered.gap, 0);
+  const firstWidth = async () => (await table.locator('td').first().boundingBox())!.width;
+  const originalWidth = await firstWidth();
+  const divider = table.locator('tr').first().locator('.fountain-table-cell__resize-handle').first();
+  await divider.hover();
+  await page.mouse.down();
+  const rect = (await divider.boundingBox())!;
+  await page.mouse.move(rect.x - 20, rect.y + 5, { steps: 4 });
+  await page.mouse.up();
+  expect(await firstWidth()).toBeLessThan(originalWidth - 12);
+  expect((await geometry()).width).toBeCloseTo(centered.width, 2);
+  const narrow = await firstWidth();
   const handle = table.locator('tr').first().locator('.fountain-table-cell__resize-handle').last();
   await handle.scrollIntoViewIfNeeded();
   const box = (await handle.boundingBox())!;
   await page.mouse.move(box.x + 3, box.y + 5);
   await page.mouse.down();
   await page.mouse.move(box.x + 1300, box.y + 5, { steps: 5 });
+  expect((await geometry()).width).toBeGreaterThan(.9);
+  // Return inside the viewport so Firefox delivers pointerup to the page.
+  await page.mouse.move(page.viewportSize()!.width - 10, box.y + 5);
   expect((await geometry()).end).toBeGreaterThanOrEqual(-1);
   await page.mouse.up();
   expect((await geometry()).end).toBeGreaterThanOrEqual(-1);
+  expect((await geometry()).width).toBeGreaterThan(.9);
+  expect(await firstWidth()).toBeGreaterThan(narrow * 1.8);
   await button('Edit Appendix').click();
   await expect(page.locator('.sheet')).toContainText('Original notes');
   await outline.locator('.section-link').filter({ hasText: 'Fieldwork' }).click();
@@ -16211,6 +16300,27 @@ test('reviews a backward selection across EPUB styles and undoes cleanup togethe
   await expect(line.locator('em')).toHaveText('CD');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(line).toHaveJSProperty('textContent', original);
+});
+
+test('finds a direction override after ordinary spaces fill the inspector list', async ({ page }) => {
+  await page.goto('book-studio.html');
+  const passage = 'word '.repeat(51) + '🌱\u202e123';
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Passage.txt', mimeType: 'text/plain', buffer: Buffer.from(passage),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  await expect(writer).toHaveJSProperty('textContent', passage);
+  await selectRun(writer, '', passage, '');
+  await page.getByRole('button', { name: 'Inspect text', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Inspect manuscript text' });
+  await expect(dialog).toContainText('52 invisible characters found; 1 warning.');
+  await expect(dialog.getByRole('listitem')).toContainText('U+202E · UTF-16 offset 257');
+  await dialog.getByLabel('Remove bidi controls').check();
+  await dialog.getByRole('button', { name: 'Preview cleanup' }).click();
+  await expect(dialog.getByRole('region', { name: 'Cleanup preview' })).toContainText('⟦U+202E RLO⟧123');
+  await page.keyboard.press('Escape');
+  await expect(writer).toBeFocused();
+  await expect(writer).toHaveJSProperty('textContent', passage);
 });
 
 test('inspects imported hidden characters and undoes reviewed manuscript cleanup', async ({ page }, info) => {
