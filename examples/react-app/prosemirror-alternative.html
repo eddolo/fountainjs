@@ -37,6 +37,9 @@
         <figcaption>FountainJS kept the directive through the second save. When the first heading was added, the outline linked to it. GitLab’s stock editor kept the prose but dropped the directive on that second save.</figcaption>
       </figure>
       <p>Both runs used GitLab CE 19.5.3 and Firefox 153 on Linux. The replacement used FountainJS build <code>1f16e1b0</code>. Hosted staging and physical mobile verification remain open. <a href="./gitlab.html#journeys">Compare both captures</a> · <a href="https://github.com/eddolo/fountainjs/blob/2225a571166efb887bdc8e37b01498592f0654e3/artifacts/gitlab-compatibility/final-8991f40b-outline-new-firefox/final/report.md">Inspect the matched run and build IDs</a></p>
+      <h2>How fast does a shared document open?</h2>
+      <p>In a separate Chromium test with 5,000 paragraphs, Tiptap opened the document and applied the first edit faster. Replaying the saved Yjs state accounted for most of the difference in opening time. The test mounted every paragraph and excluded network time.</p>
+      <p><a href="./developers.html#room-results">Compare collaboration timings and download the data →</a></p>
       <p><a href="https://github.com/eddolo/fountainjs/blob/master/docs/PROSEMIRROR_COMPARISON.md">Read the full architecture and compatibility comparison →</a></p>
     </main>
     <script type="module" src="./src/comparison-main.tsx"></script>

@@ -2,6 +2,29 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+test('links the editor comparison to the measured build and its raw runs', async ({ page }, info) => {
+  await page.goto('./prosemirror-alternative.html');
+  await page.getByRole('link', { name: /Compare collaboration timings/ }).click();
+  const results = page.getByRole('region', { name: 'Opening a fully mounted document' });
+  await expect(results.getByRole('heading')).toBeInViewport();
+  await expect(page.getByRole('textbox', { name: 'Local shared document' })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await results.getByRole('link', { name: 'Download benchmark data (JSON)' }).click();
+  const file = await download;
+  const report = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(report.fountainCommit).toMatch(/^[a-f0-9]{40}$/);
+  expect(file.suggestedFilename()).toBe('yjs-matched-' + report.fountainCommit.slice(0, 8) + '.json');
+  await expect(results.getByRole('link', { name: /FountainJS build/ })).toHaveAttribute('href',
+    'https://github.com/eddolo/fountainjs/tree/' + report.fountainCommit);
+  for (const key of ['retained', 'trusted', 'tiptap']) {
+    const { runs } = report.results[key];
+    expect(runs).toHaveLength(12);
+    const sorted = runs.slice(2).map((row: { openThroughLayout: number }) => row.openThroughLayout).sort((a: number, b: number) => a - b);
+    await expect(results.getByRole('cell', { name: ((sorted[4] + sorted[5]) / 2).toFixed(2), exact: true })).toBeVisible();
+  }
+  await page.screenshot({ path: info.outputPath('comparison-timings.png') });
+});
+
 test('switches the toolbar language without replacing the document or its history', async ({ page }, info) => {
   await page.goto('./developers.html#localized-toolbar');
   const example = page.locator('#localized-toolbar');

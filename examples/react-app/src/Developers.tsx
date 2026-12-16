@@ -1,3 +1,4 @@
+import { useIncomingSection } from './useIncomingSection';
 import { useState } from 'react';
 import bpmnLicenseURL from 'bpmn-js/LICENSE?url&no-inline';
 import { SiteHeader } from './SiteHeader';
@@ -699,6 +700,7 @@ function RoomBreakdown() {
 }
 
 function Developers() {
+  useIncomingSection();
   return (
     <main className="developer-page">
       <SiteHeader page="Developers"><a className="site-section-link" href="#system-map">Architecture</a><a className="site-section-link" href="#extensions">Extensions</a><a className="install-pill" href="./#playground">Open playground</a></SiteHeader>
@@ -989,36 +991,36 @@ const editor = createEditor({
               <p>Use this shortcut only when your host has verified access, room identity, revision, size and completeness. For rooms that require admission, keep using <code>openYjsRoom</code> above. Never pass uploads, live deltas or V2 data to this helper.</p>
               <Code>{trustedSnapshotExample}</Code>
               <SnapshotExample />
-              <section className="dev-room-results" aria-labelledby="room-results">
-                <h4 id="room-results">Opening a fully mounted document</h4>
-                <p>In a separate Chromium benchmark, all 5,000 paragraphs were mounted. Opening includes snapshot replay, editor setup and browser layout. The first edit inserts one character at the end and includes layout again.</p>
-                <table>
-                  <caption>Median of 10 runs per editor, in milliseconds</caption>
-                  <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
-                  <tbody>
-                    {readerKeys.map(key => {
-                      const { openThroughLayout, editThroughLayout } = roomReport.results[key].median;
-                      return <tr key={key}><th scope="row">{readers[key]}</th>
-                        <td>{openThroughLayout.toFixed(2)}</td><td>{editThroughLayout.toFixed(2)}</td></tr>;
-                    })}
-                  </tbody>
-                </table>
-                <RoomBreakdown />
-                <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
-                <p>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code> in Chromium {roomReport.chromium}.</p>
-                <a href={reportURL} download="yjs-matched-0d9c9f20.json">Download benchmark data (JSON)</a>
-                <details>
-                  <summary>Reproduce the comparison</summary>
-                  <p>Use a clean FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and Chromium.</p>
-                  <pre><code>{`pnpm install --frozen-lockfile
-pnpm exec playwright install chromium`}</code></pre>
-                  <p>In a separate empty directory, install the pinned comparison packages.</p>
-                  <pre><code>npm install @tiptap/core@2.27.3 @tiptap/pm@2.27.3 @tiptap/starter-kit@2.27.3 @tiptap/extension-collaboration@2.27.3 yjs@13.6.32</code></pre>
-                  <p>Return to the FountainJS root. Replace <code>path/to/fixture</code> with that directory. The script drops two warmups per editor and reports ten timed runs.</p>
-                  <pre><code>node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture</code></pre>
-                </details>
-              </section>
             </details>
+            <section className="dev-room-results" aria-labelledby="room-results">
+              <h4 id="room-results">Opening a fully mounted document</h4>
+              <p>In a separate Chromium benchmark, all 5,000 paragraphs were mounted. Opening includes snapshot replay, editor setup and browser layout. The first edit inserts one character at the end and includes layout again.</p>
+              <table>
+                <caption>Median of 10 runs per editor, in milliseconds</caption>
+                <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
+                <tbody>
+                  {readerKeys.map(key => {
+                    const { openThroughLayout, editThroughLayout } = roomReport.results[key].median;
+                    return <tr key={key}><th scope="row">{readers[key]}</th>
+                      <td>{openThroughLayout.toFixed(2)}</td><td>{editThroughLayout.toFixed(2)}</td></tr>;
+                  })}
+                </tbody>
+              </table>
+              <RoomBreakdown />
+              <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
+              <p>Tested <a href={`https://github.com/eddolo/fountainjs/tree/${roomReport.fountainCommit}`}>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code></a> in Chromium {roomReport.chromium}.</p>
+              <a href={reportURL} download={`yjs-matched-${roomReport.fountainCommit.slice(0, 8)}.json`}>Download benchmark data (JSON)</a>
+              <details>
+                <summary>Reproduce the comparison</summary>
+                <p>Use a clean FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and Chromium.</p>
+                <pre><code>{`pnpm install --frozen-lockfile
+pnpm exec playwright install chromium`}</code></pre>
+                <p>In a separate empty directory, install the pinned comparison packages.</p>
+                <pre><code>npm install @tiptap/core@2.27.3 @tiptap/pm@2.27.3 @tiptap/starter-kit@2.27.3 @tiptap/extension-collaboration@2.27.3 yjs@13.6.32</code></pre>
+                <p>Return to the FountainJS root. Replace <code>path/to/fixture</code> with that directory. The script drops two warmups per editor and reports ten timed runs.</p>
+                <pre><code>node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture</code></pre>
+              </details>
+            </section>
             <h4>Open an existing XML room in 0.5</h4>
             <p>Existing XML rooms keep their stored format until the host migrates them. In 0.5.0-beta.1, select <code>fountainjs-editor/yjs/legacy</code> explicitly to access them. That compatibility adapter retains known offline conflicts with concurrent formatting and block changes.</p>
             <details><summary>Show the explicit XML compatibility example</summary><Code>{collaborationExample}</Code></details>

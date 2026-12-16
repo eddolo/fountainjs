@@ -106,7 +106,7 @@ Each reader shows the total time to build its editor model, broken down into
 Y.Doc creation and replay, then editor setup. Timings exclude verification
 and rendering. The order alternates on each check. For repeated trials
 including browser layout and the first edit, see the
-[matched benchmark](PERFORMANCE.md#matched-collaboration-opening-on-c9df5fbb).
+[matched benchmark](PERFORMANCE.md#matched-collaboration-opening-on-0d9c9f20).
 
 For applications that already cache a complete, nonempty V1 snapshot,
 the development build includes an optimized loader for a fresh Y.Doc.
