@@ -253,7 +253,10 @@ function Workspace() {
   useEffect(() => {
     // The trigger stays disabled while PDF.js tears down a canceled load.
     if (fileBusy || !returnFocus.current) return;
-    if (document.activeElement === document.body) returnFocus.current.focus();
+    // WebKit can still report a control inside the closed dialog until paint.
+    // Respect focus if the user has already moved to another visible control.
+    const active = document.activeElement;
+    if (active === document.body || passwordDialog.current?.contains(active)) returnFocus.current.focus();
     returnFocus.current = null;
   }, [fileBusy, error]);
 

@@ -1,3 +1,4 @@
+import { bookPanelJourney } from './book-panel-journey';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -7907,11 +7908,31 @@ test('copies from a quote into a list across a printed page break', async ({ pag
     '- First\n- Last word\n- Outside', '6. Skip\n7. Take two\n8. Third item', 'Route\t\tLength',
     '[Image: Path through trees]\nFigure 1. Forest trail',
   ].join('\n\n'));
-  if (browserName === 'webkit' && process.platform === 'win32') return;
-  const copied = await output.evaluate(root => {
+  await output.evaluate(root => {
     const items = root.querySelectorAll('[data-fountain-page] ol li p span');
     const doc = root.ownerDocument;
     doc.getSelection()!.setBaseAndExtent(items[1].firstChild!, 5, items[2].firstChild!, 5);
+  });
+  const expected = { text: '7. two\n8. Third', start: 7, items: ['two', 'Third'] };
+  if (await page.getByText(/Keyboard shortcuts can repeat text/).isVisible()) {
+    // WebKit suppresses event listeners in the script-free print frame.
+    // Exercise the supported parent control with the same selection and formats.
+    expect(browserName).toBe('webkit');
+    await page.evaluate(() => {
+      navigator.clipboard.write = async ([item]: ClipboardItem[]) => {
+        const text = await (await item.getType('text/plain')).text();
+        const html = await (await item.getType('text/html')).text();
+        const list = new DOMParser().parseFromString(html, 'text/html').querySelector('ol');
+        document.body.dataset.formatted = JSON.stringify({ text, start: list?.start,
+          items: Array.from(list?.children ?? [], li => li.textContent) });
+      };
+    });
+    await page.getByRole('button', { name: 'Copy formatted', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-formatted', JSON.stringify(expected));
+    return;
+  }
+  const copied = await output.evaluate(root => {
+    const doc = root.ownerDocument;
     const data = new DataTransfer();
     const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: data });
@@ -7919,7 +7940,7 @@ test('copies from a quote into a list across a printed page break', async ({ pag
     const list = new DOMParser().parseFromString(data.getData('text/html'), 'text/html').querySelector('ol');
     return { text: data.getData('text/plain'), start: list?.start, items: Array.from(list?.children ?? [], li => li.textContent) };
   });
-  expect(copied).toEqual({ text: '7. two\n8. Third', start: 7, items: ['two', 'Third'] });
+  expect(copied).toEqual(expected);
 });
 
 test('copies across chapter headings in reverse and pastes a split table and image once', async ({ page, browserName }) => {
@@ -10729,37 +10750,7 @@ test('preserve EPUB and Word contents links targeting headings in one reading fi
 
 test('collapse stacked phone panels and jump across a long manuscript without losing edits', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('book-studio.html');
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const files = button('Files & outline');
-  const settings = button('Book settings');
-  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
-  await page.getByLabel('Open book project file').setInputFiles({
-    name: 'Survey.md', mimeType: 'text/markdown',
-    buffer: Buffer.from('# Survey\n\n' + Array.from({ length: 80 }, (_, i) => 'Survey point ' + i).join('\n\n')),
-  });
-  await expect(writer).toContainText('Survey point 79');
-  await files.click();
-  await expect(page.locator('.binder')).toBeHidden();
-  await expect(files).toHaveAttribute('aria-expanded', 'false');
-  await settings.click();
-  await expect(button('Hide settings')).toBeFocused();
-  const title = page.getByLabel('Book title', { exact: true });
-  await expect(title).toBeInViewport();
-  await title.fill('Coastal survey');
-  await button('Hide settings').press('Enter');
-  await expect(page.locator('.inspector')).toBeHidden();
-  await button('Manuscript').click();
-  await expect(page.getByRole('region', { name: 'Manuscript', exact: true })).toBeFocused();
-  await expect(button('Write')).toBeInViewport();
-  await expect(writer).toContainText('Survey point 79');
-  await settings.click();
-  await expect(title).toBeInViewport();
-  await expect(title).toHaveValue('Coastal survey');
-  await page.screenshot({ path: info.outputPath('phone-book-settings.png') });
-  await files.click();
-  await expect(page.locator('.binder h1')).toHaveText('Coastal survey');
-  await page.screenshot({ path: info.outputPath('phone-book-outline.png') });
+  await bookPanelJourney(page, info, false);
 });
 
 test('resize both sidebars and keep a usable writing area after reopening', async ({ page }, info) => {

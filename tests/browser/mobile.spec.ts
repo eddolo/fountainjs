@@ -1,3 +1,4 @@
+import { bookPanelJourney } from './book-panel-journey';
 import { embedFocusJourney } from './embed-focus-journey';
 import { expect, test } from '@playwright/test';
 import { markdownCodeLabelsJourney } from './markdown-code-labels-journey';
@@ -690,4 +691,8 @@ test('keeps a 100,000-block virtual document bounded on mobile engines', async (
 
 test('protects touch authoring from embedded provider focus requests while allowing explicit interaction', async ({ page }, info) => {
   await embedFocusJourney(page, info);
+});
+
+test('toggle manuscript panels by touch without losing edits', async ({ page }, info) => {
+  await bookPanelJourney(page, info, true);
 });
