@@ -17,11 +17,14 @@ it.each([false, true].flatMap(following => ['container', 'atom-text-end'].map(po
   cleanup.push(() => { view.destroy(); editor.destroy(); mount.remove(); });
   view.focus(); await new Promise<void>(resolve => queueMicrotask(resolve));
   const atom = view.dom.querySelector<HTMLElement>('[data-fountain-path="0.1"]')!;
+  expect(view.dom.querySelectorAll('br[data-fountain-caret-placeholder]')).toHaveLength(following ? 0 : 1);
   const parent = atom.parentNode!, offset = Array.from(parent.childNodes).indexOf(atom) + 1;
   if (point === 'container') document.getSelection()!.setBaseAndExtent(parent, offset, parent, offset);
   else document.getSelection()!.setBaseAndExtent(atom.firstChild!, atom.firstChild!.textContent!.length, atom.firstChild!, atom.firstChild!.textContent!.length);
   view.dom.dispatchEvent(new KeyboardEvent('keyup', { key: 'End', bubbles: true }));
   expect(insertText(editor, 'Added')).toBe(true);
+  expect(view.dom.querySelector('[data-fountain-caret-placeholder]')).toBeNull();
+  expect(editor.state.doc.child(0).childCount).toBe(3);
   expect(editor.state.doc.child(0).child(0).text).toBe('Before ');
   expect(editor.state.doc.child(0).child(1).type.name).toBe('inline_atom');
   expect(editor.state.doc.child(0).child(2).text).toBe(following ? 'AddedAfter' : 'Added');

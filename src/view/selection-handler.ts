@@ -291,7 +291,7 @@ export class SelectionHandler {
     const retainStructuralAnchor = semantic instanceof RangeSelection && !allowNativeAnchor
       && !(semantic.isCollapsed && domSelection.isCollapsed)
       && resolveDocumentPoint(this.editor.state.doc, semantic.anchor).kind === 'boundary';
-    if (retainStructuralAnchor && !semantic.isCollapsed && domSelection.isCollapsed) return null;
+    if (retainStructuralAnchor && domSelection.isCollapsed) return null;
     const range = domSelection.rangeCount ? domSelection.getRangeAt(0) : null;
     const singleRange = domSelection.rangeCount === 1 && range;
     if (semantic instanceof AllSelection && singleRange) {

@@ -290,7 +290,7 @@ EPUB (including Kindle and original layout), Word and Markdown downloads also ch
 
 **Footnotes across chapters.** Book Studio warns before deleting a section that holds another section’s only footnote destination. If you delete it by mistake, choose **Section settings → Restore section** before deleting another section. **Check links and images** lists missing or ambiguous footnote destinations. Choose **Find footnote** to select a marker in Write. Rebuilt EPUB and Word exports stop at the first unresolved marker until you restore the note or replace the marker. Draft EPUB preview remains available. Independent Word chapters can reuse local note numbers. When a split separates a marker from its definition, Studio keeps that pair linked, and merging chapters preserves their separate notes.
 
-When you copy text with a footnote into another chapter, the pasted note is independently editable even if its original body lives elsewhere in the book.
+When you copy or cut text with a footnote and paste it into another chapter, the pasted note is independently editable. Other passages that cited the original note still point to it. Both notes stay editable when you save and reopen the project file.
 
 If the original note is unavailable, click its marker in **Write** and choose **Write note for this marker**. Type the replacement, then choose **Back to reference**. Only the chosen marker changes. Other references that used the same number still need a destination. Undo reverses the replacement after you undo any typing. You can also insert an independent note in a chapter that links to notes elsewhere in the book.
 

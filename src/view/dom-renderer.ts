@@ -182,6 +182,10 @@ function appendWidgets(target: globalThis.Node, position: number, context: DOMRe
   widgetsAt(position, context).forEach((decoration) => target.appendChild(renderWidget(decoration)));
 }
 
+function needsLineEnd(node?: Node) {
+  return node?.type.name === 'hard_break' || node?.type.isInline && node.type.spec.atom;
+}
+
 function needsCaretPlaceholder(path: readonly number[], context: DOMRenderContext): boolean {
   if (!context.document || !path.length) return true;
   let parent: Node;
@@ -189,11 +193,9 @@ function needsCaretPlaceholder(path: readonly number[], context: DOMRenderContex
   catch { return true; }
   const index = path.at(-1) as number;
   if (parent.content.every((child) => child.isText && !child.text)) return index === 0;
-  const previous = parent.content[index - 1];
   // A zero-length wrapper after an uneditable inline atom has no native line
   // endpoint. Chromium's End can otherwise leave this paragraph altogether.
-  return index === parent.childCount - 1 && (previous?.type.name === 'hard_break'
-    || Boolean(previous?.type.isInline && previous.type.spec.atom));
+  return index === parent.childCount - 1 && !!needsLineEnd(parent.content[index - 1]);
 }
 
 function caretPlaceholder(): HTMLBRElement {
@@ -375,7 +377,10 @@ export function renderNode(node: Node, path: readonly number[] = [], context: DO
   });
   if (linkedRun && !linkedRun.dom.textContent?.trim()) linkedRun.dom.removeAttribute('href');
   const last = node.content.at(-1);
-  if (!last?.isText || (last.text?.length ?? 0) > 0) appendWidgets(target, childPosition, context);
+  if (!last?.isText || last.text) appendWidgets(target, childPosition, context);
+  // Without a trailing text run WebKit can send Home to the previous
+  // paragraph. Supply the same DOM-only endpoint as an empty final run.
+  if (needsLineEnd(last)) target.appendChild(caretPlaceholder());
   return node.type.isInline && node.marks.length ? renderMarks(node, dom) : dom;
 }
 

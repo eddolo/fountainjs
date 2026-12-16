@@ -14338,11 +14338,12 @@ test('repairs only the chosen missing note, supports undo and saves both replace
   await checkStationNotes(page, info, ['East', 'West'], 'Stations');
 });
 
-test('copies a cross-chapter citation into another chapter with its own editable note', async ({ page, browserName }) => {
+for (const action of ['copies', 'moves']) test(action + ' a cross-chapter citation and reopens the independently edited note', async ({ page, browserName }) => {
   const book: Book = {
     format: 'fountain-book', version: 1, id: 'citations', title: 'Field work', author: 'Ada', language: 'en', description: '',
     sections: [
       { id: 'east', kind: 'chapter', title: 'East', body: { type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Baseline' }, { type: 'footnote_reference', attrs: { id: 'gauge' } }] },
         { type: 'paragraph', content: [{ type: 'text', text: 'Reading' }, { type: 'footnote_reference', attrs: { id: 'gauge' } }] },
       ] } },
       { id: 'west', kind: 'chapter', title: 'West', body: { type: 'doc', content: [
@@ -14368,7 +14369,9 @@ test('copies a cross-chapter citation into another chapter with its own editable
   expect(await page.evaluate(() => getSelection()?.isCollapsed)).toBe(true);
   await page.keyboard.press('Shift+End');
   expect(await page.evaluate(() => getSelection()?.toString())).toContain('Reading');
-  await clipboard('Control+c');
+  await clipboard(action === 'copies' ? 'Control+c' : 'Control+x');
+  await expect(source).toHaveCount(action === 'copies' ? 1 : 0);
+  await expect(editor.locator('p').first()).toHaveText('Baseline1');
   await button('West').click();
   await selectRun(editor.locator('p').filter({ hasText: 'See here.' }), 'See ', '', 'here.');
   await clipboard('Control+v');
@@ -14384,8 +14387,21 @@ test('copies a cross-chapter citation into another chapter with its own editable
   await page.keyboard.press('End');
   await page.keyboard.insertText(' Revised.');
   await expect(note).toHaveText('Gauge datum. Revised.');
-  await button('East').click();
+  const [saved] = await Promise.all([page.waitForEvent('download'), button('Save project file').click()]);
+  const buffer = await readFile(await saved.path());
+  expect(buffer.toString('utf8')).not.toContain('hard_break');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'reopened.fbook', mimeType: 'application/json', buffer,
+  });
+  await expectReopenedEdition(page, 'Field work', 'reopened.fbook');
+  await button('West').click();
+  await expect(editor.locator('p').first()).toHaveText('See Reading2here.');
   await marker.click();
+  await expect(note).toHaveText('Gauge datum. Revised.');
+  await button('East').click();
+  await expect(source).toHaveCount(action === 'copies' ? 1 : 0);
+  await expect(marker.first()).toHaveText('1');
+  await marker.first().click();
   await expect(note).toHaveText('Gauge datum.');
 });
 

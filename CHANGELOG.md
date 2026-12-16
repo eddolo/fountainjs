@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed Home jumping to the previous paragraph in WebKit when a line ended with a footnote marker. The caret position exists only in the editor and adds no break to saved content.
+
 - Fixed a Firefox selection error after an inline footnote or equation. Home now moves the caret to the start of the line, so Shift+End and Copy include the preceding text.
 
 - The Pages clipboard accepts an optional `resolveFootnote` callback. Book Studio uses it to copy footnotes stored in other chapters and keep pasted notes independent.
