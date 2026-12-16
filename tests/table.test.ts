@@ -12,6 +12,8 @@ import {
   TableMap,
   addTableColumn,
   addTableRow,
+  compactTableRows,
+  selectNode,
   createEditor,
   deleteTableColumn,
   deleteTableRow,
@@ -43,6 +45,37 @@ const table = (rows: readonly (readonly ReturnType<typeof cell>[])[]) => ({
 const documentWith = (value: ReturnType<typeof table>) => ({ type: 'doc', content: [value] });
 
 describe('production table editing', () => {
+  it('compacts a whole table once while preserving merged cells, tight spacing and header policy', () => {
+    const appearance = { unit: 'pt', padding: { left: 7, top: 0, bottom: 6, right: 4 } };
+    const header = cell('Heading', { colspan: 2, colwidth: [100, 160], appearance: {
+      unit: 'pt', verticalAlign: 'center', padding: { top: 0.5, right: 8 },
+    } }, true);
+    const node = table([[header], [cell('Term'), cell('Meaning')]]);
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: { type: 'doc', content: [{ ...node, attrs: { appearance, placement: 'center' },
+        content: [{ ...node.content[0], attrs: { repeatHeader: true, rowHeight: { rule: 'exact', twips: 900 } } },
+          node.content[1]] }] } });
+    try {
+      selectNode(editor, [0]);
+      const original = editor.getJSON();
+      expect(compactTableRows(editor)).toBe(true);
+      const current = editor.state.doc.child(0);
+      expect(current.attrs).toMatchObject({ appearance, placement: 'center' });
+      expect(current.child(0).attrs.rowHeight).toBeUndefined();
+      expect(current.child(0).attrs.repeatHeader).toBe(true);
+      expect(current.child(0).child(0).attrs).toMatchObject({ colspan: 2, colwidth: [100, 160],
+        appearance: { verticalAlign: 'center', padding: { top: 0.5, bottom: 1, right: 8 } } });
+      expect(current.child(1).child(0).attrs.appearance).toEqual({ unit: 'pt', padding: { bottom: 1 } });
+      expect(editor.state.selection.kind).toBe('node');
+      expect(compactTableRows(editor)).toBe(false);
+      expect(undo(editor)).toBe(true);
+      expect(editor.getJSON()).toEqual(original);
+      editor.setEditable(false);
+      expect(compactTableRows(editor)).toBe(false);
+      expect(editor.getJSON()).toEqual(original);
+    } finally { editor.destroy(); }
+  });
+
   it('removes resize controls in reader mode and restores them when editing resumes', () => {
     const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
       content: documentWith(table([[cell('Header', {}, true), cell('Text')]])), editable: false });

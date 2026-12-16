@@ -64,8 +64,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
   return class TableCellNodeView implements NodeViewLike {
     readonly dom = document.createElement(tagName);
     readonly contentDOM = document.createElement('div');
-    private readonly handle = document.createElement('span');
-    private current: Node;
+    readonly #handle = document.createElement('span');
+    #current: Node;
     #startX = 0;
     #startWidth = 0;
     #startDOMWidth = 0;
@@ -77,12 +77,12 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     #step = 1;
 
     constructor(node: Node, private readonly view: unknown, private readonly getPath: () => number[]) {
-      this.current = node;
+      this.#current = node;
       this.contentDOM.className = 'fountain-table-cell__content';
       this.dom.append(this.contentDOM);
       this.#renderAttributes();
       if (!this.editor?.editable) return;
-      const handle = this.handle;
+      const handle = this.#handle;
       handle.className = 'fountain-table-cell__resize-handle';
       handle.contentEditable = 'false';
       handle.tabIndex = 0;
@@ -97,8 +97,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     }
 
     update(node: Node): boolean {
-      if (node.type !== this.current.type) return false;
-      this.current = node;
+      if (node.type !== this.#current.type) return false;
+      this.#current = node;
       this.#renderAttributes();
       return true;
     }
@@ -107,17 +107,17 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     // post-reconciliation hook supplies fresh paths without rebuilding views.
     updateDocument(): void { this.#renderAttributes(); }
 
-    stopEvent(event: Event): boolean { return event.target === this.handle && ownsResizeEvent(event); }
+    stopEvent(event: Event): boolean { return event.target === this.#handle && ownsResizeEvent(event); }
 
     ignoreMutation(mutation: MutationRecord): boolean {
-      return mutation.target === this.handle || (mutation.type === 'attributes' && (mutation.target === this.dom || mutation.target === this.contentDOM));
+      return mutation.target === this.#handle || (mutation.type === 'attributes' && (mutation.target === this.dom || mutation.target === this.contentDOM));
     }
 
     destroy(): void {
       this.#finishDrag(false);
-      this.handle.removeEventListener('pointerdown', this.#onPointerDown);
-      this.handle.removeEventListener('keydown', this.#onKeyDown);
-      this.handle.removeEventListener('focus', this.#onFocus);
+      this.#handle.removeEventListener('pointerdown', this.#onPointerDown);
+      this.#handle.removeEventListener('keydown', this.#onKeyDown);
+      this.#handle.removeEventListener('focus', this.#onFocus);
     }
 
     private get editor(): Editor | null {
@@ -127,7 +127,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
 
     #renderAttributes(): void {
       const editor = this.editor;
-      const attrs = tableCellDOMAttributes(this.current, editor ? { document: editor.state.doc, path: this.getPath() } : undefined);
+      const attrs = tableCellDOMAttributes(this.#current, editor ? { document: editor.state.doc, path: this.getPath() } : undefined);
       this.dom.colSpan = Number(attrs.colspan) || 1;
       this.dom.rowSpan = Number(attrs.rowspan) || 1;
       if (attrs.dir) this.dom.setAttribute('dir', String(attrs.dir));
@@ -142,9 +142,9 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         (table.style.marginRight === 'auto' || !table.parentElement || getComputedStyle(table.parentElement).direction !== 'rtl' ? 'left' : 'right'));
       this.#step = placement === (direction === 1 ? 'right' : 'left') ? -1 : 1;
       const left = direction * this.#step < 0;
-      this.handle.style.left = left ? '-4px' : 'auto';
-      this.handle.style.right = left ? 'auto' : '-4px';
-      if (tagName === 'th') this.dom.setAttribute('scope', String(this.current.attrs.scope ?? 'col'));
+      this.#handle.style.left = left ? '-4px' : 'auto';
+      this.#handle.style.right = left ? 'auto' : '-4px';
+      if (tagName === 'th') this.dom.setAttribute('scope', String(this.#current.attrs.scope ?? 'col'));
       const colwidth = String(attrs['data-colwidth'] ?? '');
       if (colwidth) this.dom.dataset.colwidth = colwidth;
       else delete this.dom.dataset.colwidth;
@@ -163,8 +163,8 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
     #updateResizeValue(): void {
       const width = this.#dragging && !this.#fit ? this.#previewWidth : this.#activeColumn()?.width;
       if (width === undefined) return;
-      this.handle.setAttribute('aria-valuenow', String(width));
-      this.handle.setAttribute('aria-valuetext', `${width} pixels`);
+      this.#handle.setAttribute('aria-valuenow', String(width));
+      this.#handle.setAttribute('aria-valuetext', `${width} pixels`);
     }
 
     private get columnDirection(): number {
@@ -190,7 +190,7 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
         if (!cell) return null;
         const { column, outside } = this.#edge(cell, projection.map.width);
         const fitted = this.#fittedTable();
-        this.handle.setAttribute('aria-label', fitted && outside ? 'Resize table width' : 'Resize table column');
+        this.#handle.setAttribute('aria-label', fitted && outside ? 'Resize table width' : 'Resize table column');
         // Stored widths in fitted grids are ratios, not rendered pixels.
         // WebKit can give <col> zero width even when the cell is visible.
         const target = outside ? fitted : fitted && (cell.colspan === 1 ? this.dom : fitted.querySelector(':scope > colgroup')?.children[column]);
@@ -279,14 +279,14 @@ export function createTableCellNodeView(tagName: 'td' | 'th'): new (
       const active = this.#activeColumn();
       if (!active) return;
       event.preventDefault();
-      this.handle.focus({ preventScroll: true });
+      this.#handle.focus({ preventScroll: true });
       this.#dragging = true;
       this.#startX = event.clientX;
       this.#dragDirection = this.columnDirection;
       this.#dragDelta = 0;
       this.#fit = this.#fittedResize();
       this.#startWidth = active.width;
-      this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.current.attrs.colspan || 1);
+      this.#startDOMWidth = this.dom.getBoundingClientRect().width || active.width * Number(this.#current.attrs.colspan || 1);
       this.#previewWidth = active.width;
       this.#updateResizeValue();
       this.dom.dataset.fountainResizing = 'true';

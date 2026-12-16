@@ -3,7 +3,8 @@ import type { Editor } from './editor';
 import { HTMLExporter } from './exporters/html-exporter';
 import { Node, type Attributes } from './schema';
 import { inheritBlockLineage } from './schema/block-lineage';
-import { CellSelection, Selection } from './selection';
+import { CellSelection, NodeSelection, Selection } from './selection';
+import type { TableAppearance } from './table-appearance';
 import { TableMap, type TableCellInfo, type TableRect } from './table-map';
 import type { EditorState } from './state';
 import { comparePaths, getNodeAtPath, replaceNodeAtPath } from './transaction/path';
@@ -45,6 +46,36 @@ export function getActiveTableCell(editor: Editor, requestedPath?: readonly numb
     const cell = map.cellInfo(cellPath);
     return cell ? { tablePath: Object.freeze([...tablePath]), table, map, cell } : null;
   } catch { return null; }
+}
+
+/** Clear row heights and cap vertical cell padding at one point in a single undo step. */
+export function compactTableRows(editor: Editor): boolean {
+  if (!editor.editable) return false;
+  const selection = editor.state.selection;
+  const target = getActiveTableCell(editor, selection instanceof NodeSelection && selection.nodeType === 'table'
+    ? [...selection.nodePath, 0, 0] : undefined);
+  if (!target?.map.valid) return false;
+  const tr = editor.createTransaction();
+  const parent = target.table.attrs.appearance as TableAppearance | undefined;
+  target.table.content.forEach((row, index) => {
+    if (row.attrs.rowHeight) tr.setNodeAttrs([...target.tablePath, index], { rowHeight: undefined });
+  });
+  for (const { path, node } of target.map.cells) {
+    if (!node.type.spec.attrs?.appearance) return false;
+    const own = node.attrs.appearance as TableAppearance | undefined;
+    // The standard editor supplies 9px by 12px only for unstyled cells.
+    const plain = !own && !parent;
+    const padding = plain ? { left: 9, right: 9 } : { ...own?.padding };
+    let changed = false;
+    for (const side of ['top', 'bottom'] as const) {
+      if (plain || (own?.padding?.[side] ?? parent?.padding?.[side] ?? 0) > 1) {
+        padding[side] = 1;
+        changed = true;
+      }
+    }
+    if (changed) tr.setNodeAttrs(path, { appearance: { unit: 'pt', ...own, padding } });
+  }
+  return tr.docChanged && editor.dispatch(tr);
 }
 
 function normalizedWidths(cell: Node, colspan = Number(cell.attrs.colspan) || 1): number[] | null {

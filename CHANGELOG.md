@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Share `compactTableRows(editor)` between Book Studio and the React toolbar. The new `compact-rows` action clears fixed and minimum heights and preserves tighter cell padding. The `select-table` action selects the whole table for alignment. Hosts translating the table options hint should update its source string.
+- Resize fitted tables from their free edge in both reading directions. Resize handles report rendered widths. Image handles support height adjustments and editor history.
+- `EditorConfig.schema` now accepts a Schema instance as well as a schema specification. Use the owning instance for native nodes. Malformed text nodes with children are rejected before content is lost.
+- Set `warningsOnly` on invisible-character scans to reserve the results limit for warnings. React AI panels now start a fresh session when their controller changes, keeping late responses from updating a different session.
+
 - Book Studio prepares long page layouts in batches and shows sheet progress. The new `renderDOMPagePreviewSteps` iterator lets hosts yield to the browser between sheets or abandon a pending preview.
 
 - Illustrated EPUB exports skip HTML tokenization of embedded image data. EPUB and ODT exports decode images directly into byte arrays to reduce memory use.

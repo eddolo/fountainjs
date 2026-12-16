@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   addTableColumn,
+  compactTableRows,
   insertDefinitionList,
   appendDefinitionPair,
   deleteDefinitionList,
@@ -769,6 +770,7 @@ export function FountainToolbar({
         tableEntry('toggle-header-column', 'Toggle header column', () => toggleTableHeaderColumn(editor)),
         tableEntry('toggle-header-cell', 'Toggle header cell', () => toggleTableHeaderCell(editor)),
         tableEntry('select-table', 'Select whole table', selectWholeTable),
+        tableEntry('compact-rows', 'Compact table rows', () => compactTableRows(editor), !tableSelected),
         tableEntry('select-row', 'Select table row', () => selectTableRow(editor)),
         tableEntry('select-column', 'Select table column', () => selectTableColumn(editor)),
         entry('column-width', tool('column-width', 'Set table column width', () => {
@@ -1047,7 +1049,7 @@ export function FountainToolbar({
       {panel === 'table' && tableSelected && <form {...panelProps('table')} className="fountain-toolbar__popover is-table-tools" onSubmit={(event) => event.preventDefault()}>
         <div className="fountain-toolbar__table-heading">
           <strong>{t('Table options')}</strong>
-          <p className="fountain-toolbar__hint">{t('Changes apply to the cell containing the cursor. Select adjacent cells with Shift-click before merging.')}</p>
+          <p className="fountain-toolbar__hint">{t('Compact all rows. Shift-click adjacent cells before merging.')}</p>
         </div>
         {activeTable?.table.type.spec.attrs?.dir && <fieldset><legend>{t('Reading direction')}</legend>
           <label>{t('Table reading direction')} <select aria-label={t('Table reading direction')} value={String(activeTable.table.attrs.dir ?? '')} disabled={!editor.editable}
@@ -1064,6 +1066,7 @@ export function FountainToolbar({
           {menuTool('split-cell', 'Split merged cell', () => splitTableCell(editor), { disabled: splitDisabled })}
         </fieldset>
         <fieldset><legend>{t('Rows')}</legend>
+          {menuTool('compact-rows', 'Compact table rows', () => compactTableRows(editor))}
           {menuTool('add-table-row-above', 'Add row above', () => addTableRow(editor, 'before'), { disabled: !activeTable })}
           {menuTool('add-table-row-below', 'Add row below', () => addTableRow(editor, 'after'), { disabled: !activeTable })}
           {menuTool('delete-table-row', 'Delete current row', () => deleteTableRow(editor), { disabled: !activeTable })}

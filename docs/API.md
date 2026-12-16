@@ -607,7 +607,16 @@ choose their own author controls for these declarations.
 The public commands are `addTableRow`, `deleteTableRow`, `addTableColumn`,
 `deleteTableColumn`, `deleteTable`, `moveTableCell`, `mergeTableCells`, `splitTableCell`,
 `toggleTableHeaderRow`, `toggleTableHeaderColumn`, `toggleTableHeaderCell`,
-`selectTableRow`, `selectTableColumn`, `resizeTableColumn`, and `repairTable`.
+`selectTableRow`, `selectTableColumn`, `resizeTableColumn`, `compactTableRows`, and `repairTable`.
+
+With a caret in a cell, selected cells, or a whole table selected,
+`compactTableRows(editor)` removes row height constraints and caps vertical
+cell padding at one point across that table. It preserves tighter spacing,
+column widths, merged cells and header settings. One undo restores the previous
+layout. It returns false when no change is needed or editing is unavailable.
+The React toolbar exposes this under **Table options → Compact table rows**
+with the action ID `compact-rows`.
+
 All structural commands operate on logical coordinates and preserve valid spans.
 `TableEditingExtension`, included by `StarterKit`, appends a non-historical repair
 transaction when an arbitrary host transaction leaves missing or overflowing

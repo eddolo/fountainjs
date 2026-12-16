@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { CellSelection, selectNode, getActiveTableCell, setNodeAttributes, imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
+import { CellSelection, compactTableRows, selectNode, getActiveTableCell, setNodeAttributes, imageFileToDataURL, nodeRangeAtPath, Selection, selectionAtPosition, textPointToPosition, type Editor, type ImageUploadHandler, type ImageUploadSnapshot, type ImageUploadTask } from 'fountainjs-editor';
 import { type ChartType, selectedChart, setChartType, tableChartAction, toggleTableChart } from 'fountainjs-editor/charts';
 import { inspectFootnotes, insertFootnote, insertPageBreak, removeFootnote, selectFootnoteDefinition } from 'fountainjs-editor/pages';
 import { FountainEditor, FountainToolbar, FountainToolbarButton, FountainToolbarGroup, useFountainState, type FountainEditorHandle } from 'fountainjs-editor/react';
@@ -13,7 +13,6 @@ import { breakAtCursor, canBreakAtCursor } from './page-break';
 import { Equation } from './Equation';
 import { ParagraphSpacing } from './ParagraphSpacing';
 import { BookObjectHandles } from './BookObjectHandles';
-import { compactRows } from './book-table-layout';
 
 const readIllustration: ImageUploadHandler = async (file, { signal }) =>
   checkIllustration(await imageFileToDataURL(file, undefined, signal), signal);
@@ -246,7 +245,7 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
               focusEditor();
             }} />
             <FountainToolbarButton label="Compact rows" title="Clear fixed row heights and reduce vertical padding"
-              disabled={!table} onAction={() => { if (table) compactRows(editor, table); }} />
+              disabled={!table} onAction={() => { compactTableRows(editor); focusEditor(); }} />
             <select aria-label="Table alignment" disabled={!table} value={String(table?.table.attrs.placement ?? '')}
               onChange={event => {
                 if (!table) return;

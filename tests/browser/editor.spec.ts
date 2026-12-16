@@ -241,6 +241,14 @@ test('centers a whole table without resizing it or aligning cell text', async ({
   await expect(table).toHaveAttribute('data-fountain-selected-node', 'true');
   await button('Align center').click();
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
+  const height = (await table.boundingBox())!.height;
+  await button('Table options').click();
+  await button('Compact table rows').press('Enter');
+  expect((await table.boundingBox())!.height).toBeLessThan(height - 8);
+  await expect(table).toHaveAttribute('data-fountain-table-placement', 'center');
+  await page.keyboard.press('Escape');
+  await button('Undo').click();
+  expect((await table.boundingBox())!.height).toBeCloseTo(height, 0);
   const margins = await table.evaluate(t => [getComputedStyle(t).marginLeft, getComputedStyle(t).marginRight].map(parseFloat));
   expect(margins[0]).toBeGreaterThan(5);
   expect(Math.abs(margins[0] - margins[1])).toBeLessThan(1);

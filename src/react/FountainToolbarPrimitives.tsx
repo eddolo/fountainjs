@@ -38,7 +38,7 @@ export type FountainToolbarActionId =
   | 'add-table-row' | 'delete-table-row' | 'add-table-column' | 'delete-table-column'
   | 'delete-table'
   | 'merge-cells' | 'split-cell' | 'toggle-header-row' | 'toggle-header-column'
-  | 'toggle-header-cell' | 'toggle-row-repeat-header' | 'select-table' | 'select-row' | 'select-column' | 'column-width';
+  | 'toggle-header-cell' | 'toggle-row-repeat-header' | 'compact-rows' | 'select-table' | 'select-row' | 'select-column' | 'column-width';
 
 export interface FountainToolbarIconProps extends SVGProps<SVGSVGElement> {
   name: FountainToolbarActionId;
@@ -85,6 +85,7 @@ export function FountainToolbarIcon({ name, ...props }: FountainToolbarIconProps
   else if (name === 'image' || name === 'upload-image') content = <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m4 18 5-5 3 3 3-4 5 6" />{name === 'upload-image' && <path d="M17 3v7m-3-4 3-3 3 3" />}</>;
   else if (name === 'media') content = <><circle cx="12" cy="12" r="9" /><path d="m10 8 6 4-6 4z" fill="currentColor" /></>;
   else if (name === 'upload-asset') content = <><path d="M5 19h14M12 4v11m-4-7 4-4 4 4" /></>;
+  else if (name === 'compact-rows') content = <path d="M4 10h16M4 14h16M12 2v5m-3-3 3 3 3-3M12 22v-5m-3 3 3-3 3 3" />;
   else if (name === 'divider') content = <path d="M3 12h18" />;
   else if (name === 'hard-break') content = <path d="M19 5v5a4 4 0 0 1-4 4H5m4-4-4 4 4 4" />;
   else content = <circle cx="12" cy="12" r="7" />;
