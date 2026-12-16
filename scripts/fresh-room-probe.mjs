@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { Decoration, Plugin, EditorView, createEditor, composeExtensions, StarterKit, getCollaborationState } from '../src/index';
 import { defineStructuredAttribute } from '../src/structured-attributes';
 import { createYjsCollaborationExtension, openTrustedYjsSnapshotV1 } from '../src/yjs/index';
-window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false, deleted = false) => {
+window.probe = async (structured = false, mode = 'fresh', retain = false, edits = false, layout = false, blank = false, highlights = false, deleted = false, wideClient = false) => {
   const paragraph = i => blank && i === 2500 ? '' : 'Paragraph ' + i;
   const bytes = mode === 'trusted' || mode === 'stock'
     ? new Uint8Array(await (await fetch('/snapshot')).arrayBuffer()) : undefined;
@@ -17,7 +17,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   crypto.randomUUID = () => '11111111-1111-4111-8111-111111111111';
   const root = document.getElementById('root');
   const fresh = bytes ? undefined : new Y.Doc();
-  if (fresh) fresh.clientID = 123456789;
+  if (fresh) fresh.clientID = wideClient ? 4294967295 : 123456789;
   const profile = window.roomProfile && mode !== 'seed';
   if (profile) console.profile('replay');
   const start = performance.now();

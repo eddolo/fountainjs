@@ -600,7 +600,7 @@ it('matches stock V1 JSON values, failures and cursor positions for partition ma
     '{"$fountain:partition":""}', '{"$fountain:partition":"a\\u0062"}', '{"$fountain:partition":123}',
     '{"$fountain:partition":"id","extra":0}', '{"$fountain:partition":"id","$fountain:partition":"other"}',
     '{"$fountain:partition":"id"}x', '{"$fountain:partition":"a"}\n', '{"$fountain:partition":"a"',
-    '[0,0,0]', '[123456789,60009,60008]', '[4294967295,9999999999,9999999999]',
+    '[]', '[0]', '[1,2,]', '[0,0,0]', '[123456789,60009,60008]', '[4294967295,9999999999,9999999999]',
     '[10000000000,0,1]', '[1,2,3,4]', '[1,2]', '[0,-0,2]', '[1, 2,3]', '[1.2,2,3]',
     '[1e3,2,3]', '["1",2,3]', '[1,2,[]]', '[01,2,3]', '[1,00,3]', '[1,2,03]', '[1,,33]', '[1,2,3,]',
   ]) {
@@ -617,16 +617,17 @@ it('matches stock V1 JSON values, failures and cursor positions for partition ma
   }
 });
 
-it('keeps separate mutable style triples and preserves the original update', () => {
+it.each([123456789, 4294967295])('keeps separate mutable style triples for client %i and preserves the original update', client => {
   const writer = new Y.Doc(), restored = new Y.Doc();
   try {
     const body = writer.getText('body');
-    body.insert(0, 'a', { style: [123456789, 60009, 60008] });
+    body.insert(0, 'a', { style: [client, 60009, 60008] });
     body.insert(1, '-', {});
-    body.insert(2, 'b', { style: [123456789, 60009, 60008] });
+    body.insert(2, 'b', { style: [client, 60009, 60008] });
     const update = wire(writer);
     Y.applyUpdateV2(restored, update, null, CheckpointDecoder);
     const [first, , last] = restored.getText('body').toDelta();
+    expect(first.attributes.style).toEqual([client, 60009, 60008]);
     expect(last.attributes.style).toEqual(first.attributes.style);
     expect(last.attributes.style).not.toBe(first.attributes.style);
     expect(wire(restored)).toEqual(update);

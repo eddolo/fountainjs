@@ -23,6 +23,7 @@ const heap = process.argv.includes('--heap');
 const edits = process.argv.includes('--edits');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const structured = process.argv.includes('--structured');
+const wideClient = process.argv.includes('--wide-client');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const head = git('rev-parse', 'HEAD');
 const baseline = compareReplay ? head : process.argv[2] || '24c98be1';
@@ -103,8 +104,8 @@ try {
   if (reopen) {
     const source = await browser.newPage();
     await source.addScriptTag({ content: code.base });
-    const encoded = await source.evaluate(([enabled, empty, remove]) =>
-      window.probe(enabled, 'seed', false, false, false, empty, false, remove), [structured, blank, deleted]);
+    const encoded = await source.evaluate(([enabled, empty, remove, wide]) =>
+      window.probe(enabled, 'seed', false, false, false, empty, false, remove, wide), [structured, blank, deleted, wideClient]);
     snapshot = Buffer.from(encoded, 'base64');
     await source.close();
   }
@@ -121,9 +122,9 @@ try {
       await page.addScriptTag({ content: code[key] });
       const finish = profile && await instrument(page, key);
       const { html: markup, afterEdit: edited, ...timing } = await page.evaluate(
-        ([enabled, mode, retain, typeTwice, measureLayout, empty, marked]) =>
-          window.probe(enabled, mode, retain, typeTwice, measureLayout, empty, marked),
-        [structured, replay[key], heap, edits, layout, blank, highlights],
+        ([enabled, mode, retain, typeTwice, measureLayout, empty, marked, wide]) =>
+          window.probe(enabled, mode, retain, typeTwice, measureLayout, empty, marked, false, wide),
+        [structured, replay[key], heap, edits, layout, blank, highlights, wideClient],
       );
       if (finish) await finish();
       // Sample after the timed opening and first edit. Use a fresh page
@@ -146,7 +147,7 @@ try {
       await page.close();
     }
   const evidence = {
-    revision, identity, structured, reopen, replay, heap, edits, layout, blank, highlights, deleted, snapshot: snapshot && sha(snapshot),
+    revision, identity, structured, reopen, replay, heap, edits, layout, blank, highlights, deleted, wideClient, snapshot: snapshot && sha(snapshot),
     chromium: browser.version(),
     wireAndDOM: html,
     afterEdit,

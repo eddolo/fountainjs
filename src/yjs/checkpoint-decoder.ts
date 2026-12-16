@@ -38,18 +38,22 @@ export class CheckpointDecoder extends UpdateDecoderV1 {
     // for this exact grammar. Other JSON still goes through JSON.parse.
     const decoder = this.restDecoder, bytes = decoder.arr, start = decoder.pos;
     const length = bytes[start], end = start + length;
-    if (length >= 7 && length <= 34 && bytes[start + 1] === 91 && bytes[end] === 93) {
+    if (length <= 34 && bytes[start + 1] === 91 && bytes[end] === 93) {
       let pos = start + 2;
-      const values: number[] = [];
-      while (values.length < 3) {
+      // The decoded triple stays attached to its Yjs format item. Avoid
+      // growing a backing store with spare capacity for every text run.
+      let client = 0, clock = 0;
+      for (let i = 0; i < 3; i++) {
         const from = pos;
         let value = 0;
-        while (pos < end && bytes[pos] >= 48 && bytes[pos] <= 57) value = value * 10 + (bytes[pos++] - 48);
+        // The closing bracket above terminates the digit scan even on a short array.
+        while (bytes[pos] >= 48 && bytes[pos] <= 57) value = value * 10 + (bytes[pos++] - 48);
         if (pos === from || pos - from > 10 || pos - from > 1 && bytes[from] === 48) break;
-        values.push(value);
-        if (values.length === 3 && pos === end) {
+        if (!i) client = value;
+        else if (i === 1) clock = value;
+        else if (pos === end) {
           decoder.pos = end + 1;
-          return values;
+          return [client, clock, value];
         }
         if (bytes[pos++] !== 44) break;
       }
