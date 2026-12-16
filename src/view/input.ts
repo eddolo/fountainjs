@@ -92,24 +92,18 @@ interface PendingNativeRichPaste {
 
 function selectedTextDocument(document: Node, selection: Selection): Node | null {
   if (selection.isCollapsed) return null;
-  const visit = (node: Node, path: readonly number[]): Node | null => {
-    const start = comparePaths(path, selection.path);
-    const end = comparePaths(path, selection.endPath);
-    if (node.isText) {
-      if (start < 0 || end > 0) return null;
-      const from = start === 0 ? selection.from : 0;
-      const to = end === 0 ? selection.to : node.text?.length ?? 0;
-      if (to < from || (to === from && selection.isSingleText)) return null;
-      return node.withText((node.text ?? '').slice(from, to));
-    }
-    const content = node.content.flatMap((child, index) => {
-      const selected = visit(child, [...path, index]);
-      return selected ? [selected] : [];
-    });
-    if (content.length) return node.copy(content);
-    return node.childCount === 0 && start > 0 && end < 0 ? node : null;
+  // Only the two boundary paths need clipping. Reuse complete children
+  // between them, including hard breaks and other inline atoms.
+  const visit = (node: Node, depth: number, left: boolean, right: boolean): Node => {
+    if (node.isText) return node.withText((node.text ?? '').slice(left ? selection.from : 0, right ? selection.to : undefined));
+    const first = left ? selection.path[depth] : 0;
+    const last = right ? selection.endPath[depth] : node.childCount - 1;
+    const content = node.content.slice(first, last + 1);
+    if (left) content[0] = visit(node.child(first), depth + 1, true, right && first === last);
+    if (right && (!left || first !== last)) content[last - first] = visit(node.child(last), depth + 1, false, true);
+    return node.copy(content);
   };
-  return visit(document, []);
+  return visit(document, 0, true, true);
 }
 
 function sameMarks(left: readonly import('../core').Mark[], right: readonly import('../core').Mark[]): boolean {
@@ -746,12 +740,15 @@ export class InputManager {
     // A clipped paragraph carries inline marks, not the source block layout.
     // Keep whole paragraphs and structural selections as authored.
     const paragraph = schema.nodes.paragraph;
-    const clipped = selection instanceof Selection && document.childCount === 1
-      && document.child(0).type === paragraph && document.child(0).nodeSize < doc.child(selection.path[0]).nodeSize;
-    if (paragraph && (clipped || getActiveInlineDirection(this.editor))) {
-      let scope = document;
-      while (scope.childCount === 1 && !scope.child(0).type.isInline) scope = scope.child(0);
-      if (scope.childCount && scope.content.every(node => node.type.isInline)) {
+    if (paragraph) {
+      let scope = document, depth = 0;
+      while (scope.childCount === 1 && !scope.child(0).type.isInline) {
+        scope = scope.child(0);
+        depth++;
+      }
+      const clipped = selection instanceof Selection && scope.type === paragraph
+        && scope.nodeSize < getNodeAtPath(doc, selection.path.slice(0, depth)).nodeSize;
+      if ((clipped || getActiveInlineDirection(this.editor)) && scope.childCount && scope.content.every(node => node.type.isInline)) {
         try {
           const inline = document.copy([paragraph.create({}, scope.content)]);
           schema.validate(inline);

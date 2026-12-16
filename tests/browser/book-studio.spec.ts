@@ -129,6 +129,37 @@ async function manuscriptClipboard(page: Page, browserName: string, writer: Loca
   return clipboard;
 }
 
+test('copies phrases from lists, quotations and cells without adding blocks', async ({ page, browserName }) => {
+  const book = coastalNotesWithBrokenLinks();
+  const phrase = { type: 'paragraph', content: [
+    { type: 'text', text: 'Use' }, { type: 'text', text: '-chicken stock', marks: [{ type: 'strong' }] },
+  ] };
+  book.sections[0].body = { type: 'doc', content: [
+    { type: 'blockquote', content: [phrase] },
+    { type: 'ordered_list', content: [{ type: 'list_item', content: [phrase] }] },
+    { type: 'table', content: [{ type: 'table_row', content: [{ type: 'table_cell', content: [phrase] }] }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Tare seasoning' }] },
+  ] };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'ingredients.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.locator('.sheet .fountain-editor');
+  const clipboard = await manuscriptClipboard(page, browserName, editor);
+  const target = editor.locator('p').filter({ hasText: 'Tare' });
+  for (const container of ['blockquote', 'li', 'td']) {
+    await selectRun(editor.locator(container + ' strong'), '', '-chicken stock', '');
+    await clipboard('Control+c');
+    await selectRun(target, 'Tare', '', ' seasoning');
+    await clipboard('Control+v');
+    await expect(target).toHaveText('Tare-chicken stock seasoning');
+    await expect(target.locator('strong')).toHaveText('-chicken stock');
+    await expect(editor.locator('blockquote, li, td')).toHaveCount(3);
+    await page.keyboard.press('Control+z');
+    await expect(target).toHaveText('Tare seasoning');
+  }
+});
+
 test('pasting part of a formatted Word paragraph stays inline in the manuscript', async ({ page, browserName }) => {
   const prefix = 'Tare is the concentrated';
   const suffix = ' seasoning that brings a stock to serving strength.';

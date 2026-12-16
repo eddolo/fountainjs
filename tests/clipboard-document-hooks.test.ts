@@ -20,6 +20,50 @@ function mount(plugins: NonNullable<Parameters<typeof createEditor>[0]['plugins'
   return { editor, view, cleanup: () => { view.destroy(); editor.destroy(); target.remove(); } };
 }
 
+it('keeps complete blocks and breaks between two clipped text endpoints', () => {
+  const original = mount([], {}, { type: 'doc', content: [
+    p('before'), { type: 'blockquote', content: [p('skip first'), p('start here')] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'line one' }, { type: 'hard_break' }, { type: 'text', text: 'line two' }] },
+    { type: 'ordered_list', content: [{ type: 'list_item', content: [p('end here'), p('skip last')] }] }, p('after'),
+  ] });
+  try {
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([1, 1, 0], 6, [3, 0, 0, 0], 3)));
+    const copied = clipboard('copy');
+    original.view.dom.dispatchEvent(copied.event);
+    const blocks = JSON.parse(copied.data.get(mime)!).document.content;
+    expect(blocks).toMatchObject([
+      { type: 'blockquote', content: [p('here')] },
+      { type: 'paragraph', content: [{ text: 'line one' }, { type: 'hard_break' }, { text: 'line two' }] },
+      { type: 'ordered_list', content: [{ type: 'list_item', content: [p('end')] }] },
+    ]);
+    expect(copied.data.get('text/html')).not.toMatch(/skip|before|after/);
+  } finally { original.cleanup(); }
+});
+
+it.each([
+  ['blockquote'], ['ordered_list', 'list_item'], ['table', 'table_row', 'table_cell'],
+].map(types => ({ types })))('copies text inside $types without inserting its containers', ({ types }) => {
+  const nested = types.reduceRight<NodeJSON>((child, type) => ({ type, content: [child] }), p('Soup-chicken stock'));
+  const original = mount([], {}, { type: 'doc', content: [nested] });
+  const target = mount([], {}, { type: 'doc', content: [p('Tare seasoning')] });
+  const path = [0, ...types.map(() => 0), 0];
+  try {
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range(path, 4, path, 12)));
+    const copied = clipboard('copy');
+    original.view.dom.dispatchEvent(copied.event);
+    expect(copied.data.get('text/plain')).toBe('-chicken');
+    expect(copied.data.get('text/html')).not.toMatch(/<(ol|blockquote|table)\b/);
+    target.editor.dispatch(target.editor.createTransaction().setSelection(Selection.cursor([0, 0], 4)));
+    target.view.dom.dispatchEvent(clipboard('paste', Object.fromEntries(copied.data)).event);
+    expect(target.editor.state.doc.childCount).toBe(1);
+    expect(target.editor.getText()).toBe('Tare-chicken seasoning');
+    original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range(path, 0, path, 18)));
+    const whole = clipboard('copy');
+    original.view.dom.dispatchEvent(whole.event);
+    expect(JSON.parse(whole.data.get(mime)!).document.content[0].type).toBe(types[0]);
+  } finally { original.cleanup(); target.cleanup(); }
+});
+
 it.each(['fountain', 'html'] as const)('pastes a partial styled paragraph inline but keeps the full block via %s', source => {
   const original = mount([], {}, { type: 'doc', content: [{ type: 'paragraph', attrs: { align: 'center' }, content: [
     { type: 'text', text: 'Soup-chicken' }, { type: 'text', text: ' stock and soy', marks: [{ type: 'strong' }] },

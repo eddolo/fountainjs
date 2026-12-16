@@ -621,10 +621,12 @@ this behavior for automatic tables too. The first resize then stores a
 fixed grid with a percentage width. The headless `resizeTableColumn`
 command still sets one logical column width.
 
-When copying part of a top-level paragraph, the editor carries the selected
-inline content and marks without the source paragraph’s layout. Pasting it
-inside a sentence keeps the destination paragraph intact. Copying the whole
-formatted paragraph preserves its block attributes.
+When you copy part of a paragraph, including one inside a quote, list item
+or table cell, the editor carries the selected inline content and marks.
+Pasting inside a sentence keeps the destination paragraph intact. Plain
+text omits the surrounding quote and list markers. Selecting the entire
+paragraph or crossing paragraph boundaries preserves the enclosing structure
+in the rich clipboard formats.
 
 `pasteTableCells(editor, text)` distributes a tab/newline matrix from the
 selection's top-left cell, or repeats a smaller matrix across a larger selected
