@@ -2,7 +2,7 @@ import { JSONExporter, type Node, type NodeJSON } from 'fountainjs-editor';
 
 interface Snapshot { doc: Node; body: NodeJSON }
 
-export function manuscriptBody(doc: Node, previous?: Snapshot): NodeJSON {
+export function manuscriptLength(doc: Node) {
   let length = doc.childCount;
   const tail = doc.content.at(-1);
   if (tail?.type.name === 'paragraph' && !tail.textContent) {
@@ -10,6 +10,11 @@ export function manuscriptBody(doc: Node, previous?: Snapshot): NodeJSON {
     const probe: NodeJSON = JSON.parse(JSONExporter.export(doc.copy([tail]), 0, { omitTrailingCaret: true }));
     if (!probe.content?.length) length--;
   }
+  return length;
+}
+
+export function manuscriptBody(doc: Node, previous?: Snapshot): NodeJSON {
+  const length = manuscriptLength(doc);
   if (!previous) return length === doc.childCount ? doc.toJSON() : doc.copy(doc.content.slice(0, length)).toJSON();
 
   // Keep the root's current metadata. Match immutable blocks at both ends

@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
 import { chapterFootnotes } from './publication-footnotes';
+import { manuscriptLength } from './manuscript-body';
 import { ChartSettings } from './ChartSettings';
 import { ChapterLink } from './ChapterLink';
 import { usesBodyHeading, type Book, type BookSection } from './project';
@@ -176,10 +177,17 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
     const id = crypto.randomUUID();
     const { schema } = editor.state;
     const note = schema.node('footnote_definition', { id }, [schema.node('paragraph', {}, [schema.text('')])]);
+    // Keep the trailing notes in first-reference order even when the author
+    // repairs markers backwards. Leave in-body notes and prose in place.
+    const end = manuscriptLength(doc);
+    let position = end;
+    while (position && doc.child(position - 1).type.name === 'footnote_definition') position--;
+    const preceding = new Set(footnotes.references.slice(0, footnotes.references.indexOf(reference)).map(item => item.id));
+    while (position < end && preceding.has(String(doc.child(position).attrs.id))) position++;
     const transaction = editor.state.createTransaction()
       .setNodeAttrs(reference.path, { id })
-      .replace(doc.childCount, doc.childCount, [note])
-      .setSelection(Selection.cursor([doc.childCount, 0, 0], 0));
+      .replace(position, position, [note])
+      .setSelection(Selection.cursor([position, 0, 0], 0));
     if (!editor.dispatch(transaction)) {
       report('Could not create a replacement footnote.');
       return;

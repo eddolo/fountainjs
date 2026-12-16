@@ -14328,13 +14328,13 @@ test('repairs only the chosen missing note, supports undo and saves both replace
     await markers.nth(index).click();
     await repair.click();
     await page.keyboard.insertText(index ? 'West datum.' : 'East datum.');
-    await expect(notes.last()).toHaveText(index ? 'West datum.' : 'East datum.');
+    await expect(notes.first()).toHaveText(index ? 'West datum.' : 'East datum.');
     await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
     await expect(markers).toHaveText(['1', '2']);
   }
   await expect(page.locator('.save-state')).toHaveText('Saved locally');
   await page.reload();
-  await expect(notes).toHaveText(['West datum.', 'East datum.']);
+  await expect(notes).toHaveText(['East datum.', 'West datum.']);
   await checkStationNotes(page, info, ['East', 'West'], 'Stations');
 });
 
@@ -14622,6 +14622,7 @@ async function checkStationNotes(page: Page, info: TestInfo, titles: string[], c
       const markers = reader.locator('a[role="doc-noteref"]');
       await expect(markers).toHaveCount(combinedTitle ? titles.length : 1);
       const marker = markers.nth(combinedTitle ? index : 0);
+      if (combinedTitle) await expect(reader.locator('aside[role="doc-footnote"]').nth(index)).toContainText(title + ' datum.');
       await expect(marker).toHaveText(String(index + 1));
       const ref = await marker.getAttribute('id');
       await marker.click();
