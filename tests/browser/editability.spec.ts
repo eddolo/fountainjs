@@ -238,6 +238,23 @@ test('finishes replacing a shared image after the other editor types on both sid
   await left.screenshot({ path: info.outputPath('collaborative-image-replacement.png'), caret: 'initial' });
 });
 
+test('transfers a table caret when a shared editor receives keyboard focus in a new view', async ({ page }) => {
+  await page.goto('/browser-tests.html?fixture=shared-editor-views');
+  const first = page.getByRole('textbox', { name: 'Browser contract editor', exact: true });
+  const second = page.getByRole('textbox', { name: 'Second view', exact: true });
+  await first.locator('td p').last().click();
+  await page.keyboard.press('End');
+  await second.evaluate(root => root.focus());
+  await expect(second).toBeFocused();
+  await page.keyboard.type('!');
+  await expect(second.locator('td p')).toHaveText(['First', 'Second!']);
+  await expect(first.locator('td p')).toHaveText(['First', 'Second!']);
+  await first.locator('td p').first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('?');
+  await expect(second.locator('td p')).toHaveText(['?First', 'Second!']);
+});
+
 test('keeps the caret and backward presence selection in the active view of a shared editor', async ({ page }) => {
   await page.goto('/browser-tests.html?fixture=shared-editor-views');
   const first = page.getByRole('textbox', { name: 'Browser contract editor', exact: true });

@@ -622,6 +622,13 @@ All structural commands operate on logical coordinates and preserve valid spans.
 transaction when an arbitrary host transaction leaves missing or overflowing
 geometry.
 
+When two `EditorView` instances share one editor, focusing the other
+editing host without a pointer carries the model caret into that view.
+For example, a caret in the second cell stays there even if the views
+display the table in different directions. Clicking a cell instead places
+the caret at the clicked position. Use `view.focus()` to synchronize the
+native selection immediately before another command in the same task.
+
 In the shared editor view, drag a fixed table’s outside edge to resize the
 table within its container. When the columns already use proportional
 widths, this preserves their exact stored values even after repeated

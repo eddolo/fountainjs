@@ -429,6 +429,11 @@ const editor = createEditor({
     type: 'doc',
     content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'Alpha Beta' }] },
+      ...(browserFixture === 'shared-editor-views' ? [{ type: 'table', content: [{ type: 'table_row',
+        content: ['First', 'Second'].map(text => ({ type: 'table_cell', content: [
+          { type: 'paragraph', content: [{ type: 'text', text }] },
+        ] })),
+      }] }] : []),
       { type: 'paragraph', content: [{ type: 'text', text: 'Second paragraph' }] },
       { type: 'browser_counter', attrs: { count: 0 } },
       ...(browserFixture === 'editability' ? [{ type: 'task_list', content: [{ type: 'task_item', attrs: { checked: false },

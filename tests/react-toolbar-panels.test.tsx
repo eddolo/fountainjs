@@ -100,7 +100,9 @@ describe('toolbar configuration panel keyboard ownership', () => {
       await act(async () => mount.querySelector<HTMLButtonElement>('[data-fountain-toolbar-action="table-menu"]')!.click());
       const left = () => mount.querySelector<HTMLButtonElement>('[data-fountain-toolbar-action="add-table-column-left"]')!;
       expect(left().disabled).toBe(true);
-      await act(async () => rtl!.dom.focus()); expect(left().disabled).toBe(false);
+      await act(async () => rtl!.dom.focus());
+      expect(editor.state.selection).toMatchObject({ kind: 'text', path: [0, 0, 0, 0, 0] });
+      expect(left().disabled).toBe(false);
       await act(async () => left().click()); expect(cells()).toEqual(['First', '', 'Second']);
       await act(async () => {
         undo(editor); ltr!.dom.querySelector('table')!.style.direction = 'ltr'; rtl!.dom.querySelector('table')!.style.direction = 'rtl';

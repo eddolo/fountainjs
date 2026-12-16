@@ -617,9 +617,13 @@ export class SelectionHandler {
     // native beforeinput captures stale endpoints. Real pointer placement still
     // belongs to the browser, and nested native controls do not fire host focus.
     const Node = this.owner.defaultView?.Node;
-    if (!this.pendingFocusSelection || this.syncing || this.pointerSelectionActive
+    if (this.syncing || this.pointerSelectionActive
       || Node && event.relatedTarget instanceof Node && this.dom.contains(event.relatedTarget)) return;
-    this.requestModelSync();
+    // Host focus precedes focusin, which transfers ownership between views.
+    // Carry the shared selection across that handoff before the browser's
+    // default caret at the root can replace it with a leading gap.
+    if (!this.pendingFocusSelection && ownsViewSelection(this.editor, this.dom)) return;
+    this.requestModelSync(true);
     // Some hosts restore their old native range after the focus event. Apply
     // the command landing after that default action, before the next input.
     const native = this.owner.getSelection();
