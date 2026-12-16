@@ -5826,12 +5826,24 @@ test('checks an edited large room against both V1 loaders without replacing the 
     expect(Math.abs(total - replay - setup)).toBeLessThan(0.16);
   }
   const comparison = page.getByRole('region', { name: 'Opening a fully mounted document' });
-  const report = JSON.parse(await readFile('docs/yjs-matched-2e6b339a.json', 'utf8'));
+  const report = JSON.parse(await readFile('docs/yjs-matched-c9df5fbb.json', 'utf8'));
   const { results } = report;
   await expect(comparison).toContainText(report.fountainCommit.slice(0, 8));
   const downloaded = page.waitForEvent('download');
   await comparison.getByRole('link', { name: 'Download benchmark data (JSON)' }).click();
   expect(JSON.parse(await readFile(await (await downloaded).path(), 'utf8'))).toEqual(report);
+  await comparison.getByText('Compare opening stages and snapshot sizes').click();
+  const measure = comparison.getByRole('combobox', { name: 'Measure' });
+  for (const metric of ['apply', 'modelAndMount', 'openLayout', 'bytes']) {
+    await measure.selectOption(metric);
+    const expected = ['retained', 'trusted', 'tiptap'].map(key => results[key]);
+    await expect(comparison.locator('dd')).toHaveText(expected.map(row => {
+      if (metric === 'bytes') return row.bytes.toLocaleString('en-US') + ' bytes';
+      const timings = row.runs.slice(2).map((sample: Record<string, number>) => sample[metric]).sort((a: number, b: number) => a - b);
+      expect(timings).toHaveLength(10);
+      return ((timings[4] + timings[5]) / 2).toFixed(2) + ' ms';
+    }));
+  }
   for (const [key, name] of [['retained', 'stock Yjs'], ['trusted', 'trusted V1'], ['tiptap', 'Tiptap 2.27.3']]) {
     const { openThroughLayout, editThroughLayout } = results[key].median;
     await expect(comparison.getByRole('row').filter({ hasText: name }).getByRole('cell'))
@@ -5875,6 +5887,9 @@ test('checks an edited large room against both V1 loaders without replacing the 
   await example.screenshot({ path: info.outputPath('narrow.png') });
   await expect(status).toContainText('Document changed');
   await expect.poll(() => comparison.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const breakdown = comparison.locator('.dev-room-breakdown');
+  await breakdown.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await breakdown.screenshot({ path: info.outputPath('breakdown.png') });
   await comparison.getByText('Reproduce the comparison', { exact: true }).click();
   await expect(comparison.getByText(report.fountainCommit, { exact: true })).toBeVisible();
   await expect(comparison.locator('pre').last()).toContainText('--trusted-v1 --layout');

@@ -290,6 +290,33 @@ Build `a87708fc` and `c6078648` separately with `pnpm build` and run
 The snapshots matched across builds. The edit improved while opening took longer
 in the second run. This fixture excludes lists, images and custom validators.
 
+## Matched collaboration opening on c9df5fbb
+
+[Raw timings, versions, snapshot hashes and source commit](yjs-matched-c9df5fbb.json)
+cover 5,000 plain paragraphs and one character inserted at the end. Chromium
+151 mounted all paragraphs. The harness checked the model and DOM before
+and after editing. Medians in milliseconds exclude the first two of twelve
+runs per adapter. The stages have independent medians, so their sum can
+differ from the median total. Network, admission and paint are excluded.
+
+| Adapter | Replay | Build and mount | Layout | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FountainJS stock V1 | 125.50 | 65.95 | 31.50 | 224.30 | 17.05 |
+| FountainJS trusted V1 | 69.30 | 70.80 | 32.35 | 169.00 | 14.95 |
+| Tiptap 2.27.3 | 17.65 | 35.05 | 24.55 | 76.70 | 9.80 |
+
+The two FountainJS loaders consumed identical snapshots of 3,618,345 bytes
+with 90,010 Yjs structs. Tiptap used 260,589 bytes and 15,000 structs.
+Replay alone differed by 51.65 ms between trusted V1 and Tiptap, and editor
+setup through mount differed by 35.75 ms. Both remain significant. Use
+trusted replay only for complete snapshots that the host has verified.
+The separate highlighted-document comparison above measures a different
+workload against an earlier FountainJS build.
+
+To reproduce, use commit `c9df5fbb3f60a11edf9b233e5aba7d9f842c575d` with
+the [same installation steps and comparison command](#matched-collaboration-opening-on-2e6b339a)
+as the previous run.
+
 ## Matched collaboration opening on 2e6b339a
 
 [Chromium 151 samples and exact commit](yjs-matched-2e6b339a.json) for 5,000 plain

@@ -60,6 +60,11 @@
 .dev-room-results th:first-child { text-align: left; }
 .dev-room-results thead { background: #ede8ff; }
 .dev-room-results td { white-space: nowrap; }
+.dev-room-breakdown select { font: inherit; color: inherit; max-width: 100%; padding: 8px; border: 1px solid #aea8c4; border-radius: 6px; background: white; }
+.dev-room-breakdown dl { display: grid; gap: 14px; }
+.dev-room-breakdown dd { margin: 4px 0 0; display: grid; grid-template-columns: 1fr 16ch; gap: 12px; align-items: center; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dev-room-breakdown dd span { background: #ede8ff; border-radius: 4px; overflow: hidden; }
+.dev-room-breakdown dd i { display: block; height: 12px; background: #6245cc; }
 .dev-snapshot__editor:not(:empty) { max-height: 240px; overflow: auto; margin-top: 12px; border-radius: 8px; border: 1px solid #d8d3ca; }
 .dev-snapshot__editor:focus-within { outline: 2px solid #6d4aff; }
 .dev-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; margin-top: 24px; }

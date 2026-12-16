@@ -1,13 +1,14 @@
+import { useState } from 'react';
 import bpmnLicenseURL from 'bpmn-js/LICENSE?url&no-inline';
 import { SiteHeader } from './SiteHeader';
 import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
-import roomReport from '../../../docs/yjs-matched-2e6b339a.json';
+import roomReport from '../../../docs/yjs-matched-c9df5fbb.json';
 import publishedStarter from '../../starters/published-version.json';
 
-const reportURL = new URL('../../../docs/yjs-matched-2e6b339a.json', import.meta.url).href;
+const reportURL = new URL('../../../docs/yjs-matched-c9df5fbb.json', import.meta.url).href;
 const composeExample = `import {
   CoreExtension,
   HistoryExtension,
@@ -659,6 +660,44 @@ function Code({ children }: { children: string }) {
   return <pre className="dev-code"><code>{children}</code></pre>;
 }
 
+const readers = {
+  retained: 'FountainJS with stock Yjs',
+  trusted: 'FountainJS with trusted V1',
+  tiptap: 'Tiptap ' + roomReport.results.tiptap.versions['@tiptap/core'],
+};
+const readerKeys = Object.keys(readers) as (keyof typeof readers)[];
+const metrics = {
+  apply: 'Replay snapshot',
+  modelAndMount: 'Build and mount editor',
+  openLayout: 'Calculate page layout',
+  bytes: 'Snapshot size',
+};
+
+function RoomBreakdown() {
+  const [metric, setMetric] = useState<keyof typeof metrics>('apply');
+  const values = readerKeys.map(key => {
+    const result = roomReport.results[key];
+    return metric === 'bytes' ? result.bytes : result.median[metric];
+  });
+  const maximum = Math.max(...values);
+  return <details className="dev-room-breakdown">
+    <summary>Compare opening stages and snapshot sizes</summary>
+    <label>Measure <select value={metric} onChange={event => setMetric(event.target.value as keyof typeof metrics)}>
+      {Object.entries(metrics).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+    </select></label>
+    <dl aria-live="polite" aria-atomic="true">
+      {readerKeys.map((key, index) => <div key={key}>
+        <dt>{readers[key]}</dt>
+        <dd>
+          <span aria-hidden="true"><i style={{ width: values[index] / maximum * 100 + '%' }} /></span>
+          {metric === 'bytes' ? values[index].toLocaleString('en-US') + ' bytes' : values[index].toFixed(2) + ' ms'}
+        </dd>
+      </div>)}
+    </dl>
+    <p>Each bar uses the largest value in this view as its scale. Stage medians are calculated separately and may differ from the total when added together.</p>
+  </details>;
+}
+
 function Developers() {
   return (
     <main className="developer-page">
@@ -957,18 +996,17 @@ const editor = createEditor({
                   <caption>Median of 10 runs per editor, in milliseconds</caption>
                   <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
                   <tbody>
-                    {(['retained', 'trusted', 'tiptap'] as const).map(key => {
+                    {readerKeys.map(key => {
                       const { openThroughLayout, editThroughLayout } = roomReport.results[key].median;
-                      const label = key === 'retained' ? 'FountainJS with stock Yjs' : key === 'trusted'
-                        ? 'FountainJS with trusted V1' : 'Tiptap ' + roomReport.results.tiptap.versions['@tiptap/core'];
-                      return <tr key={key}><th scope="row">{label}</th>
+                      return <tr key={key}><th scope="row">{readers[key]}</th>
                         <td>{openThroughLayout.toFixed(2)}</td><td>{editThroughLayout.toFixed(2)}</td></tr>;
                     })}
                   </tbody>
                 </table>
+                <RoomBreakdown />
                 <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
                 <p>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code> in Chromium {roomReport.chromium}.</p>
-                <a href={reportURL} download="yjs-matched-2e6b339a.json">Download benchmark data (JSON)</a>
+                <a href={reportURL} download="yjs-matched-c9df5fbb.json">Download benchmark data (JSON)</a>
                 <details>
                   <summary>Reproduce the comparison</summary>
                   <p>Use the FountainJS checkout at <code>{roomReport.fountainCommit}</code>. From its root, install dependencies and build the library.</p>
