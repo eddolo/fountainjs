@@ -138,6 +138,7 @@ test('copies phrases from lists, quotations and cells without adding blocks', as
     { type: 'blockquote', content: [phrase] },
     { type: 'ordered_list', content: [{ type: 'list_item', content: [phrase] }] },
     { type: 'table', content: [{ type: 'table_row', content: [{ type: 'table_cell', content: [phrase] }] }] },
+    { ...phrase, type: 'heading', attrs: { level: 2 } },
     { type: 'paragraph', content: [{ type: 'text', text: 'Tare seasoning' }] },
   ] };
   await page.goto('book-studio.html');
@@ -158,6 +159,19 @@ test('copies phrases from lists, quotations and cells without adding blocks', as
     await page.keyboard.press('Control+z');
     await expect(target).toHaveText('Tare seasoning');
   }
+  const heading = editor.locator('h2');
+  await selectRun(heading.locator('strong'), '', '-chicken stock', '');
+  await clipboard('Control+x');
+  await expect(heading).toHaveText('Use');
+  await selectRun(target, 'Tare', '', ' seasoning');
+  await clipboard('Control+v');
+  await expect(target).toHaveText('Tare-chicken stock seasoning');
+  await expect(target.locator('strong')).toHaveText('-chicken stock');
+  await expect(heading).toHaveCount(1);
+  await page.keyboard.press('Control+z');
+  await expect(target).toHaveText('Tare seasoning');
+  await page.keyboard.press('Control+z');
+  await expect(heading).toHaveText('Use-chicken stock');
 });
 
 test('pasting part of a formatted Word paragraph stays inline in the manuscript', async ({ page, browserName }) => {

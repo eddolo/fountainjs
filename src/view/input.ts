@@ -737,8 +737,8 @@ export class InputManager {
       } else document = schema.topNodeType.create({}, [selected]);
     }
     if (!document) return null;
-    // A clipped paragraph carries inline marks, not the source block layout.
-    // Keep whole paragraphs and structural selections as authored.
+    // Only carry inline marks when clipping prose. Keep complete blocks
+    // and structural selections as authored.
     const paragraph = schema.nodes.paragraph;
     if (paragraph) {
       let scope = document, depth = 0;
@@ -746,7 +746,7 @@ export class InputManager {
         scope = scope.child(0);
         depth++;
       }
-      const clipped = selection instanceof Selection && scope.type === paragraph
+      const clipped = selection instanceof Selection && (scope.type === paragraph || scope.type === schema.nodes.heading)
         && scope.nodeSize < getNodeAtPath(doc, selection.path.slice(0, depth)).nodeSize;
       if ((clipped || getActiveInlineDirection(this.editor)) && scope.childCount && scope.content.every(node => node.type.isInline)) {
         try {

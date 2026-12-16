@@ -20,6 +20,27 @@ function mount(plugins: NonNullable<Parameters<typeof createEditor>[0]['plugins'
   return { editor, view, cleanup: () => { view.destroy(); editor.destroy(); target.remove(); } };
 }
 
+it('keeps the level of a complete heading and omits it for a phrase', () => {
+  const original = mount([], {}, { type: 'doc', content: [
+    { ...p('Stock ingredients'), type: 'heading', attrs: { level: 3 } },
+  ] });
+  try {
+    const copy = (from: number) => {
+      original.editor.dispatch(original.editor.createTransaction().setSelection(Selection.range([0, 0], from, [0, 0], 17)));
+      const copied = clipboard('copy');
+      original.view.dom.dispatchEvent(copied.event);
+      return copied.data;
+    };
+    const phrase = copy(6);
+    expect(phrase.get('text/plain')).toBe('ingredients');
+    expect(phrase.get('text/html')).not.toContain('<h3');
+    expect(JSON.parse(phrase.get(mime)!).document.content).toMatchObject([p('ingredients')]);
+    const whole = copy(0);
+    expect(whole.get('text/html')).toContain('<h3');
+    expect(JSON.parse(whole.get(mime)!).document.content).toMatchObject([{ type: 'heading', attrs: { level: 3 } }]);
+  } finally { original.cleanup(); }
+});
+
 it('keeps complete blocks and breaks between two clipped text endpoints', () => {
   const original = mount([], {}, { type: 'doc', content: [
     p('before'), { type: 'blockquote', content: [p('skip first'), p('start here')] },
