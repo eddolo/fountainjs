@@ -468,6 +468,8 @@ After a cleanup in an imported EPUB, **Export EPUB with original layout** can re
 
 ### Search for words and phrases
 
+Search stays above the formatting toolbar as you move through a long chapter. To see more of the surrounding text, collapse the formatting toolbar with its arrow. On a small screen you can scroll inside each panel to reach additional controls.
+
 In **Write**, choose **Find in book** or press **Ctrl+F** (**Command+F** on Mac) in the section title or manuscript. Select a single line of text first to search for that phrase (up to 512 characters). You can also type a new phrase in the search field. Search follows the reading order of the open manuscript, including front matter, section titles and editable text, even when a phrase spans bold or italic text, EPUB bookmarks or inline direction changes. A bookmark inside a word does not create a word boundary for **Whole words**. Punctuation is literal. Turn on **Match case** to distinguish “Rose” from “rose” and **Whole words** to skip “Rosemary”. Both options apply to section titles and body text.
 
 Choose **Browse matches…** to compare passages before jumping to one. Pick a section by title and match count. **Previous** and **Next** show up to ten passages at a time and continue into adjacent sections with matches. Select a highlighted passage to edit it in the manuscript. **Escape** returns to the search bar without changing your selection. This also works with **Hidden characters**.

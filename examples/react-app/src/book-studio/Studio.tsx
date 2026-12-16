@@ -1251,7 +1251,8 @@ function Workspace({ disconnect, tabKey, reportSave, spellcheck, changeSpellchec
               const bounds = native.getRangeAt(0).getBoundingClientRect();
               const bar = sheet.current?.closest('.writing')?.querySelector('.book-search');
               if (!bar) return;
-              const top = (bar?.getBoundingClientRect().height ?? 0) + 12;
+              const toolbar = sheet.current?.querySelector('.book-toolbar-dock');
+              const top = Math.max(bar.getBoundingClientRect().bottom, toolbar?.getBoundingClientRect().bottom ?? 0) + 12;
               if (bounds.top < top || bounds.bottom > window.innerHeight - 12) {
                 window.scrollBy(0, bounds.top - Math.max(top, (window.innerHeight + top - bounds.height) / 2));
               }

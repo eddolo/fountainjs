@@ -278,6 +278,26 @@ export function BookSearch({ book, open, close, apply, undo, pending, request, p
   const action = !plan ? 'Review changes' : !replacement ? 'Delete matches'
     : plan.every(item => item.included && !item.skipped.size) ? 'Replace all' : 'Replace selected';
   const input = useRef<HTMLInputElement>(null);
+  const searchBar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = searchBar.current!;
+    const root = bar.ownerDocument.documentElement;
+    const measure = () => root.style.setProperty('--book-search-height', bar.offsetHeight + 'px');
+    measure();
+    // The search height changes the toolbar's own observed size. Apply
+    // wrapped-row changes outside the current ResizeObserver delivery.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      root.style.removeProperty('--book-search-height');
+    };
+  }, []);
   const [browsing, setBrowsing] = useState(false);
   const [phrase, setPhrase] = useState('');
   const picker = useRef<HTMLSelectElement>(null);
@@ -367,7 +387,7 @@ export function BookSearch({ book, open, close, apply, undo, pending, request, p
     dialog.current?.close();
     (picker.current ?? input.current)?.focus();
   }
-  return <div className="book-search" role="search" aria-label="Find in book">
+  return <div ref={searchBar} className="book-search" role="search" aria-label="Find in book">
     {hidden ? <select ref={picker} aria-label="Hidden character" value={character}
       onChange={event => changeMode(event.target.value)}>
       <option value="">{inventory.length ? 'Choose a hidden character' : 'No hidden characters found'}</option>

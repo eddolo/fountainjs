@@ -4711,6 +4711,49 @@ test('corrects an imported heading used as a section title before Word export', 
   expect(reopened.document.textContent).toContain('Tidal zoneKeep this paragraph.');
 });
 
+test('keeps book search and formatting controls clear of distant matches', async ({ page }, info) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'Survey.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('# Survey\n\n' + Array.from({ length: 90 }, (_, i) =>
+      'Sample ' + i + (i === 20 || i === 75 ? ' from the harbour' : '')).join('\n\n')),
+  });
+  const writer = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const search = page.getByRole('search', { name: 'Find in book' });
+  const input = search.getByLabel('Search manuscript');
+  const button = (name: string) => search.getByRole('button', { name, exact: true });
+  const checkMatch = async (number: number) => {
+    await expect.poll(() => search.evaluate((bar, expected) => {
+      const selection = getSelection();
+      if (!selection?.rangeCount || selection.toString() !== 'harbour'
+        || !selection.focusNode?.textContent?.includes('Sample ' + expected + ' ')) return false;
+      const match = selection.getRangeAt(0).getBoundingClientRect();
+      const tools = document.querySelector('.book-toolbar-dock')!.getBoundingClientRect();
+      return bar.getBoundingClientRect().bottom <= tools.top + 1
+        && match.top > tools.bottom && match.bottom <= innerHeight;
+    }, number)).toBe(true);
+  };
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    await writer.getByText('Sample 50', { exact: true }).click();
+    await page.keyboard.press('Control+f');
+    await input.fill('harbour');
+    await input.press('Enter');
+    await checkMatch(20);
+    await button('Next book match').click();
+    await checkMatch(75);
+    await page.screenshot({ path: info.outputPath('search-dock-' + width + '.png') });
+    await button('Previous book match').click();
+    await checkMatch(20);
+    await button('Close book search').click();
+    await expect(writer).toBeFocused();
+    await expect(search).toHaveCount(0);
+  }
+  await page.keyboard.insertText('bay');
+  await expect(writer).toContainText('Sample 20 from the bay');
+  await expect(writer).toContainText('Sample 75 from the harbour');
+});
+
 test('opens book search from a writing selection and resumes at the matched chapter', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await chooseEPUB(page, 'keyboard.epub', makeEPUB({ extraMethodMarkup: '<p>Show rising discharge again.</p>' }));

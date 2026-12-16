@@ -465,8 +465,10 @@ button:disabled,
 }
 .book-search {
   position: sticky;
-  top: 4px;
-  z-index: 2;
+  top: 0;
+  z-index: 7;
+  max-height: 40dvh;
+  overflow: auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -796,7 +798,7 @@ button:disabled,
 }
 .book-toolbar-dock {
   position: sticky;
-  top: 0;
+  top: var(--book-search-height, 0px);
   z-index: 5;
   background: #fffefa;
   border-bottom: 1px solid var(--line);
@@ -809,6 +811,9 @@ button:disabled,
   padding-right: 42px;
 }
 .book-toolbar-controls:has(.fountain-toolbar__popover) { max-height: 55dvh; }
+.writing:has(.book-search) .book-toolbar-controls {
+  max-height: min(40dvh, max(40px, 55dvh - var(--book-search-height, 0px)));
+}
 .sheet .fountain-toolbar-wrap { background: transparent; border: 0; }
 .studio-app .book-toolbar-toggle {
   position: absolute;
@@ -822,7 +827,7 @@ button:disabled,
   color: var(--pine);
 }
 .studio-app .book-toolbar-toggle[aria-expanded="false"] { top: 3px; }
-html { --book-caret-inset: calc(var(--book-toolbar-height, 14rem) + 12px); }
+html { --book-caret-inset: calc(var(--book-search-height, 0px) + var(--book-toolbar-height, 14rem) + 12px); }
 html:has(.sheet .fountain-editor:focus) { scroll-padding-top: var(--book-caret-inset); }
 .sheet .fountain-editor:not(:focus) > * { scroll-margin-top: var(--book-caret-inset); }
 .sheet :is(td,th)[data-fountain-cell-appearance] > .fountain-table-cell__content { min-height: 0; }
