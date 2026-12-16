@@ -6,10 +6,10 @@ import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
-import roomReport from '../../../docs/yjs-matched-0d9c9f20.json';
+import roomReport from '../../../docs/yjs-matched-1452a668.json';
 import publishedStarter from '../../starters/published-version.json';
 
-const reportURL = new URL('../../../docs/yjs-matched-0d9c9f20.json', import.meta.url).href;
+const reportURL = new URL('../../../docs/yjs-matched-1452a668.json', import.meta.url).href;
 const composeExample = `import {
   CoreExtension,
   HistoryExtension,
@@ -667,6 +667,7 @@ const readers = {
   tiptap: 'Tiptap ' + roomReport.results.tiptap.versions['@tiptap/core'],
 };
 const readerKeys = Object.keys(readers) as (keyof typeof readers)[];
+const roomTimings = ['openThroughLayout', 'editThroughLayout'] as const;
 const metrics = {
   apply: 'Replay snapshot',
   modelAndMount: 'Build and mount editor',
@@ -996,18 +997,22 @@ const editor = createEditor({
               <h4 id="room-results">Opening a fully mounted document</h4>
               <p>In a separate Chromium benchmark, all 5,000 paragraphs were mounted. Opening includes snapshot replay, editor setup and browser layout. The first edit inserts one character at the end and includes layout again.</p>
               <table>
-                <caption>Median of 10 runs per editor, in milliseconds</caption>
+                <caption>Median in milliseconds, with the fastest and slowest of 10 runs below each value. Two warmups excluded.</caption>
                 <thead><tr><th scope="col">Editor</th><th scope="col">Open</th><th scope="col">First edit</th></tr></thead>
                 <tbody>
                   {readerKeys.map(key => {
-                    const { openThroughLayout, editThroughLayout } = roomReport.results[key].median;
+                    const { median, runs } = roomReport.results[key];
                     return <tr key={key}><th scope="row">{readers[key]}</th>
-                      <td>{openThroughLayout.toFixed(2)}</td><td>{editThroughLayout.toFixed(2)}</td></tr>;
+                      {roomTimings.map(metric => {
+                        const times = runs.slice(2).map(run => run[metric]);
+                        return <td key={metric}><strong>{median[metric].toFixed(2)}</strong>
+                          <small>{Math.min(...times).toFixed(2)} to {Math.max(...times).toFixed(2)}</small></td>;
+                      })}</tr>;
                   })}
                 </tbody>
               </table>
               <RoomBreakdown />
-              <p>Tiptap was faster for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
+              <p>Tiptap had lower medians for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
               <p>Tested <a href={`https://github.com/eddolo/fountainjs/tree/${roomReport.fountainCommit}`}>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code></a> in Chromium {roomReport.chromium}.</p>
               <a href={reportURL} download={`yjs-matched-${roomReport.fountainCommit.slice(0, 8)}.json`}>Download benchmark data (JSON)</a>
               <details>

@@ -437,6 +437,37 @@ Build `a87708fc` and `c6078648` separately with `pnpm build` and run
 The snapshots matched across builds. The edit improved while opening took longer
 in the second run. This fixture excludes lists, images and custom validators.
 
+## Matched collaboration opening on 1452a668
+
+[Raw runs and build fingerprints](yjs-matched-1452a668.json) for Chromium
+151.0.7922.34 on Windows with Yjs 13.6.32. The benchmark mounted all 5,000
+plain paragraphs and inserted one character at the end. Each value is the
+median in milliseconds over ten runs per adapter after two warmups.
+Network, admission and paint are excluded.
+
+| Adapter | Replay | Model and mount | Layout | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FountainJS stock V1 | 129.40 | 63.70 | 32.85 | 227.30 | 14.35 |
+| FountainJS trusted V1 | 69.95 | 67.05 | 32.10 | 172.10 | 15.10 |
+| Tiptap 2.27.3 | 16.95 | 36.40 | 23.50 | 78.15 | 9.60 |
+
+The trusted loader took 2.20 times as long as Tiptap through layout. The
+largest stage difference was replay (53.00 ms), followed by building and
+mounting the editor (30.65 ms). Each median is calculated independently.
+FountainJS replayed 90,010 structs in 3,618,345 bytes on both paths. Tiptap
+replayed 15,000 in 260,589 bytes. Only use trusted replay with complete
+snapshots verified by the host. This test does not measure sustained typing.
+
+To reproduce, use a clean checkout of
+`1452a668861dd99777a49b5ae4b5295ef47d5823` and the
+[pinned Tiptap fixture](#matched-collaboration-opening-on-2e6b339a).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture
+```
+
 ## Matched collaboration opening on 0d9c9f20
 
 [Raw runs and build fingerprints](yjs-matched-0d9c9f20.json) cover the same

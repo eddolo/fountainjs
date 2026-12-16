@@ -60,6 +60,7 @@
 .dev-room-results th:first-child { text-align: left; }
 .dev-room-results thead { background: #ede8ff; }
 .dev-room-results td { white-space: nowrap; }
+.dev-room-results td small { display: block; color: #544f62; font-size: 0.85em; white-space: normal; overflow-wrap: normal; }
 .dev-room-breakdown select { font: inherit; color: inherit; max-width: 100%; padding: 8px; border: 1px solid #aea8c4; border-radius: 6px; background: white; }
 .dev-room-breakdown dl { display: grid; gap: 14px; }
 .dev-room-breakdown dd { margin: 4px 0 0; display: grid; grid-template-columns: 1fr 16ch; gap: 12px; align-items: center; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

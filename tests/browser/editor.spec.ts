@@ -6263,8 +6263,8 @@ test('checks an edited large room against both V1 loaders without replacing the 
     expect(Math.abs(total - replay - setup)).toBeLessThan(0.16);
   }
   const comparison = page.getByRole('region', { name: 'Opening a fully mounted document' });
-  const report = JSON.parse(await readFile('docs/yjs-matched-0d9c9f20.json', 'utf8'));
-  expect(report.fountainCommit).toMatch(/^0d9c9f20[a-f0-9]{32}$/);
+  const report = JSON.parse(await readFile('docs/yjs-matched-1452a668.json', 'utf8'));
+  expect(report.fountainCommit).toMatch(/^1452a668[a-f0-9]{32}$/);
   for (const digest of [report.fountainRuntime, report.harness]) expect(digest).toMatch(/^[a-f0-9]{64}$/);
   const { results } = report;
   await expect(comparison).toContainText(report.fountainCommit.slice(0, 8));
@@ -6284,10 +6284,15 @@ test('checks an edited large room against both V1 loaders without replacing the 
     }));
   }
   for (const [key, name] of [['retained', 'stock Yjs'], ['trusted', 'trusted V1'], ['tiptap', 'Tiptap 2.27.3']]) {
-    const { openThroughLayout, editThroughLayout } = results[key].median;
-    await expect(comparison.getByRole('row').filter({ hasText: name }).getByRole('cell'))
-      .toHaveText([openThroughLayout.toFixed(2), editThroughLayout.toFixed(2)]);
+    const cells = comparison.getByRole('row').filter({ hasText: name }).getByRole('cell');
+    for (const [index, metric] of ['openThroughLayout', 'editThroughLayout'].entries()) {
+      const sorted = results[key].runs.slice(2).map((run: Record<string, number>) => run[metric]).sort((a: number, b: number) => a - b);
+      expect(sorted).toHaveLength(10);
+      await expect(cells.nth(index).locator('strong')).toHaveText(((sorted[4] + sorted[5]) / 2).toFixed(2));
+      await expect(cells.nth(index).locator('small')).toHaveText(sorted[0].toFixed(2) + ' to ' + sorted[9].toFixed(2));
+    }
   }
+  await comparison.locator('table').screenshot({ path: info.outputPath('opening-ranges.png') });
   await expect(status).toContainText('5,000 blocks');
   await expect(writer.locator('p').first()).toHaveText('Paragraph 1');
   await expect.poll(() => writer.locator('p').count()).toBeLessThan(100);
