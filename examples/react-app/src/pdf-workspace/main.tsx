@@ -43,6 +43,45 @@ function hasUnsavedChanges(opened: OpenPDF, annotations: AnnotationEditorUIManag
   return opened.pdf.annotationStorage.serializable.hash !== savedHash;
 }
 
+function PageNumber({ page, total, jump }: { page: number; total: number; jump: (target: number) => void }) {
+  const [draft, setDraft] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  function reset() {
+    setDraft(undefined);
+    setInvalid(false);
+  }
+  useEffect(reset, [page]);
+  return <>
+    <span className="pdf-page-number">
+      <input aria-label="Page number" inputMode="numeric" enterKeyHint="go" autoComplete="off"
+        title={'Enter a page from 1 to ' + total + ' and press Enter'}
+        aria-invalid={invalid} aria-describedby={invalid ? 'pdf-page-error' : 'pdf-page-help'}
+        value={draft ?? page} onFocus={event => event.currentTarget.select()} onBlur={reset}
+        onChange={event => { setDraft(event.currentTarget.value); setInvalid(false); }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape') { event.preventDefault(); reset(); return; }
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          const value = event.currentTarget.value.trim();
+          const target = Number(value);
+          if (!/^\d+$/.test(value) || target < 1 || target > total) {
+            setInvalid(true);
+            event.currentTarget.select();
+            return;
+          }
+          reset();
+          jump(target);
+          event.currentTarget.select();
+        }} />
+      <span aria-hidden="true"> / {total}</span>
+    </span>
+    <span className="pdf-sr-only" id="pdf-page-help">Page {page} of {total}. Press Enter to go to a page. Escape cancels.</span>
+    <output className="pdf-sr-only">Page {page} of {total}</output>
+    {invalid && <span id="pdf-page-error" role="alert">Enter a page from 1 to {total}.</span>}
+  </>;
+}
+
 function Workspace() {
   const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -472,9 +511,13 @@ function Workspace() {
       </fieldset>}
       <fieldset disabled={unavailable}>
         <legend>Page view</legend>
-        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => controller.current?.viewer.previousPage()}>←</button>
-        <output aria-label="Page number">{page} / {opened.pdf.numPages}</output>
-        <button type="button" aria-label="Next page" disabled={page >= opened.pdf.numPages} onClick={() => controller.current?.viewer.nextPage()}>→</button>
+        <button type="button" aria-label="Previous page" aria-disabled={page <= 1}
+          onClick={() => { if (page > 1) controller.current?.viewer.previousPage(); }}>←</button>
+        <PageNumber page={page} total={opened.pdf.numPages} jump={target => {
+          if (controller.current) controller.current.viewer.currentPageNumber = target;
+        }} />
+        <button type="button" aria-label="Next page" aria-disabled={page >= opened.pdf.numPages}
+          onClick={() => { if (page < opened.pdf.numPages) controller.current?.viewer.nextPage(); }}>→</button>
         <button type="button" onClick={() => { if (controller.current) controller.current.viewer.currentScaleValue = 'page-width'; }}>Fit width</button>
         <button type="button" onClick={() => { if (controller.current) controller.current.viewer.currentScaleValue = 'page-fit'; }}>Fit page</button>
       </fieldset>

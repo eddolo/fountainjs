@@ -116,6 +116,53 @@ test('add a drawn signature and fill a native field without replacing the origin
   await expect(page.getByText('Equipment inventory', { exact: true })).toBeInViewport();
 });
 
+test('PDF page navigation keeps keyboard focus at both ends and jumps by page number', async ({ page }) => {
+  await page.goto('pdf-workspace.html');
+  await page.getByLabel('Choose PDF file').setInputFiles('tests/fixtures/pdf-workspace-agreement.pdf');
+  const next = page.getByRole('button', { name: 'Next page' });
+  const previous = page.getByRole('button', { name: 'Previous page' });
+  const second = page.getByText('Equipment inventory', { exact: true });
+  const first = page.getByRole('textbox', { name: /reviewer/i });
+  await expect(first).toBeInViewport();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(second).toBeInViewport();
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(second).toBeInViewport();
+  await previous.focus();
+  await page.keyboard.press('Space');
+  await expect(first).toBeInViewport();
+  await expect(previous).toBeDisabled();
+  await expect(previous).toBeFocused();
+  await page.keyboard.press('Tab');
+  const number = page.getByRole('textbox', { name: 'Page number' });
+  await expect(number).toBeFocused();
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await expect(second).toBeInViewport();
+  await expect(number).toHaveValue('2');
+  await number.fill('3');
+  await number.press('Enter');
+  await expect(number).toHaveAttribute('aria-invalid', 'true');
+  await expect(second).toBeInViewport();
+  await number.press('Escape');
+  await expect(number).toHaveValue('2');
+  await number.fill('1');
+  await number.press('Enter');
+  await expect(first).toBeInViewport();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 740 });
+  const fit = page.getByRole('button', { name: 'Fit page' });
+  const before = await fit.boundingBox();
+  await number.fill('354');
+  await number.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Enter a page from 1 to 2.');
+  await expect(fit).toBeInViewport();
+  expect((await fit.boundingBox())?.y).toEqual(before?.y);
+});
+
 test('canceling PDF unlock returns keyboard focus to the file chooser trigger', async ({ page }) => {
   await page.goto('pdf-workspace.html');
   const password = page.getByLabel('Password', { exact: true });
