@@ -234,6 +234,10 @@ test('centers a whole table without resizing it or aligning cell text', async ({
   const term = table.locator('td p').first();
   await expect(table).toHaveAttribute('data-fountain-table-placement', 'left');
   await term.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(button('Table options')).toHaveCount(0);
+  await term.click();
+  await expect(button('Table options')).toBeVisible();
   const width = (await table.boundingBox())!.width;
   const textAlign = await term.evaluate(p => getComputedStyle(p).textAlign);
   await button('Table options').click();

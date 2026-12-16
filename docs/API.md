@@ -2930,11 +2930,12 @@ without changing column widths or cell text alignment. Placement clears a
 previous leading indent. A full-width table has no spare space to move.
 Selecting the table returns keyboard focus to the last focused editor view
 so you can copy it immediately with Ctrl+C or Command+C.
-While the entire table is selected, `getActiveTableCell(editor)` returns
-`null`. Row and column commands require a cell selection or a cursor in a
-cell. This prevents **Delete current row** from removing the first row
-by accident. Whole-table alignment, reading direction, row compaction
-and **Delete entire table** remain available.
+`getActiveTableCell(editor)` returns `null` for a whole table, Select all,
+a gap cursor, or a text range extending outside one cell. This prevents
+**Delete current row** from removing the first row by accident. A rectangular
+cell selection explicitly targets its head cell. With the whole table
+selected, alignment, reading direction, row compaction and **Delete entire
+table** remain available.
 Inside a cell the same controls align text. HTML import accepts positive
 table widths up to 100% from inline CSS or the HTML width attribute, with
 Fountain's explicit preferred width taking precedence.

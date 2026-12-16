@@ -8,6 +8,7 @@ import type { TableAppearance } from './table-appearance';
 import { TableMap, type TableCellInfo, type TableRect } from './table-map';
 import type { EditorState } from './state';
 import { comparePaths, getNodeAtPath, replaceNodeAtPath } from './transaction/path';
+import { nodeRangeAtPath } from './transaction/mapping';
 import { Step } from './transaction/step';
 import { pasteRichTableCells } from './table-clipboard';
 
@@ -17,19 +18,19 @@ const MAX_COLUMN_WIDTH = 2_000;
 
 function pathKey(path: readonly number[]): string { return path.join('.'); }
 
-function selectedTablePath({ selection }: EditorState) {
-  return selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : undefined;
-}
-
-function cellPathFromSelection(editor: Editor): readonly number[] | null {
-  const selection = editor.state.selection;
-  // A table node projects onto its first text position, but no cell is active.
-  if (selectedTablePath(editor.state)) return null;
+function cellPathFromSelection({ state: { doc, selection } }: Editor): readonly number[] | null {
   if (selection instanceof CellSelection) return selection.headCellPath;
-  for (let length = selection.path.length; length > 0; length -= 1) {
-    const path = selection.path.slice(0, length);
-    try { if (CELL_NAMES.has(getNodeAtPath(editor.state.doc, path).type.name)) return path; }
-    catch { return null; }
+  // Projected text points can be inside a table even for Select All or a gap before it.
+  if (selection.kind === 'all' || selection.kind === 'gap') return null;
+  const start = selection.path;
+  for (let length = start.length; length >= 3; length--) {
+    const path = start.slice(0, length);
+    if (!CELL_NAMES.has(getNodeAtPath(doc, path).type.name)) continue;
+    if ('structuralFrom' in selection) {
+      const { from, to } = nodeRangeAtPath(doc, path);
+      return selection.structuralFrom > from && selection.structuralTo < to ? path : null;
+    }
+    return path.every((n, i) => selection.endPath[i] === n) ? path : null;
   }
   return null;
 }
@@ -50,14 +51,15 @@ export function getActiveTableCell(editor: Editor, requestedPath?: readonly numb
     if (table.type.name !== 'table') return null;
     const map = TableMap.create(table, tablePath);
     const cell = map.cellInfo(cellPath);
-    return cell ? { tablePath: Object.freeze([...tablePath]), table, map, cell } : null;
+    return cell ? { tablePath: Object.freeze(tablePath), table, map, cell } : null;
   } catch { return null; }
 }
 
 /** Clear row heights and cap vertical cell padding at one point in a single undo step. */
 export function compactTableRows(editor: Editor): boolean {
   if (!editor.editable) return false;
-  const path = selectedTablePath(editor.state);
+  const { selection } = editor.state;
+  const path = selection instanceof NodeSelection && selection.nodeType === 'table' ? selection.nodePath : undefined;
   const target = getActiveTableCell(editor, path && [...path, 0, 0]);
   if (!target?.map.valid) return false;
   const tr = editor.createTransaction();
@@ -265,24 +267,32 @@ function convertCells(editor: Editor, cells: readonly TableCellInfo[], toHeader:
   return replaceTable(editor, context.tablePath, context.table.copy(rows));
 }
 
-export function toggleTableHeaderRow(editor: Editor, requestedRow?: number): boolean {
-  if (!editor.editable) return false;
+function tableAxis(editor: Editor, axis: 'row' | 'column', requested?: number) {
   const context = getActiveTableCell(editor);
-  if (!context) return false;
-  const row = requestedRow ?? context.cell.row;
-  if (row < 0 || row >= context.map.height) return false;
-  const cells = context.map.cellsInRect({ rowFrom: row, rowTo: row, columnFrom: 0, columnTo: context.map.width - 1 });
-  return convertCells(editor, cells, !cells.every((cell) => cell.node.type.name === 'table_header'), 'col');
+  if (!context) return null;
+  const { map, cell } = context;
+  const index = requested ?? cell[axis];
+  if (!Number.isInteger(index) || index < 0 || index >= (axis === 'row' ? map.height : map.width)) return null;
+  const rect = axis === 'row'
+    ? { rowFrom: index, rowTo: index, columnFrom: 0, columnTo: map.width - 1 }
+    : { rowFrom: 0, rowTo: map.height - 1, columnFrom: index, columnTo: index };
+  return { map, rect };
+}
+
+function toggleTableHeader(editor: Editor, axis: 'row' | 'column', requested?: number): boolean {
+  if (!editor.editable) return false;
+  const target = tableAxis(editor, axis, requested);
+  if (!target) return false;
+  const cells = target.map.cellsInRect(target.rect);
+  return convertCells(editor, cells, !cells.every(cell => cell.node.type.name === 'table_header'), axis === 'row' ? 'col' : 'row');
+}
+
+export function toggleTableHeaderRow(editor: Editor, requestedRow?: number): boolean {
+  return toggleTableHeader(editor, 'row', requestedRow);
 }
 
 export function toggleTableHeaderColumn(editor: Editor, requestedColumn?: number): boolean {
-  if (!editor.editable) return false;
-  const context = getActiveTableCell(editor);
-  if (!context) return false;
-  const column = requestedColumn ?? context.cell.column;
-  if (column < 0 || column >= context.map.width) return false;
-  const cells = context.map.cellsInRect({ rowFrom: 0, rowTo: context.map.height - 1, columnFrom: column, columnTo: column });
-  return convertCells(editor, cells, !cells.every((cell) => cell.node.type.name === 'table_header'), 'row');
+  return toggleTableHeader(editor, 'column', requestedColumn);
 }
 
 export function toggleTableHeaderCell(editor: Editor): boolean {
@@ -291,26 +301,23 @@ export function toggleTableHeaderCell(editor: Editor): boolean {
   return context ? convertCells(editor, [context.cell], context.cell.node.type.name !== 'table_header', 'col') : false;
 }
 
-export function selectTableRow(editor: Editor, requestedRow?: number): boolean {
-  const context = getActiveTableCell(editor);
-  if (!context) return false;
-  const row = requestedRow ?? context.cell.row;
-  const anchor = context.map.cellAt(row, 0);
-  const head = context.map.cellAt(row, context.map.width - 1);
+function selectTableAxis(editor: Editor, axis: 'row' | 'column', requested?: number): boolean {
+  const target = tableAxis(editor, axis, requested);
+  if (!target) return false;
+  const { map, rect } = target;
+  const anchor = map.cellAt(rect.rowFrom, rect.columnFrom);
+  const head = map.cellAt(rect.rowTo, rect.columnTo);
   if (!anchor || !head) return false;
   editor.dispatch(editor.state.createTransaction().setSelection(new CellSelection(editor.state.doc, anchor.path, head.path)));
   return true;
 }
 
+export function selectTableRow(editor: Editor, requestedRow?: number): boolean {
+  return selectTableAxis(editor, 'row', requestedRow);
+}
+
 export function selectTableColumn(editor: Editor, requestedColumn?: number): boolean {
-  const context = getActiveTableCell(editor);
-  if (!context) return false;
-  const column = requestedColumn ?? context.cell.column;
-  const anchor = context.map.cellAt(0, column);
-  const head = context.map.cellAt(context.map.height - 1, column);
-  if (!anchor || !head) return false;
-  editor.dispatch(editor.state.createTransaction().setSelection(new CellSelection(editor.state.doc, anchor.path, head.path)));
-  return true;
+  return selectTableAxis(editor, 'column', requestedColumn);
 }
 
 /** Column geometry changes attributes only. Retain every content position and

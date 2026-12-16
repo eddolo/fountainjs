@@ -3,7 +3,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CellSelection,
+  AllSelection,
   GapSelection,
+  RangeSelection,
+  nodeRangeAtPath,
   EditorView,
   HTMLExporter,
   HTMLImporter,
@@ -60,6 +63,32 @@ describe('production table editing', () => {
       expect(deleteTable(editor)).toBe(true);
       expect(undo(editor)).toBe(true);
       expect(editor.state.doc.toJSON()).toEqual(original.toJSON());
+    } finally { editor.destroy(); }
+  });
+
+  it('does not target a projected cell when a selection extends outside it', () => {
+    const editor = createEditor({ schema: StarterKit.schema, plugins: StarterKit.plugins,
+      content: { type: 'doc', content: [table([[cell('Alpha'), cell('Beta')], [cell('C'), cell('D')]]), paragraph('After')] } });
+    try {
+      const { doc } = editor.state;
+      const first = [0, 0, 0, 0, 0];
+      const { from, to } = nodeRangeAtPath(doc, first);
+      for (const selection of [
+        new AllSelection(doc), new GapSelection(doc, 0),
+        Selection.range(first, 1, [1, 0], 2), Selection.range(first, 1, [0, 0, 1, 0, 0], 2),
+        new RangeSelection(doc, to - 1, 0), new RangeSelection(doc, from + 1, doc.nodeSize - 2),
+      ]) {
+        editor.dispatch(editor.createTransaction().setSelection(selection));
+        expect(editor.state.selection.eq(selection)).toBe(true);
+        expect(getActiveTableCell(editor), selection.kind).toBeNull();
+        expect(deleteTableRow(editor)).toBe(false);
+        expect(deleteTable(editor)).toBe(false);
+        expect(editor.state.doc).toBe(doc);
+      }
+      for (const selection of [Selection.range(first, 0, first, 3), new RangeSelection(doc, to - 1, from + 1)]) {
+        editor.dispatch(editor.createTransaction().setSelection(selection));
+        expect(getActiveTableCell(editor)?.cell.path).toEqual([0, 0, 0]);
+      }
     } finally { editor.destroy(); }
   });
 
