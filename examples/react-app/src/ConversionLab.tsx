@@ -272,7 +272,7 @@ function FileWorkspace({ entry, active }: { entry: Entry; active: boolean }) {
           return <li key={chartPart}><code>{chartPart}</code> <button onClick={() => download(Uint8Array.from(bytes), name, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Download {name}</button>
             {target && <details>
               <summary>Review worksheet changes ({target.edits.length})</summary>
-              <p>Only the listed numbers will change in the editable chart. Formulas are skipped. The original workbook stays unchanged.</p>
+              <p>Only the listed numbers will change in the editable chart. Word export builds a single sheet from the chart. Download the original workbook above to keep its tabs and formulas.</p>
               <ul>{target.edits.map(({ change, category, series }, i) => <li key={i}>
                 {series} · {change.address} · {category} · {change.plotted} → {change.stored}
               </li>)}</ul>

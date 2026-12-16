@@ -28,15 +28,19 @@ export** creates a new Word file with a new worksheet. The original XLSX
 download always contains the bytes that came with the imported document.
 
 The action requires one unchanged top-level chart for that chart part,
-direct numeric ranges on one sheet, matching table dimensions and at most
+direct numeric ranges in the embedded workbook, matching table dimensions and at most
 100 conflicting values. Each series can read a single cell, a row or a column.
-For example, `Data!$B$2:$B$3` and `'Data'!Z4:AA4` can supply two series
-in the same plot. The comparison uses plot order and point indices even when
-Word stores the series or points in a different order. It skips formulas.
+For example, `Data!$B$2:$B$3` and `'May''s orders'!Z4:AA4` can supply two series
+from different tabs in the same plot. With multiple tabs, each proposed
+change includes its sheet name. Export writes the reviewed plot into a new
+single-sheet workbook. Keep the original XLSX for its tabs and formulas.
+
+The comparison uses plot order and point indices even when Word stores
+the series or points in a different order. It skips formulas.
 Two-dimensional ranges and external references prevent applying the comparison.
-Unsupported workbooks
-and ambiguous matches require manual review. A missing warning does not prove
-that all cells match. Book Studio continues to preserve the saved plot on import.
+Unsupported workbooks and ambiguous sheet relationships require manual review.
+A missing warning does not prove that all cells match. Book Studio continues
+to preserve the saved plot on import.
 
 ### Markdown table export
 

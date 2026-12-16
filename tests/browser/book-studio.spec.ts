@@ -16777,6 +16777,61 @@ test('original layout locates an unsupported character in a later chapter and pr
   expect(downloads).toHaveLength(1);
 });
 
+test('checks worksheet differences across named tabs without guessing sheet files', async ({ page }) => {
+  const kit = composeExtensions([CoreExtension, BarChartExtension]);
+  const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });
+  expect(insertChart(editor, { kind: 'column', title: 'Orders', series: ['Plan', 'Actual'],
+    rows: [['April', 4, 4], ['May', 17, 17]] })).toBe(true);
+  const parts = unzipSync(exportDOCX(editor.state.doc).bytes);
+  const chart = 'word/charts/chart1.xml', workbook = 'word/embeddings/chart1.xlsx';
+  const sheets = unzipSync(parts[workbook]!);
+  const manifest = 'xl/workbook.xml', rels = 'xl/_rels/workbook.xml.rels', first = 'xl/worksheets/sheet1.xml';
+  const row = strFromU8(sheets[first]!);
+  sheets[first] = strToU8(row.replace('<c r="B3"><v>17', '<c r="B3"><v>21'));
+  sheets['xl/worksheets/sheet7.xml'] = strToU8(row.replace('<c r="B3"><v>17', '<c r="B3"><v>36'));
+  sheets[manifest] = strToU8(strFromU8(sheets[manifest]!).replace('</sheets>',
+    '<sheet name="May\'s orders" sheetId="2" r:id="sales"/></sheets>'));
+  const links = strFromU8(sheets[rels]!).replace('</Relationships>',
+    '<Relationship Id="sales" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet7.xml"/></Relationships>');
+  sheets[rels] = strToU8(links);
+  sheets['[Content_Types].xml'] = strToU8(strFromU8(sheets['[Content_Types].xml']!).replace('</Types>',
+    '<Override PartName="/xl/worksheets/sheet7.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
+  parts[chart] = strToU8(strFromU8(parts[chart]!).replace('Data!$C$2:$C$3', "'May''s orders'!$B$2:$B$3"));
+  function file(name: string) {
+    parts[workbook] = zipSync(sheets);
+    return { name, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      buffer: Buffer.from(zipSync(parts)) };
+  }
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles(file('Two sheets.docx'));
+  await page.locator('.import-notes > summary').click();
+  await page.locator('.import-notes').getByText('Two sheets.docx').click();
+  await expect(page.locator('.import-notes')).toContainText('worksheet cell Data!B3 contains 21.');
+  await page.goto('conversion-lab.html');
+  const input = page.getByLabel('Choose documents', { exact: true });
+  async function open(name: string) {
+    await input.setInputFiles(file(name));
+    const workspace = page.getByRole('region', { name: 'Conversion workspace: ' + name, exact: true });
+    await expect(workspace.locator('[data-fountain-chart-plot]').first()).toContainText('May');
+    return workspace;
+  }
+  const workspace = await open('Two sheets.docx');
+  await workspace.getByText('Review worksheet changes (2)').click();
+  await expect(workspace.getByText(/Word export builds a single sheet/)).toBeVisible();
+  await expect(workspace.getByText('Plan · Data!B3 · May · 17 → 21')).toBeVisible();
+  await expect(workspace.getByText("Actual · 'May''s orders'!B3 · May · 17 → 36")).toBeVisible();
+  await workspace.getByRole('button', { name: 'Apply worksheet values' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), workspace.getByRole('button', { name: 'Download export' }).click()]);
+  const reopened = importDOCX(await readFile(await download.path()), editor.state.schema).document;
+  const table = reopened.content.find(node => node.type.name === 'bar_chart')!.content.at(-1)!;
+  expect(table.child(2).content.map(cell => cell.textContent)).toEqual(['May', '21', '36']);
+  sheets[rels] = strToU8(links.replace('Id="sales"', 'Id="sales" TargetMode="External"'));
+  await expect((await open('External.docx')).getByText(/Review worksheet changes/)).toHaveCount(0);
+  sheets[rels] = strToU8(links.replace('sheet7.xml', 'sheet1.xml'));
+  await expect((await open('Aliased.docx')).getByText(/Review worksheet changes/)).toHaveCount(0);
+  editor.destroy();
+});
+
 test('maps worksheet differences by plot order and point index across horizontal and vertical series', async ({ page }) => {
   const kit = composeExtensions([CoreExtension, BarChartExtension]);
   const editor = createEditor({ schema: kit.schema, plugins: kit.plugins });

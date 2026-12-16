@@ -57,11 +57,8 @@ function columnLabel(index: number) {
 
 // Match only a direct A1 reference to this sheet. Absolute and relative
 // markers make no difference when reading the saved range in place.
-function pointAddress(formula: string, sheetName: string, count: number) {
-  const bang = formula.lastIndexOf('!');
-  const tab = formula.slice(0, bang);
-  if (bang < 1 || (tab !== sheetName && tab !== "'" + sheetName.replaceAll("'", "''") + "'")) return;
-  const range = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(formula.slice(bang + 1));
+function pointAddress(reference: string, count: number) {
+  const range = /^\$?([A-Z]{1,3})\$?([1-9]\d{0,6})(?::\$?([A-Z]{1,3})\$?([1-9]\d{0,6}))?$/.exec(reference);
   if (!range) return;
   const left = columnIndex(range[1]!), right = columnIndex(range[3] ?? range[1]!);
   const top = Number(range[2]), bottom = Number(range[4] ?? range[2]);
@@ -70,34 +67,52 @@ function pointAddress(formula: string, sheetName: string, count: number) {
   if (top === bottom && right - left + 1 === count) return (i: number) => columnLabel(left + i) + top;
 }
 
-// Only follow a direct single-sheet relationship. Never calculate a formula,
-// load an external workbook or use worksheet data to overwrite plotted values.
-function differences(plot: Element, parts: Record<string, Uint8Array>, chartPart: string, reviews?: WorksheetReview[]) {
+// Resolve names through the workbook manifest. A sheet ID, tab position and
+// worksheet filename are independent, even in a workbook with just one tab.
+function worksheetPaths(parts: Record<string, Uint8Array>) {
   const root = xml(parts['_rels/.rels'], rels, 'Relationships');
   const targets = children(root, 'Relationship').filter(item => item.getAttribute('Type') === office + '/officeDocument');
   const target = targets[0];
   if (targets.length !== 1 || !target || ![null, 'Internal'].includes(target.getAttribute('TargetMode'))
     || !['xl/workbook.xml', '/xl/workbook.xml'].includes(target.getAttribute('Target') ?? '')) return;
   const book = xml(parts['xl/workbook.xml'], sheet, 'workbook');
-  const tab = one(one(book, 'sheets'), 'sheet');
-  const id = tab.getAttributeNS(office, 'id');
-  const name = tab.getAttribute('name');
-  if (!id || !name) return;
   const links = xml(parts['xl/_rels/workbook.xml.rels'], rels, 'Relationships');
-  const matches = children(links, 'Relationship').filter(link => link.getAttribute('Id') === id);
-  const link = matches[0];
-  if (matches.length !== 1 || !link || link.getAttribute('Type') !== office + '/worksheet'
-    || ![null, 'Internal'].includes(link.getAttribute('TargetMode'))
-    || !['worksheets/sheet1.xml', '/xl/worksheets/sheet1.xml'].includes(link.getAttribute('Target') ?? '')) return;
-  const page = xml(parts['xl/worksheets/sheet1.xml'], sheet, 'worksheet');
+  const byId = new Map<string, Element>();
+  for (const link of children(links, 'Relationship')) {
+    const id = link.getAttribute('Id');
+    if (!id || byId.has(id)) return;
+    byId.set(id, link);
+  }
+  const paths = new Map<string, string>(), seen = new Set<string>();
+  for (const tab of children(one(book, 'sheets'), 'sheet')) {
+    const name = tab.getAttribute('name');
+    const link = byId.get(tab.getAttributeNS(office, 'id') ?? '');
+    if (!name || /[\[\]:*?\\/]/.test(name) || paths.has(name.toUpperCase()) ||
+        link?.getAttribute('Type') !== office + '/worksheet' ||
+        ![null, 'Internal'].includes(link.getAttribute('TargetMode'))) return;
+    const part = /^(?:\/xl\/)?(worksheets\/[A-Za-z0-9_-]+\.xml)$/.exec(link.getAttribute('Target') ?? '');
+    if (!part || seen.has(part[1]!.toLowerCase())) return;
+    seen.add(part[1]!.toLowerCase());
+    paths.set(name.toUpperCase(), 'xl/' + part[1]);
+  }
+  return paths;
+}
+
+function worksheetCells(bytes: Uint8Array | undefined) {
+  const page = xml(bytes, sheet, 'worksheet');
   const cells = new Map<string, Element>();
   for (const row of children(one(page, 'sheetData'), 'row')) {
     for (const cell of children(row, 'c')) {
       const address = cell.getAttribute('r');
-      if (!address || cells.has(address)) return;
+      if (!address || cells.has(address)) throw Error('Ambiguous worksheet cell');
       cells.set(address, cell);
     }
   }
+  return cells;
+}
+
+function differences(plot: Element, paths: Map<string, string>, load: (paths: Set<string>) => Record<string, Uint8Array>,
+  chartPart: string, reviews?: WorksheetReview[]) {
   let count = 0, first = '';
   const area = one(one(plot, 'chart'), 'plotArea');
   // Follow the same plot order as readNativeChart. Series IDs and physical
@@ -106,28 +121,41 @@ function differences(plot: Element, parts: Record<string, Uint8Array>, chartPart
     const orders = children(series, 'order');
     const order = Number(orders[0]?.getAttribute('val') ?? index);
     if (orders.length > 1 || !Number.isSafeInteger(order) || order < 0) throw Error('Invalid series order');
-    return { series, order };
+    const ref = one(one(series, 'val'), 'numRef');
+    const formula = one(ref, 'f').textContent ?? '';
+    const bang = formula.lastIndexOf('!');
+    const tab = formula.slice(0, bang);
+    const quoted = /^'((?:[^']|'')+)'$/.exec(tab);
+    const name = quoted ? quoted[1]!.replaceAll("''", "'") : tab;
+    const path = paths.get(name.toUpperCase());
+    if (!path || bang < 1 || (!quoted && /['!]/.test(tab))) throw Error('Unknown worksheet');
+    return { ref, order, path, tab, range: formula.slice(bang + 1) };
   }).sort((a, b) => a.order - b.order);
+  // Expand each referenced sheet once, within the existing aggregate ZIP budget.
+  const wanted = new Set(all.map(item => item.path));
+  const files = load(wanted);
+  const sheets = new Map(Array.from(wanted, path => [path, worksheetCells(files[path])] as const));
   const changes: Change[] = [];
   let eligible = !!reviews, rows = 0;
-  for (const [column, { series, order }] of all.entries()) {
+  for (const [column, { ref, order, path, tab, range }] of all.entries()) {
     if (all[column - 1]?.order === order) return;
-    const ref = one(one(series, 'val'), 'numRef');
+    const cells = sheets.get(path)!;
     const cache = one(ref, 'numCache'), points = children(cache, 'pt');
     if (column && points.length !== rows) eligible = false;
     rows = points.length;
-    const at = pointAddress(one(ref, 'f').textContent ?? '', name, rows);
+    const at = pointAddress(range, rows);
     if (!at || one(cache, 'ptCount').getAttribute('val') !== String(rows)) return;
     const seen = new Set<number>();
     for (const point of points) {
       const raw = point.getAttribute('idx'), i = Number(raw);
       if (!Number.isInteger(i) || i < 0 || i >= rows || raw !== String(i) || seen.has(i)) return;
       seen.add(i);
-      const address = at(i);
-      const cell = cells.get(address);
+      const key = at(i);
+      const cell = cells.get(key);
       if (!cell || ![null, 'n'].includes(cell.getAttribute('t')) || children(cell, 'f').length) continue;
       const plotted = numeric(point), stored = numeric(cell);
       if (plotted === stored) continue;
+      const address = paths.size > 1 ? tab + '!' + key : key;
       count++;
       if (count > 100) eligible = false;
       if (eligible) changes.push({ address, plotted, stored: one(cell, 'v').textContent!.trim(), row: i + 1, column: column + 1 });
@@ -164,8 +192,9 @@ export function chartWorkbookWarnings(source: Uint8Array, books: readonly DOCXCh
   for (const { chartPart, bytes } of candidates) {
     if (bytes.length > 2 * 1024 * 1024 || !plots[chartPart]) continue;
     try {
-      const parts = extract(bytes, new Set(['_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml']));
-      const message = differences(xml(plots[chartPart], chart, 'chartSpace'), parts, chartPart, reviews);
+      const paths = worksheetPaths(extract(bytes, new Set(['_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels'])));
+      if (!paths?.size) continue;
+      const message = differences(xml(plots[chartPart], chart, 'chartSpace'), paths, wanted => extract(bytes, wanted), chartPart, reviews);
       if (message) issues.push({ code: 'chart-worksheet-mismatch', sourcePart: chartPart, message });
     } catch { /* Unknown or incomplete workbooks remain opaque. */ }
   }
