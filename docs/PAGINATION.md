@@ -393,6 +393,33 @@ one canonical editable model representation. Repeated preview and editable-page
 shell furniture is view-only and excluded from selection, clipboard,
 accessibility, and JSON.
 
+### Inserting notes in a multi-document book
+
+When chapters have separate editors, pass the footnote IDs from the other
+chapters to `insertFootnote`. For example, a reference to `survey` in the
+active chapter can point to a definition in a separate notes chapter.
+
+```ts
+import { insertFootnote, inspectFootnotes } from 'fountainjs-editor/pages'
+
+const notes = inspectFootnotes(notesEditor.state.doc)
+const inserted = insertFootnote(editor, {
+  content: 'Second measurement',
+  otherSections: [{
+    references: new Set(notes.references.map(note => note.id)),
+    definitions: new Set(notes.definitions.map(note => note.id)),
+  }],
+})
+```
+
+Supply one index per sibling chapter and exclude the active document.
+Insertion reserves IDs across the supplied chapters. A marker without a
+local definition needs exactly one external destination. A local definition
+without a local marker needs a reference in a sibling that has no definition
+of its own for that ID. The command only edits the active document.
+With no indexes, insertion still validates the standalone document.
+`inspectFootnotes` and `assertFootnotes` always report on one document.
+
 ## Cut and move ownership
 
 A successful native cut records one transient transfer in the live editor.

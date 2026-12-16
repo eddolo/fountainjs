@@ -6,6 +6,7 @@ import { FountainEditor, FountainToolbar, FountainToolbarButton, FountainToolbar
 import { createPortal } from 'react-dom';
 import { FountainIntegrityInspector } from 'fountainjs-editor/react/integrity';
 import { checkIllustration } from './book-images';
+import { chapterFootnotes } from './publication-footnotes';
 import { ChartSettings } from './ChartSettings';
 import { ChapterLink } from './ChapterLink';
 import { usesBodyHeading, type Book, type BookSection } from './project';
@@ -123,6 +124,10 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
     }) : undefined;
   const definition = footnotes.definitions.find(item => item.path.length === 1 && item.path[0] === selection.path[0]);
   const active = reference ?? definition;
+  const destinations = reference && !footnotes.definitions.some(note => note.id === reference.id)
+    ? book.sections.filter(section => section.id !== activeId && chapterFootnotes(section).definitions.has(reference.id)).length
+    : 1;
+  const needsRepair = destinations !== 1;
   const controls = useRef<HTMLDivElement>(null);
   const activePath = active?.path.join('.');
   useLayoutEffect(() => {
@@ -151,11 +156,35 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
 
   const editNote = (id: string, index = 0) => {
     if (!selectFootnoteDefinition(editor, id)) {
-      if (!chapterNotes.open(id, index)) report('This footnote has no editable text.');
+      if (chapterNotes.open(id, index)) return;
+      const marker = footnotes.references.filter(item => item.id === id)[index];
+      if (marker && !footnotes.definitions.some(item => item.id === id)) {
+        selectNode(editor, marker.path);
+        focusEditor();
+      } else report('This footnote has no editable text.');
       return;
     }
     returnTo.current = { id, index };
     setNotice(undefined);
+    focusEditor();
+  };
+
+  const replaceNote = () => {
+    if (!reference || !needsRepair || !editor.editable || editor.state.doc !== doc) return;
+    // Retarget this occurrence only. Other chapters, including the recovery
+    // copy of a deleted chapter, may still own the original ID.
+    const id = crypto.randomUUID();
+    const { schema } = editor.state;
+    const note = schema.node('footnote_definition', { id }, [schema.node('paragraph', {}, [schema.text('')])]);
+    const transaction = editor.state.createTransaction()
+      .setNodeAttrs(reference.path, { id })
+      .replace(doc.childCount, doc.childCount, [note])
+      .setSelection(Selection.cursor([doc.childCount, 0, 0], 0));
+    if (!editor.dispatch(transaction)) {
+      report('Could not create a replacement footnote.');
+      return;
+    }
+    returnTo.current = { id, index: 0 };
     focusEditor();
   };
 
@@ -172,12 +201,12 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
     const cursor = Selection.cursor(text.endPath, text.to);
     const id = crypto.randomUUID();
     if ((!state.selection.eq(cursor) && !editor.dispatch(state.createTransaction().setSelection(cursor).setMeta('addToHistory', false)))
-      || !insertFootnote(editor, { id })) {
+      || !insertFootnote(editor, { id, otherSections: book.sections.filter(section => section.id !== activeId).map(chapterFootnotes) })) {
       const current = editor.state;
       if (current.doc === state.doc && !current.selection.eq(state.selection)) {
         editor.dispatch(current.createTransaction().setSelection(state.selection).setMeta('addToHistory', false));
       }
-      report('Could not insert the footnote. Check that any existing notes in this chapter have a reference.');
+      report('Could not insert the footnote. Check that each marker has one note and each note has a reference.');
       return;
     }
     editNote(id);
@@ -324,7 +353,11 @@ export function BookWritingSurface({ spellcheck, editor, composer, chapterNotes,
       <button type="button" onClick={() => { setImageError(undefined); focusEditor(); }}>Dismiss</button>
     </div>}
     {active && <div ref={controls} className="book-footnote-actions" role="group" aria-label="Current footnote">
-      {reference && <FountainToolbarButton label="Edit footnote" onAction={() => {
+      {needsRepair && <>
+        <span>{destinations ? 'Multiple notes match this marker.' : 'This marker has no note.'}</span>
+        <FountainToolbarButton label="Write note for this marker" onAction={replaceNote} />
+      </>}
+      {reference && !needsRepair && <FountainToolbarButton label="Edit footnote" onAction={() => {
         editNote(reference.id, footnotes.references.filter(item => item.id === reference.id).indexOf(reference));
       }} />}
       {definition && (externalReturn || footnotes.references.some(item => item.id === definition.id)) &&

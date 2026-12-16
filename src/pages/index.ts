@@ -7,7 +7,7 @@ import {
   type NodeDOMContext,
   type NodeSpec,
 } from '../core';
-import { getNodeAtPath, getTextLeaves } from '../core/transaction/path';
+import { comparePaths, getNodeAtPath, getTextLeaves } from '../core/transaction/path';
 import { defineExtension, type FountainExtension } from '../extensions/extension';
 import { createFootnoteClipboardPlugin } from './clipboard';
 import {
@@ -84,8 +84,8 @@ export function computeFootnoteNumbering(document: Node): readonly FootnoteNumbe
     id: entry.id,
     number: entry.number,
     label: String(entry.number),
-    referencePaths: Object.freeze([...entry.referencePaths]),
-    definitionPaths: Object.freeze([...entry.definitionPaths]),
+    referencePaths: Object.freeze(entry.referencePaths),
+    definitionPaths: Object.freeze(entry.definitionPaths),
   })));
   footnoteNumberingCache.set(document, result);
   footnoteNumberByIdCache.set(document, new Map(result.map((entry) => [entry.id, entry])));
@@ -243,30 +243,20 @@ export function inspectFootnotes(document: Node): FootnoteReport {
     if (node.type.name === 'footnote_definition') definitions.push(occurrence(node, path));
   });
 
-  const definitionIds = new Map<string, FootnoteOccurrence[]>();
-  definitions.forEach((entry) => definitionIds.set(entry.id, [...(definitionIds.get(entry.id) ?? []), entry]));
-  const referencedIds = new Set(references.map((entry) => entry.id));
+  const definitionIds = new Map<string, number>();
+  for (const { id } of definitions) definitionIds.set(id, (definitionIds.get(id) ?? 0) + 1);
+  const referencedIds = new Set(references.map(entry => entry.id));
   const issues: FootnoteIssue[] = [];
-  definitions.forEach((entry) => {
-    if (entry.path.length !== 1) issues.push(Object.freeze({
-      code: 'nested-definition', id: entry.id, path: entry.path,
-      detail: `Footnote definition ${entry.id} must be a top-level document block.`,
-    }));
-    if ((definitionIds.get(entry.id)?.length ?? 0) > 1) issues.push(Object.freeze({
-      code: 'duplicate-definition', id: entry.id, path: entry.path,
-      detail: `Footnote ${entry.id} has more than one definition.`,
-    }));
-    if (!referencedIds.has(entry.id)) issues.push(Object.freeze({
-      code: 'unreferenced-definition', id: entry.id, path: entry.path,
-      detail: `Footnote definition ${entry.id} has no reference.`,
-    }));
-  });
-  references.forEach((entry) => {
-    if (!definitionIds.has(entry.id)) issues.push(Object.freeze({
-      code: 'missing-definition', id: entry.id, path: entry.path,
-      detail: `Footnote reference ${entry.id} has no definition.`,
-    }));
-  });
+  const report = (entry: FootnoteOccurrence, code: FootnoteIssueCode, detail: string) =>
+    issues.push(Object.freeze({ code, id: entry.id, path: entry.path, detail }));
+  for (const entry of definitions) {
+    if (entry.path.length !== 1) report(entry, 'nested-definition', 'Footnote definition ' + entry.id + ' must be a top-level document block.');
+    if (definitionIds.get(entry.id)! > 1) report(entry, 'duplicate-definition', 'Footnote ' + entry.id + ' has more than one definition.');
+    if (!referencedIds.has(entry.id)) report(entry, 'unreferenced-definition', 'Footnote definition ' + entry.id + ' has no reference.');
+  }
+  for (const entry of references) {
+    if (!definitionIds.has(entry.id)) report(entry, 'missing-definition', 'Footnote reference ' + entry.id + ' has no definition.');
+  }
 
   return Object.freeze({
     references: Object.freeze(references),
@@ -284,6 +274,12 @@ export function assertFootnotes(document: Node): void {
 export interface InsertFootnoteOptions {
   readonly id?: string;
   readonly content?: string | readonly Node[];
+  /** Note IDs in sibling documents, excluding the current document. Local
+   * definitions take precedence. External destinations must be unique. */
+  readonly otherSections?: readonly {
+    readonly references: ReadonlySet<string>;
+    readonly definitions: ReadonlySet<string>;
+  }[];
 }
 
 export interface PagesExtensionOptions {
@@ -298,12 +294,16 @@ function defaultFootnoteId(): string {
   return globalThis.crypto.randomUUID();
 }
 
-function uniqueFootnoteId(editor: Editor, supplied: string | undefined, factory: (editor: Editor) => string): string | null {
+function uniqueFootnoteId(editor: Editor, { id: supplied, otherSections }: InsertFootnoteOptions, factory: (editor: Editor) => string): string | null {
   const report = inspectFootnotes(editor.state.doc);
   const occupied = new Set([
     ...report.references,
     ...report.definitions,
   ].map((entry) => entry.id));
+  for (const section of otherSections ?? []) {
+    for (const id of section.references) occupied.add(id);
+    for (const id of section.definitions) occupied.add(id);
+  }
   if (supplied !== undefined) return validFootnoteId(supplied) && !occupied.has(supplied) ? supplied : null;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const candidate = factory(editor);
@@ -352,7 +352,7 @@ function insertFootnoteWithFactory(
   const referenceType = editor.state.schema.nodes.footnote_reference;
   const definitionType = editor.state.schema.nodes.footnote_definition;
   const content = footnoteContent(editor, options.content);
-  const id = uniqueFootnoteId(editor, options.id, idFactory);
+  const id = uniqueFootnoteId(editor, options, idFactory);
   if (!referenceType || !definitionType || !content || !id) return false;
 
   const definition = definitionType.create({ id }, content);
@@ -360,14 +360,19 @@ function insertFootnoteWithFactory(
     const transaction = placeFootnoteReference(editor, editor.state.selection, referenceType.create({ id }), definition);
     if (!transaction) return false;
     editor.state.schema.validate(transaction.doc);
-    assertFootnotes(transaction.doc);
+    const others = options.otherSections ?? [];
+    for (const issue of inspectFootnotes(transaction.doc).issues) {
+      if (issue.code === 'missing-definition' && others.filter(s => s.definitions.has(issue.id)).length === 1) continue;
+      if (issue.code === 'unreferenced-definition' && others.some(s => s.references.has(issue.id) && !s.definitions.has(issue.id))) continue;
+      return false;
+    }
     return editor.dispatch(transaction);
   } catch { return false; }
 }
 
 /** Inserts an inline reference and its top-level definition in one transaction. */
 export function insertFootnote(editor: Editor, options: InsertFootnoteOptions = {}): boolean {
-  return insertFootnoteWithFactory(editor, options, () => defaultFootnoteId());
+  return insertFootnoteWithFactory(editor, options, defaultFootnoteId);
 }
 
 function placeFootnoteReference(editor: Editor, selection: Selection, reference: Node, definition?: Node) {
@@ -424,15 +429,6 @@ export function selectFootnoteDefinition(editor: Editor, id: string): boolean {
   } catch { return false; }
 }
 
-function comparePathDescending(left: readonly number[], right: readonly number[]): number {
-  const length = Math.max(left.length, right.length);
-  for (let index = 0; index < length; index += 1) {
-    const difference = (right[index] ?? -1) - (left[index] ?? -1);
-    if (difference) return difference;
-  }
-  return 0;
-}
-
 /** Removes every reference and the definition for one footnote atomically. */
 export function removeFootnote(editor: Editor, id: string): boolean {
   if (!editor.editable || !validFootnoteId(id)) return false;
@@ -440,7 +436,7 @@ export function removeFootnote(editor: Editor, id: string): boolean {
   const paths = [
     ...report.references.filter((entry) => entry.id === id),
     ...report.definitions.filter((entry) => entry.id === id),
-  ].map((entry) => entry.path).sort(comparePathDescending);
+  ].map((entry) => entry.path).sort((a, b) => comparePaths(b, a));
   if (!paths.length) return false;
   try {
     const transaction = editor.state.createTransaction();
@@ -452,7 +448,7 @@ export function removeFootnote(editor: Editor, id: string): boolean {
 
 /** Creates the optional portable page-intent extension. Automatic page boundaries are never persisted. */
 export function createPagesExtension(options: PagesExtensionOptions = {}): FountainExtension {
-  const idFactory = options.footnoteIdFactory ?? (() => defaultFootnoteId());
+  const idFactory = options.footnoteIdFactory ?? defaultFootnoteId;
   return defineExtension({
     name: 'pages',
     plugins: [createFootnoteClipboardPlugin({ idFactory })],

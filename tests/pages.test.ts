@@ -43,6 +43,28 @@ function pagesKit(...extensions: Parameters<typeof composeExtensions>[0]) {
 }
 
 describe('portable page intent', () => {
+  it('allows an independent note only when sibling chapters account for the existing note pairs', () => {
+    const { schema, plugins } = pagesKit(HistoryExtension);
+    const editor = createEditor({ schema, plugins, content: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Reading' }, { type: 'footnote_reference', attrs: { id: 'east' } }] },
+      { type: 'footnote_definition', attrs: { id: 'west' }, content: [paragraph('West datum')] },
+    ] } });
+    const original = editor.getJSON();
+    const other = { definitions: new Set(['east', 'reserved']), references: new Set(['west']) };
+    expect(insertFootnote(editor, { id: 'new' })).toBe(false);
+    expect(insertFootnote(editor, { id: 'new', otherSections: [other, other] })).toBe(false);
+    expect(insertFootnote(editor, { id: 'new', otherSections: [
+      { ...other, definitions: new Set(['east', 'west']) },
+    ] })).toBe(false);
+    expect(insertFootnote(editor, { id: 'reserved', otherSections: [other] })).toBe(false);
+    expect(editor.getJSON()).toEqual(original);
+    expect(insertFootnote(editor, { id: 'new', otherSections: [other] })).toBe(true);
+    expect(inspectFootnotes(editor.state.doc).issues.map(issue => issue.id)).toEqual(['west', 'east']);
+    expect(undo(editor)).toBe(true);
+    expect(editor.getJSON()).toEqual(original);
+    editor.destroy();
+  });
+
   it('keeps the optional schema absent from the core and validates portable identities', () => {
     expect(() => new Schema(composeExtensions([CoreExtension]).schema).node('page_break')).toThrow(/Unknown/);
     const schema = new Schema(pagesKit().schema);

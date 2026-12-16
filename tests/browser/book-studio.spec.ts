@@ -14301,6 +14301,68 @@ test('opens an external EPUB footnote as an editable note and republishes its li
   await expect(note).toHaveText('The sensor was calibrated on Monday. Recorded by the survey team.');
 });
 
+test('repairs only the chosen missing note, supports undo and saves both replacement notes', async ({ page }, info) => {
+  const book: Book = {
+    format: 'fountain-book', version: 1, id: 'lost-notes', title: 'Observations', author: 'Ada', language: 'en', description: '',
+    sections: [{ id: 'one', kind: 'chapter', title: 'Stations', body: { type: 'doc', content: ['East', 'West'].map(text => ({
+      type: 'paragraph', content: [{ type: 'text', text }, { type: 'footnote_reference', attrs: { id: 'lost' } }],
+    })) } }],
+  };
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'observations.fbook', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const markers = editor.locator('[data-fountain-footnote-reference] a');
+  const notes = editor.locator('[data-fountain-footnote-definition]');
+  const repair = page.getByRole('button', { name: 'Write note for this marker' });
+  await markers.last().click();
+  await expect(repair).toBeInViewport();
+  await repair.click();
+  await expect(notes).toHaveCount(1);
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Control+z');
+  await expect(notes).toHaveCount(0);
+  await expect(markers).toHaveText(['1', '1']);
+  for (const index of [1, 0]) {
+    await markers.nth(index).click();
+    await repair.click();
+    await page.keyboard.insertText(index ? 'West datum.' : 'East datum.');
+    await expect(notes.last()).toHaveText(index ? 'West datum.' : 'East datum.');
+    await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+    await expect(markers).toHaveText(['1', '2']);
+  }
+  await expect(page.locator('.save-state')).toHaveText('Saved locally');
+  await page.reload();
+  await expect(notes).toHaveText(['West datum.', 'East datum.']);
+  await checkStationNotes(page, info, ['East', 'West'], 'Stations');
+});
+
+test('adds a local footnote beside a cross-chapter EPUB reference without breaking either note', async ({ page }) => {
+  await page.goto('book-studio.html');
+  await page.getByLabel('Open book project file').setInputFiles({
+    name: 'cross-chapter.epub', mimeType: 'application/epub+zip', buffer: Buffer.from(makeEPUB(crossChapterNotes)),
+  });
+  const editor = page.getByRole('textbox', { name: 'Manuscript text', exact: true });
+  const markers = editor.locator('[data-fountain-footnote-reference] a');
+  const notes = editor.locator('[data-fountain-footnote-definition]');
+  await expect(markers).toHaveText(['1', '1']);
+  await editor.getByText('The calibration readings', { exact: false }).first().click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'Insert footnote', exact: true }).click();
+  await expect(notes).toHaveCount(1);
+  await page.keyboard.insertText('Independent check.');
+  await expect(notes).toHaveText('Independent check.');
+  await expect(markers).toHaveText(['1', '2', '2']);
+  await markers.last().click();
+  await expect(notes).toContainText('The reference gauge was checked');
+  await page.getByRole('button', { name: 'Back to reference', exact: true }).click();
+  await markers.first().click();
+  await expect(notes).toHaveText('Independent check.');
+  await expect(editor).toBeFocused();
+});
+
 test('follows a cross-chapter EPUB footnote in Book Studio and returns to the original marker', async ({ page }, info) => {
   await page.goto('book-studio.html');
   await expect(page.getByRole('button', { name: /Drop or open manuscripts or PDFs/ })).toBeVisible();
@@ -14540,7 +14602,7 @@ async function openLegacyNotes(page: Page) {
   return { titles, button };
 }
 
-async function checkStationNotes(page: Page, info: TestInfo, titles: string[], merged = false) {
+async function checkStationNotes(page: Page, info: TestInfo, titles: string[], combinedTitle?: string) {
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: /Export EPUB/ }).click();
   const path = info.outputPath('recovered.epub');
@@ -14556,10 +14618,10 @@ async function checkStationNotes(page: Page, info: TestInfo, titles: string[], m
     });
     for (const [index, title] of titles.entries()) {
       await reader.goto(base + 'EPUB/nav.xhtml');
-      await reader.getByRole('link', { name: merged ? titles[0] : title, exact: true }).click();
+      await reader.getByRole('link', { name: combinedTitle ?? title, exact: true }).click();
       const markers = reader.locator('a[role="doc-noteref"]');
-      await expect(markers).toHaveCount(merged ? titles.length : 1);
-      const marker = markers.nth(merged ? index : 0);
+      await expect(markers).toHaveCount(combinedTitle ? titles.length : 1);
+      const marker = markers.nth(combinedTitle ? index : 0);
       await expect(marker).toHaveText(String(index + 1));
       const ref = await marker.getAttribute('id');
       await marker.click();
@@ -14578,7 +14640,7 @@ test('merges chapters with reused Word note numbers without confusing their EPUB
   await button('Merge with previous chapter').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Merge chapters' }).click();
   await expect(page.locator('.sheet [data-fountain-footnote-reference] a')).toHaveText(['1', '2']);
-  await checkStationNotes(page, info, titles, true);
+  await checkStationNotes(page, info, titles, titles[0]);
 });
 
 test('warns before removing a footnote chapter and locates the broken marker until restored', async ({ page }) => {
