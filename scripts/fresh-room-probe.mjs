@@ -18,10 +18,13 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   const root = document.getElementById('root');
   const fresh = bytes ? undefined : new Y.Doc();
   if (fresh) fresh.clientID = 123456789;
+  const profile = window.roomProfile && mode !== 'seed';
+  if (profile) console.profile('replay');
   const start = performance.now();
   const doc = mode === 'stock' ? new Y.Doc() : bytes ? openTrustedYjsSnapshotV1(bytes) : fresh;
   if (mode === 'stock') Y.applyUpdate(doc, bytes);
   const loaded = bytes ? performance.now() : start;
+  if (profile) { console.profileEnd('replay'); console.profile('model'); }
   // Isolated benchmark only. Give the reopening writer a stable identity
   // distinct from the seed so equivalent edits have comparable Yjs bytes.
   if (bytes) doc.clientID = 987654321;
@@ -46,6 +49,7 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
   } } }));
   const editor = createEditor({ schema: kit.schema, plugins, content });
   const model = performance.now();
+  if (profile) { console.profileEnd('model'); console.profile('mount'); }
   if (mode === 'seed') {
     if (deleted) {
       editor.dispatch(editor.createTransaction().replaceNode([2500]));
@@ -68,7 +72,10 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
     if (!(view.dom.offsetHeight > 0)) throw Error('Missing rendered document');
     timings[phase + 'ThroughLayout'] = performance.now() - since;
   };
+  if (profile) console.profileEnd('mount');
+  if (profile && layout) console.profile('layout');
   flush('open', start);
+  if (profile && layout) console.profileEnd('layout');
   const nodes = view.dom.querySelectorAll(':scope > p');
   const verifyHighlights = () => {
     if (!highlights) return;

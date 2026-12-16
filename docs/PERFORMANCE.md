@@ -45,6 +45,24 @@ node scripts/compare-yjs-seed.mjs e427e2a9 --structured --edits --layout
 
 ## Isolating snapshot replay from editor startup
 
+To investigate where Chromium spends CPU time, run
+`node scripts/compare-yjs-seed.mjs --compare-replay --profile --edits --layout`.
+The two paths share an unminified bundle and the same 5,000-paragraph snapshot.
+The runner samples each path five times at a requested interval of 150 µs.
+It checks the opening bytes and DOM and the results of both edits as in the
+timed comparison. The output groups self samples by function and generated
+line number for replay, model setup, DOM mount and the optional layout flush.
+Line zero indicates no generated source location. Use the bundle hash to
+identify which generated lines belong together. The counts include garbage
+collection and are diagnostic only. Run without `--profile` for timings.
+
+In a local Chromium 151 run on editor source `8978340c`, native decoding
+accounted for 555 replay samples on the stock path. On the trusted path the
+largest groups were garbage collection (134), Yjs item integration (90) and
+string reading (60). The two paths had similar layout flush counts (283 and
+281). Check allocation costs separately from decoding before attributing
+the remaining opening time to string handling.
+
 For a change to the trusted V1 decoder alone, run
 `node scripts/compare-yjs-seed.mjs a42f44eb --decoder --reopen --edits --layout`.
 Both bundles use the current application. Only the baseline decoder comes
