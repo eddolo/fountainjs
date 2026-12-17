@@ -183,6 +183,18 @@ it('counts cached text occurrences and new text against the unchanged character 
   expect(() => validateRetainedDocument(schema.node('doc', {}, [paragraph, schema.node('paragraph', {}, [schema.text('x')])]), schema)).toThrow('Retained document is too large.');
 });
 
+it('keeps distinct character bounds for neighboring paragraphs of the same shape', () => {
+  const schema = boundsSchema();
+  const paragraph = (text: string) => schema.node('paragraph', {}, [schema.text(text)]);
+  const short = paragraph('a'), sameLength = paragraph('b'), longer = paragraph('cd');
+  const doc = schema.node('doc', {}, [short, sameLength, longer]);
+  validateRetainedDocument(doc, schema);
+  const million = schema.text('x'.repeat(1_000_000));
+  const rest = schema.node('paragraph', {}, [...Array(9).fill(million), schema.text('x'.repeat(999_999))]);
+  validateRetainedDocument(doc.copy([rest, sameLength]), schema);
+  expect(() => validateRetainedDocument(doc.copy([rest, longer]), schema)).toThrow('Retained document is too large.');
+});
+
 it('invalidates portable summaries when a retained node type name changes', () => {
   const schema = boundsSchema(), document = schema.node('doc', {}, [schema.node('leaf')]), type = schema.nodes.leaf as { name: string }, name = type.name;
   validateRetainedDocument(document, schema);

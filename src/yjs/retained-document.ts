@@ -248,6 +248,9 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
   // Keep this proof local to a single walk with stable names and serializers.
   const checkedMarks = new Set<Mark['type']>();
   const checkedNames = new Set<string>();
+  // Adjacent paragraphs often have the same shape and text length. Reuse
+  // only the numeric summary, after checking each subtree independently.
+  const recent: PortableBounds[] = [];
   // During a synchronous walk, summary hits and model defaults
   // run no host serialization. Recheck after any other metadata, and at
   // the start of every call (including reentrant validation).
@@ -288,21 +291,20 @@ export function validateRetainedDocument(document: Node, schema: Schema): void {
       if (simple) checkedMarks.add(simple);
     }
     let count = 1, text = node.text?.length ?? 0, height = 0;
-    let cacheable = reusable && (known && unmarked || standardSerialization()) && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
+    reusable &&= (known && unmarked || standardSerialization()) && names.get(node.type) === node.type.name && Object.getPrototypeOf(node) === Node.prototype && Object.isFrozen(node)
       && (node.text === undefined || typeof node.text === 'string')
       && (known || frozenJSON(node.attrs)) && node.marks.every(mark => names.get(mark.type) === mark.type.name
         && Object.getPrototypeOf(mark) === ModelMark.prototype && Object.isFrozen(mark) && frozenJSON(mark.attrs));
-    // Host serializers may mutate type names or global serialization behavior.
-    // After one uncacheable value, keep the rest of this evaluation fully live.
-    if (!cacheable) reusable = false;
-    plain = cacheable && known && (unmarked && !encodeText || !!simple);
+    // Host serializers may mutate names or serialization behavior. Once
+    // false, reusable stays false for this walk, including all ancestors.
+    plain = reusable && known && (unmarked && !encodeText || !!simple);
     for (const child of node.content) {
       const bounds = visit(child, depth + 1); count += bounds.nodes; text += bounds.characters; height = Math.max(height, bounds.height + 1);
-      cacheable &&= bounds.cacheable;
     }
-    cacheable &&= reusable;
-    const bounds = { nodes: count, characters: text, height, cacheable };
-    if (cacheable) certified.bounds.set(node, bounds);
+    const last = recent[depth];
+    const bounds = last?.nodes === count && last.characters === text && last.height === height
+      ? last : recent[depth] = { nodes: count, characters: text, height };
+    if (reusable) certified.bounds.set(node, bounds);
     return bounds;
   };
   visit(document, 0);
@@ -314,7 +316,6 @@ interface PortableBounds {
   readonly nodes: number;
   readonly characters: number;
   readonly height: number;
-  readonly cacheable: boolean;
 }
 // Weak keys retain no document snapshots. This certifies only immutable data
 // portability and aggregate bounds; live schema/factory rules remain separate.

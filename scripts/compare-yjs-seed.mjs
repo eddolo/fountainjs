@@ -82,10 +82,14 @@ async function instrument(page, key) {
   await session.send('Profiler.enable');
   await session.send('Profiler.setSamplingInterval', { interval: 150 });
   await page.evaluate(() => { window.roomProfile = true; });
-  const phases = new Set();
+  const phases = new Set(['replay', 'model', 'mount']);
+  if (layout) phases.add('layout');
+  if (edits) {
+    phases.add('firstEdit');
+    phases.add('secondEdit');
+  }
   session.on('Profiler.consoleProfileFinished', ({ title, profile }) => {
-    if (!['replay', 'model', 'mount', 'layout'].includes(title)) return;
-    phases.add(title);
+    if (!phases.delete(title)) return;
     const counts = samples[key][title] ??= new Map();
     for (const { callFrame, hitCount } of profile.nodes) {
       if (!hitCount) continue;
@@ -96,7 +100,7 @@ async function instrument(page, key) {
   return async () => {
     await session.send('Profiler.disable');
     await session.detach();
-    if (phases.size !== (layout ? 4 : 3)) throw Error('Missing room CPU profile phase');
+    if (phases.size) throw Error('Missing room CPU profile phase: ' + [...phases].join(', '));
   };
 }
 let html, snapshot, afterEdit;

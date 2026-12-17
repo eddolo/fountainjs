@@ -96,16 +96,22 @@ window.probe = async (structured = false, mode = 'fresh', retain = false, edits 
     throw Error('Opening changed the shared document');
   const wire = await crypto.subtle.digest('SHA-256', update);
   const html = Array.from(new Uint8Array(wire)).join(',') + view.dom.innerHTML;
+  if (profile && edits) console.profile('firstEdit');
   const editStart = performance.now();
   editor.dispatch(editor.createTransaction().insertText([4999, 0], 14, '!'));
   const firstEdit = performance.now() - editStart;
   flush('firstEdit', editStart);
   let secondEdit;
   if (edits) {
+    if (profile) {
+      console.profileEnd('firstEdit');
+      console.profile('secondEdit');
+    }
     const secondStart = performance.now();
     editor.dispatch(editor.createTransaction().insertText([4999, 0], 15, '?'));
     secondEdit = performance.now() - secondStart;
     flush('secondEdit', secondStart);
+    if (profile) console.profileEnd('secondEdit');
   }
   const edited = view.dom.querySelectorAll(':scope > p');
   verifyHighlights();
