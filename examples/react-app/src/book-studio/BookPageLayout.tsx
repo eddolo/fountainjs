@@ -872,7 +872,7 @@ async function copyPassage(owner: Document, book: Book, flow: PrintFlow, notice:
   const selection = owner.getSelection();
   if (event?.defaultPrevented) return;
   if (!selection?.rangeCount || selection.isCollapsed) {
-    if (!event) notice('Select manuscript text on the page first.');
+    if (!event) notice('Select text on the page or choose Select manuscript to copy the whole book.');
     return;
   }
   const range = selection.getRangeAt(0);
@@ -1494,7 +1494,7 @@ export function BookPageLayout({ book, repairContents, editTarget, editText, act
           onMouseDown={event => event.preventDefault()} onClick={() => current && void copyPassage(current.owner, book, current.flow, setEditNotice, 'formatted')}>Copy formatted</button>
       </div>
     </div>
-    {needsCopyButtons && <p className="preview-note">Use the copy buttons above. Keyboard shortcuts can repeat text across pages in this browser.</p>}
+    {needsCopyButtons && <p className="preview-note">For the whole book, choose Select manuscript, then Copy text or Copy formatted. Keyboard shortcuts can repeat text across pages or leave nothing selected in this browser.</p>}
     {undoReferences && <div className="preview-note"><button onClick={() => finishReview(undoReferences())}>{undoTitleLinks ? 'Undo title links' : 'Undo page number updates'}</button></div>}
     {!!current?.references?.length && applyReferences && <ReferenceReview book={book} entries={current.references}
       summaryRef={referenceSummary} apply={(...args) => finishReview(applyReferences(...args))} editText={editText} />}

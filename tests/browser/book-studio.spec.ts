@@ -4803,7 +4803,11 @@ test('restores formatted mixed-direction text after a Word download', async ({ p
   await expectReopenedEdition(page, 'Creek discharge field report', 'mixed.docx');
   await expect(page.getByLabel('Book title', { exact: true })).toHaveValue('Creek discharge field report');
   await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Mina Chen');
-  await page.getByRole('navigation', { name: 'Manuscript sections' }).getByRole('button', { name: 'Observations', exact: true }).click();
+  // Word uses the printed heading for the section and the shorter EPUB label in Contents.
+  const outline = page.getByRole('navigation', { name: 'Manuscript sections' });
+  await expect(outline.getByRole('button', { name: 'Creek discharge observations', exact: true })).toBeVisible();
+  await page.getByText('Imported contents', { exact: true }).click();
+  await page.locator('.imported-contents').getByRole('button', { name: 'Observations', exact: true }).click();
   await expect(writer.getByRole('heading', { name: 'Creek discharge observations', exact: true })).toBeVisible();
   await expect(writer.locator('bdi[dir="rtl"]')).toHaveText('שלום Badge עולם');
   await expect(badge).toHaveText('Badge');
@@ -7963,7 +7967,21 @@ test('copies from a quote into a list across a printed page break', async ({ pag
   await expect(page.locator('body')).toHaveAttribute('data-copied', '> here\n- First\n- Last');
   await output.locator('[data-fountain-page] blockquote p').first().click();
   await page.keyboard.press('Control+a');
-  await page.getByRole('button', { name: 'Copy text', exact: true }).click();
+  const plainCopy = page.getByRole('button', { name: 'Copy text', exact: true });
+  if (await output.evaluate(root => !root.ownerDocument.getSelection()?.toString())) {
+    // Linux WebKit can ignore Select All in the script-free print frame.
+    // Require an explicit warning and a complete keyboard path in the parent.
+    expect(browserName).toBe('webkit');
+    await expect(page.getByText(/Keyboard shortcuts can repeat text/)).toBeVisible();
+    await plainCopy.click();
+    await expect(page.locator('.print-navigation')).toContainText('choose Select manuscript');
+    await expect(page.locator('body')).toHaveAttribute('data-copied', '> here\n- First\n- Last');
+    await page.getByRole('button', { name: 'Select manuscript', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(plainCopy).toBeFocused();
+    await page.keyboard.press('Enter');
+  } else await plainCopy.click();
   await expect(page.locator('body')).toHaveAttribute('data-copied', [
     'Extract', 'Team', 'Contents', 'Walk', 'Walk', '> Skip this\n> Start here',
     '- First\n- Last word\n- Outside', '6. Skip\n7. Take two\n8. Third item', 'Route\t\tLength',
