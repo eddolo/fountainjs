@@ -16,11 +16,25 @@ test('links the editor comparison to the measured build and its raw runs', async
   expect(file.suggestedFilename()).toBe('yjs-matched-' + report.fountainCommit.slice(0, 8) + '.json');
   await expect(results.getByRole('link', { name: /FountainJS build/ })).toHaveAttribute('href',
     'https://github.com/eddolo/fountainjs/tree/' + report.fountainCommit);
-  for (const key of ['retained', 'trusted', 'tiptap']) {
-    const { runs } = report.results[key];
+  for (const [key, label] of [
+    ['retained', 'FountainJS with stock Yjs'],
+    ['trusted', 'FountainJS with trusted V1'],
+    ['tiptap', 'Tiptap ' + report.results.tiptap.versions['@tiptap/core']],
+  ]) {
+    const { runs, firstEditPeerBytes } = report.results[key];
     expect(runs).toHaveLength(12);
-    const sorted = runs.slice(2).map((row: { openThroughLayout: number }) => row.openThroughLayout).sort((a: number, b: number) => a - b);
-    await expect(results.getByRole('cell', { name: ((sorted[4] + sorted[5]) / 2).toFixed(2), exact: true })).toBeVisible();
+    expect(firstEditPeerBytes).toBeGreaterThan(0);
+    const cells = results.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) }).getByRole('cell');
+    await expect(cells).toHaveCount(2);
+    for (const [index, metric] of ['openThroughLayout', 'editThroughLayout'].entries()) {
+      const sorted = runs.slice(2).map((row: Record<string, number>) => row[metric]).sort((a: number, b: number) => a - b);
+      const median = cells.nth(index).locator('strong');
+      const range = cells.nth(index).locator('small');
+      await expect(median).toBeVisible();
+      await expect(median).toHaveText(((sorted[4] + sorted[5]) / 2).toFixed(2));
+      await expect(range).toBeVisible();
+      await expect(range).toHaveText(sorted[0].toFixed(2) + ' to ' + sorted[9].toFixed(2));
+    }
   }
   await page.screenshot({ path: info.outputPath('comparison-timings.png') });
 });
