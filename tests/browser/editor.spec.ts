@@ -6263,8 +6263,10 @@ test('checks an edited large room against both V1 loaders without replacing the 
     expect(Math.abs(total - replay - setup)).toBeLessThan(0.16);
   }
   const comparison = page.getByRole('region', { name: 'Opening a fully mounted document' });
-  const report = JSON.parse(await readFile('docs/yjs-matched-1452a668.json', 'utf8'));
-  expect(report.fountainCommit).toMatch(/^1452a668[a-f0-9]{32}$/);
+  const report = JSON.parse(await readFile('docs/yjs-matched-d7176dab.json', 'utf8'));
+  expect(report.fountainCommit).toBe('d7176dab14f1fc77cd85b47929a496cefb1baa11');
+  await expect(comparison).toContainText('a second editor received the edit');
+  for (const key of ['retained', 'trusted', 'tiptap']) expect(report.results[key].firstEditPeerBytes).toBeGreaterThan(0);
   for (const digest of [report.fountainRuntime, report.harness]) expect(digest).toMatch(/^[a-f0-9]{64}$/);
   const { results } = report;
   await expect(comparison).toContainText(report.fountainCommit.slice(0, 8));

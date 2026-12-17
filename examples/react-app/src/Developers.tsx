@@ -6,10 +6,10 @@ import { StarterDownload } from './StarterDownload';
 import { LocalizedToolbarExample } from './LocalizedToolbarExample';
 import sharedParagraphSource from './shared-paragraphs.ts?raw';
 import { SnapshotExample } from './SnapshotExample';
-import roomReport from '../../../docs/yjs-matched-1452a668.json';
+import roomReport from '../../../docs/yjs-matched-d7176dab.json';
 import publishedStarter from '../../starters/published-version.json';
 
-const reportURL = new URL('../../../docs/yjs-matched-1452a668.json', import.meta.url).href;
+const reportURL = new URL('../../../docs/yjs-matched-d7176dab.json', import.meta.url).href;
 const composeExample = `import {
   CoreExtension,
   HistoryExtension,
@@ -1012,6 +1012,7 @@ const editor = createEditor({
                 </tbody>
               </table>
               <RoomBreakdown />
+              <p>All three editors preserved their snapshot bytes on opening. In the first warmup, a second editor received the edit and matched the writer’s document and all 5,000 displayed paragraphs. These checks ran outside the timers.</p>
               <p>Tiptap had lower medians for both operations. Both FountainJS loaders opened identical bytes. Use the trusted loader only for verified, complete snapshots. These timings exclude network, admission and paint.</p>
               <p>Tested <a href={`https://github.com/eddolo/fountainjs/tree/${roomReport.fountainCommit}`}>FountainJS build <code>{roomReport.fountainCommit.slice(0, 8)}</code></a> in Chromium {roomReport.chromium}.</p>
               <a href={reportURL} download={`yjs-matched-${roomReport.fountainCommit.slice(0, 8)}.json`}>Download benchmark data (JSON)</a>
