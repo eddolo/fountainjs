@@ -1,5 +1,33 @@
 # Performance and memory contract
 
+## Memory after editing a reopened room
+
+Build `f0b9958e` reuses identical node counts, character counts and heights
+at the same depth during a validation walk. Each new subtree still goes
+through the portability checks. A change to the schema's type names still
+invalidates the cached values.
+
+The Chromium 151.0.7922.34 probe on Windows opened 5,000 paragraphs,
+inserted two characters and kept the editor and shared room alive during
+two garbage collections. Each row compares ten alternating pairs after two
+warmups against `ec195f0f`. The probe checked initial snapshot bytes and
+compared the edited model, DOM and encoded Yjs state. Values are median
+paired differences. Positive times mean the candidate took longer.
+
+| Seed client | Heap saved | Lower heap | Opening through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: |
+| 123456789 | 278,308 bytes | 8/10 | +4.50 ms | +2.15 ms |
+| 4294967295 | 279,810 bytes | 10/10 | +0.35 ms | −0.45 ms |
+
+The memory saving depends on repeated paragraph shapes and text lengths.
+Opening and first-edit timings showed no consistent speedup. To reproduce
+on `f0b9958e`, run the following command once as written and once with
+`--wide-client`.
+
+```sh
+node scripts/compare-yjs-seed.mjs ec195f0f --reopen --edits --layout --heap
+```
+
 ## Memory after reopening a shared manuscript
 
 The trusted V1 decoder now allocates each formatting reference as a
@@ -80,6 +108,8 @@ The runner samples each path five times at a requested interval of 150 µs.
 It checks the opening bytes and DOM and the results of both edits as in the
 timed comparison. The output groups self samples by function and generated
 line number for replay, model setup, DOM mount and the optional layout flush.
+With `--edits`, it also reports the first and second dispatch separately.
+Each edit profile includes its layout flush when `--layout` is enabled.
 Line zero indicates no generated source location. Use the bundle hash to
 identify which generated lines belong together. The counts include garbage
 collection and are diagnostic only. Run without `--profile` for timings.
