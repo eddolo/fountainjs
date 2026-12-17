@@ -312,6 +312,38 @@ try {
             rendering[phase + 'Layout'] = end - mounted;
             rendering[phase + 'ThroughLayout'] = end - since;
           };
+          const verifyOpening = () => {
+            if (!trustedOpen && !window.probe.tip) return;
+            const encoded = v2 ? Y.encodeStateAsUpdateV2(doc) : Y.encodeStateAsUpdate(doc);
+            if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
+              throw Error(name + ' changed snapshot contents on open');
+          };
+          // In the first warmup, verify the measured edit against a second
+          // mounted editor before any adapter-specific structural checks.
+          const verifyPeer = (writer, check) => {
+            if (!checkSync || !window.probe.tip) return;
+            const remote = new Y.Doc();
+            Y.applyUpdate(remote, v2 ? Y.convertUpdateFormatV2ToV1(data) : data);
+            const container = document.body.appendChild(document.createElement('main'));
+            const tip = name === 'tiptap';
+            const peer = tip ? window.probe.tip(container, remote) : open(adapter, remote, 'peer');
+            const view = tip ? undefined : new core.EditorView(container, peer);
+            try {
+              check('', peer, container);
+              const delta = Y.encodeStateAsUpdate(doc, Y.encodeStateVector(remote));
+              Y.applyUpdate(remote, delta);
+              check('!', peer, container);
+              if ((!tip && core.getCollaborationState(peer).status !== 'connected') ||
+                  JSON.stringify(peer.getJSON()) !== JSON.stringify(writer.getJSON()))
+                throw Error(name + ' peer did not receive the first edit');
+              rendering.firstEditPeerBytes = delta.length;
+            } finally {
+              view?.destroy();
+              peer.destroy();
+              remote.destroy();
+              container.remove();
+            }
+          };
           const start = performance.now();
           let doc;
           if (trustedOpen) doc = adapter.openTrustedYjsSnapshotV1(data);
@@ -325,9 +357,10 @@ try {
             const editor = window.probe.tip(host, doc);
             const end = performance.now();
             measureLayout(start, end, 'open');
-            const check = (suffix) => {
-              const list = host.querySelectorAll('p'),
-                model = editor.state.doc;
+            verifyOpening();
+            const check = (suffix, reader = editor, container = host) => {
+              const list = container.querySelectorAll('p'),
+                model = reader.state.doc;
               if (list.length !== size || model.childCount !== size) throw Error('Incomplete Tiptap page');
               for (let i = 0; i < size; i++) {
                 const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
@@ -349,6 +382,7 @@ try {
             measureLayout(editStart, edited, 'edit');
             const firstEdit = edited - editStart;
             check('!');
+            verifyPeer(editor, check);
             editor.destroy();
             doc.destroy();
             return { apply: applied - start, modelAndMount: end - applied, total: end - start, firstEdit, ...rendering };
@@ -358,11 +392,7 @@ try {
           const view = new core.EditorView(host, editor);
           const end = performance.now();
           measureLayout(start, end, 'open');
-          if (trustedOpen) {
-            const encoded = Y.encodeStateAsUpdate(doc);
-            if (encoded.length !== data.length || !encoded.every((byte, i) => byte === data[i]))
-              throw Error('Trusted open changed snapshot contents');
-          }
+          verifyOpening();
           if (proof) {
             const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest(
               'SHA-256', new TextEncoder().encode(value)
@@ -403,14 +433,14 @@ try {
             return { apply: applied - start, model: ready - applied, mount: end - ready, total: end - start,
               firstEdit: edited - editStart, ...rendering, rendered, peerVerified };
           }
-          const check = (suffix) => {
-            const list = host.querySelectorAll('p,h2');
-            if (list.length !== size || editor.state.doc.childCount !== size) throw Error('Incomplete page');
+          const check = (suffix, reader = editor, container = host) => {
+            const list = container.querySelectorAll('p,h2');
+            if (list.length !== size || reader.state.doc.childCount !== size) throw Error('Incomplete page');
             for (let i = 0; i < size; i++) {
               const wanted = 'Paragraph ' + i + (i === size - 1 ? suffix : '');
-              if (list[i].textContent !== wanted || editor.state.doc.child(i).textContent !== wanted)
+              if (list[i].textContent !== wanted || reader.state.doc.child(i).textContent !== wanted)
                 throw Error('Mismatch at ' + i);
-              const node = editor.state.doc.child(i);
+              const node = reader.state.doc.child(i);
               const title = chapters && i % 100 === 0;
               if (window.probe.tip && (node.childCount !== 1 || node.child(0).marks.length !== (formatted ? 1 : 0)))
                 throw Error('Unexpected inline content at ' + i);
@@ -426,7 +456,7 @@ try {
               if (
                 (formatted || (chapters && i % 10 === 0)) &&
                 (list[i].querySelector('strong,b')?.textContent !== wanted ||
-                  editor.state.doc.child(i).child(0).marks[0]?.type.name !== 'strong')
+                  node.child(0).marks[0]?.type.name !== 'strong')
               )
                 throw Error('Formatting lost at ' + i);
             }
@@ -440,6 +470,7 @@ try {
           measureLayout(editStart, edited, 'edit');
           const firstEdit = edited - editStart;
           check('!');
+          verifyPeer(editor, check);
           if (core.getCollaborationState(editor).status !== 'connected') throw Error('Writer disconnected');
           if (checkSync) {
             const other = mixed ? window.frames[0] : window;
@@ -562,6 +593,11 @@ try {
         results.retained.rendered ??= timing.rendered;
         assert.equal(timing.rendered, results.retained.rendered);
         delete timing.rendered;
+      }
+      if (fixture && pair === 0) {
+        assert.ok(timing.firstEditPeerBytes > 0, name + ' skipped first edit peer verification');
+        results[name].firstEditPeerBytes = timing.firstEditPeerBytes;
+        delete timing.firstEditPeerBytes;
       }
       results[name].runs.push(timing);
       clearTimeout(timer);
