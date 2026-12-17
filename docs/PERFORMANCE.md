@@ -467,6 +467,40 @@ Build `a87708fc` and `c6078648` separately with `pnpm build` and run
 The snapshots matched across builds. The edit improved while opening took longer
 in the second run. This fixture excludes lists, images and custom validators.
 
+## Matched collaboration opening on d7176dab
+
+[Recorded samples and build hashes](yjs-matched-d7176dab.json) cover
+5,000 plain paragraphs in Chromium 151.0.7922.34 on Windows with Yjs
+13.6.32. Each adapter opened its snapshot without changing the encoded
+bytes. In the first warmup, a second mounted editor opened the original
+snapshot and received just the missing Yjs update after the first edit.
+The benchmark checked every paragraph in the second editor's model and
+DOM before and after delivery and compared the two writers' JSON.
+
+| Adapter | Replay | Model and mount | Open through layout | First edit through layout |
+| --- | ---: | ---: | ---: | ---: |
+| FountainJS stock V1 | 129.25 | 63.65 | 225.40 | 14.20 |
+| FountainJS trusted V1 | 73.65 | 68.50 | 173.75 | 14.80 |
+| Tiptap 2.27.3 | 18.95 | 34.45 | 78.25 | 10.55 |
+
+Times are independent medians in milliseconds from ten runs after two
+warmups. They exclude network, admission, paint and peer verification.
+The trusted path still took 2.22 times as long as Tiptap to open. It
+requires a complete host-verified snapshot. The first edit appends one
+character to the last paragraph. The recorded update size is a single
+warmup observation and can vary with writer IDs. The earlier comparison
+checked opening bytes only for trusted replay, so its first-edit timings
+are not directly comparable.
+
+To reproduce, use a clean checkout of `d7176dab14f1fc77cd85b47929a496cefb1baa11`
+and the [pinned fixture](#matched-collaboration-opening-on-2e6b339a).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+node scripts/compare-yjs-formats.mjs --build --trusted-v1 --layout --tiptap=path/to/fixture
+```
+
 ## Matched collaboration opening on 1452a668
 
 [Raw runs and build fingerprints](yjs-matched-1452a668.json) for Chromium
